@@ -13,3 +13,4 @@ re-core.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga", "bmp", "qoi"] }
 exr = "1.5"
 fbxcel = { version = "0.9", features = ["tree"] }
+ruzstd = "0.9.1"

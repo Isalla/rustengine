@@ -18,8 +18,9 @@
 //! gegen zwei Referenzen fuzzvalidierter Bitgenauigkeit).
 //! Basis-UASTC ist mitgelesen — seine Blöcke sind zulässige ASTC-4×4-
 //! Blöcke und laufen über denselben Decoder (Profil aus dem DFD).
-//! ETC1S (BasisLZ) und Zstd-superkomprimizierte Daten melden einen
-//! klaren Fehler — sie stehen weiter im Textur-Nachzug der Roadmap.
+//! Zstd-superkomprimizierte Stufen packt das `ruzstd`-Crate (reines
+//! Rust). Nur ETC1S (BasisLZ-Codebücher) meldet noch einen klaren
+//! Fehler — es steht weiter im Textur-Nachzug der Roadmap.
 //!
 //! **OpenEXR** dekodiert das `exr`-Crate (reines Rust). EXR ist
 //! linearer Fließkomma; für den RGBA8-Pfad wird klemmt und
@@ -549,8 +550,8 @@ mod ktx2 {
     //! läuft über denselben Decoder — die Transferfunktion aus dem DFD
     //! liefert das UNORM-/SRGB-Profil; die Kanal-IDs braucht der
     //! CPU-Pfad nicht, dekodierte RGBA-Texel sind bereits die Wahrheit.
-    //! ETC1S (163), UASTC-HDR (167) und Zstd-Superkompression melden
-    //! klare Fehler, bis Transcoder und Entpacker einziehen. Cubemap,
+    //! klare Fehler, bis der Transcoder einzieht; Zstd-Superkompression
+    //! packt `ruzstd` pro Stufe (reines Rust). Cubemap,
     //! 3D und Arrays folgen später.
 
     use super::{Decoded, Mip};
@@ -569,6 +570,25 @@ mod ktx2 {
 
     fn u16le(b: &[u8], off: usize) -> u16 {
         u16::from_le_bytes(b[off..off + 2].try_into().unwrap())
+    }
+
+    /// Ein Zstd-Rahmen (Superkompression 2, je Stufe einer) → Vec.
+    /// `cap` begrenzt das Entpackergebnis — ein bösartiger Rahmen mit
+    /// gigantischer Entropie darf den Speicher nicht auffressen.
+    fn zstd_unpack(src: &[u8], cap: usize) -> Result<Vec<u8>> {
+        use std::io::Read;
+        let mut dec = ruzstd::decoding::StreamingDecoder::new(src)
+            .map_err(|e| anyhow::anyhow!("ktx2: Zstd-Rahmen: {e}"))?;
+        let mut out = Vec::new();
+        let got = dec
+            .by_ref()
+            .take((cap + 1) as u64)
+            .read_to_end(&mut out)
+            .map_err(|e| anyhow::anyhow!("ktx2: Zstd-Dekompression: {e}"))?;
+        if got > cap {
+            bail!("ktx2: Zstd-Stufe über Erwartung ({got} > {cap} Byte)");
+        }
+        Ok(out)
     }
 
     /// Bei `vkFormat = UNDEFINED` entscheidet der DFD (KHR Data Format):
@@ -722,7 +742,7 @@ mod ktx2 {
         match supercomp {
             0 => {}
             1 => bail!("ktx2: BasisLZSS (ETC1S) — Transcoder steht noch aus"),
-            2 => bail!("ktx2: Zstd-Superkompression — Entpacker steht noch aus"),
+            2 => {} // Zstd je Stufe — packt `ruzstd`
             other => bail!("ktx2: Superkompression {other} unbekannt"),
         }
         // `vkFormat = UNDEFINED` kündigt ein Basis-Format an: der DFD
@@ -737,21 +757,34 @@ mod ktx2 {
         let mut mips: Vec<Mip> = Vec::new();
         let (mut lw, mut lh) = (width, height);
         for i in 0..count {
-            let off = if levels >= 1 {
+            let (off, len) = if levels >= 1 {
                 if b.len() < 80 + (i as usize + 1) * 24 {
                     break; // Index abgeschnitten
                 }
-                u64le(b, 80 + i as usize * 24) as usize
+                let e = 80 + i as usize * 24;
+                (u64le(b, e) as usize, u64le(b, e + 8) as usize)
             } else {
                 if i > 0 {
                     break;
                 }
-                level0_offset(b, 0)?
+                let o = level0_offset(b, 0)?;
+                (o, b.len().saturating_sub(o))
             };
-            if i > 0 && off + vk_bytes(vk, lw, lh) > b.len() {
+            // Bei Zstd steht im Index die gepackte Größe — die ist hier
+            // der Maßstab, sonst jede Stufe ihr roher Blockbedarf.
+            let packed = if supercomp == 2 { len } else { vk_bytes(vk, lw, lh) };
+            if i > 0 && off + packed > b.len() {
                 break; // abgeschnittene Kette: Rest weglassen, Stufe 0 gilt
             }
-            let px = decode_level(vk, basis, b, off, lw, lh)?;
+            let px = if supercomp == 2 {
+                let blob = b
+                    .get(off..off + len)
+                    .ok_or_else(|| anyhow::anyhow!("ktx2: Zstd-Stufe abgeschnitten"))?;
+                let raw = zstd_unpack(blob, vk_bytes(vk, lw, lh) + (1 << 16))?;
+                decode_level(vk, basis, &raw, 0, lw, lh)?
+            } else {
+                decode_level(vk, basis, b, off, lw, lh)?
+            };
             match &base {
                 None => base = Some(px),
                 Some(_) => mips.push(Mip { width: lw, height: lh, rgba: px }),

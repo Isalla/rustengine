@@ -270,8 +270,17 @@ fn ktx2_etc1s_kündigt_transcoder_an() {
 }
 
 /// KTX2 mit echtem DFD-Abschnitt und Stufenindex: Index hinter dem
-/// Kopf, DFD danach, Bilddaten 4-ausgerichtet hinter dem DFD.
-fn ktx2_dfd(vk: u32, w: u32, h: u32, supercomp: u32, dfd: &[u8], levels: &[&[u8]]) -> Vec<u8> {
+/// Kopf, DFD danach, Bilddaten 4-ausgerichtet hinter dem DFD. Jede
+/// Stufe trägt (Bytes laut Index, unkomprimierte Länge) — bei
+/// Superkompression 0 sind beide gleich.
+fn ktx2_dfd(
+    vk: u32,
+    w: u32,
+    h: u32,
+    supercomp: u32,
+    dfd: &[u8],
+    levels: &[(&[u8], usize)],
+) -> Vec<u8> {
     assert!(!levels.is_empty());
     let mut b = vec![0u8; 80];
     b[0..12].copy_from_slice(&[0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]);
@@ -288,15 +297,15 @@ fn ktx2_dfd(vk: u32, w: u32, h: u32, supercomp: u32, dfd: &[u8], levels: &[&[u8]
     let data_off = (dfd_off + dfd.len()).next_multiple_of(4);
     b[56..60].copy_from_slice(&(data_off as u32).to_le_bytes()); // kvdByteOffset
     let mut off = data_off;
-    for lvl in levels {
+    for (lvl, raw_len) in levels {
         b.extend_from_slice(&(off as u64).to_le_bytes()); // LevelOffset
         b.extend_from_slice(&(lvl.len() as u64).to_le_bytes()); // ByteLength
-        b.extend_from_slice(&(lvl.len() as u64).to_le_bytes()); // UncompressedByteLength
+        b.extend_from_slice(&(*raw_len as u64).to_le_bytes()); // UncompressedByteLength
         off += lvl.len();
     }
     b.extend_from_slice(dfd);
     b.resize(data_off, 0);
-    for lvl in levels {
+    for (lvl, _) in levels {
         b.extend_from_slice(lvl);
     }
     b
@@ -325,8 +334,8 @@ fn uastc_block() -> Vec<u8> {
 #[test]
 fn ktx2_uastc_wird_als_astc_4x4_gelesen() {
     // vkFormat 0 + DFD-Modell 166: die Blöcke laufen durch den ASTC-Pfad.
-    let d = tex::decode_bytes(&ktx2_dfd(0, 4, 4, 0, &dfd_farbe(166, 2), &[&uastc_block()]))
-        .unwrap();
+    let block = uastc_block();
+    let d = tex::decode_bytes(&ktx2_dfd(0, 4, 4, 0, &dfd_farbe(166, 2), &[(&block, 16)])).unwrap();
     assert_eq!((d.width, d.height), (4, 4));
     assert!(d.rgba.chunks_exact(4).all(|p| p == [0x12, 0x56, 0x9A, 0xDE]));
 }
@@ -342,7 +351,7 @@ fn ktx2_uastc_kette_mit_stufen() {
         4,
         0,
         &dfd_farbe(166, 1),
-        &[&block[..], &block[..]],
+        &[(&block, 16), (&block, 16)],
     ))
     .unwrap();
     assert_eq!(d.mips.len(), 1);
@@ -353,13 +362,15 @@ fn ktx2_uastc_kette_mit_stufen() {
 #[test]
 fn ktx2_etc1s_im_dfd_meldet_transcoder() {
     // Modell 163 ohne BasisLZ-Vorspann: trotzdem ETC1S — klare Ansage.
-    let e = tex::decode_bytes(&ktx2_dfd(0, 4, 4, 0, &dfd_farbe(163, 1), &[&[0u8; 16]])).unwrap_err();
+    let e = tex::decode_bytes(&ktx2_dfd(0, 4, 4, 0, &dfd_farbe(163, 1), &[(&[0u8; 16], 16)]))
+        .unwrap_err();
     assert!(e.to_string().contains("ETC1S"), "klare Ansage: {e}");
 }
 
 #[test]
 fn ktx2_uastc_hdr_meldet_klar() {
-    let e = tex::decode_bytes(&ktx2_dfd(0, 4, 4, 0, &dfd_farbe(167, 1), &[&[0u8; 16]])).unwrap_err();
+    let e = tex::decode_bytes(&ktx2_dfd(0, 4, 4, 0, &dfd_farbe(167, 1), &[(&[0u8; 16], 16)]))
+        .unwrap_err();
     assert!(e.to_string().contains("HDR"), "klare Ansage: {e}");
 }
 
@@ -367,6 +378,49 @@ fn ktx2_uastc_hdr_meldet_klar() {
 fn ktx2_vk0_ohne_dfd_meldet_klar() {
     let e = tex::decode_bytes(&ktx2(0, 4, 4, 0, &[0u8; 16])).unwrap_err();
     assert!(e.to_string().contains("DFD"), "klare Ansage: {e}");
+}
+
+/// Zstd-Rahmen aus dem `zstd`-CLI (Level 19) über einen UASTC-Void-
+/// Block — unabhängiger Generator, vom CLI selbst rückverifiziert.
+const UASTC_ZSTD_CLI: &[u8] = &[
+    0x28, 0xB5, 0x2F, 0xFD, 0x24, 0x10, 0x81, 0x00, 0x00, 0xFC, 0xFD, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0x34, 0x12, 0x78, 0x56, 0xBC, 0x9A, 0xF0, 0xDE, 0x48, 0xE7, 0x1F, 0x0B,
+];
+
+#[test]
+fn ktx2_uastc_zstd_cli_frame() {
+    // Superkompression 2 + vkFormat 0: Zstd aufpacken, dann ASTC-Pfad.
+    let d = tex::decode_bytes(&ktx2_dfd(0, 4, 4, 2, &dfd_farbe(166, 1), &[(UASTC_ZSTD_CLI, 16)]))
+        .unwrap();
+    assert!(d.rgba.chunks_exact(4).all(|p| p == [0x12, 0x56, 0x9A, 0xDE]));
+}
+
+#[test]
+fn ktx2_zstd_kette_mit_rohen_bc1_stufen() {
+    // Zwei Stufen, je einzeln mit `ruzstd` gepackt (erster Level BC1
+    // 4×4 = ein Block, zweiter 2×2 = derselbe Block).
+    use ruzstd::encoding::{compress_to_vec, CompressionLevel};
+    let bc1: &[u8] = &[0xFF, 0xFF, 0, 0, 0, 0, 0, 0];
+    let lvl0 = compress_to_vec(bc1, CompressionLevel::Fastest);
+    let lvl1 = compress_to_vec(bc1, CompressionLevel::Fastest);
+    let d = tex::decode_bytes(&ktx2_dfd(133, 4, 4, 2, &[], &[(&lvl0, 8), (&lvl1, 8)])).unwrap();
+    assert!(d.rgba.chunks_exact(4).all(|p| p == [255, 255, 255, 255]));
+    assert_eq!(d.mips.len(), 1);
+    assert!(d.mips[0].rgba.chunks_exact(4).all(|p| p == [255, 255, 255, 255]));
+}
+
+#[test]
+fn ktx2_zstd_abgeschnittener_frame_meldet_klar() {
+    let e = tex::decode_bytes(&ktx2_dfd(
+        0,
+        4,
+        4,
+        2,
+        &dfd_farbe(166, 1),
+        &[(&UASTC_ZSTD_CLI[..20], 16)],
+    ))
+    .unwrap_err();
+    assert!(e.to_string().contains("Zstd"), "klare Ansage: {e}");
 }
 
 #[test]
