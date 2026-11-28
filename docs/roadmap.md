@@ -218,6 +218,10 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 
 - [ ] NDA SDK backends docked to the public traits (private repos)
 - [ ] Certification helpers, publishing pipeline
+- [ ] Package filesystem: mountable compressed game-data archives
+      (MPQE/.pak style) — a virtual layer over project assets and
+      streamed cells, per-file or per-block zstd, seek tables for
+      random reads, patches as overlay archives
 
 ## M11 — AI-native editor: UE5 breadth, plugin open ⬜
 
@@ -266,6 +270,10 @@ normal assets — the simulation core stays deterministic)**
       safety layer, TTS for delivery, lip-sync baked to animation
 - [ ] Assistant in the editor: direct in-process agent (Ollama,
       llama.cpp, API) plus the MCP export — same registry, both doors
+- [ ] Voice operation: microphone speech recognition (on-device or
+      behind a provider trait) transcribing into the very tool
+      registry the assistant uses — place, build and edit objects
+      by speaking
 - [ ] Generation telemetry: cost/latency accounting per tool call so
       an agent run can be capped and audited
 

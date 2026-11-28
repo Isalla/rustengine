@@ -224,6 +224,10 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 
 - [ ] NDA-SDK-Backends an die offenen Traits andocken (private Repos)
 - [ ] Zertifizierungs-Helfer, Veröffentlichungs-Pipeline
+- [ ] Paket-Dateisystem: mountbare komprimierte Spieldaten-Archive
+      (MPQE/.pak-Art) — eine virtuelle Schicht über Projekt-Assets und
+      gestreamten Zellen, pro Datei oder Block mit Zstd, Suchtabellen
+      für Zufallslesen, Patches als Overlay-Archive
 
 ## M11 — KI-nativer Editor: UE5-Breite, Plugin-Offenheit ⬜
 
@@ -276,6 +280,10 @@ normale Assets — der Simulationskern bleibt deterministisch)**
       Animation gebacken
 - [ ] Assistent im Editor: direkter In-Process-Agent (Ollama,
       llama.cpp, API) plus MCP-Export — dieselbe Registry, beide Türen
+- [ ] Sprachsteuerung: Mikrofon-Erkennung (lokal oder hinter einem
+      Provider-Trait), die in dieselbe Werkzeug-Registry wie der
+      Assistent übersetzt — Objekte per Zuruf platzieren, bauen und
+      bearbeiten
 - [ ] Generierungs-Telemetrie: Kosten-/Latenz-Buchführung pro
       Werkzeugaufruf, damit ein Agenten-Lauf gedeckelt und prüfbar ist
 
