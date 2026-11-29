@@ -24,6 +24,9 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
   tone map → cascaded shadows → FSR1, driven by a declared render
   graph, every stage pixel-diff verified against its CPU reference
   (`re-render`, `re-wgpu/tests/deferred.rs`)
+* GPU-driven draws: compute culling (frustum + Hi-Z) fills indirect
+  args on the GPU, one multi-draw per mesh batch — the CPU core
+  `re_render::gdr` is the verified mirror (`re-wgpu/tests/gdr.rs`)
 * editor frontend with dockable panels, live inspector and value
   scrubbing over the ECS, project load/save, glTF/OBJ/USD import —
   windowed and as a headless `--ui-png` CPU frame (`re-editor`)
@@ -151,7 +154,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       levels (`ruzstd`, pure Rust) already worked — decode-side
       breadth for the streaming pipeline is complete
 
-## M5 — Render pipeline V2 ⬜ ← current focus
+## M5 — Render pipeline V2 ✅
 
 - [x] Deferred pipeline: MRT G-buffer (`deferred_v1`) + lighting pass over
       the abstract `surface_at` interface — GPU output pixel-diff verified
@@ -204,9 +207,16 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       (implicit on wgpu, explicit data for later backends); texture
       aliasing follows with a target pool — the lifetimes are already
       computed
-- [ ] GPU-driven draw path (after the core boxes): bindless texture/
-      material arrays, compute culling (frustum + Hi-Z occlusion) writing
-      indirect draw args, one multi-draw per mesh batch
+- [x] GPU-driven draw path: compute culling (Gribb/Hartmann frustum +
+      Hi-Z occlusion) writes per-mesh instance lists and indirect draw
+      args; one multi-draw consumes them. Bindless arrays were planned —
+      wgpu 30 has none, so the portable per-instance storage table
+      ships instead (documented deviation in `docs/rendering.md`); the
+      Hi-Z pyramid builds at frame end (occlusion one frame late,
+      never falsely occluded). The integration gate mirrors
+      `re_render::gdr::cull` tap-for-tap: culled lists and args match
+      the CPU reference per drawer, and the GPU-driven G-buffer equals
+      the classic path channel for channel (`re-wgpu/tests/gdr.rs`)
 
 ## M6 — Dynamic GI & reflections ⬜
 

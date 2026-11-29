@@ -203,6 +203,7 @@ fn fsr1_gpu_kette_matcht_cpu_referenz_und_schlaegt_bilinear() {
         None,
         None,
         None,
+        None,
     )
     .expect("render_deferred mit Upscale");
     let (iw, ih, internal) = be.read_deferred_internal().expect("read internal");
@@ -250,8 +251,18 @@ fn fsr1_gpu_kette_matcht_cpu_referenz_und_schlaegt_bilinear() {
             material_id: 173,
         },
     ];
-    nat.render_deferred(&cam, &batches_native, hdr, &lights, None, None, None, None)
-        .expect("render_deferred nativ");
+    nat.render_deferred(
+        &cam,
+        &batches_native,
+        hdr,
+        &lights,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    .expect("render_deferred nativ");
     let (nw, nh, native) = nat.read_deferred_rgba().expect("read native");
     assert_eq!((nw, nh), (64, 64));
 

@@ -883,3 +883,315 @@ fn fs_rcas(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let o = (lobeF * b + lobeF * d + lobeF * hh + lobeF * f + e) * rcpL;
     return vec4<f32>(o, 1.0);
 }
+
+// ── GPU-getriebener Draw-Pfad (M5, Box 3) ────────────────────────────
+// Referenz: re-render::gdr (CPU-Kern, gespiegelte Entscheidungen).
+// Schicht 1: cs_gdr prueft je Instanz Frustum und Hi-Z und kompaktiert
+// Sichtbare in die Mesh-Schubladen des Indirect-Arg-Buffers (atomicAdd
+// auf dem 2. Feld = instance_count). Schicht 2: der Geometrie-Pass
+// zeichnet pro Mesh genau einen indirecten Aufruf aus demselben Buffer.
+// Schicht 3: cs_hiz baut am Frameende die Min-Tiefen-Pyramide aus dem
+// G-Buffer-Depth — der Naechstframe cullt dagegen (ein Frame spaeter wie
+// bei UE4; Frame 1 ist wegen initialisierter 1.0-Pyramide konservativ
+// durchlaessig). Die Pyramide wird frameuebergreifend gelesen, darum
+// haengt sie im Render-Graph nur als Schreiber an d-geometry.
+//
+// Bindless-Abweichung (dokumentiert): wgpu kennt kein echtes Bindless;
+// die Instanz-Tabelle im Storage-Buffer ist der portable Ersatz —
+// Materialwerte liegen je Instanz direkt darin.
+
+struct GdrInst {
+    world : mat4x4<f32>,
+    aabb_c : vec4<f32>, // xyz = Welt-Zentrum der konservativen Huelle
+    aabb_h : vec4<f32>, // xyz = halbe Ausdehnung (CPU: gdr::mesh_bounds)
+    albedo : vec4<f32>,   // rgb = Albedo (linear), a = Metallic
+    params : vec4<f32>,   // x = Roughness, y = Material-ID/255
+    mesh : u32,
+    _p0 : u32,
+    _p1 : u32,
+    _p2 : u32,
+};
+
+struct GdrCmd {
+    view_proj : mat4x4<f32>,
+    size : vec2<f32>,       // interne Zielgroesse (Raster des Culling-Depth)
+    hiz_eps : f32,          // Okklusions-Marge (ueblich: negativ, z. B. -0.01)
+    n_instances : u32,
+    n_mesh : u32,
+    hiz_max_mip : u32,
+    _pa : u32,
+    _pb : u32,
+};
+
+// Feld-Layout = DrawIndexedIndirectArgs (20 Byte, dichte Records — so
+// liest die API sie beim Multi-Draw). atomic-Felder sind 4-justiert;
+// die GPU erhoht nur instance_count (atomicAdd), den Rest schreibt der
+// Aufruhr als Frame-Initial. Der Readback-Spiegel liest 20-Byte-Schritte.
+struct GdrArgW {
+    index_count : atomic<u32>,
+    instance_count : atomic<u32>,
+    first_index : atomic<u32>,
+    base_vertex : atomic<i32>,
+    first_instance : atomic<u32>,
+};
+
+@group(0) @binding(0) var<uniform> gcmd : GdrCmd;
+@group(0) @binding(1) var<storage, read_write> gdr_args : array<GdrArgW>;
+@group(0) @binding(2) var<storage, read> gdr_table : array<GdrInst>;
+@group(0) @binding(3) var<storage, read_write> gdr_list : array<u32>;
+@group(0) @binding(4) var gdr_hiz : texture_2d<f32>;
+// Listenanfang je Mesh-Schublade als Storage (16 Einträge): der
+// Uniform-Adressraum verlangt 16-Byte-Schrittweite fuer Arrays — im
+// Storage bleibt es bei 4, und die Indizierung bleibt direkt.
+@group(0) @binding(5) var<storage, read> gdr_bases : array<u32>;
+
+// Zeile i einer Spalten-Matrix (glam-Konvention clip = M·v).
+fn gdr_row(m : mat4x4<f32>, i : u32) -> vec4<f32> {
+    return vec4<f32>(m[0u][i], m[1u][i], m[2u][i], m[3u][i]);
+}
+
+// Konservative AABB-gegen-Ebene-Pruefung wie re_render::cull: innen,
+// wenn die signed distance des Zentrums nicht hinter der Kugel mit
+// Radius |n|·half liegt. Skalierung der Ebene (normalisiert vs. nicht)
+// ist vergleichs-invariant.
+fn gdr_plane(p : vec4<f32>, c : vec3<f32>, h : vec3<f32>) -> bool {
+    let n = p.xyz;
+    let dist = dot(n, c) + p.w;
+    let r = abs(n.x) * h.x + abs(n.y) * h.y + abs(n.z) * h.z;
+    return dist >= -r;
+}
+
+// log2 der Fensterkante, aufgerundet — identisch zur CPU-Formel.
+fn gdr_level_for(w : u32, h : u32) -> u32 {
+    let m = max(max(w, h), 1u);
+    return (31u - countLeadingZeros(m)) + select(0u, 1u, (m & (m - 1u)) != 0u);
+}
+
+@compute @workgroup_size(64)
+fn cs_gdr(@builtin(global_invocation_id) gid : vec3<u32>) {
+    let id = gid.x;
+    if (id >= gcmd.n_instances) {
+        return;
+    }
+    let inst = gdr_table[id];
+    // Die Huelle liegt je Instanz vorgegeben in der Tabelle — dieselben
+    // Werte, die der CPU-Kern aus `gdr::mesh_bounds` einsammelt.
+    let c = inst.aabb_c.xyz;
+    let h = inst.aabb_h.xyz;
+    // Sechs Frustum-Ebenen (Gribb/Hartmann) in CPU-Reihenfolge.
+    let r0 = gdr_row(gcmd.view_proj, 0u);
+    let r1 = gdr_row(gcmd.view_proj, 1u);
+    let r2 = gdr_row(gcmd.view_proj, 2u);
+    let r3 = gdr_row(gcmd.view_proj, 3u);
+    var vis = gdr_plane(r3 + r0, c, h) && gdr_plane(r3 - r0, c, h)
+        && gdr_plane(r3 + r1, c, h) && gdr_plane(r3 - r1, c, h)
+        && gdr_plane(r3 + r2, c, h) && gdr_plane(r3 - r2, c, h);
+    // Okklusion: Bildschirm-Fenster des AABB, Level aus der Fenster-
+    // groesse, 3×3-Minimum der Pyramide um die obere linke Ecke. Eine
+    // Ecke hinter der Kamera oder ein Fenster ueber den Rand hinaus
+    // laesst keinen Beweis zu — konservativ sichtbar bleiben.
+    if (vis) {
+        var mnx =  1e30;
+        var mxx = -1e30;
+        var mny =  1e30;
+        var mxy = -1e30;
+        var nearz = 1e30;
+        for (var k = 0u; k < 8u; k = k + 1u) {
+            let corner = c + vec3<f32>(
+                select(-h.x, h.x, (k & 1u) != 0u),
+                select(-h.y, h.y, (k & 2u) != 0u),
+                select(-h.z, h.z, (k & 4u) != 0u),
+            );
+            let clip = gcmd.view_proj * vec4<f32>(corner, 1.0);
+            if (clip.w <= 0.0) {
+                vis = true; // Kameraebene geschnitten: kein Beweis
+                break;
+            }
+            let ndc = clip.xyz / clip.w;
+            mnx = min(mnx, ndc.x);
+            mxx = max(mxx, ndc.x);
+            mny = min(mny, ndc.y);
+            mxy = max(mxy, ndc.y);
+            nearz = min(nearz, ndc.z);
+            if (k == 7u) {
+                // Fenster in Pixeln (Framebuffer-Zaehlung, y von oben).
+                let fx0 = (mnx * 0.5 + 0.5) * gcmd.size.x;
+                let fx1 = (mxx * 0.5 + 0.5) * gcmd.size.x;
+                let fy0 = (0.5 - mxy * 0.5) * gcmd.size.y;
+                let fy1 = (0.5 - mny * 0.5) * gcmd.size.y;
+                let sw = u32(gcmd.size.x);
+                let sh = u32(gcmd.size.y);
+                if (fx0 >= 0.0 && fy0 >= 0.0 && fx1 <= gcmd.size.x && fy1 <= gcmd.size.y) {
+                    let x0 = u32(fx0);
+                    let x1 = min(u32(ceil(fx1)), sw);
+                    let y0 = u32(fy0);
+                    let y1 = min(u32(ceil(fy1)), sh);
+                    let fw = max(1u, x1 - x0);
+                    let fh = max(1u, y1 - y0);
+                    let limit = nearz + gcmd.hiz_eps;
+                    // Konservativer Beweis in Richtung Hierarchie: auf dem
+                    // Level des Fensters AND ueber das deckende Texel-
+                    // Rechteck; gilt es, eine Stufe tiefer weiter — Partielle
+                    // Texel koennen durch Nachbarn im Knoten verdeckt
+                    // erscheinen, der Beweis waere auf grober Raste falsch.
+                    // Auf Level 0 zaehlt schliesslich jedes Pixel einzeln.
+                    // Ein Scheitern auf irgendeiner Stufe haelt sichtbar;
+                    // grosse Fenster ( uber 4096 Pixel) werden auf Level 0
+                    // nicht bewiesen — auch dann bleibt es konservativ
+                    // sichtbar. Der Kern `ScreenWindow::occluded_by`
+                    // spiegelt Zug um Zug.
+                    var occl = true;
+                    var m = min(gdr_level_for(fw, fh), gcmd.hiz_max_mip);
+                    while (occl && m >= 1u) {
+                        let tx0 = x0 >> m;
+                        let ty0 = y0 >> m;
+                        let tx1 = (x0 + fw - 1u) >> m;
+                        let ty1 = (y0 + fh - 1u) >> m;
+                        var all = true;
+                        for (var ty = ty0; ty <= ty1; ty = ty + 1u) {
+                            for (var tx = tx0; tx <= tx1; tx = tx + 1u) {
+                                if (textureLoad(gdr_hiz, vec2<i32>(i32(tx), i32(ty)), i32(m)).x > limit) {
+                                    all = false;
+                                }
+                            }
+                        }
+                        occl = all;
+                        m = m - 1u;
+                    }
+                    if (occl) {
+                        if (fw * fh > 4096u) {
+                            occl = false;
+                        } else {
+                            var all0 = true;
+                            for (var py = y0; py < y0 + fh; py = py + 1u) {
+                                for (var px = x0; px < x0 + fw; px = px + 1u) {
+                                    if (textureLoad(gdr_hiz, vec2<i32>(i32(px), i32(py)), 0).x > limit) {
+                                        all0 = false;
+                                    }
+                                }
+                            }
+                            occl = all0;
+                        }
+                    }
+                    if (occl) {
+                        vis = false;
+                    }
+                }
+            }
+        }
+    }
+    if (vis) {
+        // Direkt in die eigene Schublade: Basis aus der Uniform, Stelle
+        // aus dem atomaren Hochzaehler — die Fuellreihenfolge ist damit
+        // nicht deterministisch, die Menge je Schublade schon (wie beim
+        // Vorbild). CPU-Gegenstueck vergleicht darum als Menge.
+        let base = gdr_bases[inst.mesh];
+        let cnt = atomicAdd(&gdr_args[inst.mesh].instance_count, 1u);
+        gdr_list[base + cnt] = id;
+    }
+}
+
+// ── Hi-Z-Pyramide: 2×2-Min-Reduktion je Level ────────────────────────
+// Level 0 ist eine 1:1-Kopie des G-Buffer-Depth (der Abwaerts-Beweis in
+// `cs_gdr` liest Level 0 pixelgenau — ohne Fuellung traege sie die
+// initiale 1.0 und verdeckte nichts); Level 1 liest das Depth direkt,
+// groessere Levels die Pyramide selbst (Level L-1). Ungerade Kanten
+// lesen das Rand-Texel doppelt — am Minimum nichts aendernd, identisch
+// zur CPU-Reduktion `HiZPyramid::build_from_depth`.
+struct HizUni {
+    dims : vec2<f32>, // Level-0-Kantenlaenge
+    level : u32,      // zu schreibendes Level (>= 0)
+    _pa : u32,
+    _pb : u32,
+    _pc : u32, // Fuellmaterial: vec2-Alignment macht den Struct 24 Byte
+};
+
+@group(0) @binding(0) var<uniform> hzu : HizUni;
+@group(0) @binding(1) var d_src : texture_depth_2d;
+// Ziel-Level als eigenes View je Bind-Group: eine Storage-Binding statt
+// dreizehn — die Adapter-Limits (downlevel: 4 Storage-Texturen je
+// Stage) erlauben die Ketten-Fassung nicht, und der View trägt die
+// Level-Auswahl ohnehin schon.
+@group(0) @binding(2) var hz_out : texture_storage_2d<r32float, write>;
+@group(0) @binding(3) var p_src : texture_2d<f32>;
+
+fn hiz_src(a : i32, b : i32) -> f32 {
+    if (hzu.level == 1u) {
+        return textureLoad(d_src, vec2<i32>(a, b), 0);
+    }
+    return textureLoad(p_src, vec2<i32>(a, b), i32(hzu.level) - 1).x;
+}
+
+fn hiz_level_dim(d0 : u32, l : u32) -> u32 {
+    return max(1u, (d0 + (1u << l) - 1u) >> l);
+}
+
+@compute @workgroup_size(8, 8)
+fn cs_hiz(@builtin(global_invocation_id) gid : vec3<u32>) {
+    let l = hzu.level;
+    let w0 = u32(hzu.dims.x);
+    let h0 = u32(hzu.dims.y);
+    if (l == 0u) {
+        // Level 0: Tiefen-Kopie Zug um Zug.
+        if (gid.x >= w0 || gid.y >= h0) {
+            return;
+        }
+        let p = vec2<i32>(i32(gid.x), i32(gid.y));
+        textureStore(hz_out, p, vec4<f32>(textureLoad(d_src, p, 0)));
+        return;
+    }
+    if (gid.x >= hiz_level_dim(w0, l) || gid.y >= hiz_level_dim(h0, l)) {
+        return;
+    }
+    let ws = hiz_level_dim(w0, l - 1u);
+    let hs = hiz_level_dim(h0, l - 1u);
+    let ax = min(i32(gid.x * 2u), i32(ws) - 1);
+    let ay = min(i32(gid.y * 2u), i32(hs) - 1);
+    let bx = min(ax + 1, i32(ws) - 1);
+    let by = min(ay + 1, i32(hs) - 1);
+    var m = hiz_src(ax, ay);
+    m = min(m, hiz_src(bx, ay));
+    m = min(m, hiz_src(ax, by));
+    m = min(m, hiz_src(bx, by));
+    textureStore(hz_out, vec2<i32>(i32(gid.x), i32(gid.y)), vec4<f32>(m));
+}
+
+// ── Geometrie-Pass des Getrieben-Pfads ────────────────────────────────
+// Dieselben Vertex-Attribute und dieselben G-Buffer-Kanale wie der
+// klassisch-per-Batch-Pass — nur kommt die Transformations- und
+// Materialquelle aus der Instanz-Tabelle, adressiert ueber die
+// sichtbaren Listen. Die Positions-Huelle haelt wie im klassischen
+// Pfad statisch 0 (Velocity).
+@group(1) @binding(0) var<storage, read> gdr_table_g : array<GdrInst>;
+@group(1) @binding(1) var<storage, read> gdr_list_g : array<u32>;
+
+struct GdrOut {
+    @builtin(position) clip : vec4<f32>,
+    @location(0) nrm : vec3<f32>,
+    @location(1) @interpolate(flat) albedo : vec4<f32>, // rgb + Metallic
+    @location(2) @interpolate(flat) params : vec4<f32>, // x Roughness, y ID/255
+};
+
+@vertex
+fn vs_geometry_gdr(i : VsIn, @builtin(instance_index) ii : u32) -> GdrOut {
+    var o : GdrOut;
+    // Tabelle und Liste liest nur der Vertex-Shader — der Fragment-
+    // Shader erhaelt das Material interpolationsfrei (flat) durchge-
+    // reicht und braucht damit keine Storage-Sicht auf die Tabelle.
+    let inst = gdr_table_g[gdr_list_g[ii]];
+    o.clip = cam.view_proj * inst.world * vec4<f32>(i.pos, 1.0);
+    o.nrm = normalize((inst.world * vec4<f32>(i.nrm, 0.0)).xyz);
+    o.albedo = inst.albedo;
+    o.params = inst.params;
+    return o;
+}
+
+@fragment
+fn fs_geometry_gdr(i : GdrOut) -> GBufferOut {
+    var o : GBufferOut;
+    o.albedo_metallic = i.albedo;
+    let enc = oct_encode(normalize(i.nrm));
+    o.normal_params = vec4<f32>(enc.x, enc.y, i.params.x, i.params.y);
+    o.velocity = vec2<f32>(0.0);
+    return o;
+}

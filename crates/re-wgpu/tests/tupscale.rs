@@ -200,7 +200,7 @@ fn temporal_kette_im_plan_und_erster_frame_hart_durch() {
     let bs = batches(&bg, &cb);
     let t = temporal_cfg();
 
-    be.render_deferred(&cam, &bs, hdr, &lights, None, None, None, Some(t))
+    be.render_deferred(&cam, &bs, hdr, &lights, None, None, None, Some(t), None)
         .expect("render_deferred mit temporalem Upscaler");
     assert_eq!(
         be.deferred_pass_order().expect("Pass-Folge"),
@@ -277,7 +277,7 @@ fn akkumulation_matcht_cpu_kern_ueber_mehrere_frames() {
     // GPU akkumuliert; der CPU-Kern bekommt dieselbe Frame-Folge,
     // dasselbe Jitter-Delta und dieselbe Nachbarschaft.
     for frame in 0..4u32 {
-        be.render_deferred(&cam, &bs, hdr, &lights, None, None, None, Some(t))
+        be.render_deferred(&cam, &bs, hdr, &lights, None, None, None, Some(t), None)
             .expect("temporaler Frame");
         let h = be.read_hdr().expect("read_hdr");
         // Dieselbe Phasenkorrektur wie der Shader: absolute Jitter-
@@ -378,7 +378,7 @@ fn temporal_akkumulation_schlaegt_bilinear_gegen_native() {
     // Anfangsfehler wiegt 0.9^48 < 1 %, die Jitter-Phasen sind dreimal
     // komplett durchgelaufen). ───────────────────────────────────────
     for _ in 0..48 {
-        be.render_deferred(&cam, &bs, hdr, &lights, None, None, None, Some(t))
+        be.render_deferred(&cam, &bs, hdr, &lights, None, None, None, Some(t), None)
             .expect("temporaler Frame");
     }
     let (dw, dh, temporal) = be.read_deferred_rgba().expect("read display");
@@ -388,7 +388,7 @@ fn temporal_akkumulation_schlaegt_bilinear_gegen_native() {
     let mut nat = WgpuBackend::new();
     nat.init().expect("Adapter fuer Native-Frame");
     nat.resize(DW, DH);
-    nat.render_deferred(&cam, &bs, hdr, &lights, None, None, None, None)
+    nat.render_deferred(&cam, &bs, hdr, &lights, None, None, None, None, None)
         .expect("render_deferred nativ");
     let (nw, nh, native) = nat.read_deferred_rgba().expect("read native");
     assert_eq!((nw, nh), (DW, DH));
@@ -398,7 +398,7 @@ fn temporal_akkumulation_schlaegt_bilinear_gegen_native() {
     let mut low = WgpuBackend::new();
     low.init().expect("Adapter fuer internen Frame");
     low.resize(IW, IH);
-    low.render_deferred(&cam, &bs, hdr, &lights, None, None, None, None)
+    low.render_deferred(&cam, &bs, hdr, &lights, None, None, None, None, None)
         .expect("render_deferred intern");
     let (lw, lh, lowres) = low.read_deferred_rgba().expect("read low");
     assert_eq!((lw, lh), (IW, IH));
@@ -438,13 +438,13 @@ fn zweimal_derselbe_lauf_ist_identisch_und_umschalten_baut_neu() {
         let bs = batches(&bg, &cb);
         let t = temporal_cfg();
         for _ in 0..3 {
-            be.render_deferred(&cam, &bs, hdr, &lights, None, None, None, Some(t))
+            be.render_deferred(&cam, &bs, hdr, &lights, None, None, None, Some(t), None)
                 .expect("temporaler Frame");
         }
         let (_dw, _dh, hist) = be.read_deferred_temporal().expect("History-Readback");
         // Und zurueck auf den reinen Pfad: Graph ohne Temporal-Knoten,
         // der History-Readback meldet honest „kein Upscaler“.
-        be.render_deferred(&cam, &bs, hdr, &lights, None, None, None, None)
+        be.render_deferred(&cam, &bs, hdr, &lights, None, None, None, None, None)
             .expect("Frame ohne Temporal");
         assert_eq!(
             be.deferred_pass_order().expect("Pass-Folge nativ"),

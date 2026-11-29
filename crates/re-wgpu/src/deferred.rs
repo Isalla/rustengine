@@ -16,8 +16,8 @@
 
 use re_core::mesh::Mesh;
 use re_render::{
-    fit_cascade, AccessKind, Camera, CascadeSetup, ClusterGrid, CompiledGraph, GfxError,
-    JitterPattern, Layout, PointShadowFit, RenderGraph, ToneCurve, PS_MAX_SLOTS,
+    fit_cascade, AccessKind, Camera, CascadeSetup, ClusterGrid, CompiledGraph, GdrArgsRow,
+    GfxError, JitterPattern, Layout, PointShadowFit, RenderGraph, ToneCurve, PS_MAX_SLOTS,
 };
 
 const DEFERRED_SHADER: &str = include_str!("../deferred.wgsl");
@@ -71,6 +71,46 @@ pub struct DeferredBatch<'a> {
     pub metallic: f32,
     pub roughness: f32,
     pub material_id: u8,
+}
+
+/// Wie viele Mesh-Schubladen ein Getrieben-Frame haben darf — die Liste
+/// der Listenanfaenge lebt im Culling-Uniform mit fester Laenge
+/// (WGSL-Seite `GdrCmd::bases`).
+pub const GDR_MAX_MESHES: usize = 16;
+
+/// Eine Instanz des GPU-getriebenen Pfads (M5, Box 3). Welt-Matrix und
+/// Material entsprechen dem klassischen `DeferredBatch` (albedo.a =
+/// Metallic, params.x = Roughness, params.y = Material-ID/255) —
+/// identische Bytes, damit beide Pfade dieselben Pixel malen. `mesh`
+/// indexiert in `GdrFrame::meshes`.
+#[derive(Clone, Copy, Debug)]
+pub struct GdrInstance {
+    pub world: glam::Mat4,
+    pub albedo: [f32; 4],
+    pub params: [f32; 4],
+    pub mesh: usize,
+}
+
+/// Ein Frame des Getrieben-Pfads: die Mesh-Menge (alle muessen
+/// indiziert sein — Indirect-Draw zeichet indexed) und ihre Instanzen.
+/// Sichtbar-Test und Indirect-Argumente rechnet die GPU
+/// (`cs_gdr` + Multi-Draw); der Okklusions-Margin `hiz_epsilon` ist
+/// ueblicherweise negativ (Selbst-Okklusion gegen die Pyramide des
+/// Vorschaubilds aushebeln), 0.0 ist die scharfe Kante.
+pub struct GdrFrame<'a> {
+    pub meshes: &'a [&'a Mesh],
+    pub instances: &'a [GdrInstance],
+    pub hiz_epsilon: f32,
+}
+
+impl<'a> GdrFrame<'a> {
+    pub fn new(meshes: &'a [&'a Mesh], instances: &'a [GdrInstance]) -> Self {
+        Self {
+            meshes,
+            instances,
+            hiz_epsilon: -0.01,
+        }
+    }
 }
 
 /// HDR-Einstellungen der Deferred-Kette (M5-HDR-Aufsatz). Der
@@ -329,6 +369,59 @@ struct TemporalUni {
     jp: [f32; 4],
 }
 
+/// WGSL-Seite von `struct GdrCmd` — Culling-Kamera, Zielgroesse,
+/// Okklusions-Marge und Zahlen; die Listenanfaenge je Schublade liegen
+/// im separaten Storage-Puffer (Uniform-Arrays verlagen 16-Byte-Takt).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct GdrCmdUni {
+    view_proj: [[f32; 4]; 4],
+    size: [f32; 2],
+    hiz_eps: f32,
+    n_instances: u32,
+    n_mesh: u32,
+    hiz_max_mip: u32,
+    _pa: [u32; 2],
+}
+
+/// WGSL-Seite von `struct GdrInst` — eine Zeile der Instanz-Tabelle
+/// (144 Byte, 16-justiert).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct GdrInstPod {
+    world: [[f32; 4]; 4],
+    aabb_c: [f32; 4],
+    aabb_h: [f32; 4],
+    albedo: [f32; 4],
+    params: [f32; 4],
+    mesh: u32,
+    _p: [u32; 3],
+}
+
+/// WGSL-Seite von `struct GdrArgW` — 20 Byte je Mesh, exakt das
+/// `wgpu::util::DrawIndexedIndirectArgs`-Layout (dichte Records liest
+/// die API beim Multi-Draw).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct GdrArgPod {
+    index_count: u32,
+    instance_count: u32,
+    first_index: u32,
+    base_vertex: i32,
+    first_instance: u32,
+}
+
+/// WGSL-Seite von `struct HizUni` — Level-0-Kanten und das zu
+/// schreibende Pyramidenlevel (1..); je Level ein eigenes, einmal
+/// beschriebenes Uniform (framekonstant).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct HizUniPod {
+    dims: [f32; 2],
+    level: u32,
+    _p: [u32; 3],
+}
+
 /// WGSL-Seite von `struct ShadowUni` — je Kaskade die kombinierte
 /// Light-Space-Matrix aus `fit_cascade`, die Kaskaden-Grenzen gepackt
 /// (wie beim Cluster-Uniform) und Zahl + Bias-Parameter.
@@ -450,8 +543,11 @@ impl GBufferReadback {
 /// zwei Konfigurationen: mit Upscale hängen EASU und RCAS hinter dem
 /// Tone-Mapping, sonst endet die Kette dort. Der Schatten-Pass ist ein
 /// eigener Knoten: er schreibt die Shadow-Map, die das Lighting liest —
-/// ohne ihn (Konfiguration `None`) fehlt der Knoten im Plan. Der
-/// kompilierte Ablauf entscheidet die Reihenfolge (deterministisch,
+/// ohne ihn (Konfiguration `None`) fehlt der Knoten im Plan. Mit
+/// Getrieben-Frame (`gdr`) kommen die Knoten `d-gdr` (Compute-Culling
+/// schreibt Listen und Indirect-Argumente) und `d-hiz` (Pyramide aus
+/// dem Frame-Depth) hinzu; der Geometrie-Knot zeichnet dann indirekt.
+/// Der kompilierte Ablauf entscheidet die Reihenfolge (deterministisch,
 /// alphabetischer Tie-Break — deshalb läuft `d-cull` vor `d-geometry`,
 /// obwohl beide unabhängig sind); der Executor führt nur noch aus und
 /// adressiert die Pässe über ihre Namen, nicht über feste Indizes.
@@ -468,6 +564,7 @@ fn build_graph(
     shadow: bool,
     pshadow: bool,
     temporal: bool,
+    gdr: bool,
 ) -> (RenderGraph, CompiledGraph) {
     let mut g = RenderGraph::new();
     let gb0 = g.add_resource("gb0", Layout::Undefined);
@@ -482,21 +579,55 @@ fn build_graph(
     let final_img = g.add_resource("final", Layout::Undefined);
     let easu = g.add_resource("easu", Layout::Undefined);
     let rcas = g.add_resource("rcas", Layout::Undefined);
+    // Getrieben-Pfad (Box 3): Indirect-Argumente + sichtbare Listen und
+    // die Hi-Z-Pyramide. Die Pyramide wird frameuebergreifend gelesen
+    // (`d-gdr` sieht die des Vorschaubilds) — derselbe Trick wie bei der
+    // Temporal-History: Quer-Frame-Kanten haengen absichtlich nicht im
+    // Graphen, sonst entstuende ein Zyklus ueber `d-geometry`.
+    let gdr_args_r = g.add_resource("gdr_args", Layout::Undefined);
+    let gdr_list_r = g.add_resource("gdr_list", Layout::Undefined);
+    let hiz_r = g.add_resource("hiz", Layout::Undefined);
     // Kamera-, Post- und Licht-Buffer sind Frame-Eingaben der CPU —
     // kein Pass-zu-Pass-Fluss, sie gehören nicht in den Graphen.
     g.add_pass(
         "d-cull",
         vec![RenderGraph::access(lists, AccessKind::Write)],
     );
-    g.add_pass(
-        "d-geometry",
-        vec![
-            RenderGraph::access(gb0, AccessKind::Write),
-            RenderGraph::access(gb1, AccessKind::Write),
-            RenderGraph::access(gb2, AccessKind::Write),
-            RenderGraph::access(depth, AccessKind::Write),
-        ],
-    );
+    if gdr {
+        g.add_pass(
+            "d-gdr",
+            vec![
+                RenderGraph::access(gdr_args_r, AccessKind::Write),
+                RenderGraph::access(gdr_list_r, AccessKind::Write),
+            ],
+        );
+    }
+    let mut geo_access = vec![
+        RenderGraph::access(gb0, AccessKind::Write),
+        RenderGraph::access(gb1, AccessKind::Write),
+        RenderGraph::access(gb2, AccessKind::Write),
+        RenderGraph::access(depth, AccessKind::Write),
+    ];
+    if gdr {
+        // Der Getrieben-Pfad zeichnet aus den von `d-gdr` gefuellten
+        // Indirect-Argumenten und Listen — der Graph verankert die
+        // Reihenfolge, nicht der Code.
+        geo_access.push(RenderGraph::access(gdr_args_r, AccessKind::Read));
+        geo_access.push(RenderGraph::access(gdr_list_r, AccessKind::Read));
+    }
+    g.add_pass("d-geometry", geo_access);
+    if gdr {
+        // Hi-Z am Frameende: liest das gerade geschriebene Depth,
+        // schreibt die Pyramide des Naechstframes (Leser `d-gdr` ist
+        // keine same-frame-Kante — siehe oben).
+        g.add_pass(
+            "d-hiz",
+            vec![
+                RenderGraph::access(depth, AccessKind::Read),
+                RenderGraph::access(hiz_r, AccessKind::Write),
+            ],
+        );
+    }
     if shadow {
         // Tiefen-Pass der Sonne — schreibt die Map, die `d-light`
         // vergleicht. Eigene Target-Größe (unabhängig vom Display),
@@ -683,6 +814,56 @@ pub(crate) struct Deferred {
     temporal: Option<DeferredTemporal>,
     /// Gezaehlte Temporal-Frames (Jitter-Phase, History-Gueltigkeit).
     tup_frame: u32,
+    /// GPU-getriebener Draw-Pfad (Box 3): Konfigurations-Schalter, die
+    /// Storage-Buffer (Culling-Uniform, Indirect-Argumente je Mesh,
+    /// Instanz-Tabelle, sichtbare Listen, gepackte Vertex-/Index-Buffer)
+    /// samt Kapazitaeten und Mesh-Schluesseln, das Geometrie-Layout mit
+    /// Instanz-Tabelle, beide Compute-Layouts und -Pipelines, die
+    /// Hi-Z-Pyramide (Textur, Level-Views, Uniforme, Bind-Groups) und
+    /// der Multi-Draw-Schalter des Adapters.
+    gdr_enabled: bool,
+    gdr_multi: bool,
+    gdr_cmd_buf: wgpu::Buffer,
+    /// Listenanfaenge je Schublade (16 × u32) — Storage statt Uniform,
+    /// weil Uniform-Arrays 16-Byte-Schrittweite verlangen.
+    gdr_bases_buf: wgpu::Buffer,
+    gdr_args_buf: wgpu::Buffer,
+    gdr_table_buf: wgpu::Buffer,
+    gdr_list_buf: wgpu::Buffer,
+    /// Schluessel der gepackten Mesh-Menge ((Zeiger, Stamp) je Mesh);
+    /// aendert er sich, werden Vertex-/Index-Buffer neu gefuellt.
+    gdr_mesh_key: Vec<(usize, u64)>,
+    /// Je Mesh (first_index, n_indices, base_vertex) in den gepackten
+    /// Buffern, dazu die lokale Positionshuelle (min, max).
+    gdr_ranges: Vec<(u32, u32, u32, glam::Vec3, glam::Vec3)>,
+    gdr_vbuf: wgpu::Buffer,
+    gdr_ibuf: wgpu::Buffer,
+    #[allow(dead_code)] // naehrt gdr_geo_bind
+    g1_geo_gdr: wgpu::BindGroupLayout,
+    pipe_geometry_gdr: wgpu::RenderPipeline,
+    #[allow(dead_code)] // naehrt gdr_bind
+    g_gdr: wgpu::BindGroupLayout,
+    pipe_gdr: wgpu::ComputePipeline,
+    #[allow(dead_code)] // naehrt hiz_binds
+    g_hiz: wgpu::BindGroupLayout,
+    pipe_hiz: wgpu::ComputePipeline,
+    /// Hi-Z: R32Float-Textur mit Mip-Kette (Level 0 unbenutzt — nur
+    /// Träger der lesbaren Views), Level-Views zum Beschreiben, eine
+    /// lesbare Gesamt-View, je Level ein Uniform und eine Bind-Group.
+    #[allow(dead_code)] // hiz_tex naehrt alle Views
+    hiz_tex: wgpu::Texture,
+    /// Maximal nutzbares Pyramidenlevel (count-1 der Kette, gedeckelt
+    /// auf die 13 Speicher-Bindings des Hi-Z-Shaders).
+    hiz_max_mip: u32,
+    hiz_binds: Vec<wgpu::BindGroup>,
+    /// Bind-Group fuer die Geometrie-Pipeline mit Instanz-Tabelle
+    /// (pro Frame, da Tabellen-Buffer bei Wachstum neu entsteht).
+    gdr_geo_bind: Option<wgpu::BindGroup>,
+    /// Pyramiden-Gesamt-View (Level 0..max) fuer Culling-Lesezugriffe.
+    hiz_src_view: wgpu::TextureView,
+    /// Groessen des zuletzt hochgeladenen Getrieben-Frames (Readback).
+    gdr_last_meshes: usize,
+    gdr_last_instances: usize,
     /// Pass-Indizes aus der Graph-Deklaration, per Name aufgeloest —
     /// der Schatten-Knoten existiert nur bei Aktivierung, feste
     /// Konstanten wuerden bei Abschaltung umnummerieren.
@@ -691,6 +872,8 @@ pub(crate) struct Deferred {
     idx_shadow: Option<usize>,
     idx_pshadow: Option<usize>,
     idx_temporal: Option<usize>,
+    idx_gdr: usize,
+    idx_hiz: usize,
     idx_light: usize,
     idx_tone: usize,
     idx_easu: Option<usize>,
@@ -717,16 +900,18 @@ impl Deferred {
         shadow: Option<DeferredShadow>,
         pshadow: Option<DeferredPointShadow>,
         temporal: Option<DeferredTemporal>,
+        gdr: bool,
     ) -> Self {
         let device = &inner.device;
-        // Der Graph haengt an Upscale-, Schatten-, Punktlicht-Schatten-
-        // und Temporal-Entscheidung: gleiche Deklaration => gleicher
-        // kompilierter Ablauf (Box 5).
+        // Der Graph haengt an Upscale-, Schatten-, Punktlicht-Schatten-,
+        // Temporal- und Getrieben-Entscheidung: gleiche Deklaration =>
+        // gleicher kompilierter Ablauf (Box 5).
         let (graph, compiled) = build_graph(
             upscale.is_some(),
             shadow.is_some(),
             pshadow.is_some(),
             temporal.is_some(),
+            gdr,
         );
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("re-deferred"),
@@ -1860,6 +2045,411 @@ impl Deferred {
             cache: None,
         });
 
+        // ── GPU-getriebener Draw-Pfad (Box 3) ──────────────────────────
+        // Pipelines und Puffer werden immer gebaut (billig); Graph-Knoten
+        // und Executor-Zweige laufen nur im Getrieben-Modus. Der
+        // Adapter-Daumen: ein Multi-Draw-Indirect-Aufruf fuer alle
+        // Mesh-Schubladen braucht MULTI_DRAW_INDIRECT_COUNT (nativ);
+        // ohne ihn zaehlt der Executor die indirecten Aufrufe einzeln
+        // ab — gleiche GPU-seitige Argumente, nur mehr API-Rufs.
+        let gdr_multi = device
+            .features()
+            .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT);
+        let uni_dst = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+        let st_dst = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let gdr_cmd_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-gdr-cmd"),
+            size: std::mem::size_of::<GdrCmdUni>() as u64,
+            usage: uni_dst,
+            mapped_at_creation: false,
+        });
+        let gdr_bases_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-gdr-bases"),
+            size: (GDR_MAX_MESHES * std::mem::size_of::<u32>()) as u64,
+            usage: st_dst,
+            mapped_at_creation: false,
+        });
+        // Arg-Puffer fixed auf GDR_MAX_MESHES Schubladen (16 × 20 Byte,
+        // API-Layout); STORAGE fuer die Compute-Atomik, INDIRECT fuer
+        // den Draw, COPY_SRC fuer den Spiegel-Readback des Tests.
+        let gdr_args_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-gdr-args"),
+            size: (GDR_MAX_MESHES * std::mem::size_of::<GdrArgPod>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::INDIRECT
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let gdr_table_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-gdr-table"),
+            size: std::mem::size_of::<GdrInstPod>() as u64,
+            usage: st_dst,
+            mapped_at_creation: false,
+        });
+        let gdr_list_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-gdr-list"),
+            size: (64 * std::mem::size_of::<u32>()) as u64,
+            usage: st_dst | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let gdr_vbuf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-gdr-verts"),
+            size: std::mem::size_of::<Vtx>() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let gdr_ibuf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-gdr-indices"),
+            size: 4,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        // Layouts und Pipelines: die Geometrie-Pipeline des Getrieben-
+        // Pfads tauscht das Batch-Uniform gegen Instanz-Tabelle und
+        // sichtbare Liste (beide Vertex; das Material laeuft als
+        // Interpolator mit) — Ziel- und Depth-Formate sind dieselben wie
+        // beim klassischen Pass, damit beide Pfade kanalgleich schreiben.
+        let g1_geo_gdr = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d-g1-gdr"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let layout_geo_gdr = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d-layout-geo-gdr"),
+            bind_group_layouts: &[Some(&g0), Some(&g1_geo_gdr)],
+            immediate_size: 0,
+        });
+        let pipe_geometry_gdr = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("d-geometry-gdr"),
+            layout: Some(&layout_geo_gdr),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_geometry_gdr"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Vtx>() as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &crate::VERTEX_ATTRS,
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_geometry_gdr"),
+                compilation_options: Default::default(),
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rg16Float,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                ],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let st_ro = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let st_rw = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: false },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let u_buf = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let tex_f = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let g_gdr = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d-g-gdr"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: u_buf,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: st_rw,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: st_ro,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: st_rw,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: tex_f,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: st_ro,
+                    count: None,
+                },
+            ],
+        });
+        let layout_gdr = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d-layout-gdr"),
+            bind_group_layouts: &[Some(&g_gdr)],
+            immediate_size: 0,
+        });
+        let pipe_gdr = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("d-gdr"),
+            layout: Some(&layout_gdr),
+            module: &module,
+            entry_point: Some("cs_gdr"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        // Hi-Z-Layout: Depth-Quelle (Level 1) und Pyramiden-Quelle
+        // (Level >= 2) sind getrennte Bindings; geschrieben wird ueber
+        // EINE Storage-Binding, deren View je Level auf das Ziel-Mip
+        // zeigt — dreizehn Storage-Texturen je Stage waeren gegen die
+        // downlevel-Limits des Adapters.
+        let g_hiz = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d-g-hiz"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: u_buf,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: wgpu::TextureFormat::R32Float,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: tex_f,
+                    count: None,
+                },
+            ],
+        });
+        let layout_hiz = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d-layout-hiz"),
+            bind_group_layouts: &[Some(&g_hiz)],
+            immediate_size: 0,
+        });
+        let pipe_hiz = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("d-hiz"),
+            layout: Some(&layout_hiz),
+            module: &module,
+            entry_point: Some("cs_hiz"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        // Hi-Z-Pyramide: Kette wie `HiZPyramid::new` (div_ceil), Level 0
+        // nur Träger der Lesbarkeit; Beschrieben werden 1..=hiz_max_mip.
+        let (mut hw, mut hh) = (iw.max(1), ih.max(1));
+        let mut hz_levels = 1u32;
+        while !(hw == 1 && hh == 1) && hz_levels < 14 {
+            hw = hw.div_ceil(2).max(1);
+            hh = hh.div_ceil(2).max(1);
+            hz_levels += 1;
+        }
+        let hiz_max_mip = (hz_levels - 1).min(13);
+        let hiz_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d-hiz"),
+            size: wgpu::Extent3d {
+                width: iw.max(1),
+                height: ih.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: hz_levels,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R32Float,
+            usage: wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        // Initial 1.0 (= fern): die erste Frame-Occlusion prüft gegen
+        // eine durchlässige Pyramide — konservativ nichts verdeckt.
+        for l in 0..hz_levels {
+            let lw = (iw.max(1) + (1u32 << l) - 1) >> l;
+            let lh = (ih.max(1) + (1u32 << l) - 1) >> l;
+            let lw = lw.max(1);
+            let lh = lh.max(1);
+            let ones = vec![1.0f32; (lw * lh) as usize];
+            inner.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &hiz_tex,
+                    mip_level: l,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                pod_vec_bytes(&ones),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(lw * 4),
+                    rows_per_image: Some(lh),
+                },
+                wgpu::Extent3d {
+                    width: lw,
+                    height: lh,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        let hiz_out_views: Vec<wgpu::TextureView> = (0..hz_levels)
+            .map(|l| {
+                hiz_tex.create_view(&wgpu::TextureViewDescriptor {
+                    base_mip_level: l,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        let hiz_src_view = hiz_tex.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2),
+            ..Default::default()
+        });
+        // Je Level ein Uniform (framekonstant) und eine Bind-Group,
+        // Level 0 abwaerts als Tiefen-Kopie. Die Source-View reicht nur
+        // bis Level l-1: der Validator faendelt Storage-Schreibziel und
+        // Lese-View nach Mip-Bereichen — eine Voll-View am Schreiblevel
+        // selbst waere ein Konflikt. Fuer Level 0 (Schreibziel mip 0)
+        // zeigt die Source darum auf das tiefste Level — der Shader
+        // liest sie dort nie.
+        let mut hiz_binds: Vec<wgpu::BindGroup> = Vec::new();
+        for l in 0..=hiz_max_mip {
+            let uni = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("d-hiz-uni"),
+                size: std::mem::size_of::<HizUniPod>() as u64,
+                usage: uni_dst,
+                mapped_at_creation: false,
+            });
+            inner.queue.write_buffer(
+                &uni,
+                0,
+                pod_bytes(&HizUniPod {
+                    dims: [iw.max(1) as f32, ih.max(1) as f32],
+                    level: l,
+                    _p: [0; 3],
+                }),
+            );
+            let out = &hiz_out_views[l as usize];
+            let src_base = if l == 0 {
+                // Schreibziel mip 0 — Source-View aufs tiefste Level legen
+                // (wird im Level-0-Zweig des Shaders nicht gelesen).
+                hiz_max_mip.max(1).min(hz_levels - 1)
+            } else {
+                0
+            };
+            let src_count = if l == 0 { 1 } else { l };
+            let src_view = hiz_tex.create_view(&wgpu::TextureViewDescriptor {
+                base_mip_level: src_base,
+                mip_level_count: Some(src_count),
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                ..Default::default()
+            });
+            let entries = vec![
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uni.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(out),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&src_view),
+                },
+            ];
+            hiz_binds.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("d-hiz-bind"),
+                layout: &g_hiz,
+                entries: &entries,
+            }));
+        }
+
         // Pass-Indizes aus der Deklaration, per Name aufgeloest — mit
         // Schatten-Knoten verschieben sich die Indizes der Folge-Pässe,
         // feste Konstanten haetten dafuer umnummerieren muessen.
@@ -1873,6 +2463,8 @@ impl Deferred {
         let idx_tone = pass_idx("d-tonemap").expect("d-tonemap ist deklariert");
         let idx_easu = pass_idx("d-easu");
         let idx_rcas = pass_idx("d-rcas");
+        let idx_gdr = pass_idx("d-gdr").unwrap_or(usize::MAX);
+        let idx_hiz = pass_idx("d-hiz").unwrap_or(usize::MAX);
 
         Self {
             cam_buf,
@@ -1935,11 +2527,37 @@ impl Deferred {
             post_bind_t,
             temporal,
             tup_frame: 0,
+            gdr_enabled: gdr,
+            gdr_multi,
+            gdr_cmd_buf,
+            gdr_bases_buf,
+            gdr_args_buf,
+            gdr_table_buf,
+            gdr_list_buf,
+            gdr_mesh_key: Vec::new(),
+            gdr_ranges: Vec::new(),
+            gdr_vbuf,
+            gdr_ibuf,
+            g1_geo_gdr,
+            pipe_geometry_gdr,
+            g_gdr,
+            pipe_gdr,
+            g_hiz,
+            pipe_hiz,
+            hiz_tex,
+            hiz_src_view,
+            hiz_max_mip,
+            hiz_binds,
+            gdr_geo_bind: None,
+            gdr_last_meshes: 0,
+            gdr_last_instances: 0,
             idx_cull,
             idx_geometry,
             idx_shadow,
             idx_pshadow,
             idx_temporal,
+            idx_gdr,
+            idx_hiz,
             idx_light,
             idx_tone,
             idx_easu,
@@ -1998,6 +2616,7 @@ impl Deferred {
         batches: &[DeferredBatch],
         hdr: DeferredHdr,
         lights: &[DeferredLight],
+        gdr: Option<&GdrFrame>,
     ) -> Result<(), GfxError> {
         if self.display != inner.size {
             self.resize(inner);
@@ -2324,6 +2943,241 @@ impl Deferred {
             ],
         });
 
+        // ── GPU-getriebener Draw-Pfad: Mesh-Packung, Instanz-Tabelle, ──
+        // Indirect-Argumente und Culling-Uniform. Die Entscheidungen
+        // selbst faellt die GPU (`cs_gdr`); dieser Block liefert nur die
+        // Eingaben — die Welt-Huellen computes der CPU-Kern
+        // `re_render::gdr::mesh_bounds`, damit Spiegel-Tests dieselbe
+        // Mathematik beweisen, die im Adapter laeuft.
+        let gdr_active = gdr.is_some();
+        let mut gdr_bind: Option<wgpu::BindGroup> = None;
+        let mut gdr_n_instances = 0u32;
+        let mut gdr_n_mesh = 0u32;
+        if let Some(g) = gdr {
+            if !self.gdr_enabled {
+                return Err(GfxError::Device(
+                    "Getriebener Frame, aber Deferred ohne GDR-Konfiguration".into(),
+                ));
+            }
+            let n_mesh = g.meshes.len();
+            if n_mesh == 0 || n_mesh > GDR_MAX_MESHES {
+                return Err(GfxError::Device(format!(
+                    "Getriebener Frame braucht 1..{GDR_MAX_MESHES} Meshes, {n_mesh} gegeben"
+                )));
+            }
+            let mut key: Vec<(usize, u64)> = Vec::with_capacity(n_mesh);
+            for &m in g.meshes {
+                if m.positions.is_empty() || m.indices.is_none() {
+                    return Err(GfxError::Device(
+                        "Getriebene Meshes muessen Positionen und Indizes haben".into(),
+                    ));
+                }
+                key.push((m as *const Mesh as usize, m.stamp));
+            }
+            // Mesh-Menge geaendert? Dann neu in EINEN Vertex- und einen
+            // Index-Buffer packen — Indirect-Draw teilte sich anders als
+            // der per-Batch-Pfad je Aufruf genau ein Gebundenes Paar.
+            if key != self.gdr_mesh_key {
+                let mut verts: Vec<Vtx> = Vec::new();
+                let mut idxs: Vec<u32> = Vec::new();
+                let mut ranges: Vec<(u32, u32, u32, glam::Vec3, glam::Vec3)> = Vec::new();
+                for &m in g.meshes {
+                    let first_index = idxs.len() as u32;
+                    let base_vertex = verts.len() as u32;
+                    let mut mn = glam::Vec3::splat(f32::MAX);
+                    let mut mx = glam::Vec3::splat(f32::MIN);
+                    for i in 0..m.positions.len() {
+                        let p = glam::Vec3::from(m.positions[i]);
+                        mn = mn.min(p);
+                        mx = mx.max(p);
+                        verts.push(Vtx {
+                            pos: m.positions[i],
+                            nrm: m
+                                .normals
+                                .as_ref()
+                                .and_then(|ns| ns.get(i).copied())
+                                .unwrap_or([0.0, 1.0, 0.0]),
+                            uv: m
+                                .uvs
+                                .as_ref()
+                                .and_then(|us| us.get(i).copied())
+                                .unwrap_or([0.0, 0.0]),
+                        });
+                    }
+                    let indices = m.indices.as_ref().expect("oben geprueft");
+                    idxs.extend_from_slice(indices);
+                    ranges.push((first_index, indices.len() as u32, base_vertex, mn, mx));
+                }
+                let vbytes = (verts.len() * std::mem::size_of::<Vtx>()) as u64;
+                let ibytes = (idxs.len() * std::mem::size_of::<u32>()) as u64;
+                if vbytes > self.gdr_vbuf.size() {
+                    self.gdr_vbuf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("d-gdr-verts"),
+                        size: vbytes,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                }
+                if ibytes > self.gdr_ibuf.size() {
+                    self.gdr_ibuf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("d-gdr-indices"),
+                        size: ibytes,
+                        usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                }
+                inner
+                    .queue
+                    .write_buffer(&self.gdr_vbuf, 0, pod_vec_bytes(&verts));
+                inner
+                    .queue
+                    .write_buffer(&self.gdr_ibuf, 0, pod_vec_bytes(&idxs));
+                self.gdr_mesh_key = key;
+                self.gdr_ranges = ranges;
+            }
+            // Grundzahlen je Schublade und Listenanfaenge (Prefix-Summe).
+            let mut counts = vec![0u32; n_mesh];
+            for inst in g.instances {
+                if inst.mesh >= n_mesh {
+                    return Err(GfxError::Device(
+                        "Getriebene Instanz zeigt aus der Mesh-Menge".into(),
+                    ));
+                }
+                counts[inst.mesh] += 1;
+            }
+            let mut bases = [0u32; GDR_MAX_MESHES];
+            let mut total = 0u32;
+            for m in 0..n_mesh {
+                bases[m] = total;
+                total += counts[m];
+            }
+            // Instanz-Tabelle: Welt-Huelle je Instanz aus dem Kern-Kommando
+            // (identische Eckpunkt-Mathematik wie im Spiegel-Test).
+            let n_inst = g.instances.len();
+            let mut table: Vec<GdrInstPod> = Vec::with_capacity(n_inst);
+            for inst in g.instances {
+                let (_fi, _ni, _bv, mn, mx) = self.gdr_ranges[inst.mesh];
+                let (center, half) = re_render::gdr::mesh_bounds(&inst.world, mn, mx);
+                table.push(GdrInstPod {
+                    world: crate::mat4(inst.world),
+                    aabb_c: [center.x, center.y, center.z, 0.0],
+                    aabb_h: [half.x, half.y, half.z, 0.0],
+                    albedo: inst.albedo,
+                    params: inst.params,
+                    mesh: inst.mesh as u32,
+                    _p: [0; 3],
+                });
+            }
+            let tbytes = (n_inst * std::mem::size_of::<GdrInstPod>()) as u64;
+            if tbytes > self.gdr_table_buf.size() {
+                self.gdr_table_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-gdr-table"),
+                    size: tbytes,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            // Liste: hochstens eine Stelle je Instanz.
+            let lbytes = (n_inst.max(1) * std::mem::size_of::<u32>()) as u64;
+            if lbytes > self.gdr_list_buf.size() {
+                self.gdr_list_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-gdr-list"),
+                    size: lbytes,
+                    usage: wgpu::BufferUsages::STORAGE
+                        | wgpu::BufferUsages::COPY_DST
+                        | wgpu::BufferUsages::COPY_SRC,
+                    mapped_at_creation: false,
+                });
+            }
+            if n_inst > 0 {
+                inner
+                    .queue
+                    .write_buffer(&self.gdr_table_buf, 0, pod_vec_bytes(&table));
+            }
+            // Frame-Initial der Indirect-Argumente: API-seitige Laengen
+            // und Basen, Sichtbaren-Zaehler null — die Compute-Stage
+            // erhoht ihn per atomicAdd auf die Zahl der Sichtbaren.
+            let args: Vec<GdrArgPod> = (0..n_mesh)
+                .map(|m| {
+                    let (fi, ni, bv, _, _) = self.gdr_ranges[m];
+                    GdrArgPod {
+                        index_count: ni,
+                        instance_count: 0,
+                        first_index: fi,
+                        base_vertex: bv as i32,
+                        first_instance: bases[m],
+                    }
+                })
+                .collect();
+            inner
+                .queue
+                .write_buffer(&self.gdr_args_buf, 0, pod_vec_bytes(&args));
+            let (iw, ih) = self.size;
+            let cmd = GdrCmdUni {
+                view_proj: cam.view_proj,
+                size: [iw.max(1) as f32, ih.max(1) as f32],
+                hiz_eps: g.hiz_epsilon,
+                n_instances: n_inst as u32,
+                n_mesh: n_mesh as u32,
+                hiz_max_mip: self.hiz_max_mip,
+                _pa: [0; 2],
+            };
+            inner
+                .queue
+                .write_buffer(&self.gdr_cmd_buf, 0, pod_bytes(&cmd));
+            inner
+                .queue
+                .write_buffer(&self.gdr_bases_buf, 0, pod_bytes(&bases));
+            gdr_bind = Some(inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("d-gdr-bind"),
+                layout: &self.g_gdr,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.gdr_cmd_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: self.gdr_args_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: self.gdr_table_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: self.gdr_list_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(&self.hiz_src_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: self.gdr_bases_buf.as_entire_binding(),
+                    },
+                ],
+            }));
+            self.gdr_geo_bind = Some(inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("d-gdr-geo-bind"),
+                layout: &self.g1_geo_gdr,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.gdr_table_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: self.gdr_list_buf.as_entire_binding(),
+                    },
+                ],
+            }));
+            gdr_n_instances = n_inst as u32;
+            gdr_n_mesh = n_mesh as u32;
+            self.gdr_last_meshes = n_mesh;
+            self.gdr_last_instances = n_inst;
+        }
+
         // Batches vorbereiten (Mesh-Upload + Uniform + Bind-Group).
         struct Prep {
             vbuf: wgpu::Buffer,
@@ -2331,41 +3185,46 @@ impl Deferred {
             n_indices: u32,
             bind: wgpu::BindGroup,
         }
-        let mut prep: Vec<Prep> = Vec::with_capacity(batches.len());
-        for b in batches {
-            if b.mesh.positions.is_empty() {
-                continue;
+        // Im Getriebemodus zeichnet nicht die Batch-Liste, sondern die
+        // von der GPU gefuellte Instanz-Tabelle — Prep entfaellt.
+        let mut prep: Vec<Prep> = Vec::new();
+        if !gdr_active {
+            prep = Vec::with_capacity(batches.len());
+            for b in batches {
+                if b.mesh.positions.is_empty() {
+                    continue;
+                }
+                let gpu = self.upload_mesh(inner, b.mesh);
+                let (Some(vbuf), Some(ibuf)) = (gpu.vertex.clone(), gpu.index.clone()) else {
+                    continue;
+                };
+                let uni = DeferredBatchUni {
+                    world: crate::mat4(b.world),
+                    albedo: [b.albedo[0], b.albedo[1], b.albedo[2], b.metallic],
+                    params: [b.roughness, b.material_id as f32 / 255.0, 0.0, 0.0],
+                };
+                let uni_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-batch-uni"),
+                    size: std::mem::size_of::<DeferredBatchUni>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                inner.queue.write_buffer(&uni_buf, 0, pod_bytes(&uni));
+                let bind = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("d-batch-bind"),
+                    layout: &self.g1_geo,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uni_buf.as_entire_binding(),
+                    }],
+                });
+                prep.push(Prep {
+                    vbuf,
+                    ibuf,
+                    n_indices: gpu.n_indices,
+                    bind,
+                });
             }
-            let gpu = self.upload_mesh(inner, b.mesh);
-            let (Some(vbuf), Some(ibuf)) = (gpu.vertex.clone(), gpu.index.clone()) else {
-                continue;
-            };
-            let uni = DeferredBatchUni {
-                world: crate::mat4(b.world),
-                albedo: [b.albedo[0], b.albedo[1], b.albedo[2], b.metallic],
-                params: [b.roughness, b.material_id as f32 / 255.0, 0.0, 0.0],
-            };
-            let uni_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("d-batch-uni"),
-                size: std::mem::size_of::<DeferredBatchUni>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            inner.queue.write_buffer(&uni_buf, 0, pod_bytes(&uni));
-            let bind = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("d-batch-bind"),
-                layout: &self.g1_geo,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uni_buf.as_entire_binding(),
-                }],
-            });
-            prep.push(Prep {
-                vbuf,
-                ibuf,
-                n_indices: gpu.n_indices,
-                bind,
-            });
         }
 
         let device = inner.device.clone();
@@ -2390,6 +3249,44 @@ impl Deferred {
                 pass.set_pipeline(&self.pipe_cull);
                 pass.set_bind_group(0, &cull_bind, &[]);
                 pass.dispatch_workgroups(cluster_count.div_ceil(64), 1, 1);
+            } else if pi == self.idx_gdr {
+                // Instanz-Culling der GPU: Frustum + Hi-Z gegen die
+                // Pyramide des VORSCHAUbilds (eine Frame spaeter,
+                // frameuebergreifende Kante — darum nicht im Graphen).
+                let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("d-gdr"),
+                    timestamp_writes: None,
+                });
+                pass.set_pipeline(&self.pipe_gdr);
+                pass.set_bind_group(
+                    0,
+                    gdr_bind.as_ref().expect("GDR-Knoten im Plan => Bind"),
+                    &[],
+                );
+                pass.dispatch_workgroups(gdr_n_instances.div_ceil(64), 1, 1);
+            } else if pi == self.idx_hiz {
+                // Pyramide aus dem gerade geschriebenen Depth: je Level
+                // ein eigener Compute-Pass (2×2-Min im Shader — wgpu
+                // baut die Mip-Kette nicht selbst). Der Pass-Schnitt ist
+                // doppelt noetig: Er trennt die Nutzungsscopes (dasselbe
+                // Mip als Storage-Schreibziel und Ressource zu lesen
+                // verweigert der Validator), und er haelt die Level
+                // auseinander — ohne Barriere laesest du Level L teils
+                // das Ergebnis von Level L-1 aus DIESEM Frame, teils
+                // vom letzten.
+                let (iw, ih) = self.size;
+                for (li, bind) in self.hiz_binds.iter().enumerate() {
+                    let l = li as u32;
+                    let lw = ((iw.max(1) + (1u32 << l) - 1) >> l).max(1);
+                    let lh = ((ih.max(1) + (1u32 << l) - 1) >> l).max(1);
+                    let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("d-hiz"),
+                        timestamp_writes: None,
+                    });
+                    pass.set_pipeline(&self.pipe_hiz);
+                    pass.set_bind_group(0, bind, &[]);
+                    pass.dispatch_workgroups(lw.div_ceil(8), lh.div_ceil(8), 1);
+                }
             } else if pi == self.idx_geometry {
                 let c = camera.clear_color;
                 let clear = wgpu::Color {
@@ -2441,11 +3338,32 @@ impl Deferred {
                 });
                 pass.set_pipeline(&self.pipe_geometry);
                 pass.set_bind_group(0, &self.cam_bind, &[]);
-                for p in &prep {
-                    pass.set_bind_group(1, &p.bind, &[]);
-                    pass.set_vertex_buffer(0, p.vbuf.slice(..));
-                    pass.set_index_buffer(p.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..p.n_indices, 0, 0..1);
+                if gdr_active {
+                    // Getriebener Modus: eine Pipeline, eine Bind-Group,
+                    // ein indirecter Aufruf je Mesh-Schublade — oder ein
+                    // einziger Multi-Draw, wenn der Adapter
+                    // MULTI_DRAW_INDIRECT_COUNT kann. Die Argumente
+                    // (Menge, Firsts, Basen) kommen aus dem von `cs_gdr`
+                    // gefuellten Buffer, nicht aus dem Code.
+                    pass.set_pipeline(&self.pipe_geometry_gdr);
+                    pass.set_bind_group(1, self.gdr_geo_bind.as_ref().expect("GDR-Bind"), &[]);
+                    pass.set_vertex_buffer(0, self.gdr_vbuf.slice(..));
+                    pass.set_index_buffer(self.gdr_ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    let stride = std::mem::size_of::<GdrArgPod>() as u64;
+                    if self.gdr_multi {
+                        pass.multi_draw_indexed_indirect(&self.gdr_args_buf, 0, gdr_n_mesh);
+                    } else {
+                        for m in 0..gdr_n_mesh {
+                            pass.draw_indexed_indirect(&self.gdr_args_buf, u64::from(m) * stride);
+                        }
+                    }
+                } else {
+                    for p in &prep {
+                        pass.set_bind_group(1, &p.bind, &[]);
+                        pass.set_vertex_buffer(0, p.vbuf.slice(..));
+                        pass.set_index_buffer(p.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..p.n_indices, 0, 0..1);
+                    }
                 }
             } else if Some(pi) == self.idx_shadow {
                 // Schatten-Werfer: Geometrie tiefenbezogen je Kaskade in
@@ -2892,7 +3810,8 @@ impl Deferred {
         let shadow = self.shadow;
         let pshadow = self.pshadow;
         let temporal = self.temporal;
-        *self = Self::new(inner, upscale, shadow, pshadow, temporal);
+        let gdr = self.gdr_enabled;
+        *self = Self::new(inner, upscale, shadow, pshadow, temporal, gdr);
     }
 
     /// Die Upscale-Einstellung, fuer die diese Zustaende gebaut wurden —
@@ -2913,6 +3832,12 @@ impl Deferred {
 
     pub(crate) fn temporal(&self) -> Option<DeferredTemporal> {
         self.temporal
+    }
+
+    /// Ob diese Zustände fuer den Getrieben-Pfad gebaut wurden —
+    /// dieselbe Vergleichslogik wie bei `upscale`.
+    pub(crate) fn gdr_enabled(&self) -> bool {
+        self.gdr_enabled
     }
 
     /// Die aktuelle Akkumulations-History (Display-Groesse, RGBA-Float,
@@ -2952,6 +3877,54 @@ impl Deferred {
             })
             .collect();
         Ok((dw, dh, px))
+    }
+
+    /// Die Indirect-Argumente des letzten Getrieben-Frames, zurueckgelesen
+    /// vom GPU-Buffer: je Mesh (index_count, instance_count, first_index,
+    /// base_vertex, first_instance). Der Beweiskanal des Spiegel-Tests
+    /// gegen den CPU-Kern `re_render::gdr::cull`.
+    pub(crate) fn read_gdr_args(&self, inner: &Inner) -> Result<Vec<GdrArgsRow>, GfxError> {
+        if !self.gdr_enabled || self.gdr_last_meshes == 0 {
+            return Err(GfxError::Device("kein Getrieben-Frame gerendert".into()));
+        }
+        let stride = std::mem::size_of::<GdrArgPod>();
+        let raw = crate::readback_buffer(
+            &inner.device,
+            &inner.queue,
+            &self.gdr_args_buf,
+            (self.gdr_last_meshes * stride) as u64,
+        )?;
+        let out = raw
+            .chunks_exact(stride)
+            .map(|c| {
+                // 20-Byte-Record = DrawIndexedIndirectArgs (API-Layout)
+                let u = |k: usize| u32::from_le_bytes(c[k * 4..k * 4 + 4].try_into().unwrap());
+                (u(0), u(1), u(2), u(3) as i32, u(4))
+            })
+            .collect();
+        Ok(out)
+    }
+
+    /// Die sichtbaren Instanz-IDs des letzten Getrieben-Frames (Rohinhalt
+    /// des Listen-Buffers; die Fuellung je Schublade ist wegen atomicAdd
+    /// nur als Menge deterministisch — wie beim Vorbild).
+    pub(crate) fn read_gdr_list(&self, inner: &Inner) -> Result<Vec<u32>, GfxError> {
+        if !self.gdr_enabled || self.gdr_last_instances == 0 {
+            return Err(GfxError::Device("kein Getrieben-Frame gelaufen".into()));
+        }
+        let n = self.gdr_last_instances;
+        let raw = crate::readback_buffer(
+            &inner.device,
+            &inner.queue,
+            &self.gdr_list_buf,
+            (n * std::mem::size_of::<u32>()) as u64,
+        )?;
+        Ok(raw
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(c[..].try_into().unwrap()))
+            .collect())
     }
 
     /// Interne Ziel-Groesse (bei Upscale = Display / Skala).

@@ -32,9 +32,10 @@ funktionsfähig — inklusive asynchroner Datei-IO, GPU-Handoff,
 Fernfeld-HLOD, IO-Telemetrie und der Steuerungs-Übergabe Strategie↔Ego
 mitten im Flug, demonstriert vom `stream-demo`-Rundflug. Der Editor
 (M4) ist fertig: dockbare Panels, Live-Inspektor, Import-Pipelines und
-eine Capability-Konsole, headless bis aufs Pixel testbar. Als nächstes
-folgt die Render-Pipeline V2 (M5), Audio/Physik Meilenstein für
-Meilenstein (siehe unten).
+eine Capability-Konsole, headless bis aufs Pixel testbar. Die
+Render-Pipeline V2 (M5) ist komplett: Deferred HDR, Schatten 2.0,
+Upscaling bis zum temporalen Pfad und GPU-getriebene Draws. Audio/
+Physik folgen Meilenstein für Meilenstein (siehe unten).
 
 **Privatsphäre:** keine Telemetrie, kein Phone-Home, keine
 Update-Checks. Engine-Binaries kontaktieren ausschließlich Endpunkte,
@@ -108,7 +109,7 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 - **M3** — ECS + Welt-Streaming ✅ (`re-ecs` + `re-world`: Raster, Clipmap, Tiers, asynchrone IO-Pipeline, GPU-Handoff, HLOD, IO-Telemetrie, Ego-Übergabe, Welt-Werkzeuge für Agenten)
 - **Wiki** — Doku in drei Stufen 🟡: Rustdoc auf GitHub Pages ✅, Nutzer-Handbuch EN/DE als mdBook ✅, API-Browser im Editor (offen)
 - **M4** — Editor ✅: Szenen-View, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines (glTF/OBJ/FBX/USD), Undo/Redo, Projekt-Loader, Capability-Konsole + RPC-Brücke
-- **M5** — Render-Pipeline V2 (aktueller Fokus): Deferred HDR ✅, Schatten 2.0 kaskadiert ✅, Punktlicht-Schatten (geclustert) ✅, Upscaling FSR1 ✅, temporaler Upscaler (eigen, FSR2-Art) ✅ — offen: GPU-getriebene Draws ([docs/rendering.de.md](docs/rendering.de.md))
+- **M5** — Render-Pipeline V2 ✅: Deferred HDR ✅, Schatten 2.0 kaskadiert ✅, Punktlicht-Schatten (geclustert) ✅, Upscaling FSR1 ✅, temporaler Upscaler (eigen, FSR2-Art) ✅, GPU-getriebene Draws ✅ ([docs/rendering.de.md](docs/rendering.de.md))
 - **M6** — Dynamische GI und Reflexionen: Lumen-artiger Software-RT-Pfad, Hardware-RT optional
 - **M7** — Pfad-Verfolgung und Ray-Reconstruction (progressiv, Offline-Modus, Bake-Ausgaben)
 - **M8** — Audio (SFX-Events), VFX (GPU-Partikel, Effekt-Graphen), Physik, Animation

@@ -36,9 +36,9 @@ playable — even in the browser.
   every tier including WebGPU can run. The lighting pass reads through
   one abstract surface-fetch interface; the **visibility buffer**
   (instance+primitive ID, materials from bindless arrays) joins later
-  as a second, desktop-tier surface source alongside the GPU-driven
-  path below — same lighting, ~60 MB → ~8 MB geometry traffic at 1080p
-  under the strategy camera.
+  as a second, desktop-tier surface source — the GPU-driven path
+  below is implemented since M5 — same lighting, ~60 MB → ~8 MB
+  geometry traffic at 1080p under the strategy camera.
 * **Render graph (implemented, M5):** the pass chain (cull → G-buffer →
   lighting → post → FSR1) is declared once as data in `re_render::graph`;
   `re-wgpu` compiles it per configuration and its executor follows the
@@ -77,12 +77,37 @@ playable — even in the browser.
   the analytic face projection and every floor pixel against core PCF
   on the readback atlas, umbra included — the shadowed region is
   provably darker than the lit one.
-* **GPU-driven draw path (after the core boxes):** bindless
-  texture/material arrays (wgpu `TEXTURE_BINDING_ARRAY` + non-uniform
-  indexing where supported), compute culling (frustum + Hi-Z occlusion
-  pyramid) writing indirect draw args; the CPU submits one multi-draw
-  per mesh batch. Falls back to the classic per-batch path wherever the
-  features are missing.
+* **GPU-driven draw path (implemented, M5):** compute culling
+  (`cs_gdr` in `deferred.wgsl`) mirrors the CPU core
+  `re_render::gdr::cull` — Gribb/Hartmann frustum test plus the Hi-Z
+  occlusion proof — and compacts visible instance IDs into per-mesh
+  drawer lists and indirect draw args (`DrawIndexedIndirectArgs`,
+  dense 20-byte records) that one multi-draw consumes. *Deviation,
+  stated honestly:* bindless texture/material arrays were planned;
+  wgpu 30 has no bindless, so the portable variant ships — one
+  per-instance storage table (world matrix, AABB, material values
+  inline) that the geometry pipeline indexes via `instance_index`
+  (the drawer's `first_instance` carries the list base,
+  `INDIRECT_FIRST_INSTANCE`), with materials riding to the fragment
+  stage as flat interpolators. All batched meshes share one packed
+  vertex/index buffer per frame. The Hi-Z pyramid (R32Float mip
+  chain, 2×2 min, mip 0 a 1:1 depth copy) is built at the *end* of
+  the frame — the occlusion decision sees last frame's depth, the
+  UE4-style trade: one frame late, never falsely occluded (mip 0
+  starts at 1.0, so the first frame culls nothing). The proof descends
+  from the window's size level to mip 0 (pixel-exact); windows over
+  4096 pixels skip the proof and stay visible.
+  `MULTI_DRAW_INDIRECT_COUNT` and `INDIRECT_FIRST_INSTANCE` are
+  requested by intersection with the adapter — without them the
+  executor draws one indirect call per drawer, and without a
+  GPU-driven frame at all the classic per-batch path is unchanged.
+  Up to 16 mesh drawers (`GDR_MAX_MESHES`). The CPU core is the test
+  reference tap-for-tap: the integration gate verifies the pass order,
+  frame-1 conservative visibility, frame-2 culling with per-drawer
+  list and args comparison against the CPU mirror (atomicAdd fills the
+  list nondeterministically — the match is per-drawer as a set), and
+  that the GPU-driven G-buffer matches the classic path channel for
+  channel.
 * Watchlist: meshlets / mesh shaders (Nanite-style geometry) are still
   experimental in wgpu; the VSM refinement above is the entry point once
   they mature.

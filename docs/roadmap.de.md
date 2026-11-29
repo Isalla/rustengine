@@ -24,6 +24,10 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
   HDR + Tone Map → Kaskaden-Schatten → FSR1, gesteuert durch einen
   deklarierten Render-Graph; jede Stufe pixelgleich gegen die
   CPU-Referenz verifiziert (`re-render`, `re-wgpu/tests/deferred.rs`)
+* GPU-getriebene Draws: Compute-Culling (Frustum + Hi-Z) füllt die
+  Indirect-Argumente auf der GPU, ein Multi-Draw pro Mesh-Batch — der
+  Kern `re_render::gdr` ist der verifizierte Spiegel
+  (`re-wgpu/tests/gdr.rs`)
 * Editor-Frontend mit dockbaren Panels, Live-Inspektor und
   Wert-Scrubbing über die ECS, Projekt laden/speichern, glTF-/OBJ-/
   USD-Import — im Fenster und als Headless-`--ui-png`-CPU-Bild
@@ -156,7 +160,7 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Zstd-superkomprimierte Stufen (`ruzstd`, reines Rust) funktionier-
       ten schon — die Decoder-Breite für den Streaming-Pfad ist fertig
 
-## M5 — Render-Pipeline V2 ⬜ ← aktueller Fokus
+## M5 — Render-Pipeline V2 ✅
 
 - [x] Deferred-Pipeline: MRT-G-Buffer (`deferred_v1`) + Lighting-Pass über
       die abstrakte `surface_at`-Schnittstelle — GPU-Ausgabe per Pixel-Diff
@@ -212,9 +216,17 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       liegen dem Plan bei (auf wgpu implizit, als Daten für spätere
       explizite Backends); Textur-Aliasing folgt mit einem Target-Pool —
       die Lebensspannen sind schon berechnet
-- [ ] GPU-getriebener Draw-Pfad (nach den Kern-Boxen): bindless
-      Textur-/Material-Arrays, Compute-Culling (Frustum + Hi-Z-Occlusion)
-      schreibt Indirect-Draw-Argumente, ein Multi-Draw pro Mesh-Batch
+- [x] GPU-getriebener Draw-Pfad: Compute-Culling (Gribb/Hartmann-Frustum
+      + Hi-Z-Okklusion) schreibt Instanz-Listen und Indirect-Draw-
+      Argumente je Mesh; ein Multi-Draw arbeitet sie ab. Geplant waren
+      Bindless-Arrays — wgpu 30 hat keine, darum kommt die portable
+      Speichertabelle je Instanz (dokumentierte Abweichung in
+      `docs/rendering.de.md`); die Hi-Z-Pyramide entsteht am Frame-Ende
+      (Okklusion eine Frame spät, nie falsch verdeckt). Das
+      Integrations-Gate spiegelt `re_render::gdr::cull` Zug um Zug:
+      gecullte Listen und Argumente stimmen je Schublade mit dem
+      CPU-Referenzbild überein, und der Getrieben-G-Buffer gleicht dem
+      klassischen Kanal für Kanal (`re-wgpu/tests/gdr.rs`)
 
 ## M6 — Dynamische GI & Reflexionen ⬜
 

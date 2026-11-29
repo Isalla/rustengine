@@ -30,9 +30,12 @@ pub mod ui;
 use deferred::Deferred;
 pub use deferred::{
     DeferredBatch, DeferredHdr, DeferredLight, DeferredPointShadow, DeferredShadow,
-    DeferredTemporal, DeferredUpscale, GBufferReadback, HdrReadback, CLUSTER_CAP, CLUSTER_SLICES,
-    CLUSTER_TILE,
+    DeferredTemporal, DeferredUpscale, GBufferReadback, GdrFrame, GdrInstance, HdrReadback,
+    CLUSTER_CAP, CLUSTER_SLICES, CLUSTER_TILE, GDR_MAX_MESHES,
 };
+// Typ-alias aus dem Kern (Zeilenformat des Indirect-Readbacks) — hier
+// mitgenommen, damit Test-Aufrfrufer nicht zwei Crate-Pfade brauchen.
+pub use re_render::GdrArgsRow;
 
 const SHADER: &str = include_str!("../shader.wgsl");
 const COPY_ROW_ALIGN: u32 = 256;
@@ -413,9 +416,17 @@ impl WgpuBackend {
         .map_err(|e| GfxError::Device(format!("adapter: {e}")))?;
 
         // downlevel_defaults = lowest common denominator (Vulkan…WebGPU).
+        // Optional erlaubte Extra-Features: der Getrieben-Pfad (Box 3)
+        // nutzt MULTI_DRAW_INDIRECT_COUNT (nativ) und INDIRECT_FIRST_
+        // INSTANCE als Argument-Basis; beide werden nur verlangt, wenn
+        // der Adapter sie auch bietet — ohne sie zahlt der Executor die
+        // indirecten Aufrufe einzeln ab (gleiche GPU-Argumente).
+        let required_features = adapter.features().intersection(
+            wgpu::Features::MULTI_DRAW_INDIRECT_COUNT | wgpu::Features::INDIRECT_FIRST_INSTANCE,
+        );
         let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("re-device"),
-            required_features: wgpu::Features::empty(),
+            required_features,
             required_limits: wgpu::Limits::downlevel_defaults(),
             ..Default::default()
         }))
@@ -759,6 +770,7 @@ impl WgpuBackend {
         shadow: Option<DeferredShadow>,
         pshadow: Option<DeferredPointShadow>,
         temporal: Option<DeferredTemporal>,
+        gdr: Option<&GdrFrame>,
     ) -> Result<(), GfxError> {
         let inner = self
             .inner
@@ -772,16 +784,24 @@ impl WgpuBackend {
                     || d.shadow() != shadow
                     || d.pshadow() != pshadow
                     || d.temporal() != temporal
+                    || d.gdr_enabled() != gdr.is_some()
             }
             None => true,
         };
         if stale {
-            self.deferred = Some(Deferred::new(inner, upscale, shadow, pshadow, temporal));
+            self.deferred = Some(Deferred::new(
+                inner,
+                upscale,
+                shadow,
+                pshadow,
+                temporal,
+                gdr.is_some(),
+            ));
         }
         self.deferred
             .as_mut()
             .expect("gerade erzeugt")
-            .render(inner, camera, batches, hdr, lights)?;
+            .render(inner, camera, batches, hdr, lights, gdr)?;
         self.frames += 1;
         Ok(())
     }
@@ -905,6 +925,37 @@ impl WgpuBackend {
             .as_ref()
             .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
         d.read_temporal(inner)
+    }
+
+    /// Die Indirect-Argumente des letzten GPU-getriebenen Frames vom
+    /// GPU-Buffer zurueckgelesen — je Mesh (index_count, instance_count,
+    /// first_index, base_vertex, first_instance). Beweiskanal des
+    /// Spiegel-Tests gegen den CPU-Kern `re_render::gdr::cull`.
+    pub fn read_deferred_gdr_args(&self) -> Result<Vec<GdrArgsRow>, GfxError> {
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("init nicht ausgeführt".into()))?;
+        let d = self
+            .deferred
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
+        d.read_gdr_args(inner)
+    }
+
+    /// Die sichtbaren Instanz-IDs des letzten GPU-getriebenen Frames
+    /// (Rohinhalt des Listen-Buffers, fuellungsweise als Menge
+    /// deterministisch).
+    pub fn read_deferred_gdr_list(&self) -> Result<Vec<u32>, GfxError> {
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("init nicht ausgeführt".into()))?;
+        let d = self
+            .deferred
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
+        d.read_gdr_list(inner)
     }
 
     /// Die Pass-Folge des letzten Deferred-Frames — der Beweis, dass

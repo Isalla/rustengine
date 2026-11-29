@@ -37,8 +37,8 @@ unten immer spielbar — auch im Browser.
   Der Lighting-Pass liest über eine abstrakte
   Oberflächen-Abfrage-Schnittstelle; der **Visibility Buffer**
   (Instance+Primitive-ID, Material aus Bindless-Arrays) kommt später
-  als zweite Quelle für die Desktop-Stufe, zusammen mit dem
-  GPU-getriebenen Pfad unten — gleiches Lighting, ~60 MB → ~8 MB
+  als zweite Quelle für die Desktop-Stufe dazu — der GPU-getriebene
+  Pfad unten ist seit M5 umgesetzt — gleiches Lighting, ~60 MB → ~8 MB
   Geometrie-Traffic bei 1080p unter der Strategie-Kamera.
 * **Render-Graph (umgesetzt, M5):** die Pass-Kette (Cull → G-Buffer →
   Lighting → Post → FSR1) wird einmal als Daten in `re_render::graph`
@@ -80,12 +80,37 @@ unten immer spielbar — auch im Browser.
   analytische Gesichts-Projektion und jeden Bodenpixel gegen Kern-PCF
   auf der Readback-Map — inklusive Kernschatten: die schattierte
   Region ist nachweislich dunkler als die beleuchtete.
-* **GPU-getriebener Draw-Pfad (nach den Kern-Boxen):** bindless
-  Textur-/Material-Arrays (wgpu `TEXTURE_BINDING_ARRAY` + Non-Uniform
-  Indexing, wo unterstützt), Compute-Culling (Frustum +
-  Hi-Z-Occlusion-Pyramide) schreibt Indirect-Draw-Argumente; die CPU
-  schickt ein Multi-Draw pro Mesh-Batch. Wo die Features fehlen, gilt
-  der klassische Pro-Batch-Pfad als Fallback.
+* **GPU-getriebener Draw-Pfad (umgesetzt, M5):** Compute-Culling
+  (`cs_gdr` in `deferred.wgsl`) spiegelt den Kern `re_render::gdr::cull`
+  Zug um Zug — Gribb/Hartmann-Frustumtest plus Hi-Z-Okklusionsbeweis —
+  und verdichtet sichtbare Instanz-IDs auf Listenschubladen je Mesh und
+  Indirect-Draw-Argumente (`DrawIndexedIndirectArgs`, dichte
+  20-Byte-Records), die ein Multi-Draw abarbeitet. *Abweichung,
+  ehrlich benannt:* geplant waren bindless Textur-/Material-Arrays;
+  wgpu 30 hat kein Bindless, darum liefert die portable Variante —
+  eine Storage-Tabelle je Instanz (Welt-Matrix, AABB, Materialwerte
+  inline), die die Geometrie-Pipeline über `instance_index` adressiert
+  (`first_instance` der Schublade trägt den Listenanfang,
+  `INDIRECT_FIRST_INSTANCE`), Material läuft als flacher Interpolator
+  in den Fragment-Shader. Alle Batch-Meshes teilen pro Frame einen
+  gepackten Vertex-/Index-Buffer. Die Hi-Z-Pyramide (R32Float-Mip-Kette,
+  2×2-Min, Mip 0 eine 1:1-Tiefenkopie) entsteht am Frame*ende* — die
+  Okklusionsentscheidung sieht die Tiefe des Vorschaubilds, UE4-artig:
+  eine Frame spät, nie falsch verdeckt (Mip 0 startet auf 1.0, die
+  erste Frame cullt nichts). Der Beweis steigt vom Level der
+  Fenstergröße bis Mip 0 ab (pixelgenau); Fenster über 4096 Pixel
+  überspringen den Beweis und bleiben sichtbar.
+  `MULTI_DRAW_INDIRECT_COUNT` und `INDIRECT_FIRST_INSTANCE` werden per
+  Schnittmenge mit dem Adapter erbeten; ohne sie zeichnet der Executor
+  einen Indirect-Call pro Schublade, und ganz ohne Getrieben-Frame
+  bleibt der klassische Pro-Batch-Pfad unberührt. Bis zu 16
+  Mesh-Schubladen (`GDR_MAX_MESHES`). Der Kern ist Testreferenz Zug um
+  Zug: das Integrations-Gate prüft Pass-Reihenfolge, konservative
+  Rahmen-1-Sicht, Frame-2-Culling mit Listen- und
+  Argumentvergleich je Schublade gegen den CPU-Spiegel (atomicAdd füllt
+  die Liste nichtdeterministisch — der Abgleich ist je Schublade als
+  Menge) und dass der Getrieben-G-Buffer dem klassischen Kanal für
+  Kanal gleicht.
 * Watchlist: Meshlets / Mesh-Shader (Nanite-artige Geometrie) sind in
   wgpu noch experimentell; die VSM-Feinheiten oben sind der
   Einstiegspunkt, sobald sie reif sind.

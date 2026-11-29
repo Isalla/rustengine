@@ -43,6 +43,7 @@ pub mod cluster;
 pub mod cull;
 pub mod fsr;
 pub mod gbuffer;
+pub mod gdr;
 pub mod graph;
 pub mod hdr;
 pub mod jitter;
@@ -64,6 +65,7 @@ pub use gbuffer::{
     octahedral_decode, octahedral_encode, pack_visibility_id, quantize_uv, unpack_visibility_id,
     ChannelSemantic, GBufferLayout, GBufferTarget, GfxFormat, Surface,
 };
+pub use gdr::{GdrArgs, GdrArgsRow, GdrCullResult, GdrInstance, ScreenWindow};
 pub use graph::{
     Access, AccessKind, CompiledGraph, GraphError, Layout, PassDesc, RenderGraph, ResourceSpan,
 };
