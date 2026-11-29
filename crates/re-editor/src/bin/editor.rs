@@ -12,8 +12,10 @@
 //! Frame als PNG — für Pi/CI und schnelle Smoke-Tests.
 //!
 //! Preset-Beweis (`--ui-png <out.png> [w h]`): malt einen kompletten
-//! Editor-Frame des `default`-Presets (Chrome + Panels) CPU-seitig als
-//! PNG — ohne Fenster, ohne GPU, als CI-Gate für M4 P1.
+//! Editor-Frame des eingebetteten Presets (Chrome + Panels) CPU-seitig
+//! als PNG — ohne Fenster, ohne GPU, als CI-Gate für M4 P1/P2. Mit
+//! `--preset ue5` erscheint der optionale Umsteiger-Look statt des
+//! `default`-Presets der Engine.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -183,13 +185,15 @@ struct EditorUi {
 }
 
 impl EditorUi {
-    fn new() -> Result<Self> {
-        let preset = Preset::embedded_default();
+    /// Rahmen aus einem eingebauten Preset (`default`, `ue5`) — der
+    /// Fenster-Modus und `--ui-png` nutzen denselben Weg.
+    fn for_preset(name: &str) -> Result<Self> {
+        let preset = Preset::embedded(name)?;
         let ctx = EditorContext::new(Vec3::new(0.0, 80.0, 0.0));
         preset
             .manifest
             .validate_against(|c| ctx.has(c))
-            .context("default-Preset gegen Registry")?;
+            .with_context(|| format!("Preset '{name}' gegen Registry"))?;
         let atlas = FontAtlas::build(
             &[FONT_REGULAR, FONT_BOLD],
             preset.theme.metrics.font_px,
@@ -371,9 +375,10 @@ impl EditorUi {
 }
 
 /// Preset-Beweis ohne Display: einen UI-Frame CPU-seitig rasterisieren
-/// und als PNG speichern (CI/Pi — Gate für M4 P1).
-fn run_ui_png(out: PathBuf, w: u32, h: u32) -> Result<()> {
-    let mut ui = EditorUi::new()?;
+/// und als PNG speichern (CI/Pi — Gate für M4 P1; P2: optionaler
+/// Preset-Name, z. B. `ue5`).
+fn run_ui_png(out: PathBuf, w: u32, h: u32, preset: &str) -> Result<()> {
+    let mut ui = EditorUi::for_preset(preset)?;
     let input = UiInput::default();
     let dl = ui.frame((w, h), &input);
     let rgba = re_render::rasterize(&dl, Some(&ui.atlas), w, h, ui.theme.colors.background);
@@ -383,7 +388,13 @@ fn run_ui_png(out: PathBuf, w: u32, h: u32) -> Result<()> {
     let img = RgbaImage::from_raw(w, h, rgba).context("puffer")?;
     img.save(&out)
         .with_context(|| format!("PNG: {}", out.display()))?;
-    eprintln!("preset-frame ({}x{}) -> {}", w, h, out.display());
+    eprintln!(
+        "preset-frame '{}' ({}x{}) -> {}",
+        preset,
+        w,
+        h,
+        out.display()
+    );
     Ok(())
 }
 
@@ -547,7 +558,7 @@ mod live {
     }
 
     impl EditorApp {
-        pub fn new(cells_dir: PathBuf, seed_x0: f64, seed_x1: f64) -> Result<Self> {
+        pub fn new(cells_dir: PathBuf, preset: &str, seed_x0: f64, seed_x1: f64) -> Result<Self> {
             let clip_cfg = ClipmapConfig {
                 base_cell: BASE_CELL,
                 radius: 2,
@@ -602,7 +613,7 @@ mod live {
                 now: 0.0,
                 hlod,
                 outer,
-                ui: EditorUi::new()?,
+                ui: EditorUi::for_preset(preset)?,
                 ui_pointer: None,
                 ui_pressed: false,
                 ui_released: false,
@@ -883,7 +894,12 @@ mod live {
         }
     }
 
-    pub fn run_windowed(cells_dir: PathBuf, seed_x0: f64, seed_x1: f64) -> Result<()> {
+    pub fn run_windowed(
+        cells_dir: PathBuf,
+        preset: &str,
+        seed_x0: f64,
+        seed_x1: f64,
+    ) -> Result<()> {
         // Welt backen.
         std::fs::remove_dir_all(&cells_dir).ok();
         std::fs::create_dir_all(&cells_dir).context("Zellen-Ordner")?;
@@ -899,7 +915,7 @@ mod live {
             cells_dir.display(),
             (seed_x1 - seed_x0)
         );
-        let mut app = EditorApp::new(cells_dir, seed_x0, seed_x1)?;
+        let mut app = EditorApp::new(cells_dir, preset, seed_x0, seed_x1)?;
         let options = WindowOptions {
             title: "RE — Editor (scene view)".into(),
             width: 1280,
@@ -1046,6 +1062,18 @@ mod live {
 // ── main ──────────────────────────────────────────────────────────────
 fn main() -> Result<()> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    // `--preset <name>` (default | ue5) ist überall erlaubt — es wird
+    // vor der Positionslesung herausgenommen.
+    let mut argv = argv;
+    let mut preset = "default".to_string();
+    if let Some(i) = argv.iter().position(|a| a == "--preset") {
+        let name = argv
+            .get(i + 1)
+            .cloned()
+            .context("--preset braucht einen Namen (default | ue5)")?;
+        argv.drain(i..i + 2);
+        preset = name;
+    }
     if argv.first().map(|s| s.as_str()) == Some("--ui-png") {
         let out = PathBuf::from(
             argv.get(1)
@@ -1054,7 +1082,7 @@ fn main() -> Result<()> {
         );
         let w: u32 = argv.get(2).and_then(|s| s.parse().ok()).unwrap_or(1280);
         let h: u32 = argv.get(3).and_then(|s| s.parse().ok()).unwrap_or(720);
-        return run_ui_png(out, w, h);
+        return run_ui_png(out, w, h, &preset);
     }
     if argv.first().map(|s| s.as_str()) == Some("--headless") {
         let frames: u32 = argv.get(1).and_then(|s| s.parse().ok()).unwrap_or(60);
@@ -1081,7 +1109,7 @@ fn main() -> Result<()> {
     );
     #[cfg(feature = "window")]
     {
-        live::run_windowed(cells, -SEED_AHEAD, SEED_AHEAD)
+        live::run_windowed(cells, &preset, -SEED_AHEAD, SEED_AHEAD)
     }
     #[cfg(not(feature = "window"))]
     {

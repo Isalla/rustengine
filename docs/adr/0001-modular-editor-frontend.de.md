@@ -109,6 +109,9 @@ eigene Presets sind einfach weitere Daten.
   arbeit, weil die Capabilities schon existieren.
 - **P2 — das `ue5`-Preset extrahieren** als optionalen Look für
   Umsteiger von Unreal (Menüreihenfolge, Panel-Position, deutsche Labels).
+  Geliefert: `presets/ue5` (Manifest + Theme, kein Code), gewählt mit
+  `--preset ue5`; die geteilten Widgets blieben unberührt, wie es das
+  ADR verlangt.
 - **P3 — das `unity`-Preset ergänzen** als zweites Manifest + Theme;
   Preset-Auswahl beim Start; später nutzer-eigene Manifeste.
 

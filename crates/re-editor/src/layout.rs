@@ -1,10 +1,11 @@
-//! Layout-Manifest und Presets (ADR-0001, M4 P1).
+//! Layout-Manifest und Presets (ADR-0001, M4 P1/P2).
 //!
 //! Ein Preset ist genau drei Schichten: **Manifest** (welche Panels wo
 //! docken, welche Controls welche Capability binden), **Theme** (Farben,
 //! Metriken, Labels) und das geteilte Widget-Set in `re-render`. Dieses
-//! Modul definiert die Datenformate und lädt das eingebaute `default`-
-//! Preset der Engine; Rust-Quellcode enthält weder Labels noch Layout.
+//! Modul definiert die Datenformate und lädt die eingebauten Presets —
+//! das `default` der Engine und das optionale `ue5` (P2); Rust-Quellcode
+//! enthält weder Labels noch Layout.
 
 use anyhow::{bail, Context, Result};
 use re_render::ui::{DockNode, Theme};
@@ -95,6 +96,17 @@ impl LayoutManifest {
             .expect("eingebautes layout-Manifest")
     }
 
+    /// Eingebautes Manifest nach Name (`default`, `ue5`). Unbekannte
+    /// Namen sind ein Aufrufer-Fehler — kein Schweigen, kein Panic.
+    pub fn embedded_named(name: &str) -> Result<Self> {
+        match name {
+            "default" => Ok(Self::embedded()),
+            "ue5" => Self::from_json(include_str!("../presets/ue5/layout.json"))
+                .context("eingebautes ue5-layout-Manifest"),
+            other => bail!("kein eingebautes Preset '{other}' (bekannt: default, ue5)"),
+        }
+    }
+
     /// Alle Capability-Namen, die das Manifest bindet (Validierung,
     /// Tests, später: Kommando-Palette).
     pub fn bound_capabilities(&self) -> Vec<&str> {
@@ -134,6 +146,26 @@ impl Preset {
         Self {
             manifest: LayoutManifest::embedded(),
             theme,
+        }
+    }
+
+    /// Eingebautes Preset nach Name (`default`, `ue5`). Das `ue5`-Preset
+    /// ist der optionale Look für Umsteiger (ADR-0001 P2): klassische
+    /// Menüleiste mit deutschen Labels, kühle Nahe-schwarz-Grays und
+    /// Slate-Blau — gemessen an der Referenz, geteilt wird nur das
+    /// Widget-Set.
+    pub fn embedded(name: &str) -> Result<Self> {
+        match name {
+            "default" => Ok(Self::embedded_default()),
+            "ue5" => {
+                let theme: Theme = serde_json::from_str(include_str!("../presets/ue5/theme.json"))
+                    .context("eingebautes ue5-Theme")?;
+                Ok(Self {
+                    manifest: LayoutManifest::embedded_named(name)?,
+                    theme,
+                })
+            }
+            other => bail!("kein eingebautes Preset '{other}' (bekannt: default, ue5)"),
         }
     }
 
@@ -199,6 +231,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn eingebautes_ue5_preset_bindet_und_erklaert_sich_selbst() {
+        let p = Preset::embedded("ue5").expect("ue5-Preset eingebaut");
+        assert_eq!(p.manifest.name, "ue5");
+        assert_eq!(p.theme.name, "ue5");
+        // Dasselbe geteilte Widget-Set — ein Preset rearrangiert nur.
+        let mut panels = Vec::new();
+        collect_panels(&p.manifest.dock, &mut panels);
+        for want in ["outliner", "inspector", "viewport", "console", "assistant"] {
+            assert!(panels.contains(&want.to_string()), "Panel {want} fehlt");
+        }
+        // Klassische Menüleiste: zehn Titel (UE5-Vorbild, deutsche Labels).
+        assert_eq!(p.manifest.menu_bar.len(), 10);
+        for m in &p.manifest.menu_bar {
+            let l = &p.theme.labels[&m.id];
+            // Ein Label, das mit der rohen ID gleichsteht, wäre ein
+            // Fehlstand (das Theme zeigt dann den Schlüssel sichtbar).
+            assert_ne!(l, &m.id, "Menülabel zeigt die rohe ID {}", m.id);
+            for it in &m.items {
+                if !it.separator {
+                    assert!(p.theme.labels.contains_key(&it.id), "Label {} fehlt", it.id);
+                }
+            }
+        }
+        // Jedes Shortcut-Ziel existiert (Bound-Names laufen über alle
+        // drei Schichten; validate_against prüft Menü + Toolbar + Keys).
+        let ctx = crate::context::EditorContext::new(glam::Vec3::ZERO);
+        p.manifest
+            .validate_against(|c| ctx.has(c))
+            .expect("ue5-Manifest gegen Registry");
+        // Der Kern-Beweis: unbekannter Name lehnt ab, statt zu schweigen.
+        assert!(Preset::embedded("win95").is_err());
     }
 
     fn collect_panels(node: &DockNode, out: &mut Vec<String>) {

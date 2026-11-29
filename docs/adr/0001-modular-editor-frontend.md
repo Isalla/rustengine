@@ -106,6 +106,8 @@ data.
   already exist.
 - **P2 — extract the `ue5` preset** as the optional look for users
   arriving from Unreal (menu order, panel placement, German labels).
+  Shipped: `presets/ue5` (manifest + theme, no code), selected with
+  `--preset ue5`; shared widgets untouched, as the ADR demands.
 - **P3 — add the `unity` preset** as a second manifest + theme; add preset
   selection at startup; later allow user-authored manifests.
 

@@ -97,8 +97,14 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       engine's own identity (`re-render::ui` widgets, `re-editor::layout`
       manifest + `presets/default` data, `re-editor::panels` over
       `EditorContext::call`; windowed overlay via `render_with_ui` +
-      `--ui-png` CPU proof; data-driven per ADR-0001; the `ue5`
-      preset (P2) follows later
+      `--ui-png` CPU proof; data-driven per ADR-0001
+- [x] The `ue5` preset (P2) — the optional Unreal look as pure data:
+      ten German menu titles, UE5 panel dock and measured Slate colors
+      (near-black cool grays, blue accent) in `presets/ue5`, selected
+      via `--preset ue5` (`--ui-png` proves it CPU-side like the
+      default preset); menu titles now measure their visible label,
+      which re-times the default chrome's menu slots to their true
+      widths (idle PNG baseline refreshed with this fix)
 - [x] Docking interaction on the default layout (grab splitters to
       resize panels, grab tabs to redock with edge/center drop zones —
       `dock_splitters`/`dock_set_ratio`/`dock_take`/`dock_put` in

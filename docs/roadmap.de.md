@@ -103,7 +103,15 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       `re-editor::layout`-Manifest + `presets/default`-Daten,
       `re-editor::panels` über `EditorContext::call`; Fenster-Overlay via
       `render_with_ui` + `--ui-png`-CPU-Beweis; datengetrieben nach
-      ADR-0001; das `ue5`-Preset (P2) folgt später
+      ADR-0001
+- [x] Das `ue5`-Preset (P2) — der optionale Unreal-Look als reine
+      Daten: zehn deutsche Menütitel, UE5-Dock und gemessene
+      Slate-Farben (nahe-schwarze kühle Grays, Blau-Akzent) in
+      `presets/ue5`, wählbar über `--preset ue5` (`--ui-png` beweist
+      ihn CPU-seitig wie das default-Preset); Menütitel werden jetzt
+      nach ihrem sichtbaren Label bemessen, was die Slotbreiten der
+      default-Leiste auf ihre echten Maße bringt (Idle-PNG-Baseline
+      mit diesem Fix erneuert)
 - [x] Docking-Interaktion im default-Layout (Splitter greifen und
       Panels umskalieren, Tabs greifen und mit Rand-/Mittelzonen
       umlagern — `dock_splitters`/`dock_set_ratio`/`dock_take`/

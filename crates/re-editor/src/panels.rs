@@ -99,17 +99,20 @@ fn menu_width(atlas: &FontAtlas, text: &str, pad: f32) -> f32 {
 
 /// Positionen der Menütitel in der Leiste (reiner Layout-Rechner —
 /// Popup-Zeichnung und Klickbehandlung nutzen dieselben Rechtecke).
+/// Bemessen wird das Theme-Label, nicht die rohe ID — fremdsprachige
+/// Presets (ue5: deutsche Titel) brauchen ihre echte Textbreite.
 pub fn menu_bar_layout(
     menus: &[Menu],
     atlas: &FontAtlas,
     area: Rect,
     pad: f32,
+    theme: &Theme,
 ) -> Vec<(String, Rect)> {
     let mut x = area.x + pad;
     menus
         .iter()
         .map(|m| {
-            let w = menu_width(atlas, m.id.as_str(), pad);
+            let w = menu_width(atlas, theme.label(&m.id), pad);
             let r = Rect::new(x, area.y, w, area.h);
             x += w + pad;
             (m.id.clone(), r)
@@ -128,7 +131,7 @@ pub fn draw_menu_bar(
     st: &mut PanelState,
 ) {
     ui.draw.rect(area, theme.colors.header);
-    let slots = menu_bar_layout(menus, atlas, area, theme.metrics.pad);
+    let slots = menu_bar_layout(menus, atlas, area, theme.metrics.pad, theme);
     for (id, r) in slots {
         let open = st.open_menu.as_deref() == Some(id.as_str());
         let label = theme.label(&id).to_string();
@@ -158,7 +161,7 @@ pub fn draw_menu_popup(
         st.popup = None;
         return;
     };
-    let slots = menu_bar_layout(menus, atlas, bar, theme.metrics.pad);
+    let slots = menu_bar_layout(menus, atlas, bar, theme.metrics.pad, theme);
     let Some(a) = slots.iter().find(|(id, _)| *id == open_id).map(|(_, r)| *r) else {
         st.popup = None;
         return;
@@ -1006,6 +1009,63 @@ mod tests {
             shift: false,
             ctrl: false,
         }
+    }
+
+    /// Das ue5-Preset (P2) malt denselben Rahmen wie das default-Preset
+    /// — nur andere Daten: Menüleiste mit deutschen Titeln. Beweist,
+    /// dass Chrome und Panels ausschließlich aus Manifest + Theme gebaut
+    /// werden (ADR-0001: Preset = Daten, nicht Code).
+    #[test]
+    fn ue5_preset_malt_alle_panels_und_deutsche_menuetitel() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let ctx = EditorContext::new(Vec3::ZERO);
+        preset
+            .manifest
+            .validate_against(|c| ctx.has(c))
+            .expect("ue5-Manifest-Bindings");
+        let atlas = atlas();
+        let theme = &preset.theme;
+        // Menüleiste: Titel werden nach ihrem LABEL bemessen, nicht nach
+        // der rohen ID — sonst laufen deutsche Titel über ihre Slots.
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let slots = menu_bar_layout(
+            &preset.manifest.menu_bar,
+            &atlas,
+            Rect::new(0.0, 0.0, 1280.0, theme.metrics.row_h),
+            theme.metrics.pad,
+            theme,
+        );
+        assert_eq!(slots.len(), preset.manifest.menu_bar.len());
+        for (id, r) in &slots {
+            let label = theme.label(id);
+            assert_ne!(label, id.as_str(), "Menütitel zeigt rohe ID {id}");
+            let text_w = atlas.measure(0, label, 0.0)[0].ceil();
+            assert!(
+                r.w >= text_w,
+                "Slot {id} ({:.1}) schmaler als sein Titel {label} ({:.1})",
+                r.w,
+                text_w
+            );
+        }
+        // Panels wie im default-Preset: vier Dock-Zellen, alle Inhalte.
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let inp = input();
+        let chrome = theme.metrics.row_h * 2.0 + 4.0;
+        let dock = Rect::new(0.0, chrome, 1280.0, 720.0 - chrome - theme.metrics.row_h);
+        let placements = dock_layout(
+            &preset.manifest.dock,
+            dock,
+            theme.metrics.tab_h,
+            theme.metrics.splitter,
+        );
+        assert_eq!(placements.len(), 4);
+        let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+        for pl in &placements {
+            draw_panel(&mut ui, pl, theme, &atlas, &inp, &ctx, &mut pst);
+        }
+        ui.end();
+        assert!(!ui.draw.cmds().is_empty(), "Draw-List ist leer");
     }
 
     /// Vollständiger Preset-Aufbau: Manifest → Platzierungen → alle
