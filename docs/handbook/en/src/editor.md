@@ -102,7 +102,9 @@ splitters and redockable by dragging tabs. Every panel is data-driven
 (ADR-0001) and talks to the engine only through `EditorContext::call`,
 so an agent can do exactly what the mouse can — including the
 inspector's direct value editing: click a number field to type, or drag
-the property name to scrub a value live (hold Shift for fine steps;
-every write still goes through `ecs.entity.set`).
+the property name to scrub a value live (horizontal drag, UE5-style:
+Shift speeds up ×10, Ctrl refines ×10; the cell keeps its old value and
+the live number rides in a box under the row; every write still goes
+through `ecs.entity.set`).
 
 Rustdoc: [`re_editor`](../../rustdoc/re_editor/index.html).

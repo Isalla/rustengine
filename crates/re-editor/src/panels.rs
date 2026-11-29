@@ -36,7 +36,8 @@ pub struct PanelState {
     pub tab_pick: Option<String>,
     /// Editier-Puffer des Inspektors: "entity/komponente/pfad" → Text.
     pub edits: std::collections::HashMap<String, String>,
-    /// Läuft gerade ein Wert-Scrubbing: Tooltip-Text + Zeigerpunkt.
+    /// Läuft gerade ein Wert-Scrubbing: live-Wert + Anker des
+    /// Wert-Kästchens unter der Zeile.
     pub scrub: Option<(String, [f32; 2])>,
     /// Popup-Rechteck des offenen Menüs (für Klick-außerhalb-Test).
     pub popup: Option<Rect>,
@@ -462,9 +463,10 @@ pub fn draw_inspector(
             y += row + pad * 0.5;
         } else {
             // Zahlenblätter sind direkt editierbar: Klick ins Feld
-            // schreibt Text, Ziehen am Namen scrubbt den Wert (Shift =
-            // feiner). Alles andere erscheint als JSON-Zeile. Geschrieben
-            // wird ausschließlich über `ecs.entity.set`.
+            // schreibt Text, Ziehen am Namen scrubbt den Wert horizontal
+            // (Shift = ×10 schnell, Strg = ×10 fein — wie im UE5-
+            // Referenz-Editor). Alles andere erscheint als JSON-Zeile.
+            // Geschrieben wird ausschließlich über `ecs.entity.set`.
             match &wert {
                 Value::Object(map) => {
                     let label_w = (body.w * 0.45).max(70.0);
@@ -535,22 +537,26 @@ fn number_row(
         st.edits.insert(key.clone(), leaf_text(leaf));
     }
     let mut buf = st.edits.get(&key).cloned().unwrap_or_default();
+    let vorher = buf.clone();
     let mut touched = false;
     if s.dragging || s.ended {
         let base = buf.trim().parse::<f64>().unwrap_or_else(|_| leaf.as_f64().unwrap_or(0.0));
         buf = fmt_leaf(is_int, base + f64::from(s.delta));
         touched = true;
     }
+    // Wie im UE5-Referenz-Editor: während des Zerrns behält die Zelle
+    // ihren alten Text, der live-Wert steht in einem Kästchen unter
+    // der Zeile; fest geschrieben wird erst mit dem Loslassen.
     if s.dragging {
-        if let Some(p) = ui.pointer() {
-            st.scrub = Some((buf.clone(), p));
-        }
+        st.scrub = Some((buf.clone(), [lr.right() + 2.0, y + row + 3.0]));
     } else if s.ended {
         st.scrub = None;
     }
     let fr = Rect::new(lr.right() + 2.0, y, (body.right() - pad - lr.right()).max(40.0), row);
-    if ui.text_field(&format!("insp/{e}/{comp}/{path}"), fr, &mut buf) {
+    let mut shown = if s.dragging { vorher } else { buf.clone() };
+    if ui.text_field(&format!("insp/{e}/{comp}/{path}"), fr, &mut shown) {
         touched = true;
+        buf = shown;
     }
     if touched && buf.trim().parse::<f64>().is_ok() {
         let _ = ctx.call(
@@ -805,6 +811,7 @@ mod tests {
             backspace: false,
             enter: false,
             shift: false,
+            ctrl: false,
         }
     }
 
@@ -914,7 +921,7 @@ mod tests {
         // body = unten am Titelstreifen; erste Wertzeile sitzt eine
         // Kopfzeile unter body-Anfang.
         let first_leaf_y = row + pad * 0.5 + row + row * 0.5; // Mitte der ersten Blattzeile
-        let mut frame = |pointer: Option<[f32; 2]>, pressed: bool, released: bool, st: &mut UiState, pst: &mut PanelState| {
+        let frame = |pointer: Option<[f32; 2]>, pressed: bool, released: bool, st: &mut UiState, pst: &mut PanelState| {
             let i = UiInput { pointer, pressed, released, ..Default::default() };
             let mut ui = Ui::new(Rect::new(0.0, 0.0, 300.0, 400.0), &t, &a, None, st, &i);
             draw_inspector(&mut ui, &pl, &t, &a, &ctx, pst);
@@ -925,7 +932,9 @@ mod tests {
         frame(Some([40.0, first_leaf_y]), true, false, &mut st, &mut pst);
         frame(Some([60.0, first_leaf_y]), false, false, &mut st, &mut pst);
         frame(Some([70.0, first_leaf_y]), false, false, &mut st, &mut pst);
-        assert!(pst.scrub.is_some(), "Scrub-Chip hängt am Zeiger");
+        let (chip, anker) = pst.scrub.clone().expect("Wert-Kästchen läuft mit");
+        assert!(anker[1] > first_leaf_y, "Kästchen-Anker sitzt unter der Zeile");
+        assert!(chip.trim().parse::<f64>().is_ok(), "Kästchen zeigt eine Zahl: {chip}");
         frame(Some([70.0, first_leaf_y]), false, true, &mut st, &mut pst);
 
         let nachher = ctx.call("ecs.entity.get", json!({ "entity": id, "component": "Transform" })).unwrap()["wert"].clone();

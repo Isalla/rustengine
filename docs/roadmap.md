@@ -95,7 +95,9 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       `re-render::ui`, `drop_zones` + drag ghost in `re-editor::panels`;
       OS-level floating windows deferred)
 - [x] Direct value editing in the inspector (click a number field to
-      type, drag the property name to scrub — Shift for fine steps;
+      type, drag the property name to scrub — horizontal only,
+      Shift ×10 fast, Ctrl ×10 fine, live value in a box under the
+      frozen cell like the UE5 reference;
       `Ui::drag`/`Ui::scrub` in `re-render::ui`, editable number leaves
       in `re-editor::panels`; every write stays on the
       `ecs.entity.set` capability path)

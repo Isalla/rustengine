@@ -285,7 +285,7 @@ impl EditorUi {
         re_editor::panels::draw_toolbar(&mut ui, toolbar, &self.manifest.toolbar, &self.theme, &self.atlas, &self.ctx, &mut self.panels);
         re_editor::panels::draw_status_bar(&mut ui, status, &self.theme, &self.atlas, &self.ctx, &self.panels);
         re_editor::panels::draw_menu_popup(&mut ui, &self.manifest.menu_bar, &self.theme, &self.atlas, menu_bar, &self.ctx, &mut self.panels);
-        // Scrub-Wert als Chip am Zeiger — oberste Ebene, nach allem.
+        // Scrub-Wert im Kästchen unter der Zeile — oberste Ebene, nach allem.
         if let Some((txt, pt)) = self.panels.scrub.clone() {
             re_editor::panels::draw_drag_ghost(&mut ui, &self.theme, &self.atlas, &txt, pt);
         }
@@ -610,6 +610,7 @@ mod live {
                         backspace: std::mem::replace(&mut self.ui_backspace, false),
                         enter: std::mem::replace(&mut self.ui_enter, false),
                         shift: self.held(Key::ShiftLeft) || self.held(Key::ShiftRight),
+                        ctrl: self.held(Key::ControlLeft) || self.held(Key::ControlRight),
                     };
                     let dl = self.ui.frame(self.size, &ui_input);
                     if let Err(e) = self.exec.backend.render_with_ui(&camera, &batches, Some((&dl, &self.ui.atlas))) {

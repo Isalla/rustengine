@@ -102,7 +102,10 @@ das sich an gegriffenen Splittern umskalieren und per Tab-Ziehen umlagern
 lässt. Alle Panels sind datengetrieben (ADR-0001) sprechen die Engine nur
 über `EditorContext::call` an, sodass die Agentin genau das kann, was die
 Maus kann — bis hin zu den direkt editierbaren Werten im Inspektor:
-Zahlenfeld klicken und tippen, oder am Eigenschaftsnamen scrubben (mit
-Shift feiner); geschrieben wird dabei immer über `ecs.entity.set`.
+Zahlenfeld klicken und tippen, oder am Eigenschaftsnamen scrubben
+(horizontal, nach UE5-Vorbild: Shift beschleunigt ×10, Strg verfeinert
+×10; die Zelle behält während des Zerrns ihren alten Text, der live-Wert
+steht in einem Kästchen unter der Zeile); geschrieben wird dabei immer
+über `ecs.entity.set`.
 
 Rustdoc: [`re_editor`](../../rustdoc/re_editor/index.html).

@@ -46,8 +46,12 @@ pub struct Scrub {
 /// Weg in Pixeln, bevor ein Scrub-Griff statt eines Klicks greift.
 pub const SCRUB_THRESHOLD_PX: f32 = 4.0;
 
-/// Tempo-Faktor bei gedrückter Shift-Taste (feine Justage).
-pub const SCRUB_SHIFT_SPEED: f32 = 0.1;
+/// Tempo-Faktor bei gedrückter Shift-Taste (beschleunigt — wie im
+/// UE5-Referenz-Editor).
+pub const SCRUB_SHIFT_SPEED: f32 = 10.0;
+
+/// Tempo-Faktor bei gedrückter Strg-Taste (feine Justage — UE5).
+pub const SCRUB_CTRL_SPEED: f32 = 0.1;
 
 /// Ergebnis eines Mausgriffs (`Ui::drag`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -69,8 +73,10 @@ pub struct DragInfo {
 pub struct UiInput {
     /// Zeigerposition in Fenster-Pixeln; `None` = außerhalb.
     pub pointer: Option<[f32; 2]>,
-    /// Hält der Nutzer gerade Shift (Scrubbing wird feiner)?
+    /// Hält der Nutzer gerade Shift (Scrubbing läuft ×10 schneller)?
     pub shift: bool,
+    /// Hält der Nutzer gerade Strg (Scrubbing läuft ×10 feiner)?
+    pub ctrl: bool,
     /// Linke Maustaste in diesem Frame gedrückt worden.
     pub pressed: bool,
     /// Linke Maustaste in diesem Frame losgelassen worden.
@@ -307,19 +313,26 @@ impl<'a> Ui<'a> {
     ///
     /// Erst ab `SCRUB_THRESHOLD_PX` Weg wird geschrubbt, damit ein
     /// normales Klicken (etwa zum Editieren) nicht verbiegt. `delta`
-    /// ist die Wertänderung dieses Frames (Zeigerweg in Pixeln mal
-    /// `step_per_px`); mit gedrückter Shift-Taste läuft es auf einem
-    /// Zehntel Tempo für feine Justage.
+    /// ist die Wertänderung dieses Frames — nur der horizontale
+    /// Zeigerweg zählt (Waage-Gesten wie im UE5-Referenz-Editor);
+    /// Shift beschleunigt auf zehnfaches Tempo, Strg verfeinert auf
+    /// ein Zehntel.
     pub fn scrub(&mut self, id: &str, grab: Rect, step_per_px: f32) -> Scrub {
         let d = self.drag(id, grab, SCRUB_THRESHOLD_PX);
         if !d.claimed || !d.moved {
             return Scrub::default();
         }
-        let speed = if self.input.shift { SCRUB_SHIFT_SPEED } else { 1.0 };
+        let speed = if self.input.ctrl {
+            SCRUB_CTRL_SPEED
+        } else if self.input.shift {
+            SCRUB_SHIFT_SPEED
+        } else {
+            1.0
+        };
         Scrub {
             dragging: !d.ended,
             ended: d.ended,
-            delta: (d.dx + d.dy) * step_per_px * speed,
+            delta: d.dx * step_per_px * speed,
         }
     }
 
@@ -1012,26 +1025,45 @@ mod tests {
         let t = Theme::default();
         let mut st = UiState::default();
         let grab = Rect::new(4.0, 4.0, 100.0, 24.0);
-        let mut scrub_frame = |pointer: Option<[f32; 2]>, pressed: bool, released: bool, shift: bool, st: &mut UiState| {
-            let i = UiInput { pointer, pressed, released, shift, ..Default::default() };
+        let scrub_frame = |pointer: Option<[f32; 2]>,
+                               pressed: bool,
+                               released: bool,
+                               shift: bool,
+                               ctrl: bool,
+                               st: &mut UiState| {
+            let i = UiInput {
+                pointer,
+                pressed,
+                released,
+                shift,
+                ctrl,
+                ..Default::default()
+            };
             let mut ui = Ui::new(area(), &t, &a, None, st, &i);
             let s = ui.scrub("wert", grab, 0.1);
             ui.end();
             s
         };
-        let s = scrub_frame(Some([10.0, 10.0]), true, false, false, &mut st);
+        let s = scrub_frame(Some([10.0, 10.0]), true, false, false, false, &mut st);
         assert!(!s.dragging && s.delta == 0.0, "Press allein scrubbt nicht");
-        let s = scrub_frame(Some([12.0, 10.0]), false, false, false, &mut st);
+        let s = scrub_frame(Some([12.0, 10.0]), false, false, false, false, &mut st);
         assert!(!s.dragging && s.delta == 0.0, "2 px unter der Schwelle");
-        let s = scrub_frame(Some([16.0, 10.0]), false, false, false, &mut st);
+        let s = scrub_frame(Some([16.0, 10.0]), false, false, false, false, &mut st);
         assert!(s.dragging, "ab 4 px Weg wird geschrubbt");
         assert!((s.delta - 0.4).abs() < 1e-6, "4 px x 0.1 = 0.4, war {}", s.delta);
-        let s = scrub_frame(Some([16.0, 10.0]), false, true, false, &mut st);
+        // Senkrechter Weg allein bewegt den Wert nicht (nur horizontal).
+        let s = scrub_frame(Some([16.0, 40.0]), false, false, false, false, &mut st);
+        assert!(s.dragging && s.delta == 0.0, "senkrechter Weg ist null, war {}", s.delta);
+        let s = scrub_frame(Some([16.0, 10.0]), false, true, false, false, &mut st);
         assert!(s.ended && !s.dragging && s.delta == 0.0, "Loslass-Frame ohne Bewegung meldet ende");
-        // Neuer Griff, diesmal mit Shift: ein Zehntel Tempo.
-        scrub_frame(Some([10.0, 10.0]), true, false, true, &mut st);
-        let s = scrub_frame(Some([20.0, 10.0]), false, false, true, &mut st);
-        assert!(s.dragging && (s.delta - 0.1).abs() < 1e-6, "shift verfeinert, war {}", s.delta);
+        // Neuer Griff, diesmal mit Shift: zehnfaches Tempo.
+        scrub_frame(Some([10.0, 10.0]), true, false, true, false, &mut st);
+        let s = scrub_frame(Some([20.0, 10.0]), false, false, true, false, &mut st);
+        assert!(s.dragging && (s.delta - 10.0).abs() < 1e-5, "shift beschleunigt, war {}", s.delta);
+        // Neuer Griff mit Strg: ein Zehntel Tempo.
+        scrub_frame(Some([10.0, 10.0]), true, false, false, true, &mut st);
+        let s = scrub_frame(Some([20.0, 10.0]), false, false, false, true, &mut st);
+        assert!(s.dragging && (s.delta - 0.1).abs() < 1e-6, "strg verfeinert, war {}", s.delta);
     }
 
     #[test]

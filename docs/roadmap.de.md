@@ -98,7 +98,9 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       `dock_put` in `re-render::ui`, `drop_zones` + Drag-Geist in
       `re-editor::panels`; OS-eigene Schwebefenster zurückgestellt)
 - [x] Direkt editierbare Werte im Inspektor (Zahlenfeld klicken und
-      tippen, am Eigenschaftsnamen scrubben — Shift für feine Schritte;
+      tippen, am Eigenschaftsnamen scrubben — nur horizontal, Shift
+      ×10 schnell, Strg ×10 fein, live-Wert im Kästchen unter der
+      eingefrorenen Zelle wie im UE5-Vorbild;
       `Ui::drag`/`Ui::scrub` in `re-render::ui`, editierbare
       Zahlenblätter in `re-editor::panels`; jeder Schreibzug bleibt auf
       dem `ecs.entity.set`-Capability-Weg)
