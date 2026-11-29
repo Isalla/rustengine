@@ -125,9 +125,32 @@ unten immer spielbar — auch im Browser.
     wie bei AMD. Die WGSL spiegelt den CPU-Kern Zug-fuer-Zug
     (Pixel-Diff-Tor); das Qualitaetstor verlangt, dass FSR1 im MAE
     gegen den nativen Frame Bilinear schlaegt.
-  * **FSR 2/3** (zeitlich + Frame Generation): AMD liefert MIT-lizenzierte
-    Shader; Port nach WGSL für alle Plattformen, natives Timing auf
-    Desktop.
+  * **Temporaler Upscaler (eigen, FSR2-Art) — umgesetzt** (M5): der
+    Desktop-Pfad zwischen Lighting und Tone-Mapping. Das interne
+    HDR-Render (1/Skala, Halton-Jitter aus `re_render::jitter`) wird im
+    display-grossen `d-temporal`-Pass gegen eine unjitterte
+    RGBA32F-History akkumuliert; die Kette endet display-gross in
+    Tone-Mapping + RCAS (geteilt mit der FSR1-Stufe). CPU-Kern
+    `re_render::tupscale` — die WGSL spiegelt ihn Zug-fuer-Zug
+    (Mehrframe-Spiegel-Tor): Der Frame-Tap wird mit der absoluten
+    Jitter-Phase auf die Akkumulations-Rasterung gezogen und aufs
+    naechste interne Texel gepunktet (die Akkumulation ist selbst der
+    Filter — die Mittelung ueber 16 Subpixel-Phasen schlaegt jede
+    Einzelphasen-Hochskalierung), die History-Reprojektion traegt nur
+    die Objekt-Velocity, geklemmt in die YCoCg-Varianzbox
+    (Jimenez-Dehnung), gemischt exponentiell mit Anteil 0.1; statische
+    Szenen ohne Velocity bleiben damit konstruktionsbedingt frei von
+    Ghosts. Qualitaetstor auf diagonalkantiger Szene: temporaler MAE
+    ≈ 0,24 gegen bilineare ≈ 0,26 gegen den nativen Frame
+    (48-Frame-Akkumulation; die Schaerfe bleibt moderat bei 2 Blenden
+    — harter RCAS-Overshoot straft gegen den ungeschaerften
+    Native-Referenzframe).
+  * **FSR 2/3** (zeitlich + Frame Generation): AMD liefert
+    MIT-lizenzierte Shader; Port nach WGSL für alle Plattformen,
+    natives Timing auf Desktop. Bis eine SDK-Anbindung landet melden
+    die Hersteller-Slots (`DesktopTier` in `re_render::tupscale`)
+    `available() == false` — der temporale Upscaler oben ist der
+    ausgelieferte Desktop-Pfad.
   * **FSR 4 / „Redstone“** (ML-Super-Resolution, Ray Regeneration, Frame
     Generation): quelloffen (MIT), aber hardware-seitig an RDNA 4
     gebunden; nur natives Backend.

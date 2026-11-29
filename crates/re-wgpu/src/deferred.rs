@@ -16,8 +16,8 @@
 
 use re_core::mesh::Mesh;
 use re_render::{
-    fit_cascade, AccessKind, Camera, CascadeSetup, ClusterGrid, CompiledGraph, GfxError, Layout,
-    PointShadowFit, RenderGraph, ToneCurve, PS_MAX_SLOTS,
+    fit_cascade, AccessKind, Camera, CascadeSetup, ClusterGrid, CompiledGraph, GfxError,
+    JitterPattern, Layout, PointShadowFit, RenderGraph, ToneCurve, PS_MAX_SLOTS,
 };
 
 const DEFERRED_SHADER: &str = include_str!("../deferred.wgsl");
@@ -278,6 +278,57 @@ struct PointShadowUni {
     params: [f32; 4],
 }
 
+/// Temporaler Upscaler (M5, Desktop-Stufe): der `d-temporal`-Pass
+/// akkumuliert jitterte interne HDR-Frames in Display-Auflösung —
+/// FSR2-art, gespiegelt am CPU-Kern `re_render::tupscale` (Box-Clamp in
+/// YCoCg, Phasenkorrektur des aktuellen Taps + Velocity-Reprojektion,
+/// exponentielle Mischung). Ersetzt das EASU der raum-stationären
+/// FSR1-Kette — die RCAS-Schaerfe teilt sich der Pfad mit ihr —, nicht
+/// das Tone-Mapping: das Lighting endet intern, die Kette ist
+/// d-light → d-temporal → d-tonemap (display) → d-rcas.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DeferredTemporal {
+    /// Ganzzahliger Skala-Faktor (2 = halbe interne Auflösung, wie bei
+    /// `DeferredUpscale` — die Display-Kante bleibt die innere).
+    pub scale: u32,
+    /// Anteil des aktuellen Frames bei gültiger History (Kern-Default 0.1).
+    pub blend: f32,
+    /// Standardabweichungs-Vielfaches der YCoCg-Varianzbox (Kern-Default 1.25).
+    pub box_k: f32,
+    /// Box-Dehnung zur History, Jimenez-Trick (Kern-Default 0.6).
+    pub box_extend: f32,
+    /// Jitter-Zyklus in Frames (Halton-Muster aus `re_render::jitter`).
+    pub jitter_frames: u32,
+    /// RCAS-Schaerfe hinter der Akkumulation in AMD-Blenden
+    /// (0 = schärfste, 2 = typisch weich — wie bei `DeferredUpscale`).
+    pub sharpness_stops: f32,
+}
+
+impl Default for DeferredTemporal {
+    fn default() -> Self {
+        Self {
+            scale: 2,
+            blend: 0.1,
+            box_k: 1.25,
+            box_extend: 0.6,
+            jitter_frames: 16,
+            sharpness_stops: 2.0,
+        }
+    }
+}
+
+/// WGSL-Seite von `struct TemporalUni` — Skala und Gültigkeit,
+/// Filter-Gewichte und die absolute Jitter-Phase des Frames in
+/// internen Pixeln (y-NDC-Sicht; der Shader kippt sie gegen das
+/// Framebuffer-Raster).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct TemporalUni {
+    dims: [f32; 4],
+    filt: [f32; 4],
+    jp: [f32; 4],
+}
+
 /// WGSL-Seite von `struct ShadowUni` — je Kaskade die kombinierte
 /// Light-Space-Matrix aus `fit_cascade`, die Kaskaden-Grenzen gepackt
 /// (wie beim Cluster-Uniform) und Zahl + Bias-Parameter.
@@ -412,7 +463,12 @@ impl GBufferReadback {
 /// Backends liegen sie im [`CompiledGraph`] bereit. Speicher-Aliasing
 /// folgt mit einem eigenen Target-Pool: die Lebensspannen (`spans`)
 /// sind berechnet, wgpu allokiert die Targets noch selbst.
-fn build_graph(upscale: bool, shadow: bool, pshadow: bool) -> (RenderGraph, CompiledGraph) {
+fn build_graph(
+    upscale: bool,
+    shadow: bool,
+    pshadow: bool,
+    temporal: bool,
+) -> (RenderGraph, CompiledGraph) {
     let mut g = RenderGraph::new();
     let gb0 = g.add_resource("gb0", Layout::Undefined);
     let gb1 = g.add_resource("gb1", Layout::Undefined);
@@ -422,6 +478,7 @@ fn build_graph(upscale: bool, shadow: bool, pshadow: bool) -> (RenderGraph, Comp
     let shadow_map = g.add_resource("shadow_map", Layout::Undefined);
     let ps_map = g.add_resource("point_shadow_map", Layout::Undefined);
     let hdr = g.add_resource("hdr", Layout::Undefined);
+    let tup = g.add_resource("tup", Layout::Undefined);
     let final_img = g.add_resource("final", Layout::Undefined);
     let easu = g.add_resource("easu", Layout::Undefined);
     let rcas = g.add_resource("rcas", Layout::Undefined);
@@ -475,14 +532,25 @@ fn build_graph(upscale: bool, shadow: bool, pshadow: bool) -> (RenderGraph, Comp
         light_access.push(RenderGraph::access(ps_map, AccessKind::Read));
     }
     g.add_pass("d-light", light_access);
-    g.add_pass(
-        "d-tonemap",
-        vec![
-            RenderGraph::access(hdr, AccessKind::Read),
-            RenderGraph::access(final_img, AccessKind::Write),
-        ],
-    );
-    if upscale {
+    if temporal {
+        // Zeitliche Akkumulation: liest das interne HDR-Ziel, schreibt
+        // das Display-groesse Ziel, das `d-tonemap` danach sieht.
+        g.add_pass(
+            "d-temporal",
+            vec![
+                RenderGraph::access(hdr, AccessKind::Read),
+                RenderGraph::access(tup, AccessKind::Write),
+            ],
+        );
+    }
+    let mut tone_access = vec![RenderGraph::access(final_img, AccessKind::Write)];
+    tone_access.push(if temporal {
+        RenderGraph::access(tup, AccessKind::Read)
+    } else {
+        RenderGraph::access(hdr, AccessKind::Read)
+    });
+    g.add_pass("d-tonemap", tone_access);
+    if upscale && !temporal {
         g.add_pass(
             "d-easu",
             vec![
@@ -494,6 +562,18 @@ fn build_graph(upscale: bool, shadow: bool, pshadow: bool) -> (RenderGraph, Comp
             "d-rcas",
             vec![
                 RenderGraph::access(easu, AccessKind::Read),
+                RenderGraph::access(rcas, AccessKind::Write),
+            ],
+        );
+    } else if temporal {
+        // Ende der temporalen Kette: RCAS schaerft den display-grossen
+        // tone-gemappten Frame — ohne EASU, denn raumlich hochskaliert
+        // hat schon die Akkumulation. Die schaerfe Stufe entspricht der
+        // Ausgabe-Stufe des FSR2-Rezepts.
+        g.add_pass(
+            "d-rcas",
+            vec![
+                RenderGraph::access(final_img, AccessKind::Read),
                 RenderGraph::access(rcas, AccessKind::Write),
             ],
         );
@@ -589,6 +669,20 @@ pub(crate) struct Deferred {
     ps_uni_buf: wgpu::Buffer,
     ps_cams: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
     pshadow: Option<DeferredPointShadow>,
+    /// Temporaler Upscaler: zwei History-Ziele in Display-Groesse im
+    /// Ping-Pong (Paritaet von `tup_frame` = zuletzt geschrieben),
+    /// Uniform, Pipeline und beide Bind-Saetze (Pass und Tone-Mapping)
+    /// — plus die Konfiguration, fuer die alles gebaut wurde.
+    #[allow(dead_code)] // tup_tex naehrt tup_view
+    tup_tex: [wgpu::Texture; 2],
+    tup_view: [wgpu::TextureView; 2],
+    tup_uni_buf: wgpu::Buffer,
+    pipe_temporal: wgpu::RenderPipeline,
+    tup_bind: [wgpu::BindGroup; 2],
+    post_bind_t: [wgpu::BindGroup; 2],
+    temporal: Option<DeferredTemporal>,
+    /// Gezaehlte Temporal-Frames (Jitter-Phase, History-Gueltigkeit).
+    tup_frame: u32,
     /// Pass-Indizes aus der Graph-Deklaration, per Name aufgeloest —
     /// der Schatten-Knoten existiert nur bei Aktivierung, feste
     /// Konstanten wuerden bei Abschaltung umnummerieren.
@@ -596,6 +690,7 @@ pub(crate) struct Deferred {
     idx_geometry: usize,
     idx_shadow: Option<usize>,
     idx_pshadow: Option<usize>,
+    idx_temporal: Option<usize>,
     idx_light: usize,
     idx_tone: usize,
     idx_easu: Option<usize>,
@@ -621,12 +716,18 @@ impl Deferred {
         upscale: Option<DeferredUpscale>,
         shadow: Option<DeferredShadow>,
         pshadow: Option<DeferredPointShadow>,
+        temporal: Option<DeferredTemporal>,
     ) -> Self {
         let device = &inner.device;
-        // Der Graph haengt an Upscale-, Schatten- und Punktlicht-Schatten-
-        // Entscheidung: gleiche Deklaration => gleicher kompilierter
-        // Ablauf (Box 5).
-        let (graph, compiled) = build_graph(upscale.is_some(), shadow.is_some(), pshadow.is_some());
+        // Der Graph haengt an Upscale-, Schatten-, Punktlicht-Schatten-
+        // und Temporal-Entscheidung: gleiche Deklaration => gleicher
+        // kompilierter Ablauf (Box 5).
+        let (graph, compiled) = build_graph(
+            upscale.is_some(),
+            shadow.is_some(),
+            pshadow.is_some(),
+            temporal.is_some(),
+        );
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("re-deferred"),
             source: wgpu::ShaderSource::Wgsl(DEFERRED_SHADER.into()),
@@ -896,11 +997,21 @@ impl Deferred {
 
         let (w, h) = inner.size;
         // Pi-Formel (M13): intern mit 1/scale rendern, FSR1 füllt danach
-        // das Display-Ziel. Ohne Upscale sind beide Größen gleich.
-        let (iw, ih) = match upscale {
-            Some(u) => ((w / u.scale.max(1)).max(1), (h / u.scale.max(1)).max(1)),
-            None => (w, h),
+        // das Display-Ziel. Ohne Upscale sind beide Größen gleich. Der
+        // temporale Upscaler (M5, Desktop-Stufe) nutzt denselben
+        // temporale Upscaler (M5, Desktop-Stufe) nutzt denselben
+        // Internal-Reflex — seine Akkumulation schreibt direkt in
+        // Display-Größe, darum gewinnt temporal vor upscale.
+        let factor = match (temporal, upscale) {
+            (Some(t), _) => t.scale.max(1),
+            (None, Some(u)) => u.scale.max(1),
+            (None, None) => 1,
         };
+        let (iw, ih) = ((w / factor).max(1), (h / factor).max(1));
+        // Das Tone-Mapping-Ausgangsziel: bei temporal ist es die
+        // Display-Groesse (d-tonemap liest das Display-grosse Tup-Ziel),
+        // sonst die interne Groesse (bei FSR1 schaelt EASU sie hoch).
+        let (fw, fh) = if temporal.is_some() { (w, h) } else { (iw, ih) };
         let gb0 = Self::tex_rgba8(device, iw, ih, "gb0");
         let gb1 = Self::tex_rgba8(device, iw, ih, "gb1");
         let gb2 = Self::tex_rg16f(device, iw, ih, "gb2");
@@ -931,8 +1042,8 @@ impl Deferred {
         let final_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("d-final"),
             size: wgpu::Extent3d {
-                width: iw.max(1),
-                height: ih.max(1),
+                width: fw.max(1),
+                height: fh.max(1),
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -972,6 +1083,106 @@ impl Deferred {
         let final_view = final_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let hdr_view = hdr.create_view(&wgpu::TextureViewDescriptor::default());
 
+        // ── Temporaler Upscaler (M5, Desktop-Stufe) ────────────────────
+        // Zwei History-Ziele in Display-Groesse im Ping-Pong: der Pass
+        // schreibt das eine und liest das andere; das Tone-Mapping
+        // bindet zyklisch das frisch beschriebene. Rgba32Float, weil
+        // die Akkumulation im linearen HDR Raum passiert (Kern-Semantik
+        // aus re_render::tupscale). Ohne Konfiguration bleibt ein
+        // 1×1-Duo als Bind-Attrappe — das Layout haengt nicht an der
+        // Entscheidung, der Graph der Pass sehr wohl.
+        let (tw, th) = if temporal.is_some() {
+            (w.max(1), h.max(1))
+        } else {
+            (1, 1)
+        };
+        let mk_tup = || {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("d-tup-hist"),
+                size: wgpu::Extent3d {
+                    width: tw,
+                    height: th,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        };
+        let tup_tex = [mk_tup(), mk_tup()];
+        let tup_view = [
+            tup_tex[0].create_view(&wgpu::TextureViewDescriptor::default()),
+            tup_tex[1].create_view(&wgpu::TextureViewDescriptor::default()),
+        ];
+        let tup_uni_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-tup-uni"),
+            size: std::mem::size_of::<TemporalUni>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        // g_tup: Quelle (internes HDR), History, Uniform, Velocity-
+        // Kanal — alle per textureLoad (nicht gefiltert), damit die
+        // manuelle Bilinearkette des Kerns Zug-fuer-Zug gilt.
+        let tup_tex_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let g_tup = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d-g-tup"),
+            entries: &[
+                tup_tex_entry(0),
+                tup_tex_entry(1),
+                tup_tex_entry(3),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        // Ping-Pong-Bindings: tup_bind[i] liest die History [i^1] und
+        // das aktuelle interne HDR; geschrieben wird Ziel [i].
+        let tup_bind: [wgpu::BindGroup; 2] = [0, 1].map(|i| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("d-tup-bind"),
+                layout: &g_tup,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&hdr_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&tup_view[i ^ 1]),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: tup_uni_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(&gb2_view),
+                    },
+                ],
+            })
+        });
+
         // Cluster-Buffer fuer die Lighting-Pipeline (M5, Box 2). Die
         // Licht-Listen haben Fixed-Stride je Cluster; die Licht-Daten
         // wachsen bei Bedarf ( lights_cap ). Groessen hier minimal —
@@ -1010,6 +1221,24 @@ impl Deferred {
                     resource: post_buf.as_entire_binding(),
                 },
             ],
+        });
+        // Temporal-Varianten des Tone-Mapping-Bindings: sie lesen statt
+        // des internen HDR das frisch beschriebene History-Ziel [i].
+        let post_bind_t: [wgpu::BindGroup; 2] = [0, 1].map(|i| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("d-post-bind-tup"),
+                layout: &g_post,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&tup_view[i]),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: post_buf.as_entire_binding(),
+                    },
+                ],
+            })
         });
 
         // ── FSR1 (M5, Box 3) ───────────────────────────────────────────
@@ -1126,6 +1355,73 @@ impl Deferred {
                     Some(rcas_tex),
                     Some(rcas_view),
                     Some(fsr_bind),
+                    Some(rcas_bind),
+                )
+            } else if let Some(t) = temporal {
+                // Temporalpfad: nur RCAS — es schärft den display-grossen
+                // Tone-Mapping-Frames hinter der Akkumulation. EASU entfällt
+                // (die Akkumulation hat bereits hochskaliert), das
+                // Uniform carries nur die Blende, sk/ofs sind ohne Träger.
+                let con = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-fsr-con"),
+                    size: std::mem::size_of::<FsrCon>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                inner.queue.write_buffer(
+                    &con,
+                    0,
+                    pod_bytes(&FsrCon {
+                        sk: [1.0, 1.0],
+                        ofs: [0.0, 0.0],
+                        sharp: (-t.sharpness_stops).exp2(),
+                        _pad: 0.0,
+                    }),
+                );
+                let rcas_tex = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("d-rcas"),
+                    size: wgpu::Extent3d {
+                        width: w.max(1),
+                        height: h.max(1),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                });
+                let rcas_view = rcas_tex.create_view(&wgpu::TextureViewDescriptor::default());
+                // Quelle ist das Tone-Mapping-Ergebnis in Display-Groesse,
+                // als ROH-Bytes-Ansicht — dieselbe display-kodierte
+                // Anlieferung wie der EASU-Eingang der FSR1-Kette.
+                let final_raw = final_tex.create_view(&wgpu::TextureViewDescriptor {
+                    format: Some(wgpu::TextureFormat::Rgba8Unorm),
+                    ..Default::default()
+                });
+                let rcas_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("d-rcas-bind-tup"),
+                    layout: &g_fsr,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&final_raw),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: con.as_entire_binding(),
+                        },
+                    ],
+                });
+                (
+                    None,
+                    None,
+                    Some(rcas_tex),
+                    Some(rcas_view),
+                    None,
                     Some(rcas_bind),
                 )
             } else {
@@ -1444,6 +1740,43 @@ impl Deferred {
             cache: None,
         });
 
+        // Temporaler Upscaler-Pass (nur im Plan, wenn temporal an ist):
+        // fullscreen-Dreieck, ein Display-Pixel pro Fragment, Ziel ist
+        // das jeweilige History-Ziel in Rgba32Float.
+        let layout_temporal = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d-layout-tup"),
+            bind_group_layouts: &[Some(&g_tup)],
+            immediate_size: 0,
+        });
+        let pipe_temporal = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("d-temporal"),
+            layout: Some(&layout_temporal),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_fullscreen"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_tup"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba32Float,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let layout_cull = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("d-layout-cull"),
             bind_group_layouts: &[Some(&g_cull)],
@@ -1535,6 +1868,7 @@ impl Deferred {
         let idx_geometry = pass_idx("d-geometry").expect("d-geometry ist deklariert");
         let idx_shadow = pass_idx("d-shadow");
         let idx_pshadow = pass_idx("d-pshadow");
+        let idx_temporal = pass_idx("d-temporal");
         let idx_light = pass_idx("d-light").expect("d-light ist deklariert");
         let idx_tone = pass_idx("d-tonemap").expect("d-tonemap ist deklariert");
         let idx_easu = pass_idx("d-easu");
@@ -1593,10 +1927,19 @@ impl Deferred {
             ps_uni_buf,
             ps_cams,
             pshadow,
+            tup_tex,
+            tup_view,
+            tup_uni_buf,
+            pipe_temporal,
+            tup_bind,
+            post_bind_t,
+            temporal,
+            tup_frame: 0,
             idx_cull,
             idx_geometry,
             idx_shadow,
             idx_pshadow,
+            idx_temporal,
             idx_light,
             idx_tone,
             idx_easu,
@@ -1661,10 +2004,49 @@ impl Deferred {
         }
         let post = hdr.to_uni()?;
         let vp = camera.view_proj();
-        let cam = CamUni {
+        let mut cam = CamUni {
             view_proj: crate::mat4(vp),
             light_dir_time: [LIGHT_DIR[0], LIGHT_DIR[1], LIGHT_DIR[2], 0.0],
             inv_view_proj: crate::mat4(vp.inverse()),
+        };
+        // ── Temporaler Upscaler: Jitter in die Kamera, Uniform in den ──
+        // Pass. Der Subpixel-Versatz des Halton-Musters (Kern
+        // `re_render::jitter`) wird NDC-post-multipliziert — Geometrie-,
+        // Lighting- und Culling-Pass sehen dieselbe gejitterte Kamera,
+        // und die Inverse folgt konsistent. `ping` ist die Paritaet des
+        // History-Ziels, das dieser Frame beschreibt.
+        let ping = match self.temporal {
+            Some(t) => {
+                let pattern = JitterPattern::new(t.jitter_frames.max(1));
+                let frame = self.tup_frame;
+                let (iw, ih) = self.size;
+                let (dw, _) = self.display;
+                let [jx, jy] = pattern.offset_ndc(frame, [iw, ih]);
+                let shift = glam::Mat4::from_translation(glam::Vec3::new(jx, jy, 0.0));
+                cam.view_proj = crate::mat4(shift * vp);
+                cam.inv_view_proj = crate::mat4(vp.inverse() * shift.inverse());
+                let off = pattern.offset(frame);
+                // Absolute Jitter-Phase in internen Pixeln (NDC-Sicht,
+                // y hoch) — der Shader zieht den aktuellen Tap damit auf
+                // die unjitterte Akkumulations-Rasterung und kippt fuer
+                // das Framebuffer-Raster (y runter) die y-Komponente.
+                // Reprojektion der History traegt nur noch die Velocity.
+                let tuni = TemporalUni {
+                    dims: [
+                        iw as f32 / dw.max(1) as f32,
+                        if frame > 0 { 1.0 } else { 0.0 },
+                        0.0,
+                        0.0,
+                    ],
+                    filt: [t.blend, t.box_k, t.box_extend, 0.0],
+                    jp: [off[0], off[1], 0.0, 0.0],
+                };
+                inner
+                    .queue
+                    .write_buffer(&self.tup_uni_buf, 0, pod_bytes(&tuni));
+                (frame % 2) as usize
+            }
+            None => 0,
         };
         inner.queue.write_buffer(&self.cam_buf, 0, pod_bytes(&cam));
         inner
@@ -2155,6 +2537,27 @@ impl Deferred {
                 pass.set_bind_group(0, &self.cam_bind, &[]);
                 pass.set_bind_group(1, &light_bind, &[]);
                 pass.draw(0..3, 0..1);
+            } else if Some(pi) == self.idx_temporal {
+                // Zeitliche Akkumulation: internes HDR + History [i^1]
+                // -> Ziel [i]. Der Graph sichert, dass `d-light` vorher
+                // geschrieben und `d-tonemap` danach liest.
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("d-temporal"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.tup_view[ping],
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.pipe_temporal);
+                pass.set_bind_group(0, &self.tup_bind[ping], &[]);
+                pass.draw(0..3, 0..1);
             } else if pi == self.idx_tone {
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("d-tonemap"),
@@ -2171,7 +2574,15 @@ impl Deferred {
                     ..Default::default()
                 });
                 pass.set_pipeline(&self.pipe_tonemap);
-                pass.set_bind_group(0, &self.post_bind, &[]);
+                pass.set_bind_group(
+                    0,
+                    if self.temporal.is_some() {
+                        &self.post_bind_t[ping]
+                    } else {
+                        &self.post_bind
+                    },
+                    &[],
+                );
                 pass.draw(0..3, 0..1);
                 // FSR1-Kette (nur im Plan, wenn Upscale an ist): EASU
                 // skaliert das interne Ziel aufs Display, RCAS schaerft
@@ -2228,6 +2639,12 @@ impl Deferred {
         }
         self.last_order = order;
         queue.submit([enc.finish()]);
+        // Der Temporal-Zaehler zaehlt nur, wenn der Pass im Plan lag:
+        // er fuehrt die Jitter-Phase, die History-Gueltigkeit und die
+        // Ping-Pong-Paritaet.
+        if self.temporal.is_some() {
+            self.tup_frame = self.tup_frame.wrapping_add(1);
+        }
         Ok(())
     }
 
@@ -2241,9 +2658,19 @@ impl Deferred {
     /// RCAS-Ausgang in Display-Groesse, sonst `final_tex`. Der
     /// Deferred-Seitenarm zum Forward-`readback_rgba`.
     pub(crate) fn read_final(&self, inner: &Inner) -> Result<Vec<u8>, GfxError> {
+        // Das RCAS-Ziel ist das Endergebnis, wenn es im Plan lag — bei
+        // der FSR1-Kette (nach EASU) ebenso wie beim temporalen Pfad
+        // (nach der Akkumulation).
         if let Some(tex) = &self.rcas_tex {
             let (w, h) = self.display;
             return crate::readback_texture(&inner.device, &inner.queue, tex, w, h, 4);
+        }
+        if self.temporal.is_some() {
+            // Nur ohne RCAS gebaut (nicht vorkommend, da temporal immer
+            // seine RCAS-Stufe bekommt) — Defensive für Konfigurationen
+            // ohne Schärfestufe.
+            let (w, h) = self.display;
+            return crate::readback_texture(&inner.device, &inner.queue, &self.final_tex, w, h, 4);
         }
         let (w, h) = self.size;
         crate::readback_texture(&inner.device, &inner.queue, &self.final_tex, w, h, 4)
@@ -2464,7 +2891,8 @@ impl Deferred {
         let upscale = self.upscale;
         let shadow = self.shadow;
         let pshadow = self.pshadow;
-        *self = Self::new(inner, upscale, shadow, pshadow);
+        let temporal = self.temporal;
+        *self = Self::new(inner, upscale, shadow, pshadow, temporal);
     }
 
     /// Die Upscale-Einstellung, fuer die diese Zustaende gebaut wurden —
@@ -2481,6 +2909,49 @@ impl Deferred {
 
     pub(crate) fn pshadow(&self) -> Option<DeferredPointShadow> {
         self.pshadow
+    }
+
+    pub(crate) fn temporal(&self) -> Option<DeferredTemporal> {
+        self.temporal
+    }
+
+    /// Die aktuelle Akkumulations-History (Display-Groesse, RGBA-Float,
+    /// Zeilen-major) — Beweiskanal des Temporal-Tests gegen den
+    /// CPU-Kern `re_render::tupscale`.
+    pub(crate) fn read_temporal(
+        &self,
+        inner: &Inner,
+    ) -> Result<(u32, u32, Vec<[f32; 4]>), GfxError> {
+        if self.temporal.is_none() {
+            return Err(GfxError::Device(
+                "kein temporaler Upscaler konfiguriert".into(),
+            ));
+        }
+        if self.tup_frame == 0 {
+            return Err(GfxError::Device("noch kein Temporal-Frame gelaufen".into()));
+        }
+        let (dw, dh) = self.display;
+        let last = ((self.tup_frame - 1) % 2) as usize;
+        let raw =
+            crate::readback_texture(&inner.device, &inner.queue, &self.tup_tex[last], dw, dh, 16)?;
+        let px = raw
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .map(|c| {
+                let mut f = [0.0f32; 4];
+                for (k, slot) in f.iter_mut().enumerate() {
+                    *slot = f32::from_bits(u32::from_le_bytes([
+                        c[k * 4],
+                        c[k * 4 + 1],
+                        c[k * 4 + 2],
+                        c[k * 4 + 3],
+                    ]));
+                }
+                f
+            })
+            .collect();
+        Ok((dw, dh, px))
     }
 
     /// Interne Ziel-Groesse (bei Upscale = Display / Skala).

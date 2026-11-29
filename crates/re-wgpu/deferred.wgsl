@@ -474,6 +474,138 @@ fn fs_tonemap(@builtin(position) frag : vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(mapped, c.a);
 }
 
+// ── Temporaler Upscaler (M5, Desktop-Stufe, FSR2-art) ────────────────
+// Gespiegeltes `re_render::tupscale`: interne HDR-Frame (mit Jitter
+// gerendert) werden in Display-Auflösung akkumuliert — Reprojektion
+// gegen die History, Box-Clamp der Nachbarschaft in YCoCg, exponentielle
+// Mischung. Der Kern liefert die Formel-Kette; dieser Pass ist ihre
+// Zug-fuer-Zug-Spiegelung, Pixel für Pixel im selben Operations-
+// zusammenzug (Klammerung wie im Rust).
+struct TemporalUni {
+    dims : vec4<f32>, // x = interne/Display-Breite, y = History gültig (0/1), zw = Rand (unused)
+    filt : vec4<f32>, // x = blend, y = Box-k, z = Box-Dehnung, w = unused
+    jp   : vec4<f32>, // xy = Jitter-Phase des Frames in internen Pixeln (y hoch), zw = unused
+};
+@group(0) @binding(0) var tup_src : texture_2d<f32>;  // aktueller interner HDR-Frame
+@group(0) @binding(1) var tup_hist : texture_2d<f32>; // History in Display-Grösse
+@group(0) @binding(2) var<uniform> tup : TemporalUni;
+@group(0) @binding(3) var tup_vel : texture_2d<f32>;  // Velocity-Kanal (gb2, RG16F-Werte)
+
+fn rgb_to_ycocg(c : vec3<f32>) -> vec3<f32> {
+    let y = 0.25 * c.x + 0.5 * c.y + 0.25 * c.z;
+    let co = c.x - c.z;
+    let cg = -0.5 * c.x + c.y - 0.5 * c.z;
+    return vec3<f32>(y, co, cg);
+}
+
+fn ycocg_to_rgb(c : vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        c.x + 0.5 * c.y - 0.5 * c.z,
+        c.x + 0.5 * c.z,
+        c.x - 0.5 * c.y - 0.5 * c.z,
+    );
+}
+
+/// Geklemmtes Punkttexel — naechstes Texel einer Float-Koordinate,
+/// ueber den Rand hinaus wird wie bei `tup_bilerp` geklemmt.
+fn tup_texel(tex : texture_2d<f32>, xi : i32, yi : i32) -> vec3<f32> {
+    let dm = textureDimensions(tex);
+    let cx = clamp(xi, 0, i32(dm.x) - 1);
+    let cy = clamp(yi, 0, i32(dm.y) - 1);
+    return textureLoad(tex, vec2<u32>(u32(cx), u32(cy)), 0).rgb;
+}
+
+/// Bilineares RGB-Sample in Float-Pixelkoordinaten — gespiegeltes
+/// `History::sample_bilinear`: Koordinaten sind Texel-Indizes (Pixel-
+/// mittig), über den Rand wird geklemmt, Mischreihenfolge identisch
+/// (ab, cd, dann über ty — komponentenweise dieselbe Klammerung).
+fn tup_bilerp(tex : texture_2d<f32>, fx : f32, fy : f32) -> vec3<f32> {
+    let dm = textureDimensions(tex);
+    let cx = clamp(fx, 0.0, f32(dm.x - 1u));
+    let cy = clamp(fy, 0.0, f32(dm.y - 1u));
+    let x0 = u32(floor(cx));
+    let y0 = u32(floor(cy));
+    let x1 = min(x0 + 1u, dm.x - 1u);
+    let y1 = min(y0 + 1u, dm.y - 1u);
+    let tx = cx - f32(x0);
+    let ty = cy - f32(y0);
+    let a = textureLoad(tex, vec2<u32>(x0, y0), 0).rgb;
+    let b = textureLoad(tex, vec2<u32>(x1, y0), 0).rgb;
+    let c = textureLoad(tex, vec2<u32>(x0, y1), 0).rgb;
+    let d = textureLoad(tex, vec2<u32>(x1, y1), 0).rgb;
+    let ab = a + (b - a) * tx;
+    let cd = c + (d - c) * tx;
+    return ab + (cd - ab) * ty;
+}
+
+@fragment
+fn fs_tup(@builtin(position) frag : vec4<f32>) -> @location(0) vec4<f32> {
+    let x = f32(u32(frag.x));
+    let y = f32(u32(frag.y));
+    let r = tup.dims.x; // interne Pixel je Display-Pixel (z. B. 0.5 bei 2×)
+    // Phasenkorrektur — die Akkumulations-Rasterung ist unjittert: die
+    // absolute Jitter-Phase tup.jp des Frames (interne Pixel, NDC-mit-y
+    // hoch) zieht den Abtastpunkt im internen Bild gegen; da der
+    // Framebuffer y runter zaehlt, wirkt die y-Komponente gegenlaeufig.
+    let gx = (x + 0.5) * r - 0.5 + tup.jp.x;
+    let gy = (y + 0.5) * r - 0.5 - tup.jp.y;
+    // Naechstes internes Texel statt Bilinear-Sample: die Akkumulation
+    // SELBST ist der Weichzeichner. Jede Phase punktet auf einem anderen
+    // Subpixel, ueber den Jitter-Zyklus gemittelt entsteht das
+    // 4×-Supersampling — schaerfer als jede Einzelphase-Bilinearkette.
+    let sx = i32(floor(gx + 0.5));
+    let sy = i32(floor(gy + 0.5));
+    let current = tup_texel(tup_src, sx, sy);
+    // Velocity-Kanal des G-Buffers: der Geometrie-Pass schreibt ihn in
+    // Render-Pixeln — hier auf Display-Pixel umgerechnet (intern je
+    // Display-Pixel ist r, also Display-Pixel = Render-Pixel ÷ r). Der
+    // statische Fall liefert null — in der unjitterten Rasterung traegt
+    // nur die Objekt-Bewegung die Reprojektion.
+    let vel_px = textureLoad(tup_vel, vec2<u32>(u32(max(sx, 0)), u32(max(sy, 0))), 0).rg;
+    let vel = vel_px / max(r, 1e-6);
+    // Reprojektion — gespiegeltes `TemporalUpscaler::step`:
+    // hx = pixel − velocity.
+    let hx = x - vel.x;
+    let hy = y - vel.y;
+    let h_rgb = tup_bilerp(tup_hist, hx, hy);
+    // Varianzbox der 3×3-Texel-Nachbarschaft des aktuellen Taps in
+    // YCoCg — gespiegeltes RgbBox::from_variance + extended_toward +
+    // clamp, Summenreihenfolge identisch.
+    var mean = vec3<f32>(0.0);
+    for (var k = 0; k < 9; k = k + 1) {
+        let dx = (k % 3) - 1;
+        let dy = (k / 3) - 1;
+        let s = rgb_to_ycocg(tup_texel(tup_src, sx + dx, sy + dy));
+        mean = mean + s * (1.0 / 9.0);
+    }
+    var varc = vec3<f32>(0.0);
+    for (var k = 0; k < 9; k = k + 1) {
+        let dx = (k % 3) - 1;
+        let dy = (k / 3) - 1;
+        let s = rgb_to_ycocg(tup_texel(tup_src, sx + dx, sy + dy));
+        let dlt = s - mean;
+        varc = varc + dlt * dlt * (1.0 / 9.0);
+    }
+    let stdv = sqrt(varc);
+    let h_y = rgb_to_ycocg(h_rgb);
+    var bmin = mean - stdv * tup.filt.y;
+    var bmax = mean + stdv * tup.filt.y;
+    if (tup.filt.z > 0.0) {
+        // extended_toward zur History (Jimenez-Trick des Kerns) —
+        // komponentenweise dieselben drei Rechenstufen wie die Kern-
+        // Schleife ueber die Kanale.
+        let ctr = (bmin + bmax) * 0.5;
+        let p = ctr + (h_y - ctr) * tup.filt.z;
+        bmin = min(bmin, p);
+        bmax = max(bmax, p);
+    }
+    let clipped = ycocg_to_rgb(clamp(h_y, bmin, bmax));
+    // Mischung: ungültige History (erster Frame, Reset) geht hart durch.
+    let t = select(clamp(tup.filt.x, 0.0, 1.0), 1.0, tup.dims.y <= 0.0);
+    let out = clipped + (current - clipped) * t;
+    return vec4<f32>(out, 1.0);
+}
+
 // ── Licht-Culling als Compute-Pass (M5, Box 2b) ──────────────────────
 // Ein Thread pro Cluster: View-Raum-AABB aufbauen (gespiegeltes
 // cluster_view_aabb) und jede Licht-Kugel dagegen testen (gespiegelte

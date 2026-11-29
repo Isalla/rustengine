@@ -71,8 +71,17 @@ fn executor_folgt_dem_kompilierten_graphen() {
 
     // ── Tor 1: mit Upscale ist der Plan die sechsköpfige Kette — und
     // der Executor hat sie genau so ausgeführt (Spur aus dem Frame).
-    be.render_deferred(&cam, &batches, hdr, &lights, Some(upscale), None, None)
-        .expect("render_deferred mit Upscale");
+    be.render_deferred(
+        &cam,
+        &batches,
+        hdr,
+        &lights,
+        Some(upscale),
+        None,
+        None,
+        None,
+    )
+    .expect("render_deferred mit Upscale");
     assert_eq!(
         be.deferred_pass_order().expect("Pass-Folge"),
         [
@@ -100,7 +109,7 @@ fn executor_folgt_dem_kompilierten_graphen() {
 
     // ── Tor 2: ohne Upscale endet die Kette beim Tone-Mapping —
     // dieselbe Deklaration, andere Konfiguration, kürzerer Plan.
-    be.render_deferred(&cam, &batches, hdr, &lights, None, None, None)
+    be.render_deferred(&cam, &batches, hdr, &lights, None, None, None, None)
         .expect("render nativ");
     assert_eq!(
         be.deferred_pass_order().expect("Pass-Folge nativ"),
@@ -110,7 +119,7 @@ fn executor_folgt_dem_kompilierten_graphen() {
 
     // ── Tor 3: Determinismus — gleicher Plan, gleiches Bild.
     let (_, _, first) = be.read_deferred_rgba().expect("read nativ 1");
-    be.render_deferred(&cam, &batches, hdr, &lights, None, None, None)
+    be.render_deferred(&cam, &batches, hdr, &lights, None, None, None, None)
         .expect("render nativ 2");
     assert_eq!(
         be.deferred_pass_order().expect("Pass-Folge nativ 2"),

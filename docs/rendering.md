@@ -119,8 +119,30 @@ playable — even in the browser.
     like AMD's. The WGSL mirrors the CPU core tap-for-tap (pixel-diff
     gate); the quality gate requires FSR1's MAE against the native
     frame to beat bilinear.
+  * **Temporal upscaler (in-house, FSR2-style) — implemented** (M5):
+    the desktop-tier path between lighting and tone map. The internal
+    HDR render (1/scale, Halton jitter from `re_render::jitter`) is
+    accumulated in the display-sized `d-temporal` pass against an
+    unjittered RGBA32F history; the chain ends display-sized in tone
+    map + RCAS (shared with the FSR1 stage). CPU core
+    `re_render::tupscale` — mirrored tap-for-tap by the WGSL pass
+    (multi-frame gate): each frame's tap is phase-corrected with the
+    frame's absolute jitter offset onto the accumulation grid and
+    sampled at the nearest internal texel (the accumulation itself is
+    the filter — averaging 16 sub-pixel phases beats any single-phase
+    upsample), history reprojection carries object velocity only,
+    clamped by the YCoCg variance box (Jimenez extension), blended
+    0.1 exponential; velocity-free static scenes stay ghost-free by
+    construction. Quality gate on a diagonal-edge scene: temporal MAE
+    ≈ 0.24 vs bilinear ≈ 0.26 against the native frame (48-frame
+    accumulation; sharpening stays mild at 2 stops — hard RCAS
+    overshoot counts against the unsharpened native reference).
   * **FSR 2/3** (temporal + frame generation): AMD ships MIT-licensed
-    shaders; ported to WGSL for all platforms, native timing on desktop.
+    shaders; ported to WGSL for all platforms, native timing on
+    desktop. Until an SDK integration lands the vendor slots
+    (`DesktopTier` in `re_render::tupscale`) report `available() ==
+    false` — the in-house temporal upscaler above is the shipping
+    desktop-tier path.
   * **FSR 4 / „Redstone“** (ML super resolution, ray regeneration, frame
     generation): open source (MIT) but hardware-locked to RDNA 4; native
     backend only.

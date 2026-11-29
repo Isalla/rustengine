@@ -107,7 +107,7 @@ log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 - **M3** — ECS + world streaming ✅ (`re-ecs` + `re-world`: grid, clipmap, tiers, async IO pipeline, GPU handoff, HLOD, IO telemetry, first-person handoff, agent world tools)
 - **Wiki** — documentation in three layers 🟡: rustdoc on GitHub Pages ✅, user handbook EN/DE as mdBook ✅, API browser inside the editor (open)
 - **M4** — editor ✅: scene view, outliner & live inspector, docking UI, import pipelines (glTF/OBJ/FBX/USD), undo/redo, project loader, capability console + RPC bridge
-- **M5** — render pipeline V2 (current focus): deferred HDR ✅, shadows 2.0 cascaded ✅, clustered point-light shadows ✅, upscaling adapters FSR1 ✅ — remaining: FSR2/3 · XeSS · DLSS, GPU-driven draws ([docs/rendering.md](docs/rendering.md))
+- **M5** — render pipeline V2 (current focus): deferred HDR ✅, shadows 2.0 cascaded ✅, clustered point-light shadows ✅, upscaling adapters FSR1 ✅, temporal upscaler (in-house, FSR2-style) ✅ — remaining: GPU-driven draws ([docs/rendering.md](docs/rendering.md))
 - **M6** — dynamic GI and reflections: Lumen-style software ray-tracing path, hardware RT optional
 - **M7** — path tracing and ray reconstruction (progressive, offline mode, baked outputs)
 - **M8** — audio (SFX events), VFX (GPU particles, effect graphs), physics, animation

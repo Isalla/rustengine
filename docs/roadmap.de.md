@@ -194,7 +194,15 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       (Port von AMD `ffx_fsr1.h`, MIT) Zug-fuer-Zug, Pixel-Diff-
       verifiziert, und das Qualitaetstor beweist: FSR1 schlaegt Bilinear
       gegen den nativen Frame
-- [ ] Desktop-Tier-Adapter: FSR2/3 (zeitlich), XeSS, DLSS
+- [x] Desktop-Tier-Upscaling: temporaler Upscaler in Eigenbau
+      (FSR2-Art) — jittertes internes HDR akkumuliert in einer
+      display-grossen unjitterten RGBA32F-History zwischen Lighting und
+      Tone-Mapping, YCoCg-Varianzbox-Klemme, Reprojektion nur ueber
+      Velocity; die WGSL spiegelt den CPU-Kern `re_render::tupscale`
+      Frame fuer Frame, und das Qualitaetstor zeigt die
+      Phasen-Mittelung vor Bilinear gegen den nativen Frame.
+      Hersteller-Slots (FSR2/3 · XeSS · DLSS) bleiben ehrliche
+      `available()==false`-Adapter, bis eine SDK-Anbindung landet
       ([rendering.de](rendering.de.md))
 - [x] Render-Graph: die Deferred-Kette (Cull → G-Buffer → Lighting →
       Post → FSR1) ist einmal als Daten deklariert (`re_render::graph`);

@@ -158,7 +158,7 @@ fn gpu_punktlicht_schatten_mirrored_den_cpu_kern() {
         curve: ToneCurve::Aces,
     };
 
-    be.render_deferred(&cam, &batches, hdr, &lights, None, None, Some(PSH))
+    be.render_deferred(&cam, &batches, hdr, &lights, None, None, Some(PSH), None)
         .expect("Deferred-Frame mit Punktlicht-Schatten");
 
     // ── Tor 1: der Atlas-Knoten ist Teil des Plans und lief. ───────────
@@ -343,7 +343,7 @@ fn gpu_punktlicht_schatten_mirrored_den_cpu_kern() {
     );
 
     // ── Tor 4: Determinismus — zweiter Frame bitidentisch. ─────────────
-    be.render_deferred(&cam, &batches, hdr, &lights, None, None, Some(PSH))
+    be.render_deferred(&cam, &batches, hdr, &lights, None, None, Some(PSH), None)
         .expect("zweiter Punktlicht-Schatten-Frame");
     let again = be.read_hdr().expect("read_hdr 2");
     for y in 0..fh {

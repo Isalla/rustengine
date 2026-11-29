@@ -49,6 +49,7 @@ pub mod jitter;
 pub mod pointshadow;
 pub mod shadow;
 pub mod temporal;
+pub mod tupscale;
 pub mod ui;
 
 pub use backend::{DrawBatch, GfxBackend, GfxError, NullBackend, Sprite};
@@ -77,6 +78,7 @@ pub use shadow::{
     CascadeSetup,
 };
 pub use temporal::{History, RgbBox, Taa};
+pub use tupscale::{rgb_to_ycocg, ycocg_to_rgb, DesktopTier, TemporalUpscaleCfg, TemporalUpscaler};
 pub use ui::{
     dock_layout, rasterize, scissor_rect, DockNode, DrawCmd, DrawList, FontAtlas, Glyph,
     PanelPlacement, Rect, Rgba, Theme, ThemeColors, ThemeMetrics, UiError, UiVertex, ASCII_CHARS,

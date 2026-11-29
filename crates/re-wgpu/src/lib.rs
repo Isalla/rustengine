@@ -30,7 +30,8 @@ pub mod ui;
 use deferred::Deferred;
 pub use deferred::{
     DeferredBatch, DeferredHdr, DeferredLight, DeferredPointShadow, DeferredShadow,
-    DeferredUpscale, GBufferReadback, HdrReadback, CLUSTER_CAP, CLUSTER_SLICES, CLUSTER_TILE,
+    DeferredTemporal, DeferredUpscale, GBufferReadback, HdrReadback, CLUSTER_CAP, CLUSTER_SLICES,
+    CLUSTER_TILE,
 };
 
 const SHADER: &str = include_str!("../shader.wgsl");
@@ -757,6 +758,7 @@ impl WgpuBackend {
         upscale: Option<DeferredUpscale>,
         shadow: Option<DeferredShadow>,
         pshadow: Option<DeferredPointShadow>,
+        temporal: Option<DeferredTemporal>,
     ) -> Result<(), GfxError> {
         let inner = self
             .inner
@@ -765,11 +767,16 @@ impl WgpuBackend {
         // Neue Upscale- oder Schatten-Einstellung => andere Ziele bzw.
         // anderer Graph => neu bauen.
         let stale = match &self.deferred {
-            Some(d) => d.upscale() != upscale || d.shadow() != shadow || d.pshadow() != pshadow,
+            Some(d) => {
+                d.upscale() != upscale
+                    || d.shadow() != shadow
+                    || d.pshadow() != pshadow
+                    || d.temporal() != temporal
+            }
             None => true,
         };
         if stale {
-            self.deferred = Some(Deferred::new(inner, upscale, shadow, pshadow));
+            self.deferred = Some(Deferred::new(inner, upscale, shadow, pshadow, temporal));
         }
         self.deferred
             .as_mut()
@@ -882,6 +889,22 @@ impl WgpuBackend {
             .as_ref()
             .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
         d.read_point_shadow_map(inner, layer)
+    }
+
+    /// Die aktuelle Akkumulations-History des temporalen Upscalers
+    /// (Display-Groesse, RGBA-Float, Zeilen-major) — Beweiskanal fuer
+    /// die Spiegelung des CPU-Kerns `re_render::tupscale` (M5,
+    /// Desktop-Stufe).
+    pub fn read_deferred_temporal(&self) -> Result<(u32, u32, Vec<[f32; 4]>), GfxError> {
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("init nicht ausgeführt".into()))?;
+        let d = self
+            .deferred
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
+        d.read_temporal(inner)
     }
 
     /// Die Pass-Folge des letzten Deferred-Frames — der Beweis, dass

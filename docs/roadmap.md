@@ -188,8 +188,14 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       upscale to display. The WGSL mirrors `re_render::fsr` (port of
       AMD `ffx_fsr1.h`, MIT) tap-for-tap, pixel-diff verified, and the
       quality gate proves FSR1 beats bilinear against the native frame
-- [ ] Desktop-tier adapters: FSR2/3 (temporal), XeSS, DLSS
-      ([rendering](rendering.md))
+- [x] Desktop-tier upscaling: in-house temporal upscaler (FSR2-style) —
+      jittered internal HDR accumulates in a display-sized unjittered
+      RGBA32F history between lighting and tone map, YCoCg variance-box
+      clamp, velocity-only reprojection; the WGSL mirrors the CPU core
+      `re_render::tupscale` frame-for-frame and the quality gate shows
+      the phase averaging beating bilinear against the native frame.
+      Vendor slots (FSR2/3 · XeSS · DLSS) stay honest `available()==false`
+      adapters until an SDK integration lands ([rendering](rendering.md))
 - [x] Render graph: the deferred chain (cull → G-buffer → lighting →
       post → FSR1) is declared once as data (`re_render::graph`); the
       `re-wgpu` executor follows the compiled plan — the execution
