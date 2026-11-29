@@ -47,7 +47,11 @@ impl Transform {
     }
 
     pub fn to_mat4(&self) -> Mat4 {
-        Mat4::from_scale_rotation_translation(self.scale_vec(), self.rotation_quat(), self.translation_vec())
+        Mat4::from_scale_rotation_translation(
+            self.scale_vec(),
+            self.rotation_quat(),
+            self.translation_vec(),
+        )
     }
 
     /// Decompose an arbitrary affine matrix back into TRS.

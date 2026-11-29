@@ -205,7 +205,7 @@ impl UiGpu {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: target_format,
-                    blend: blend.clone(),
+                    blend,
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
@@ -251,6 +251,7 @@ impl UiGpu {
     /// Malt die Draw-List in `target` (Viewport = ganze Zieltextur).
     /// `clear` ist linear RGBA — dieselbe Startfläche, die die CPU-
     /// Referenz `rasterize()` bekommt.
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &self,
         device: &wgpu::Device,
@@ -262,11 +263,21 @@ impl UiGpu {
         atlas: Option<&UiAtlasGpu>,
         clear: Rgba,
     ) -> Result<(), GfxError> {
-        self.render_impl(device, queue, encoder, target, target_size, dl, atlas, Some(clear))
+        self.render_impl(
+            device,
+            queue,
+            encoder,
+            target,
+            target_size,
+            dl,
+            atlas,
+            Some(clear),
+        )
     }
 
     /// Wie [`Self::render`], aber ohne Clear: die Draw-List legt sich über
     /// das vorhandene Bild (Szene im Fenstermodus, M4 P1).
+    #[allow(clippy::too_many_arguments)]
     pub fn render_overlay(
         &self,
         device: &wgpu::Device,
@@ -280,6 +291,10 @@ impl UiGpu {
         self.render_impl(device, queue, encoder, target, target_size, dl, atlas, None)
     }
 
+    // Der Render-Kontext (Gerät, Queue, Encoder, Ziel, Größe, Liste,
+    // Atlas, Clear) wird durchgereicht — ein Params-Struct wäre hier
+    // reines Rauschen.
+    #[allow(clippy::too_many_arguments)]
     fn render_impl(
         &self,
         device: &wgpu::Device,

@@ -16,3 +16,6 @@ tracing.workspace = true
 serde_json.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
 # wgpu kommt in M1, solange bleibt der Crate leicht kompilierbar.
+
+[lints]
+workspace = true

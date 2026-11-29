@@ -13,7 +13,7 @@
 //! Knotentransformation als `.obj` + `.mtl` geschrieben — keine
 //! Hierarchie, dafür lesen alle DCC-Tools das Ergebnis.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,7 +40,12 @@ struct MtlEntry {
 fn parse_mtl(text: &str) -> HashMap<String, MtlEntry> {
     let mut out = HashMap::new();
     let mut cur: Option<(String, MtlEntry)> = None;
-    let blank = || MtlEntry { kd: [0.8, 0.8, 0.8, 1.0], ns: 0.0, albedo: None, normal: None };
+    let blank = || MtlEntry {
+        kd: [0.8, 0.8, 0.8, 1.0],
+        ns: 0.0,
+        albedo: None,
+        normal: None,
+    };
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -59,7 +64,10 @@ fn parse_mtl(text: &str) -> HashMap<String, MtlEntry> {
         let Some((_, e)) = cur.as_mut() else { continue };
         match key {
             "Kd" => {
-                let n: Vec<f32> = val.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+                let n: Vec<f32> = val
+                    .split_whitespace()
+                    .filter_map(|t| t.parse().ok())
+                    .collect();
                 e.kd = [
                     n.first().copied().unwrap_or(0.8),
                     n.get(1).copied().unwrap_or(0.8),
@@ -137,7 +145,10 @@ fn parse_face_tok(tok: &str, f: &ObjFile) -> Corner {
 
 /// Ziel-Teil für (Gruppe, Material) holen oder neu anlegen.
 fn part_slot<'a>(f: &'a mut ObjFile, group: &str, mtl: &Option<String>) -> &'a mut Vec<Corner> {
-    let at = f.parts.iter().position(|(g, m, _)| g.as_str() == group && m == mtl);
+    let at = f
+        .parts
+        .iter()
+        .position(|(g, m, _)| g.as_str() == group && m == mtl);
     match at {
         Some(i) => &mut f.parts[i].2,
         None => {
@@ -229,7 +240,10 @@ pub fn import(path: &Path) -> Result<Project> {
     }
     let mut mat_cache: HashMap<String, MaterialId> = HashMap::new();
 
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("imported");
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("imported");
     let mut p = Project::new(stem);
     for (group, mtl_name, corners) in obj.parts {
         if corners.is_empty() {
@@ -285,7 +299,11 @@ pub fn import(path: &Path) -> Result<Project> {
             }
         }
         let mut mesh = Mesh {
-            name: if group.is_empty() { format!("{stem}_mesh") } else { group.clone() },
+            name: if group.is_empty() {
+                format!("{stem}_mesh")
+            } else {
+                group.clone()
+            },
             positions,
             normals: Some(normals),
             uvs: if any_uv { Some(uvs) } else { None },
@@ -301,16 +319,27 @@ pub fn import(path: &Path) -> Result<Project> {
             }
             let mat = match mtl_db.get(name) {
                 Some(e) => mtl_to_material(name, e),
-                None => Material { name: name.clone(), ..Default::default() },
+                None => Material {
+                    name: name.clone(),
+                    ..Default::default()
+                },
             };
             let id = p.library.add_material(mat);
             mat_cache.insert(name.clone(), id);
             id
         });
         let node = Node {
-            name: if group.is_empty() { stem.to_string() } else { group.clone() },
+            name: if group.is_empty() {
+                stem.to_string()
+            } else {
+                group.clone()
+            },
             transform: Transform::default(),
-            kind: NodeKind::MeshInstance { mesh: mid, material, skeleton_node: None },
+            kind: NodeKind::MeshInstance {
+                mesh: mid,
+                material,
+                skeleton_node: None,
+            },
             ..Default::default()
         };
         p.scene.insert(None, node);
@@ -323,9 +352,19 @@ pub fn import(path: &Path) -> Result<Project> {
 fn sanitize(name: &str) -> String {
     let s: String = name
         .chars()
-        .map(|c| if c.is_whitespace() || c == '/' { '_' } else { c })
+        .map(|c| {
+            if c.is_whitespace() || c == '/' {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
-    if s.is_empty() { "obj".to_string() } else { s }
+    if s.is_empty() {
+        "obj".to_string()
+    } else {
+        s
+    }
 }
 
 /// Projekt als `.obj` (+ `.mtl`, daneben geschrieben) exportieren.
@@ -336,7 +375,11 @@ pub fn export(p: &Project, path: &Path) -> Result<()> {
     if !dir.as_os_str().is_empty() {
         fs::create_dir_all(dir).with_context(|| format!("create dir {}", dir.display()))?;
     }
-    let stem = sanitize(path.file_stem().and_then(|s| s.to_str()).unwrap_or("export"));
+    let stem = sanitize(
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("export"),
+    );
     let mtl_name = format!("{stem}.mtl");
 
     let mut out = String::new();
@@ -347,8 +390,12 @@ pub fn export(p: &Project, path: &Path) -> Result<()> {
     let (mut n_v, mut n_t, mut n_n) = (0usize, 0usize, 0usize);
 
     for node in p.scene.nodes.values() {
-        let NodeKind::MeshInstance { mesh, material, .. } = &node.kind else { continue };
-        let Some(m) = p.library.meshes.get(mesh) else { continue };
+        let NodeKind::MeshInstance { mesh, material, .. } = &node.kind else {
+            continue;
+        };
+        let Some(m) = p.library.meshes.get(mesh) else {
+            continue;
+        };
         let name = sanitize(&m.name);
         out.push_str(&format!("o {name}\n"));
         // usemtl gilt für alle *folgenden* Flächen — also vorab schreiben.
@@ -383,7 +430,9 @@ pub fn export(p: &Project, path: &Path) -> Result<()> {
             out.push_str(&format!("vt {} {}\n", t[0], 1.0 - t[1]));
         }
         for n in m.normals.iter().flatten() {
-            let v = nmat.transform_vector3(glam::Vec3::from(*n)).normalize_or_zero();
+            let v = nmat
+                .transform_vector3(glam::Vec3::from(*n))
+                .normalize_or_zero();
             out.push_str(&format!("vn {} {} {}\n", v.x, v.y, v.z));
         }
         let (has_t, has_n) = (m.uvs.is_some(), m.normals.is_some());
@@ -394,7 +443,9 @@ pub fn export(p: &Project, path: &Path) -> Result<()> {
         let fmt_idx = |i: u32| -> String {
             let i = i as usize;
             match (has_t, has_n) {
-                (true, true) => format!("{}/{}/{}", v_base + i + 1, t_base + i + 1, nn_base + i + 1),
+                (true, true) => {
+                    format!("{}/{}/{}", v_base + i + 1, t_base + i + 1, nn_base + i + 1)
+                }
                 (true, false) => format!("{}/{}", v_base + i + 1, t_base + i + 1),
                 (false, true) => format!("{}//{}", v_base + i + 1, nn_base + i + 1),
                 (false, false) => format!("{}", v_base + i + 1),
@@ -404,16 +455,26 @@ pub fn export(p: &Project, path: &Path) -> Result<()> {
             if tri.len() != 3 {
                 bail!("{}: Dreiecksliste nicht durch 3 teilbar", m.name);
             }
-            out.push_str(&format!("f {} {} {}\n", fmt_idx(tri[0]), fmt_idx(tri[1]), fmt_idx(tri[2])));
+            out.push_str(&format!(
+                "f {} {} {}\n",
+                fmt_idx(tri[0]),
+                fmt_idx(tri[1]),
+                fmt_idx(tri[2])
+            ));
         }
     }
 
     // MTL-Blöcke für alle verwendeten Materialien.
     for id in &used_mtls {
-        let Some(mat) = p.library.materials.get(id) else { continue };
+        let Some(mat) = p.library.materials.get(id) else {
+            continue;
+        };
         let nm = sanitize(&mat.name);
         let [r, g, b, a] = mat.base_color;
-        mtls.push_str(&format!("newmtl {nm}\nKd {r} {g} {b} {a}\nNs {}\n", (1.0 - mat.roughness) * 100.0));
+        mtls.push_str(&format!(
+            "newmtl {nm}\nKd {r} {g} {b} {a}\nNs {}\n",
+            (1.0 - mat.roughness) * 100.0
+        ));
         if let Some(t) = &mat.albedo_texture_id {
             mtls.push_str(&format!("map_Kd {t}\n"));
         }

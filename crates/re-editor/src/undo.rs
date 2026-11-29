@@ -31,15 +31,31 @@ pub struct CommandStack<T> {
 
 impl<T> CommandStack<T> {
     pub fn new(limit: usize) -> Self {
-        Self { history: Vec::new(), cursor: 0, limit: limit.max(1) }
+        Self {
+            history: Vec::new(),
+            cursor: 0,
+            limit: limit.max(1),
+        }
     }
 
-    pub fn limit(&self) -> usize { self.limit }
-    pub fn len(&self) -> usize { self.history.len() }
-    pub fn cursor(&self) -> usize { self.cursor }
-    pub fn is_empty(&self) -> bool { self.history.is_empty() }
-    pub fn can_undo(&self) -> bool { self.cursor > 0 }
-    pub fn can_redo(&self) -> bool { self.cursor < self.history.len() }
+    pub fn limit(&self) -> usize {
+        self.limit
+    }
+    pub fn len(&self) -> usize {
+        self.history.len()
+    }
+    pub fn cursor(&self) -> usize {
+        self.cursor
+    }
+    pub fn is_empty(&self) -> bool {
+        self.history.is_empty()
+    }
+    pub fn can_undo(&self) -> bool {
+        self.cursor > 0
+    }
+    pub fn can_redo(&self) -> bool {
+        self.cursor < self.history.len()
+    }
 
     pub fn description_at(&self, idx: usize) -> Option<&str> {
         self.history.get(idx).map(|c| c.description())
@@ -47,7 +63,11 @@ impl<T> CommandStack<T> {
 
     /// Letzte angewandte Aktion (für UI-Hinweise).
     pub fn last_applied(&self) -> Option<&str> {
-        if self.cursor == 0 { None } else { self.history.get(self.cursor - 1).map(|c| c.description()) }
+        if self.cursor == 0 {
+            None
+        } else {
+            self.history.get(self.cursor - 1).map(|c| c.description())
+        }
     }
 
     pub fn next_redo(&self) -> Option<&str> {
@@ -114,7 +134,9 @@ impl Command<EditorState> for SetCameraCommand {
         target.camera = self.old.clone();
         Ok(())
     }
-    fn description(&self) -> &str { "Kamera setzen" }
+    fn description(&self) -> &str {
+        "Kamera setzen"
+    }
 }
 
 /// Selektion ersetzen.
@@ -126,15 +148,21 @@ pub struct SetSelectionCommand {
 impl Command<EditorState> for SetSelectionCommand {
     fn apply(&mut self, target: &mut EditorState) -> Result<(), String> {
         target.selection.clear();
-        for id in &self.new { target.selection.add(*id); }
+        for id in &self.new {
+            target.selection.add(*id);
+        }
         Ok(())
     }
     fn undo(&mut self, target: &mut EditorState) -> Result<(), String> {
         target.selection.clear();
-        for id in &self.old { target.selection.add(*id); }
+        for id in &self.old {
+            target.selection.add(*id);
+        }
         Ok(())
     }
-    fn description(&self) -> &str { "Selektion setzen" }
+    fn description(&self) -> &str {
+        "Selektion setzen"
+    }
 }
 
 /// View-Modus wechseln.
@@ -152,7 +180,9 @@ impl Command<EditorState> for SetViewModeCommand {
         target.view_mode = self.old;
         Ok(())
     }
-    fn description(&self) -> &str { "Ansichtsmodus wechseln" }
+    fn description(&self) -> &str {
+        "Ansichtsmodus wechseln"
+    }
 }
 
 // ── Capabilities ─────────────────────────────────────────────────────
@@ -174,7 +204,9 @@ pub fn register_undo_tools(
         reg.register(
             ToolSpec::simple("editor.undo", "Letzte Aktion rückgängig machen"),
             move |_| {
-                let mut s = st.lock().map_err(|_| "Editor-Sperre vergiftet".to_string())?;
+                let mut s = st
+                    .lock()
+                    .map_err(|_| "Editor-Sperre vergiftet".to_string())?;
                 let mut k = sk.lock().map_err(|_| "Undo-Sperre vergiftet".to_string())?;
                 let desc = k.last_applied().map(|d| d.to_string());
                 k.undo(&mut *s)?;
@@ -186,9 +218,14 @@ pub fn register_undo_tools(
         let st = state.clone();
         let sk = stack.clone();
         reg.register(
-            ToolSpec::simple("editor.redo", "Zuletzt rückgängig gemachte Aktion wiederholen"),
+            ToolSpec::simple(
+                "editor.redo",
+                "Zuletzt rückgängig gemachte Aktion wiederholen",
+            ),
             move |_| {
-                let mut s = st.lock().map_err(|_| "Editor-Sperre vergiftet".to_string())?;
+                let mut s = st
+                    .lock()
+                    .map_err(|_| "Editor-Sperre vergiftet".to_string())?;
                 let mut k = sk.lock().map_err(|_| "Undo-Sperre vergiftet".to_string())?;
                 let desc = k.next_redo().map(|d| d.to_string());
                 k.redo(&mut *s)?;
@@ -221,19 +258,26 @@ pub fn register_undo_tools(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Vec3;
     use crate::{EditorCamera, EditorState};
+    use glam::Vec3;
 
-    fn state() -> EditorState { EditorState::new(Vec3::ZERO) }
+    fn state() -> EditorState {
+        EditorState::new(Vec3::ZERO)
+    }
 
     #[test]
     fn execute_und_undo_roundtrip() {
         let mut st = state();
         let mut stack = CommandStack::new(10);
-        stack.execute(Box::new(SetCameraCommand {
-            old: st.camera.clone(),
-            new: EditorCamera::new(Vec3::new(5.0, 0.0, 0.0)),
-        }), &mut st).unwrap();
+        stack
+            .execute(
+                Box::new(SetCameraCommand {
+                    old: st.camera.clone(),
+                    new: EditorCamera::new(Vec3::new(5.0, 0.0, 0.0)),
+                }),
+                &mut st,
+            )
+            .unwrap();
         assert_eq!(st.camera.position, Vec3::new(5.0, 0.0, 0.0));
         assert!(stack.can_undo());
         stack.undo(&mut st).unwrap();
@@ -247,10 +291,26 @@ mod tests {
     fn neuer_befehl_verwirft_redo_zweig() {
         let mut st = state();
         let mut stack = CommandStack::new(10);
-        stack.execute(Box::new(SetCameraCommand { old: st.camera.clone(), new: EditorCamera::new(Vec3::new(1.0, 0.0, 0.0)) }), &mut st).unwrap();
+        stack
+            .execute(
+                Box::new(SetCameraCommand {
+                    old: st.camera.clone(),
+                    new: EditorCamera::new(Vec3::new(1.0, 0.0, 0.0)),
+                }),
+                &mut st,
+            )
+            .unwrap();
         stack.undo(&mut st).unwrap();
         assert!(stack.can_redo());
-        stack.execute(Box::new(SetCameraCommand { old: st.camera.clone(), new: EditorCamera::new(Vec3::new(2.0, 0.0, 0.0)) }), &mut st).unwrap();
+        stack
+            .execute(
+                Box::new(SetCameraCommand {
+                    old: st.camera.clone(),
+                    new: EditorCamera::new(Vec3::new(2.0, 0.0, 0.0)),
+                }),
+                &mut st,
+            )
+            .unwrap();
         assert!(!stack.can_redo());
         assert_eq!(stack.len(), 1);
     }
@@ -262,7 +322,9 @@ mod tests {
         for i in 1..=3 {
             let old = st.camera.clone();
             let new = EditorCamera::new(Vec3::new(i as f32, 0.0, 0.0));
-            stack.execute(Box::new(SetCameraCommand { old, new }), &mut st).unwrap();
+            stack
+                .execute(Box::new(SetCameraCommand { old, new }), &mut st)
+                .unwrap();
         }
         assert_eq!(stack.len(), 2);
         assert_eq!(stack.cursor(), 2);
@@ -275,7 +337,15 @@ mod tests {
         let mut st = state();
         st.selection.add(7);
         let mut stack = CommandStack::new(10);
-        stack.execute(Box::new(SetSelectionCommand { old: vec![7], new: vec![1, 2] }), &mut st).unwrap();
+        stack
+            .execute(
+                Box::new(SetSelectionCommand {
+                    old: vec![7],
+                    new: vec![1, 2],
+                }),
+                &mut st,
+            )
+            .unwrap();
         assert_eq!(st.selection.ids(), vec![1, 2]);
         stack.undo(&mut st).unwrap();
         assert_eq!(st.selection.ids(), vec![7]);
@@ -286,7 +356,15 @@ mod tests {
         let mut st = state();
         assert_eq!(st.view_mode, crate::ViewMode::Fly);
         let mut stack = CommandStack::new(10);
-        stack.execute(Box::new(SetViewModeCommand { old: crate::ViewMode::Fly, new: crate::ViewMode::Orbit }), &mut st).unwrap();
+        stack
+            .execute(
+                Box::new(SetViewModeCommand {
+                    old: crate::ViewMode::Fly,
+                    new: crate::ViewMode::Orbit,
+                }),
+                &mut st,
+            )
+            .unwrap();
         assert_eq!(st.view_mode, crate::ViewMode::Orbit);
         stack.undo(&mut st).unwrap();
         assert_eq!(st.view_mode, crate::ViewMode::Fly);
@@ -304,7 +382,15 @@ mod tests {
     fn clear_leert_historie() {
         let mut st = state();
         let mut stack = CommandStack::new(10);
-        stack.execute(Box::new(SetCameraCommand { old: st.camera.clone(), new: EditorCamera::new(Vec3::X) }), &mut st).unwrap();
+        stack
+            .execute(
+                Box::new(SetCameraCommand {
+                    old: st.camera.clone(),
+                    new: EditorCamera::new(Vec3::X),
+                }),
+                &mut st,
+            )
+            .unwrap();
         stack.clear();
         assert!(stack.is_empty());
         assert!(!stack.can_undo());

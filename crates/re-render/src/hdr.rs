@@ -53,7 +53,7 @@ pub fn exposure_from_ev100(ev100: f32) -> f32 {
 ///
 /// Alle Kurven sind monoton steigend, fixieren `0 → 0` und bleiben für
 /// positiven Input in `0..=1`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum ToneCurve {
     /// Reinhard: `x / (1 + x)`. Einfach, weiche Sättigung.
     Reinhard,
@@ -62,17 +62,12 @@ pub enum ToneCurve {
     ReinhardExtended { white: f32 },
     /// ACES-Filmic (Narkowicz-Approximation). Der Default moderner
     /// Engines — kräftige, filmische Sättigung.
+    #[default]
     Aces,
     /// AgX (Blender/Filament-Port). Neutraler, mit sanfterem Highlight-
     /// Roll-off und besserer Farb-Erhaltung in hellen Bereichen.
     /// Arbeitet auf ganzen RGB-Tripeln — via [`ToneCurve::map_rgb`].
     Agx,
-}
-
-impl Default for ToneCurve {
-    fn default() -> Self {
-        ToneCurve::Aces
-    }
 }
 
 impl ToneCurve {
@@ -135,12 +130,7 @@ fn m3(c0: [f32; 3], c1: [f32; 3], c2: [f32; 3], v: [f32; 3]) -> [f32; 3] {
 fn agx_sigmoid(x: f32) -> f32 {
     let x2 = x * x;
     let x4 = x2 * x2;
-    15.5 * x4 * x2
-        - 40.14 * x4 * x
-        + 31.96 * x4
-        - 6.868 * x2 * x
-        + 0.4298 * x2
-        + 0.1191 * x
+    15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x
         - 0.00232
 }
 
@@ -162,14 +152,14 @@ fn agx(color: [f32; 3]) -> [f32; 3] {
         [-0.0728, -0.0083, 1.1187],
     ];
     const INSET: [[f32; 3]; 3] = [
-        [0.856627153315983, 0.137318972929847, 0.11189821299995],
-        [0.0951212405381588, 0.761241990602591, 0.0767994186031903],
-        [0.0482516061458583, 0.101439036467562, 0.811302368396859],
+        [0.856_627_17, 0.137_318_97, 0.111_898_21],
+        [0.095_121_24, 0.761_242, 0.076_799_415],
+        [0.048_251_607, 0.101_439_04, 0.811_302_36],
     ];
     const OUTSET: [[f32; 3]; 3] = [
-        [1.1271005818144368, -0.1413297634984383, -0.14132976349843826],
-        [-0.11060664309660323, 1.157823702216272, -0.11060664309660294],
-        [-0.016493938717834573, -0.016493938717834257, 1.2519364065950405],
+        [1.127_100_6, -0.141_329_77, -0.141_329_77],
+        [-0.110_606_64, 1.157_823_7, -0.110_606_64],
+        [-0.016_493_939, -0.016_493_939, 1.251_936_4],
     ];
     // log2(Pow(2, ±)) · MIDDLE_GRAY — der Belichtungsbereich der Kurve.
     const MIN_EV: f32 = -12.47393;
@@ -201,14 +191,20 @@ pub struct HdrPipeline {
 
 impl Default for HdrPipeline {
     fn default() -> Self {
-        Self { exposure: 1.0, curve: ToneCurve::default() }
+        Self {
+            exposure: 1.0,
+            curve: ToneCurve::default(),
+        }
     }
 }
 
 impl HdrPipeline {
     /// Pipeline mit Belichtung aus EV100 aufsetzen.
     pub fn with_ev100(ev100: f32) -> Self {
-        Self { exposure: exposure_from_ev100(ev100), curve: ToneCurve::default() }
+        Self {
+            exposure: exposure_from_ev100(ev100),
+            curve: ToneCurve::default(),
+        }
     }
 
     /// Belichten + tonemappen, Ergebnis in Display-linear (0..=1).
@@ -279,7 +275,13 @@ pub struct AdaptiveExposure {
 
 impl Default for AdaptiveExposure {
     fn default() -> Self {
-        Self { exposure: 1.0, min: 1e-4, max: 1e4, speed_up: 3.0, speed_down: 1.0 }
+        Self {
+            exposure: 1.0,
+            min: 1e-4,
+            max: 1e4,
+            speed_up: 3.0,
+            speed_down: 1.0,
+        }
     }
 }
 
@@ -331,8 +333,14 @@ mod tests {
     #[test]
     fn srgb_und_linear_sind_invers() {
         for &c in &[0.0, 0.01, 0.18, 0.5, 0.75, 1.0] {
-            assert!(approx(srgb_to_linear(linear_to_srgb(c)), c, 1e-4), "linear→srgb→linear {c}");
-            assert!(approx(linear_to_srgb(srgb_to_linear(c)), c, 1e-4), "srgb→linear→srgb {c}");
+            assert!(
+                approx(srgb_to_linear(linear_to_srgb(c)), c, 1e-4),
+                "linear→srgb→linear {c}"
+            );
+            assert!(
+                approx(linear_to_srgb(srgb_to_linear(c)), c, 1e-4),
+                "srgb→linear→srgb {c}"
+            );
         }
     }
 
@@ -369,13 +377,19 @@ mod tests {
             let mut x = 0.0;
             while x <= 1000.0 {
                 let y = curve.map(x);
-                assert!((0.0..=1.0).contains(&y), "{curve:?}: {x} -> {y} außerhalb 0..1");
+                assert!(
+                    (0.0..=1.0).contains(&y),
+                    "{curve:?}: {x} -> {y} außerhalb 0..1"
+                );
                 assert!(y >= last, "{curve:?}: nicht monoton bei {x}");
                 last = y;
                 x += 0.25;
             }
             // Sehr hell -> nahe Weiß.
-            assert!(curve.map(1000.0) > 0.99, "{curve:?}: sättigt nicht auf Weiß");
+            assert!(
+                curve.map(1000.0) > 0.99,
+                "{curve:?}: sättigt nicht auf Weiß"
+            );
         }
     }
 
@@ -389,7 +403,11 @@ mod tests {
     fn reinhard_und_extended_anker() {
         assert!(approx(ToneCurve::Reinhard.map(1.0), 0.5, 1e-6));
         // Extended kämmt den Weißpunkt auf genau 1,0.
-        assert!(approx(ToneCurve::ReinhardExtended { white: 4.0 }.map(4.0), 1.0, 1e-5));
+        assert!(approx(
+            ToneCurve::ReinhardExtended { white: 4.0 }.map(4.0),
+            1.0,
+            1e-5
+        ));
         assert!(ToneCurve::ReinhardExtended { white: 4.0 }.map(8.0) <= 1.0);
     }
 
@@ -427,7 +445,10 @@ mod tests {
         let white = p.process_u8([100.0, 100.0, 100.0]);
         assert!(white.iter().all(|&v| v >= 250), "weiß -> {white:?}");
         let mid = p.process_u8([0.18, 0.18, 0.18]);
-        assert!(mid.iter().all(|&v| (1..=254).contains(&v)), "grau -> {mid:?}");
+        assert!(
+            mid.iter().all(|&v| (1..=254).contains(&v)),
+            "grau -> {mid:?}"
+        );
     }
 
     #[test]
@@ -436,7 +457,8 @@ mod tests {
         assert!(approx(luminance([1.0, 1.0, 1.0]), 1.0, 1e-6));
         assert!(approx(luminance([0.18, 0.18, 0.18]), 0.18, 1e-6));
         // Gewichtssumme = 1 (Reziprok-Test über Primärvalenzen).
-        let sum = luminance([1.0, 0.0, 0.0]) + luminance([0.0, 1.0, 0.0]) + luminance([0.0, 0.0, 1.0]);
+        let sum =
+            luminance([1.0, 0.0, 0.0]) + luminance([0.0, 1.0, 0.0]) + luminance([0.0, 0.0, 1.0]);
         assert!(approx(sum, 1.0, 1e-6));
         // Grün dominiert die Luminanz.
         assert!(luminance([0.0, 1.0, 0.0]) > luminance([1.0, 0.0, 0.0]));
@@ -454,10 +476,18 @@ mod tests {
         // L = 0.1219 ist per Definition EV100 = 0.
         assert!(approx(ev100_from_luminance(0.1219), 0.0, 1e-4));
         // Verdopplung der Leuchtdichte = +1 Blende.
-        assert!(approx(ev100_from_luminance(0.2438) - ev100_from_luminance(0.1219), 1.0, 1e-4));
+        assert!(approx(
+            ev100_from_luminance(0.2438) - ev100_from_luminance(0.1219),
+            1.0,
+            1e-4
+        ));
         // Konsistenz mit der Belichtung: 2^-ev100 == 0.1219 / L.
         let l = 0.7;
-        assert!(approx(exposure_from_ev100(ev100_from_luminance(l)), 0.1219 / l, 1e-4));
+        assert!(approx(
+            exposure_from_ev100(ev100_from_luminance(l)),
+            0.1219 / l,
+            1e-4
+        ));
     }
 
     #[test]
@@ -466,10 +496,18 @@ mod tests {
         // Szene ist genau mittleres Grau -> Belichtung 1,0.
         assert!(approx(a.target_for(MIDDLE_GRAY, MIDDLE_GRAY), 1.0, 1e-6));
         // Halb so hell -> doppelte Belichtung.
-        assert!(approx(a.target_for(MIDDLE_GRAY * 0.5, MIDDLE_GRAY), 2.0, 1e-5));
+        assert!(approx(
+            a.target_for(MIDDLE_GRAY * 0.5, MIDDLE_GRAY),
+            2.0,
+            1e-5
+        ));
         // Schwarz zieht aufs Maximum, extrem hell unters Minimum.
         assert_eq!(a.target_for(0.0, MIDDLE_GRAY), a.max);
-        let eng = AdaptiveExposure { min: 0.5, max: 2.0, ..Default::default() };
+        let eng = AdaptiveExposure {
+            min: 0.5,
+            max: 2.0,
+            ..Default::default()
+        };
         assert_eq!(eng.target_for(1000.0, MIDDLE_GRAY), 0.5);
     }
 
@@ -485,30 +523,48 @@ mod tests {
         assert!(approx(a.tick(dunkel, MIDDLE_GRAY, 1.0), 8.0, 1e-4));
         // Nach 2 s: Ziel erreicht (nur noch 2 Blenden) -> 32, und es bleibt dort.
         assert!(approx(a.tick(dunkel, MIDDLE_GRAY, 1.0), 32.0, 1e-3));
-        assert!(approx(a.tick(dunkel, MIDDLE_GRAY, 5.0), 32.0, 1e-3), "überschießt nicht");
+        assert!(
+            approx(a.tick(dunkel, MIDDLE_GRAY, 5.0), 32.0, 1e-3),
+            "überschießt nicht"
+        );
     }
 
     #[test]
     fn adaption_richungsunterschied() {
         // Heller Szenenwechsel (Belichtung muss sinken) ist langsam
         // (speed_down = 1), der dunkle Wechsel schnell (speed_up = 3).
-        let mut langsam = AdaptiveExposure { exposure: 32.0, ..Default::default() };
+        let mut langsam = AdaptiveExposure {
+            exposure: 32.0,
+            ..Default::default()
+        };
         let hellig = langsam.tick(MIDDLE_GRAY, MIDDLE_GRAY, 1.0); // Ziel 1
         assert!(approx(hellig, 16.0, 1e-3), "sinkt 1 Blende/s: {hellig}");
 
-        let mut schnell = AdaptiveExposure { exposure: 1.0 / 32.0, ..Default::default() };
+        let mut schnell = AdaptiveExposure {
+            exposure: 1.0 / 32.0,
+            ..Default::default()
+        };
         let dunkel = schnell.tick(MIDDLE_GRAY / 32.0, MIDDLE_GRAY, 1.0); // Ziel 1
-        assert!(approx(dunkel, 8.0 / 32.0, 1e-3), "steigt 3 Blenden/s: {dunkel}");
+        assert!(
+            approx(dunkel, 8.0 / 32.0, 1e-3),
+            "steigt 3 Blenden/s: {dunkel}"
+        );
         // In Blenden gemessen: steigen bewegt 3x mehr als sinken.
         let steigt = (schnell.exposure * 32.0).log2();
         let sinkt = (32.0 / hellig).log2();
-        assert!(approx(sinkt, 1.0, 1e-3) && approx(steigt, 3.0, 1e-3), "3 Blenden vs 1 Blende");
+        assert!(
+            approx(sinkt, 1.0, 1e-3) && approx(steigt, 3.0, 1e-3),
+            "3 Blenden vs 1 Blende"
+        );
     }
 
     #[test]
     fn adaption_deterministisch_und_begrenzt() {
         let folge = |seed: f32| {
-            let mut a = AdaptiveExposure { exposure: seed, ..Default::default() };
+            let mut a = AdaptiveExposure {
+                exposure: seed,
+                ..Default::default()
+            };
             let mut out = Vec::new();
             for i in 0..20 {
                 let l = MIDDLE_GRAY * (1.0 + (i as f32 * 0.7).sin());
@@ -519,13 +575,25 @@ mod tests {
         let a = folge(1.0);
         let b = folge(1.0);
         assert_eq!(a, b, "gleiche Eingabe -> gleiche Folge");
-        let eng = AdaptiveExposure { min: 0.25, max: 4.0, ..Default::default() };
+        let eng = AdaptiveExposure {
+            min: 0.25,
+            max: 4.0,
+            ..Default::default()
+        };
         let mut g = eng;
         for _ in 0..200 {
             g.tick(1e-6, MIDDLE_GRAY, 1.0);
-            assert!(g.exposure <= 4.0 + 1e-5 && g.exposure >= 0.25 - 1e-5, "Ausreißer {}", g.exposure);
+            assert!(
+                g.exposure <= 4.0 + 1e-5 && g.exposure >= 0.25 - 1e-5,
+                "Ausreißer {}",
+                g.exposure
+            );
             g.tick(1e6, MIDDLE_GRAY, 1.0);
-            assert!(g.exposure <= 4.0 + 1e-5 && g.exposure >= 0.25 - 1e-5, "Ausreißer {}", g.exposure);
+            assert!(
+                g.exposure <= 4.0 + 1e-5 && g.exposure >= 0.25 - 1e-5,
+                "Ausreißer {}",
+                g.exposure
+            );
         }
     }
 
@@ -552,7 +620,10 @@ mod tests {
         let mut x = 0.0f32;
         while x <= 200.0 {
             let y = ToneCurve::Agx.map(x);
-            assert!((0.0..=1.0).contains(&y) && y >= last, "Agx nicht monoton bei {x}");
+            assert!(
+                (0.0..=1.0).contains(&y) && y >= last,
+                "Agx nicht monoton bei {x}"
+            );
             last = y;
             x += 0.1;
         }
@@ -572,12 +643,23 @@ mod tests {
 
     #[test]
     fn pipeline_mit_agx() {
-        let p = HdrPipeline { exposure: 1.3, curve: ToneCurve::Agx };
+        let p = HdrPipeline {
+            exposure: 1.3,
+            curve: ToneCurve::Agx,
+        };
         let out = p.process([0.5, 0.35, 0.2]);
         assert!(out.iter().all(|&c| (0.0..=1.0).contains(&c)), "{out:?}");
         // Dunkleres Bild bei höherem EV100 gilt für AgX ebenso.
-        let dunkel = HdrPipeline { curve: ToneCurve::Agx, ..HdrPipeline::with_ev100(3.0) }.process([0.5, 0.35, 0.2]);
-        let hell = HdrPipeline { curve: ToneCurve::Agx, ..HdrPipeline::with_ev100(-1.0) }.process([0.5, 0.35, 0.2]);
+        let dunkel = HdrPipeline {
+            curve: ToneCurve::Agx,
+            ..HdrPipeline::with_ev100(3.0)
+        }
+        .process([0.5, 0.35, 0.2]);
+        let hell = HdrPipeline {
+            curve: ToneCurve::Agx,
+            ..HdrPipeline::with_ev100(-1.0)
+        }
+        .process([0.5, 0.35, 0.2]);
         assert!(dunkel[0] < hell[0]);
     }
 }

@@ -104,7 +104,8 @@ pub fn run_agent(
                 json!({ "fehler": "vom Benutzer abgelehnt" })
             };
             tracing::info!(tool = %call.name, "Agent-Werkzeug ausgeführt");
-            req.messages.push(ChatMessage::tool(call.call_id, result.to_string()));
+            req.messages
+                .push(ChatMessage::tool(call.call_id, result.to_string()));
         }
     }
     Err(AgentError::StepLimit(max_steps))
@@ -114,7 +115,7 @@ pub fn run_agent(
 mod tests {
     use super::*;
     use crate::capability::ToolSpec;
-    use crate::provider::{AssistantTurn, ProviderKind, ProviderError, Role, ToolCall};
+    use crate::provider::{AssistantTurn, ProviderError, ProviderKind, Role, ToolCall};
     use serde_json::json;
 
     /// Stub: erste Runde ruft `scene.stats` auf, zweite Runde liefert Text.
@@ -146,9 +147,10 @@ mod tests {
     #[test]
     fn loop_ruft_werkzeug_und_finished() {
         let mut reg = CapabilityRegistry::new();
-        reg.register(ToolSpec::simple("scene.stats", "Anzahl der Objekte"), |_| {
-            Ok(json!({ "meshes": 1 }))
-        });
+        reg.register(
+            ToolSpec::simple("scene.stats", "Anzahl der Objekte"),
+            |_| Ok(json!({ "meshes": 1 })),
+        );
         let mut provider = ScriptedProvider { step: 0 };
         let mut req = ChatRequest {
             messages: vec![ChatMessage::user("was ist in der szene?")],
@@ -156,7 +158,10 @@ mod tests {
         };
         let out = run_agent(&mut provider, &reg, &mut req, &mut AllowAll, 4).unwrap();
         assert_eq!(out, "Fertig: 1 Mesh.");
-        assert!(req.messages.iter().any(|m| m.content.contains("\"meshes\":1")));
+        assert!(req
+            .messages
+            .iter()
+            .any(|m| m.content.contains("\"meshes\":1")));
     }
 
     #[test]
@@ -168,7 +173,10 @@ mod tests {
             }
         }
         let mut reg = CapabilityRegistry::new();
-        reg.register(ToolSpec::simple("scene.stats", "Anzahl der Objekte"), |_| Ok(json!("ok")));
+        reg.register(
+            ToolSpec::simple("scene.stats", "Anzahl der Objekte"),
+            |_| Ok(json!("ok")),
+        );
         let mut provider = ScriptedProvider { step: 0 };
         let mut req = ChatRequest {
             messages: vec![ChatMessage::user("mach was")],
@@ -195,7 +203,9 @@ mod tests {
             }
         }
         let mut reg = CapabilityRegistry::new();
-        reg.register(ToolSpec::simple("ping", "antwortet pong"), |_| Ok(json!("pong")));
+        reg.register(ToolSpec::simple("ping", "antwortet pong"), |_| {
+            Ok(json!("pong"))
+        });
         let mut provider = NeverDone;
         let mut req = ChatRequest::default();
         let err = run_agent(&mut provider, &reg, &mut req, &mut AllowAll, 3).unwrap_err();

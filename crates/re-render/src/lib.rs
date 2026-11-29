@@ -42,8 +42,8 @@ pub mod camera;
 pub mod cluster;
 pub mod cull;
 pub mod fsr;
-pub mod graph;
 pub mod gbuffer;
+pub mod graph;
 pub mod hdr;
 pub mod jitter;
 pub mod shadow;
@@ -58,13 +58,12 @@ pub use cluster::{
 };
 pub use cull::{Frustum, HiZPyramid, Plane};
 pub use fsr::{easu, fsr1, rcas};
+pub use gbuffer::{
+    octahedral_decode, octahedral_encode, pack_visibility_id, quantize_uv, unpack_visibility_id,
+    ChannelSemantic, GBufferLayout, GBufferTarget, GfxFormat, Surface,
+};
 pub use graph::{
     Access, AccessKind, CompiledGraph, GraphError, Layout, PassDesc, RenderGraph, ResourceSpan,
-};
-pub use gbuffer::{
-    octahedral_decode, octahedral_encode, pack_visibility_id, quantize_uv,
-    unpack_visibility_id, ChannelSemantic, GBufferLayout, GBufferTarget, GfxFormat,
-    Surface,
 };
 pub use hdr::{
     ev100_from_luminance, exposure_from_ev100, linear_to_srgb, luminance, mean_luminance,
@@ -77,6 +76,6 @@ pub use shadow::{
 };
 pub use temporal::{History, RgbBox, Taa};
 pub use ui::{
-    dock_layout, rasterize, scissor_rect, DrawCmd, DrawList, DockNode, FontAtlas, Glyph,
+    dock_layout, rasterize, scissor_rect, DockNode, DrawCmd, DrawList, FontAtlas, Glyph,
     PanelPlacement, Rect, Rgba, Theme, ThemeColors, ThemeMetrics, UiError, UiVertex, ASCII_CHARS,
 };

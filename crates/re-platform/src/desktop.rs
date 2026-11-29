@@ -18,7 +18,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, MouseButton as WMouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{KeyCode, PhysicalKey, Key as WKey};
+use winit::keyboard::{Key as WKey, KeyCode, PhysicalKey};
 use winit::window::{Icon, Window, WindowId};
 
 use crate::app::{App, AppResponse, PlatformEvent, WindowOptions};
@@ -271,10 +271,18 @@ impl ApplicationHandler for Session<'_> {
         match event {
             WindowEvent::Resized(size) => {
                 if size.width > 0 && size.height > 0 {
-                    let sf = self.window.as_ref().map(|w| w.scale_factor()).unwrap_or(self.scale);
+                    let sf = self
+                        .window
+                        .as_ref()
+                        .map(|w| w.scale_factor())
+                        .unwrap_or(self.scale);
                     self.dispatch(
                         el,
-                        PlatformEvent::Resized { width: size.width, height: size.height, scale_factor: sf },
+                        PlatformEvent::Resized {
+                            width: size.width,
+                            height: size.height,
+                            scale_factor: sf,
+                        },
                     );
                 }
             }
@@ -386,7 +394,9 @@ pub fn run(app: &mut dyn App, options: WindowOptions) -> Result<(), String> {
         last: None,
         exit: false,
     };
-    event_loop.run_app(&mut session).map_err(|e| format!("Event-Loop: {e}"))
+    event_loop
+        .run_app(&mut session)
+        .map_err(|e| format!("Event-Loop: {e}"))
 }
 
 #[cfg(test)]

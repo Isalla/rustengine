@@ -20,8 +20,8 @@ use re_core::skeleton::Skeleton;
 use re_core::transform::Transform;
 
 pub(crate) fn import_gltf(path: &Path) -> Result<Project> {
-    let (document, buffers, _images) = gltf::import(path)
-        .with_context(|| format!("open {}", path.display()))?;
+    let (document, buffers, _images) =
+        gltf::import(path).with_context(|| format!("open {}", path.display()))?;
     let blob = |buffer: gltf::Buffer| buffers.get(buffer.index()).map(|b| &b.0[..]);
 
     let mut p = Project::new(
@@ -32,7 +32,10 @@ pub(crate) fn import_gltf(path: &Path) -> Result<Project> {
     let mut imp = Importer::default();
 
     // Pass 1: node tree + mesh/material assets.
-    if let Some(scene) = document.default_scene().or_else(|| document.scenes().next()) {
+    if let Some(scene) = document
+        .default_scene()
+        .or_else(|| document.scenes().next())
+    {
         for node in scene.nodes() {
             imp.convert_node(blob, node, None, &mut p, 0)?;
         }
@@ -60,6 +63,10 @@ fn node_is_root(document: &gltf::Document, idx: usize) -> bool {
         .any(|n| n.children().any(|c| c.index() == idx))
 }
 
+/// Rohe JOINTS_0/WEIGHTS_0 eines importierten Meshes: Gelenk-Indizes und
+/// Gewichte (Verweise auf skin.joints[]).
+type RawSkinData = (Vec<[u16; 4]>, Vec<[f32; 4]>);
+
 #[derive(Default)]
 struct Importer {
     our_node: HashMap<usize, NodeId>,
@@ -68,7 +75,7 @@ struct Importer {
     /// gltf mesh index -> MeshIds created for its triangle primitives
     mesh_assets: HashMap<usize, Vec<MeshId>>,
     /// MeshId -> raw JOINTS_0/WEIGHTS_0 (indices into skin.joints[])
-    raw_skin_data: HashMap<MeshId, (Vec<[u16; 4]>, Vec<[f32; 4]>)>,
+    raw_skin_data: HashMap<MeshId, RawSkinData>,
     /// (our mesh node, gltf skin index) for nodes referencing a skin
     node_skins: Vec<(MeshId, NodeId, usize)>,
     /// gltf skin index -> (skeleton asset, instance node, gltf joint idx -> our joint idx)
@@ -199,8 +206,12 @@ impl Importer {
                     }
                     let mid = p.library.add_mesh(wmesh);
                     if let (Some(j), Some(w)) = (
-                        reader.read_joints(0).map(|i| i.into_u16().collect::<Vec<[u16; 4]>>()),
-                        reader.read_weights(0).map(|i| i.into_f32().collect::<Vec<[f32; 4]>>()),
+                        reader
+                            .read_joints(0)
+                            .map(|i| i.into_u16().collect::<Vec<[u16; 4]>>()),
+                        reader
+                            .read_weights(0)
+                            .map(|i| i.into_f32().collect::<Vec<[f32; 4]>>()),
                     ) {
                         if j.len() == w.len() && !j.is_empty() {
                             self.raw_skin_data.insert(mid, (j, w));
@@ -332,9 +343,7 @@ impl Importer {
                     .map(|t| t.to_mat4())
                     .unwrap_or(Mat4::IDENTITY);
                 let local = Transform::from_mat4(&(anc_world * world)).unwrap_or_default();
-                let jname = jname
-                    .clone()
-                    .unwrap_or_else(|| format!("joint_{ji}"));
+                let jname = jname.clone().unwrap_or_else(|| format!("joint_{ji}"));
                 skel.add_joint(jname, parent_ji, local);
                 self.joints_of_node.insert(gidx, (si, ji));
             }

@@ -424,7 +424,12 @@ impl CellSource for MockSource {
 mod tests {
     use super::*;
 
-    fn streamer(latency: f64, cell_bytes: u64, budget: u64, inflight: usize) -> Streamer<MockSource> {
+    fn streamer(
+        latency: f64,
+        cell_bytes: u64,
+        budget: u64,
+        inflight: usize,
+    ) -> Streamer<MockSource> {
         Streamer::new(
             MockSource::new(latency, cell_bytes),
             StreamConfig {
@@ -515,7 +520,11 @@ mod tests {
         tight.sync_demand(vec![(key(0, 5, 5), Priority(0, 5))]);
         let _ = tight.drive(); // startet die neue, alte bleibt noch Resident
         let d = tight.drive();
-        assert_eq!(d.evicted, vec![key(0, 0, 0)], "LRU opfert die ungenutzte Zelle");
+        assert_eq!(
+            d.evicted,
+            vec![key(0, 0, 0)],
+            "LRU opfert die ungenutzte Zelle"
+        );
     }
 
     #[test]
@@ -594,7 +603,13 @@ mod tests {
         let b = script(0.0);
         assert_eq!(a, b, "gleiches Skript, gleiche Ereignisse");
         let flat: Vec<&String> = a.iter().flatten().collect();
-        assert!(flat.iter().any(|e| e.starts_with('L')), "mindestens ein Load");
-        assert!(flat.iter().any(|e| e.starts_with('E')), "mindestens eine Verdrängung");
+        assert!(
+            flat.iter().any(|e| e.starts_with('L')),
+            "mindestens ein Load"
+        );
+        assert!(
+            flat.iter().any(|e| e.starts_with('E')),
+            "mindestens eine Verdrängung"
+        );
     }
 }

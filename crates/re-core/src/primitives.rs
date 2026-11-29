@@ -68,17 +68,56 @@ pub fn cube(w: f32, h: f32, d: f32) -> Mesh {
     let (hx, hy, hz) = (w / 2.0, h / 2.0, d / 2.0);
     let mut mesh = Mesh::default();
     // +X
-    quad(&mut mesh, [[hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz], [hx, -hy, hz]], [1.0, 0.0, 0.0]);
+    quad(
+        &mut mesh,
+        [[hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz], [hx, -hy, hz]],
+        [1.0, 0.0, 0.0],
+    );
     // -X
-    quad(&mut mesh, [[-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz], [-hx, -hy, -hz]], [-1.0, 0.0, 0.0]);
+    quad(
+        &mut mesh,
+        [
+            [-hx, -hy, hz],
+            [-hx, hy, hz],
+            [-hx, hy, -hz],
+            [-hx, -hy, -hz],
+        ],
+        [-1.0, 0.0, 0.0],
+    );
     // +Y
-    quad(&mut mesh, [[-hx, hy, -hz], [-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz]], [0.0, 1.0, 0.0]);
+    quad(
+        &mut mesh,
+        [[-hx, hy, -hz], [-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz]],
+        [0.0, 1.0, 0.0],
+    );
     // -Y
-    quad(&mut mesh, [[-hx, -hy, hz], [-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz]], [0.0, -1.0, 0.0]);
+    quad(
+        &mut mesh,
+        [
+            [-hx, -hy, hz],
+            [-hx, -hy, -hz],
+            [hx, -hy, -hz],
+            [hx, -hy, hz],
+        ],
+        [0.0, -1.0, 0.0],
+    );
     // +Z
-    quad(&mut mesh, [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]], [0.0, 0.0, 1.0]);
+    quad(
+        &mut mesh,
+        [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]],
+        [0.0, 0.0, 1.0],
+    );
     // -Z
-    quad(&mut mesh, [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]], [0.0, 0.0, -1.0]);
+    quad(
+        &mut mesh,
+        [
+            [hx, -hy, -hz],
+            [-hx, -hy, -hz],
+            [-hx, hy, -hz],
+            [hx, hy, -hz],
+        ],
+        [0.0, 0.0, -1.0],
+    );
     mesh
 }
 
@@ -90,7 +129,9 @@ fn quad(mesh: &mut Mesh, corners: [[f32; 3]; 4], normal: [f32; 3]) {
         mesh.normals.get_or_insert_with(Vec::new).push(normal);
         mesh.uvs.get_or_insert_with(Vec::new).push(uvs[i]);
     }
-    mesh.indices.get_or_insert_with(Vec::new).extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    mesh.indices
+        .get_or_insert_with(Vec::new)
+        .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
 }
 
 /// UV sphere, poles on +Y/-Y.
@@ -103,7 +144,11 @@ pub fn uv_sphere(radius: f32, segments: u32, rings: u32) -> Mesh {
         for s in 0..=segments {
             let theta = 2.0 * std::f32::consts::PI * s as f32 / segments as f32;
             let n = Vec3::new(phi.sin() * theta.cos(), phi.cos(), phi.sin() * theta.sin());
-            mesh.push_v((n * radius).to_array(), n.to_array(), [s as f32 / segments as f32, r as f32 / rings as f32]);
+            mesh.push_v(
+                (n * radius).to_array(),
+                n.to_array(),
+                [s as f32 / segments as f32, r as f32 / rings as f32],
+            );
         }
     }
     let stride = segments + 1;
@@ -111,7 +156,10 @@ pub fn uv_sphere(radius: f32, segments: u32, rings: u32) -> Mesh {
         for s in 0..segments {
             let a = (r * stride + s) as u32;
             let b = a + stride as u32;
-            mesh.indices.as_mut().unwrap().extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
+            mesh.indices
+                .as_mut()
+                .unwrap()
+                .extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
         }
     }
     mesh
@@ -127,11 +175,26 @@ pub fn cylinder(radius: f32, height: f32, segments: u32) -> Mesh {
         let t = 2.0 * std::f32::consts::PI * s as f32 / seg as f32;
         let (x, z) = (t.cos(), t.sin());
         let bottom = mesh.positions.len() as u32;
-        mesh.push_v([x * radius, -hy, z * radius], [x, 0.0, z], [s as f32 / seg as f32, 0.0]);
-        mesh.push_v([x * radius, hy, z * radius], [x, 0.0, z], [s as f32 / seg as f32, 1.0]);
+        mesh.push_v(
+            [x * radius, -hy, z * radius],
+            [x, 0.0, z],
+            [s as f32 / seg as f32, 0.0],
+        );
+        mesh.push_v(
+            [x * radius, hy, z * radius],
+            [x, 0.0, z],
+            [s as f32 / seg as f32, 1.0],
+        );
         if s > 0 {
             let i = mesh.indices.as_mut().unwrap();
-            i.extend_from_slice(&[bottom - 2, bottom - 1, bottom, bottom, bottom - 1, bottom + 1]);
+            i.extend_from_slice(&[
+                bottom - 2,
+                bottom - 1,
+                bottom,
+                bottom,
+                bottom - 1,
+                bottom + 1,
+            ]);
         }
     }
     // caps
@@ -141,7 +204,11 @@ pub fn cylinder(radius: f32, height: f32, segments: u32) -> Mesh {
         for s in 0..=seg {
             let t = 2.0 * std::f32::consts::PI * s as f32 / seg as f32;
             let ring = mesh.positions.len() as u32;
-            mesh.push_v([t.cos() * radius, y, t.sin() * radius], [0.0, ny, 0.0], [t.cos() * 0.5 + 0.5, t.sin() * 0.5 + 0.5]);
+            mesh.push_v(
+                [t.cos() * radius, y, t.sin() * radius],
+                [0.0, ny, 0.0],
+                [t.cos() * 0.5 + 0.5, t.sin() * 0.5 + 0.5],
+            );
             if s > 0 {
                 let i = mesh.indices.as_mut().unwrap();
                 if flip {
@@ -167,11 +234,22 @@ pub fn cone(radius: f32, height: f32, segments: u32) -> Mesh {
         // side normal for a cone with apex at +Y
         let n = Vec3::new(x * height, radius, z * height).normalize_or_zero();
         let n = if n.length_squared() > 0.0 { n } else { Vec3::Y };
-        mesh.push_v([x * radius, -hy, z * radius], n.to_array(), [s as f32 / seg as f32, 0.0]);
+        mesh.push_v(
+            [x * radius, -hy, z * radius],
+            n.to_array(),
+            [s as f32 / seg as f32, 0.0],
+        );
         mesh.push_v([0.0, hy, 0.0], n.to_array(), [s as f32 / seg as f32, 1.0]);
         if s > 0 {
             let i = mesh.indices.as_mut().unwrap();
-            i.extend_from_slice(&[bottom - 2, bottom - 1, bottom, bottom, bottom - 1, bottom + 1]);
+            i.extend_from_slice(&[
+                bottom - 2,
+                bottom - 1,
+                bottom,
+                bottom,
+                bottom - 1,
+                bottom + 1,
+            ]);
         }
     }
     // base cap
@@ -180,9 +258,16 @@ pub fn cone(radius: f32, height: f32, segments: u32) -> Mesh {
     for s in 0..=seg {
         let t = 2.0 * std::f32::consts::PI * s as f32 / seg as f32;
         let ring = mesh.positions.len() as u32;
-        mesh.push_v([t.cos() * radius, -hy, t.sin() * radius], [0.0, -1.0, 0.0], [0.0, 0.0]);
+        mesh.push_v(
+            [t.cos() * radius, -hy, t.sin() * radius],
+            [0.0, -1.0, 0.0],
+            [0.0, 0.0],
+        );
         if s > 0 {
-            mesh.indices.as_mut().unwrap().extend_from_slice(&[center, ring, ring - 1]);
+            mesh.indices
+                .as_mut()
+                .unwrap()
+                .extend_from_slice(&[center, ring, ring - 1]);
         }
     }
     mesh
@@ -206,8 +291,16 @@ pub fn capsule(radius: f32, height: f32, segments: u32) -> Mesh {
     let mut band = Mesh::default();
     for s in 0..=seg {
         let t = 2.0 * std::f32::consts::PI * s as f32 / seg as f32;
-        band.push_v([t.cos() * radius, cyl_h / 2.0, t.sin() * radius], [t.cos(), 0.0, t.sin()], [0.0, 0.0]);
-        band.push_v([t.cos() * radius, -cyl_h / 2.0, t.sin() * radius], [t.cos(), 0.0, t.sin()], [0.0, 0.0]);
+        band.push_v(
+            [t.cos() * radius, cyl_h / 2.0, t.sin() * radius],
+            [t.cos(), 0.0, t.sin()],
+            [0.0, 0.0],
+        );
+        band.push_v(
+            [t.cos() * radius, -cyl_h / 2.0, t.sin() * radius],
+            [t.cos(), 0.0, t.sin()],
+            [0.0, 0.0],
+        );
     }
     // quad strip around the band: ring s = (2s top, 2s+1 bottom)
     {
@@ -236,7 +329,11 @@ pub fn torus(radius: f32, tube: f32, segments: u32, sides: u32) -> Mesh {
             let nx = u.cos() * v.cos();
             let ny = v.sin();
             let nz = u.sin() * v.cos();
-            mesh.push_v([cx + tube * nx, tube * ny, cz + tube * nz], [nx, ny, nz], [i as f32 / seg as f32, j as f32 / side as f32]);
+            mesh.push_v(
+                [cx + tube * nx, tube * ny, cz + tube * nz],
+                [nx, ny, nz],
+                [i as f32 / seg as f32, j as f32 / side as f32],
+            );
         }
     }
     let stride = side + 1;
@@ -244,7 +341,10 @@ pub fn torus(radius: f32, tube: f32, segments: u32, sides: u32) -> Mesh {
         for j in 0..side {
             let a = (i * stride + j) as u32;
             let b = a + stride as u32;
-            mesh.indices.as_mut().unwrap().extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
+            mesh.indices
+                .as_mut()
+                .unwrap()
+                .extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
         }
     }
     mesh
@@ -254,7 +354,16 @@ pub fn torus(radius: f32, tube: f32, segments: u32, sides: u32) -> Mesh {
 pub fn rect_xy(w: f32, h: f32) -> Mesh {
     let (hx, hy) = (w / 2.0, h / 2.0);
     let mut mesh = Mesh::default();
-    quad(&mut mesh, [[-hx, -hy, 0.0], [hx, -hy, 0.0], [hx, hy, 0.0], [-hx, hy, 0.0]], [0.0, 0.0, 1.0]);
+    quad(
+        &mut mesh,
+        [
+            [-hx, -hy, 0.0],
+            [hx, -hy, 0.0],
+            [hx, hy, 0.0],
+            [-hx, hy, 0.0],
+        ],
+        [0.0, 0.0, 1.0],
+    );
     mesh
 }
 
@@ -267,9 +376,16 @@ pub fn circle_xy(radius: f32, segments: u32) -> Mesh {
     for s in 0..=seg {
         let t = 2.0 * std::f32::consts::PI * s as f32 / seg as f32;
         let ring = mesh.positions.len() as u32;
-        mesh.push_v([t.cos() * radius, t.sin() * radius, 0.0], [0.0, 0.0, 1.0], [t.cos() * 0.5 + 0.5, t.sin() * 0.5 + 0.5]);
+        mesh.push_v(
+            [t.cos() * radius, t.sin() * radius, 0.0],
+            [0.0, 0.0, 1.0],
+            [t.cos() * 0.5 + 0.5, t.sin() * 0.5 + 0.5],
+        );
         if s > 0 {
-            mesh.indices.as_mut().unwrap().extend_from_slice(&[center, ring - 1, ring]);
+            mesh.indices
+                .as_mut()
+                .unwrap()
+                .extend_from_slice(&[center, ring - 1, ring]);
         }
     }
     mesh
@@ -311,15 +427,24 @@ mod tests {
         let m = capsule(0.5, 3.0, 8);
         let idx = m.indices.clone().unwrap();
         assert_eq!(idx.len() % 3, 0);
-        assert!(idx.iter().all(|&i| (i as usize) < m.positions.len()), "Index außerhalb");
+        assert!(
+            idx.iter().all(|&i| (i as usize) < m.positions.len()),
+            "Index außerhalb"
+        );
         // Die Band-Vertizes (letztes 2*(seg+1)) müssen von Dreiecken
         // referenziert werden — sonst rendert die Kapsel mit Loch.
         let first_band = m.positions.len() - 2 * (8 + 1);
         let referenced: BTreeSet<u32> = idx.iter().copied().collect();
         for v in first_band..m.positions.len() {
-            assert!(referenced.contains(&(v as u32)), "Band-Vertiz {v} ohne Dreieck");
+            assert!(
+                referenced.contains(&(v as u32)),
+                "Band-Vertiz {v} ohne Dreieck"
+            );
         }
         let (min, max) = m.aabb();
-        assert!((max[1] - min[1] - 3.0).abs() < 1e-3, "Kapsel überspannt nicht die Höhe");
+        assert!(
+            (max[1] - min[1] - 3.0).abs() < 1e-3,
+            "Kapsel überspannt nicht die Höhe"
+        );
     }
 }

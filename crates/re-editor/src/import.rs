@@ -3,12 +3,12 @@
 //! und als Capability adressierbar, damit Editor und Agent denselben
 //! Einstieg nutzen.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use re_agent::capability::{CapabilityRegistry, ToolSpec};
 use re_core::project::Project;
 use re_io;
-use re_agent::capability::{CapabilityRegistry, ToolSpec};
 use serde_json::json;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::project::{ProjectDoc, SharedProjectDoc};
 use crate::workspace::Workspace;
@@ -54,23 +54,44 @@ pub fn import_summary(r: &ImportResult) -> serde_json::Value {
 
 /// Modell-Datei in das Editor-Projekt laden — Einstieg für alle
 /// Import-Capabilities (Format ergibt sich aus der Endung).
-fn import_into(d: &SharedProjectDoc, w: &Workspace, path: &str) -> Result<serde_json::Value, String> {
+fn import_into(
+    d: &SharedProjectDoc,
+    w: &Workspace,
+    path: &str,
+) -> Result<serde_json::Value, String> {
     let path = w.resolve(path)?;
     let r = import_gltf(&path).map_err(|e| e.to_string())?;
     let summary = import_summary(&r);
-    let mut doc = d.lock().map_err(|_| "Projekt-Sperre vergiftet".to_string())?;
-    *doc = ProjectDoc { project: Some(r.project), path: Some(r.path.clone()), dirty: true };
+    let mut doc = d
+        .lock()
+        .map_err(|_| "Projekt-Sperre vergiftet".to_string())?;
+    *doc = ProjectDoc {
+        project: Some(r.project),
+        path: Some(r.path.clone()),
+        dirty: true,
+    };
     Ok(json!({ "ok": true, "import": summary }))
 }
 
-pub fn register_import_tools(reg: &mut CapabilityRegistry, doc: SharedProjectDoc, ws: Arc<Workspace>) {
+pub fn register_import_tools(
+    reg: &mut CapabilityRegistry,
+    doc: SharedProjectDoc,
+    ws: Arc<Workspace>,
+) {
     {
         let d = doc.clone();
         let w = ws.clone();
         reg.register(
-            ToolSpec::new("import.gltf", "glTF/glB importieren und als aktuelles Projekt laden (Workspace-intern)", json!({ "typ": "object", "felder": { "path": { "typ": "string" } } })),
+            ToolSpec::new(
+                "import.gltf",
+                "glTF/glB importieren und als aktuelles Projekt laden (Workspace-intern)",
+                json!({ "typ": "object", "felder": { "path": { "typ": "string" } } }),
+            ),
             move |args| {
-                let path = args.get("path").and_then(|v| v.as_str()).ok_or("Parameter 'path' fehlt")?;
+                let path = args
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'path' fehlt")?;
                 import_into(&d, &w, path)
             },
         );
@@ -105,24 +126,31 @@ mod tests {
     use super::*;
     use crate::register_project_tools;
     use re_agent::CapabilityRegistry;
-    use std::sync::Mutex;
     use re_core::primitives::{self, PrimitiveKind};
     use re_core::project::Project;
     use re_core::scene::NodeKind;
     use re_core::transform::Transform;
     use serde_json::json;
     use std::fs;
+    use std::sync::Mutex;
 
     fn make_and_export_gltf(dir: &std::path::Path) -> std::path::PathBuf {
         let mut p = Project::new("imp");
         let mesh = primitives::generate(PrimitiveKind::Box, 1.0, 1.0, 1);
         let mid = p.library.add_mesh(mesh);
-        p.scene.insert(None, re_core::scene::Node {
-            name: "Cube".into(),
-            transform: Transform::default(),
-            kind: NodeKind::MeshInstance { mesh: mid, material: None, skeleton_node: None },
-            ..Default::default()
-        });
+        p.scene.insert(
+            None,
+            re_core::scene::Node {
+                name: "Cube".into(),
+                transform: Transform::default(),
+                kind: NodeKind::MeshInstance {
+                    mesh: mid,
+                    material: None,
+                    skeleton_node: None,
+                },
+                ..Default::default()
+            },
+        );
         let path = dir.join("demo.gltf");
         re_io::export(&p, &path).expect("export");
         path
@@ -202,11 +230,19 @@ mod tests {
         let doc = SharedProjectDoc::new(Mutex::new(ProjectDoc::new_empty()));
         let mut reg = CapabilityRegistry::new();
         register_import_tools(&mut reg, doc.clone(), Arc::new(Workspace::new(&dir)));
-        assert!(reg.call("import.gltf", json!({ "path": "nope.gltf" })).is_err());
-        assert!(reg.call("import.preview", json!({ "path": "nope.gltf" })).is_err());
+        assert!(reg
+            .call("import.gltf", json!({ "path": "nope.gltf" }))
+            .is_err());
+        assert!(reg
+            .call("import.preview", json!({ "path": "nope.gltf" }))
+            .is_err());
         // Ausbruch aus dem Workspace, bevor überhaupt gelesen wird.
-        assert!(reg.call("import.preview", json!({ "path": "/etc/passwd" })).is_err());
-        assert!(reg.call("import.gltf", json!({ "path": "../../geheim.gltf" })).is_err());
+        assert!(reg
+            .call("import.preview", json!({ "path": "/etc/passwd" }))
+            .is_err());
+        assert!(reg
+            .call("import.gltf", json!({ "path": "../../geheim.gltf" }))
+            .is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 }

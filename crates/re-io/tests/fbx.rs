@@ -54,7 +54,8 @@ fn cube_7400_wird_mesh_mit_dreifach_faechern() {
     assert!(p.library.animations.is_empty());
     let node = p
         .scene
-        .nodes.values()
+        .nodes
+        .values()
         .find(|n| matches!(n.kind, NodeKind::MeshInstance { .. }))
         .expect("MeshInstance-Knoten");
     assert_eq!(node.name, "Cube");
@@ -86,14 +87,26 @@ fn skin_7400_wird_skeleton_gewichtet_und_knochen_versteckt() {
     }
 
     // Originalknochen ausgeblendet, Instanz-Knoten vorhanden
-    let bone = p.scene.nodes.values().find(|n| n.name == "Bone").expect("Bone-Knoten");
+    let bone = p
+        .scene
+        .nodes
+        .values()
+        .find(|n| n.name == "Bone")
+        .expect("Bone-Knoten");
     assert!(!bone.visible, "Originalknochen muss ausgeblendet sein");
     assert!(p
         .scene
-        .nodes.values()
+        .nodes
+        .values()
         .any(|n| matches!(n.kind, NodeKind::SkeletonInstance { .. })));
     assert!(p.scene.nodes.values().any(|n| {
-        matches!(n.kind, NodeKind::MeshInstance { skeleton_node: Some(_), .. })
+        matches!(
+            n.kind,
+            NodeKind::MeshInstance {
+                skeleton_node: Some(_),
+                ..
+            }
+        )
     }));
 }
 
@@ -103,20 +116,26 @@ fn animation_7500_wird_clip_mit_kanaelen() {
     assert_eq!(p.library.animations.len(), 1);
     let clip = p.library.animations.values().next().unwrap();
     // Translation + Rotation + Scaling mindestens (Visibility wird verworfen)
-    assert!(clip.channels.len() >= 3, "kanaele = {}", clip.channels.len());
+    assert!(
+        clip.channels.len() >= 3,
+        "kanaele = {}",
+        clip.channels.len()
+    );
     for ch in &clip.channels {
         assert!(!ch.keys.is_empty());
         assert_eq!(ch.keys.first().unwrap().time, 0.0, "Clip beginnt bei 0");
         match ch.path {
             re_core::animation::ChannelPath::Rotation => {
-                let Some(re_core::animation::KeyValue::Quat(q)) = ch.keys.last().map(|k| k.value) else {
+                let Some(re_core::animation::KeyValue::Quat(q)) = ch.keys.last().map(|k| k.value)
+                else {
                     panic!("Rotationskanal muss Quaternions führen");
                 };
                 let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
                 assert!((len - 1.0).abs() < 1e-3, "Quaternion nicht normiert: {q:?}");
             }
             _ => {
-                let Some(re_core::animation::KeyValue::Vec3(v)) = ch.keys.last().map(|k| k.value) else {
+                let Some(re_core::animation::KeyValue::Vec3(v)) = ch.keys.last().map(|k| k.value)
+                else {
                     panic!("Vektorkanal erwartet");
                 };
                 assert!(v.iter().all(|x| x.is_finite()));
@@ -124,7 +143,12 @@ fn animation_7500_wird_clip_mit_kanaelen() {
         }
         assert!(matches!(ch.target, re_core::animation::Target::Node(_)));
     }
-    let dur = clip.channels.iter().flat_map(|c| c.keys.iter()).map(|k| k.time).fold(0.0f32, f32::max);
+    let dur = clip
+        .channels
+        .iter()
+        .flat_map(|c| c.keys.iter())
+        .map(|k| k.time)
+        .fold(0.0f32, f32::max);
     assert!(dur > 0.5, "Animationsdauer plausibel? {dur}");
 }
 
@@ -138,8 +162,13 @@ fn skin_7700_mit_64_bit_offseten_laeuft() {
 
 #[test]
 fn fbx_unter_7_4_wird_sauber_abgelehnt() {
-    let err = import("max_transformed_skin_6100_binary.fbx").unwrap_err().to_string();
-    assert!(err.contains("7.4"), "Fehlermeldung nennt die Untergrenze: {err}");
+    let err = import("max_transformed_skin_6100_binary.fbx")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("7.4"),
+        "Fehlermeldung nennt die Untergrenze: {err}"
+    );
 }
 
 #[test]
@@ -147,9 +176,16 @@ fn ascii_fbx_wird_sauber_abgelehnt() {
     let dir = std::env::temp_dir().join(format!("re_fbx_ascii_{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let dst = dir.join("alt.fbx");
-    fs::write(&dst, "FBX;5.0.0\nK: 0,0, \"KDFCTemplateInfo::Name\", \"KString\", \"\", \"\", \"\"\n").unwrap();
+    fs::write(
+        &dst,
+        "FBX;5.0.0\nK: 0,0, \"KDFCTemplateInfo::Name\", \"KString\", \"\", \"\", \"\"\n",
+    )
+    .unwrap();
     let err = re_io::import(&dst).unwrap_err().to_string();
-    assert!(err.contains("7.4"), "Fehlermeldung nennt die Untergrenze: {err}");
+    assert!(
+        err.contains("7.4"),
+        "Fehlermeldung nennt die Untergrenze: {err}"
+    );
 }
 
 #[test]

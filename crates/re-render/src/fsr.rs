@@ -41,7 +41,16 @@ fn luma2(c: &[f32; 3]) -> f32 {
 // Die AMD-Originalnamen (lA..lE, lenX, dirX) sind Teil der Spiegelung —
 // sie machen den Zug-für-Zug-Vergleich mit ffx_fsr1.h moeglich.
 #[allow(non_snake_case, clippy::too_many_arguments)]
-fn easu_set(dir: &mut [f32; 2], len: &mut f32, w: f32, lA: f32, lB: f32, lC: f32, lD: f32, lE: f32) {
+fn easu_set(
+    dir: &mut [f32; 2],
+    len: &mut f32,
+    w: f32,
+    lA: f32,
+    lB: f32,
+    lC: f32,
+    lD: f32,
+    lE: f32,
+) {
     // Richtung ist die '+'-Differenz; die Laenge holt ihre Groesse aus dem
     // Absolut-Mittel beider Seiten von 'c' (Gradientenumkehr -> 0,
     // glatte Kante -> 1, quadratisch geformt).
@@ -107,8 +116,15 @@ fn easu_tap(
 // Tap- und Akkumulator-Namen spiegeln ffx_fsr1.h (bL..oL, aC, aW, dirR).
 #[allow(non_snake_case)]
 pub fn easu(src: &[[f32; 3]], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<[f32; 3]> {
-    assert!(sw > 0 && sh > 0 && dw > 0 && dh > 0, "FSR1: leerer Bildrand");
-    assert_eq!(src.len(), sw * sh, "FSR1: Quelldaten passen nicht zur Groesse");
+    assert!(
+        sw > 0 && sh > 0 && dw > 0 && dh > 0,
+        "FSR1: leerer Bildrand"
+    );
+    assert_eq!(
+        src.len(),
+        sw * sh,
+        "FSR1: Quelldaten passen nicht zur Groesse"
+    );
     // Konstanten — gespiegeltes `FsrEasuCon` (Viewport = ganze Quelle).
     // Dieselben Werte gehen als Uniform auf die GPU, damit beide Seiten
     // bitidentisch rechnen.
@@ -154,7 +170,16 @@ pub fn easu(src: &[[f32; 3]], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec
             let mut dir = [0.0f32; 2];
             let mut len = 0.0f32;
             let (wx, wy) = (pp[0], pp[1]);
-            easu_set(&mut dir, &mut len, (1.0 - wx) * (1.0 - wy), bL, eL, fL, gL, jL);
+            easu_set(
+                &mut dir,
+                &mut len,
+                (1.0 - wx) * (1.0 - wy),
+                bL,
+                eL,
+                fL,
+                gL,
+                jL,
+            );
             easu_set(&mut dir, &mut len, wx * (1.0 - wy), cL, fL, gL, hL, kL);
             easu_set(&mut dir, &mut len, (1.0 - wx) * wy, fL, iL, jL, kL, nL);
             easu_set(&mut dir, &mut len, wx * wy, gL, jL, kL, lL, oL);
@@ -174,7 +199,8 @@ pub fn easu(src: &[[f32; 3]], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec
             len *= len;
             // Fenster strecken (1.0 achsparallel bis sqrt(2) diagonal) und
             // die Fensterkante je nach Kantennaehe verschieben.
-            let stretch = (dir[0] * dir[0] + dir[1] * dir[1]) * (1.0 / dir[0].abs().max(dir[1].abs()));
+            let stretch =
+                (dir[0] * dir[0] + dir[1] * dir[1]) * (1.0 / dir[0].abs().max(dir[1].abs()));
             let len2 = [1.0 + (stretch - 1.0) * len, 1.0 + (-0.5) * len];
             let lob = 0.5 + ((1.0 / 4.0 - 0.04) - 0.5) * len;
             let clp = 1.0 / lob;
@@ -199,8 +225,7 @@ pub fn easu(src: &[[f32; 3]], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec
             // das ist der Dering-Schutz gegen die negativen Loben.
             let min4 = [0, 1, 2].map(|ch| fc[ch].min(g[ch]).min(j[ch]).min(k[ch]));
             let max4 = [0, 1, 2].map(|ch| fc[ch].max(g[ch]).max(j[ch]).max(k[ch]));
-            out[dy * dw + dx] =
-                [0, 1, 2].map(|ch| max4[ch].min(min4[ch].max(aC[ch] / aW)));
+            out[dy * dw + dx] = [0, 1, 2].map(|ch| max4[ch].min(min4[ch].max(aC[ch] / aW)));
         }
     }
     out
@@ -218,7 +243,11 @@ pub fn easu(src: &[[f32; 3]], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec
 #[allow(non_snake_case)]
 pub fn rcas(src: &[[f32; 3]], w: usize, h: usize, sharpness_stops: f32) -> Vec<[f32; 3]> {
     assert!(w > 0 && h > 0, "RCAS: leeres Bild");
-    assert_eq!(src.len(), w * h, "RCAS: Quelldaten passen nicht zur Groesse");
+    assert_eq!(
+        src.len(),
+        w * h,
+        "RCAS: Quelldaten passen nicht zur Groesse"
+    );
     // FsrRcasCon: Blenden -> linear. Dieser Wert geht auch als Uniform
     // auf die GPU, damit beide Seiten denselben Konstanten nutzen.
     let sharp = (-sharpness_stops).exp2();
@@ -248,7 +277,8 @@ pub fn rcas(src: &[[f32; 3]], w: usize, h: usize, sharpness_stops: f32) -> Vec<[
             let mut lobe = [0.0f32; 3];
             for ch in 0..3 {
                 let hit_min = mn4[ch].min(e[ch]) * (1.0 / (4.0 * mx4[ch]).max(1e-30));
-                let hit_max = (1.0 - mx4[ch].max(e[ch])) * (1.0 / (4.0 * mn4[ch] + (-4.0)).min(-1e-30));
+                let hit_max =
+                    (1.0 - mx4[ch].max(e[ch])) * (1.0 / (4.0 * mn4[ch] + (-4.0)).min(-1e-30));
                 lobe[ch] = (-hit_min).max(hit_max);
             }
             let lobeM = lobe[0].max(lobe[1]).max(lobe[2]);
@@ -356,7 +386,10 @@ mod tests {
                 rampen += 1;
             }
         }
-        assert!(rampen <= 4, "Kantenuebergang {rampen} Pixel breit — breiter als Bilinear?");
+        assert!(
+            rampen <= 4,
+            "Kantenuebergang {rampen} Pixel breit — breiter als Bilinear?"
+        );
     }
 
     #[test]
@@ -369,8 +402,16 @@ mod tests {
         assert!((out[8 * 16 + 2][0] - 0.25).abs() < 1e-5, "flach links");
         assert!((out[8 * 16 + 13][0] - 0.75).abs() < 1e-5, "flach rechts");
         // Direkt an der Kante: dunkle Seite dunkler, helle Seite heller.
-        assert!(out[8 * 16 + 7][0] < 0.25, "dunkle Flanke muss absinken: {}", out[8 * 16 + 7][0]);
-        assert!(out[8 * 16 + 8][0] > 0.75, "helle Flanke muss steigen: {}", out[8 * 16 + 8][0]);
+        assert!(
+            out[8 * 16 + 7][0] < 0.25,
+            "dunkle Flanke muss absinken: {}",
+            out[8 * 16 + 7][0]
+        );
+        assert!(
+            out[8 * 16 + 8][0] > 0.75,
+            "helle Flanke muss steigen: {}",
+            out[8 * 16 + 8][0]
+        );
         for p in &out {
             for ch in 0..3 {
                 assert!((-1e-6..=1.0 + 1e-6).contains(&p[ch]), "Clipping bei {p:?}");

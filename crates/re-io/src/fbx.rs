@@ -47,7 +47,7 @@ use re_core::skeleton::Skeleton;
 use re_core::transform::Transform;
 
 /// KTime ticks per second (fixed constant across all FBX versions).
-const KTIME_PER_SECOND: f64 = 4_618_615_8000.0;
+const KTIME_PER_SECOND: f64 = 46_186_158_000.0;
 
 pub(crate) fn import_fbx(path: &Path) -> Result<Project> {
     let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
@@ -268,7 +268,8 @@ impl<'a> Importer<'a> {
         for obj in objects.children() {
             let Some(id) = a_i64(&obj, 0) else { continue };
             self.kinds.insert(id, obj.name());
-            self.subs.insert(id, a_str(&obj, 2).unwrap_or("").to_string());
+            self.subs
+                .insert(id, a_str(&obj, 2).unwrap_or("").to_string());
             let raw = a_str(&obj, 1).unwrap_or("");
             // display name = part before the "\0\x01" class separator
             let name = raw.split('\0').next().unwrap_or("");
@@ -361,9 +362,7 @@ impl<'a> Importer<'a> {
         self.conns
             .iter()
             .filter(|c| {
-                c.subject == subject
-                    && c.ptype == ptype
-                    && label.map_or(true, |l| c.label == l)
+                c.subject == subject && c.ptype == ptype && label.is_none_or(|l| c.label == l)
             })
             .map(|c| c.owner)
             .collect()
@@ -391,7 +390,7 @@ impl<'a> Importer<'a> {
             return Ok(());
         }
         let h = match self.objs.get(&id) {
-            Some(h) => h.clone(),
+            Some(h) => *h,
             None => return Ok(()),
         };
         let local = self.lcl_transform(&h);
@@ -565,7 +564,7 @@ impl<'a> Importer<'a> {
         if let Some(id) = self.mat_assets.get(&na) {
             return Some(*id);
         }
-        let h = self.objs.get(&na)?.clone();
+        let h = *self.objs.get(&na)?;
         let m = props70(&h);
         let diff = p_vec3(&m, "DiffuseColor").unwrap_or([0.8; 3]);
         let dfac = p_num(&m, "DiffuseFactor").unwrap_or(1.0).clamp(0.0, 1.0) as f32;
@@ -727,7 +726,8 @@ impl<'a> Importer<'a> {
                     }
                 }
             }
-            self.skin_map.insert(skin, (skel_id, inst, cluster_to_joint));
+            self.skin_map
+                .insert(skin, (skel_id, inst, cluster_to_joint));
         }
         Ok(())
     }
@@ -783,8 +783,12 @@ impl<'a> Importer<'a> {
                 .unwrap_or(0);
             let mut acc: Vec<Vec<(u16, f32)>> = vec![Vec::new(); n_verts];
             for cluster in &clusters {
-                let Some(&ji) = cluster_to_joint.get(cluster) else { continue };
-                let Some(h) = self.objs.get(cluster) else { continue };
+                let Some(&ji) = cluster_to_joint.get(cluster) else {
+                    continue;
+                };
+                let Some(h) = self.objs.get(cluster) else {
+                    continue;
+                };
                 let (Some(idx), Some(w)) = (
                     child(h, "Indexes").and_then(|c| a_arr_i32(&c, 0)),
                     child(h, "Weights").and_then(|c| a_arr_f64(&c, 0)),
@@ -823,10 +827,18 @@ impl<'a> Importer<'a> {
             }
 
             for model in models {
-                let Some(&mid) = self.model_mesh.get(&model) else { continue };
+                let Some(&mid) = self.model_mesh.get(&model) else {
+                    continue;
+                };
                 let node_id = self.our_node[&model];
                 // shared geometry with several skinned instances: private copy
-                let target = if p.library.meshes.get(&mid).and_then(|m| m.skin.as_ref()).is_some() {
+                let target = if p
+                    .library
+                    .meshes
+                    .get(&mid)
+                    .and_then(|m| m.skin.as_ref())
+                    .is_some()
+                {
                     match p.library.duplicate_mesh(mid) {
                         Ok(new_id) => {
                             if let Some(NodeKind::MeshInstance { mesh, .. }) =
@@ -934,7 +946,9 @@ impl<'a> Importer<'a> {
                         "Z" => 2usize,
                         _ => 0usize,
                     };
-                    let Some(h) = self.objs.get(&cid) else { continue };
+                    let Some(h) = self.objs.get(&cid) else {
+                        continue;
+                    };
                     // exporters vary: Maya writes the plain-float variant
                     let (Some(times), values) = (
                         child(h, "KeyTime").and_then(|c| a_arr_i64(&c, 0)),
@@ -976,13 +990,11 @@ impl<'a> Importer<'a> {
                         curve_value(&curves, 2, &rt, i),
                     ];
                     let kv = match path {
-                        ChannelPath::Translation => {
-                            KeyValue::Vec3([
-                                (v[0] * self.unit) as f32,
-                                (v[1] * self.unit) as f32,
-                                (v[2] * self.unit) as f32,
-                            ])
-                        }
+                        ChannelPath::Translation => KeyValue::Vec3([
+                            (v[0] * self.unit) as f32,
+                            (v[1] * self.unit) as f32,
+                            (v[2] * self.unit) as f32,
+                        ]),
                         ChannelPath::Rotation => {
                             // FBX euler in degrees; the engine stores quaternions
                             let q = Quat::from_euler(

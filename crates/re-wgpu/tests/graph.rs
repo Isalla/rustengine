@@ -50,8 +50,15 @@ fn executor_folgt_dem_kompilierten_graphen() {
         color: [1.0, 0.6, 0.3],
         intensity: 8.0,
     }];
-    let hdr = DeferredHdr { exposure: 1.0, light_intensity: 5.0, curve: ToneCurve::Aces };
-    let upscale = DeferredUpscale { scale: 2, sharpness_stops: 2.0 };
+    let hdr = DeferredHdr {
+        exposure: 1.0,
+        light_intensity: 5.0,
+        curve: ToneCurve::Aces,
+    };
+    let upscale = DeferredUpscale {
+        scale: 2,
+        sharpness_stops: 2.0,
+    };
     let batches = [DeferredBatch {
         mesh: &bg,
         world: glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.0, -20.0)),
@@ -67,7 +74,14 @@ fn executor_folgt_dem_kompilierten_graphen() {
         .expect("render_deferred mit Upscale");
     assert_eq!(
         be.deferred_pass_order().expect("Pass-Folge"),
-        ["d-cull", "d-geometry", "d-light", "d-tonemap", "d-easu", "d-rcas"],
+        [
+            "d-cull",
+            "d-geometry",
+            "d-light",
+            "d-tonemap",
+            "d-easu",
+            "d-rcas"
+        ],
         "der Executor muss dem kompilierten Graphen folgen"
     );
     // Die Pässe haben wirklich gearbeitet: RCAS hat ein Display-Bild
@@ -75,13 +89,18 @@ fn executor_folgt_dem_kompilierten_graphen() {
     let (dw, dh, display) = be.read_deferred_rgba().expect("read display");
     assert_eq!((dw, dh), (64, 64));
     assert!(
-        display.chunks_exact(4).any(|p| (p[0] | p[1] | p[2]) > 0),
+        display
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| (p[0] | p[1] | p[2]) > 0),
         "der Upscale-Pfad muss ein Bild liefern"
     );
 
     // ── Tor 2: ohne Upscale endet die Kette beim Tone-Mapping —
     // dieselbe Deklaration, andere Konfiguration, kürzerer Plan.
-    be.render_deferred(&cam, &batches, hdr, &lights, None, None).expect("render nativ");
+    be.render_deferred(&cam, &batches, hdr, &lights, None, None)
+        .expect("render nativ");
     assert_eq!(
         be.deferred_pass_order().expect("Pass-Folge nativ"),
         ["d-cull", "d-geometry", "d-light", "d-tonemap"],
@@ -90,13 +109,17 @@ fn executor_folgt_dem_kompilierten_graphen() {
 
     // ── Tor 3: Determinismus — gleicher Plan, gleiches Bild.
     let (_, _, first) = be.read_deferred_rgba().expect("read nativ 1");
-    be.render_deferred(&cam, &batches, hdr, &lights, None, None).expect("render nativ 2");
+    be.render_deferred(&cam, &batches, hdr, &lights, None, None)
+        .expect("render nativ 2");
     assert_eq!(
         be.deferred_pass_order().expect("Pass-Folge nativ 2"),
         ["d-cull", "d-geometry", "d-light", "d-tonemap"]
     );
     let (_, _, second) = be.read_deferred_rgba().expect("read nativ 2");
-    assert_eq!(first, second, "zwei Frames nach demselben Plan müssen identisch sein");
+    assert_eq!(
+        first, second,
+        "zwei Frames nach demselben Plan müssen identisch sein"
+    );
 
     // ── Sichtbeleg (opt-in): PNG nur, wenn ein Pfad gesetzt ist.
     if let Ok(path) = std::env::var("RE_GRAPH_PNG") {

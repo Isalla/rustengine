@@ -44,7 +44,9 @@ pub type SharedWorld<S> = Arc<Mutex<WorldSession<S>>>;
 /// Sperrt die Welt; vergiftete Mutexe (Panik eines anderen Runners) werden
 /// zu einem sauberen Fehler statt zur nächsten Panik.
 fn lock<S: CellSource>(world: &SharedWorld<S>) -> Result<MutexGuard<'_, WorldSession<S>>, String> {
-    world.lock().map_err(|_| "Welt-Sperre vergiftet — vorheriger Aufruf gepanikt".to_string())
+    world
+        .lock()
+        .map_err(|_| "Welt-Sperre vergiftet — vorheriger Aufruf gepanikt".to_string())
 }
 
 fn arg_f32(args: &serde_json::Value, key: &str) -> Result<f32, String> {
@@ -74,38 +76,44 @@ where
     // ── Abfragen ──────────────────────────────────────────────────────
     {
         let w = Arc::clone(&world);
-        reg.register(ToolSpec::simple("world.stats", "Welt-Überblick: Zeit, Kamera, Zell-Bestand, IO-Telemetrie, HLOD, Instanzen"), move |_| {
-            let s = lock(&w)?;
-            let p = &s.partition;
-            let t = p.streamer().telemetry();
-            let cm = p.clipmap().config();
-            Ok(json!({
-                "zeit": p.time(),
-                "kamera": { "x": s.camera.x, "z": s.camera.y },
-                "clipmap": {
-                    "ebenen": cm.levels,
-                    "basiszelle": cm.base_cell,
-                    "reichweite": cm.outer_radius(),
-                    "aktive_zellen": p.clipmap().cells().len(),
-                },
-                "streamer": {
-                    "resident_zellen": p.streamer().resident().len(),
-                    "resident_bytes": p.streamer().resident_bytes(),
-                },
-                "io_telemetrie": {
-                    "lasten": t.samples(),
-                    "fehler": t.failures(),
-                    "latenz_ms": t.latency_ewma() * 1000.0,
-                    "durchsatz_mibs": t.throughput_ewma() / (1024.0 * 1024.0),
-                    "gesundheit": t.health(),
-                },
-                "hlod": {
-                    "cluster": p.hlod().len(),
-                    "sichtbar": p.hlod().shown().len(),
-                },
-                "instanzen": p.instances().len(),
-            }))
-        });
+        reg.register(
+            ToolSpec::simple(
+                "world.stats",
+                "Welt-Überblick: Zeit, Kamera, Zell-Bestand, IO-Telemetrie, HLOD, Instanzen",
+            ),
+            move |_| {
+                let s = lock(&w)?;
+                let p = &s.partition;
+                let t = p.streamer().telemetry();
+                let cm = p.clipmap().config();
+                Ok(json!({
+                    "zeit": p.time(),
+                    "kamera": { "x": s.camera.x, "z": s.camera.y },
+                    "clipmap": {
+                        "ebenen": cm.levels,
+                        "basiszelle": cm.base_cell,
+                        "reichweite": cm.outer_radius(),
+                        "aktive_zellen": p.clipmap().cells().len(),
+                    },
+                    "streamer": {
+                        "resident_zellen": p.streamer().resident().len(),
+                        "resident_bytes": p.streamer().resident_bytes(),
+                    },
+                    "io_telemetrie": {
+                        "lasten": t.samples(),
+                        "fehler": t.failures(),
+                        "latenz_ms": t.latency_ewma() * 1000.0,
+                        "durchsatz_mibs": t.throughput_ewma() / (1024.0 * 1024.0),
+                        "gesundheit": t.health(),
+                    },
+                    "hlod": {
+                        "cluster": p.hlod().len(),
+                        "sichtbar": p.hlod().shown().len(),
+                    },
+                    "instanzen": p.instances().len(),
+                }))
+            },
+        );
     }
     {
         let w = Arc::clone(&world);
@@ -126,7 +134,9 @@ where
                     }
                     total += 1;
                     if out.len() < LIST_CAP {
-                        out.push(json!({ "ebene": key.level, "x": key.x, "z": key.y, "bytes": bytes }));
+                        out.push(
+                            json!({ "ebene": key.level, "x": key.x, "z": key.y, "bytes": bytes }),
+                        );
                     }
                 }
                 Ok(json!({ "zellen": out, "anzahl": total, "gekuerzt": total > out.len() }))
@@ -210,25 +220,31 @@ where
     }
     {
         let w = Arc::clone(&world);
-        reg.register(ToolSpec::simple("world.instances.list", "Alle Instanzen mit Position und Qualitätsstufe"), move |_| {
-            let s = lock(&w)?;
-            let out: Vec<_> = s
-                .partition
-                .instances()
-                .iter()
-                .enumerate()
-                .take(LIST_CAP)
-                .map(|(id, inst)| {
-                    json!({
-                        "id": id,
-                        "x": inst.position.x,
-                        "z": inst.position.y,
-                        "stufe": format!("{:?}", inst.tier.tier),
+        reg.register(
+            ToolSpec::simple(
+                "world.instances.list",
+                "Alle Instanzen mit Position und Qualitätsstufe",
+            ),
+            move |_| {
+                let s = lock(&w)?;
+                let out: Vec<_> = s
+                    .partition
+                    .instances()
+                    .iter()
+                    .enumerate()
+                    .take(LIST_CAP)
+                    .map(|(id, inst)| {
+                        json!({
+                            "id": id,
+                            "x": inst.position.x,
+                            "z": inst.position.y,
+                            "stufe": format!("{:?}", inst.tier.tier),
+                        })
                     })
-                })
-                .collect();
-            Ok(json!({ "instanzen": out, "anzahl": s.partition.instances().len() }))
-        });
+                    .collect();
+                Ok(json!({ "instanzen": out, "anzahl": s.partition.instances().len() }))
+            },
+        );
     }
 
     // ── Eingriffe ─────────────────────────────────────────────────────
@@ -327,7 +343,9 @@ where
                 let mut s = lock(&w)?;
                 let id = arg_usize(&args, "id")?;
                 match s.partition.despawn(id) {
-                    Some(inst) => Ok(json!({ "ok": true, "x": inst.position.x, "z": inst.position.y })),
+                    Some(inst) => {
+                        Ok(json!({ "ok": true, "x": inst.position.x, "z": inst.position.y }))
+                    }
                     None => Err(format!("keine Instanz mit id {id}")),
                 }
             },
@@ -351,8 +369,15 @@ mod tests {
     fn session() -> SharedWorld<MockSource> {
         let partition = WorldPartition::new(
             PartitionConfig {
-                clipmap: ClipmapConfig { base_cell: 64.0, radius: 2, levels: 3 },
-                stream: StreamConfig { budget_bytes: 100_000, max_inflight: 64 },
+                clipmap: ClipmapConfig {
+                    base_cell: 64.0,
+                    radius: 2,
+                    levels: 3,
+                },
+                stream: StreamConfig {
+                    budget_bytes: 100_000,
+                    max_inflight: 64,
+                },
                 tiers: TierPolicy::default(),
                 tiers_adaptive: false,
             },
@@ -389,25 +414,41 @@ mod tests {
     #[test]
     fn spawn_bewegen_entfernen_ueber_die_registry() {
         let reg = rig();
-        let id = reg.call("world.instance.spawn", json!({ "x": 10.0, "z": 20.0 })).unwrap()["id"]
+        let id = reg
+            .call("world.instance.spawn", json!({ "x": 10.0, "z": 20.0 }))
+            .unwrap()["id"]
             .as_u64()
             .unwrap();
         let list = reg.call("world.instances.list", json!({})).unwrap();
         assert_eq!(list["anzahl"], json!(1));
         assert_eq!(list["instanzen"][0]["x"], json!(10.0));
-        reg.call("world.instance.move", json!({ "id": id, "x": 30.0, "z": 40.0 })).unwrap();
+        reg.call(
+            "world.instance.move",
+            json!({ "id": id, "x": 30.0, "z": 40.0 }),
+        )
+        .unwrap();
         let list = reg.call("world.instances.list", json!({})).unwrap();
         assert_eq!(list["instanzen"][0]["x"], json!(30.0));
-        reg.call("world.instance.remove", json!({ "id": id })).unwrap();
-        assert_eq!(reg.call("world.instances.list", json!({})).unwrap()["anzahl"], json!(0));
+        reg.call("world.instance.remove", json!({ "id": id }))
+            .unwrap();
+        assert_eq!(
+            reg.call("world.instances.list", json!({})).unwrap()["anzahl"],
+            json!(0)
+        );
         // Ungültige id → Fehler, keine Panik.
-        assert!(reg.call("world.instance.move", json!({ "id": 99, "x": 0.0, "z": 0.0 })).is_err());
+        assert!(reg
+            .call(
+                "world.instance.move",
+                json!({ "id": 99, "x": 0.0, "z": 0.0 })
+            )
+            .is_err());
     }
 
     #[test]
     fn kamera_und_tick_bewegen_die_welt() {
         let reg = rig();
-        reg.call("world.camera.set", json!({ "x": 500.0, "z": 0.0 })).unwrap();
+        reg.call("world.camera.set", json!({ "x": 500.0, "z": 0.0 }))
+            .unwrap();
         let stats = reg.call("world.stats", json!({})).unwrap();
         assert_eq!(stats["kamera"]["x"], json!(500.0));
         // Erster Tick: Clipmap zieht nach und startet die Lasten; fertig
@@ -429,7 +470,10 @@ mod tests {
         assert_eq!(state["zustand"], json!("ready"));
         // Unbekannte Zelle.
         let state = reg
-            .call("world.cell.state", json!({ "ebene": 0, "x": 99999, "z": 99999 }))
+            .call(
+                "world.cell.state",
+                json!({ "ebene": 0, "x": 99999, "z": 99999 }),
+            )
             .unwrap();
         assert_eq!(state["zustand"], json!("none"));
     }
@@ -448,13 +492,21 @@ mod tests {
     #[test]
     fn stats_zaehlen_mit() {
         let reg = rig();
-        reg.call("world.instance.spawn", json!({ "x": 0.0, "z": 0.0 })).unwrap();
+        reg.call("world.instance.spawn", json!({ "x": 0.0, "z": 0.0 }))
+            .unwrap();
         reg.call("world.tick", json!({ "dt": 0.016 })).unwrap();
         let stats = reg.call("world.stats", json!({})).unwrap();
         assert_eq!(stats["instanzen"], json!(1));
         assert!(stats["clipmap"]["aktive_zellen"].as_u64().unwrap() > 0);
         assert_eq!(stats["io_telemetrie"]["fehler"], json!(0));
-        assert_eq!(stats["hlod"]["cluster"], json!(0), "ohne Bake keine Cluster");
-        assert_eq!(reg.call("world.hlod.list", json!({})).unwrap()["anzahl"], json!(0));
+        assert_eq!(
+            stats["hlod"]["cluster"],
+            json!(0),
+            "ohne Bake keine Cluster"
+        );
+        assert_eq!(
+            reg.call("world.hlod.list", json!({})).unwrap()["anzahl"],
+            json!(0)
+        );
     }
 }

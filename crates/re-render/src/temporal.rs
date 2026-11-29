@@ -28,16 +28,19 @@ impl RgbBox {
     /// Engste Box um die gegebenen Samples (Min/Max je Kanal).
     /// Leere Sample-Liste ergibt die Null-Box.
     pub fn from_samples(samples: &[[f32; 3]]) -> Self {
-        let mut b = Self { min: [0.0; 3], max: [0.0; 3] };
+        let mut b = Self {
+            min: [0.0; 3],
+            max: [0.0; 3],
+        };
         if samples.is_empty() {
             return b;
         }
         b.min = [f32::MAX; 3];
         b.max = [f32::MIN; 3];
         for s in samples {
-            for k in 0..3 {
-                b.min[k] = b.min[k].min(s[k]);
-                b.max[k] = b.max[k].max(s[k]);
+            for (k, &sv) in s.iter().enumerate() {
+                b.min[k] = b.min[k].min(sv);
+                b.max[k] = b.max[k].max(sv);
             }
         }
         b
@@ -79,7 +82,10 @@ impl RgbBox {
     }
 
     fn default_box() -> Self {
-        Self { min: [0.0; 3], max: [0.0; 3] }
+        Self {
+            min: [0.0; 3],
+            max: [0.0; 3],
+        }
     }
 
     /// Klemmt eine Farbe in die Box.
@@ -99,9 +105,9 @@ impl RgbBox {
             return *self;
         }
         let mut out = *self;
-        for k in 0..3 {
+        for (k, &cv) in c.iter().enumerate() {
             let center = (self.min[k] + self.max[k]) * 0.5;
-            let p = center + (c[k] - center) * amount;
+            let p = center + (cv - center) * amount;
             out.min[k] = out.min[k].min(p);
             out.max[k] = out.max[k].max(p);
         }
@@ -124,7 +130,11 @@ pub struct History {
 impl History {
     pub fn new(width: u32, height: u32) -> Self {
         let (w, h) = (width.max(1), height.max(1));
-        Self { width: w, height: h, pixels: vec![[0.0; 4]; (w * h) as usize] }
+        Self {
+            width: w,
+            height: h,
+            pixels: vec![[0.0; 4]; (w * h) as usize],
+        }
     }
 
     pub fn get(&self, x: u32, y: u32) -> [f32; 4] {
@@ -313,12 +323,18 @@ mod tests {
         // History bei x-1. Bei x=3 muss er auftauchen, bei x=0 nicht.
         let out3 = t.step(3, 0, gray(0.2), &wide, [1.0, 0.0], 0.5);
         let out0 = t.step(0, 0, gray(0.2), &wide, [1.0, 0.0], 0.5);
-        assert!(out3[0] > out0[0] + 0.2, "History folgte nicht: {out3:?} vs {out0:?}");
+        assert!(
+            out3[0] > out0[0] + 0.2,
+            "History folgte nicht: {out3:?} vs {out0:?}"
+        );
     }
 
     #[test]
     fn box_dehnung_verhindert_ueberklemmen() {
-        let b = RgbBox { min: [0.4; 3], max: [0.6; 3] };
+        let b = RgbBox {
+            min: [0.4; 3],
+            max: [0.6; 3],
+        };
         let c = [0.8; 3];
         assert_eq!(b.clamp(c), [0.6; 3], "ohne Dehnung: hart an der Kante");
         let e = b.extended_toward(c, 0.5);
@@ -333,7 +349,11 @@ mod tests {
         let b = RgbBox::from_variance(&[gray(0.0), gray(2.0)], 1.0);
         assert!((b.min[0] - 0.0).abs() < 1e-5 && (b.max[0] - 2.0).abs() < 1e-5);
         let p = RgbBox::from_variance(&[gray(1.0), gray(1.0)], 3.0);
-        assert_eq!((p.min, p.max), ([1.0; 3], [1.0; 3]), "k*0-Streuung -> Punkt");
+        assert_eq!(
+            (p.min, p.max),
+            ([1.0; 3], [1.0; 3]),
+            "k*0-Streuung -> Punkt"
+        );
         assert_eq!(RgbBox::from_samples(&[]), RgbBox::default_box());
     }
 

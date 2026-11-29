@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::pin;
-use std::task::{Context, Poll, Wake, Waker};
+use std::task::{Context, Poll, Waker};
 
 use re_core::mesh::Mesh;
 use re_render::{Camera, DrawBatch, GfxBackend, GfxError};
@@ -27,11 +27,11 @@ use re_render::{Camera, DrawBatch, GfxBackend, GfxError};
 pub mod deferred;
 pub mod ui;
 
-pub use deferred::{
-    CLUSTER_CAP, CLUSTER_SLICES, CLUSTER_TILE, DeferredBatch, DeferredHdr, DeferredLight,
-    DeferredShadow, DeferredUpscale, GBufferReadback, HdrReadback,
-};
 use deferred::Deferred;
+pub use deferred::{
+    DeferredBatch, DeferredHdr, DeferredLight, DeferredShadow, DeferredUpscale, GBufferReadback,
+    HdrReadback, CLUSTER_CAP, CLUSTER_SLICES, CLUSTER_TILE,
+};
 
 const SHADER: &str = include_str!("../shader.wgsl");
 const COPY_ROW_ALIGN: u32 = 256;
@@ -82,9 +82,7 @@ fn pod_bytes<T>(v: &T) -> &[u8] {
 
 /// Bytes eines dichten POD-Vektors (Vtx/u32 — alle repr(C), keine Padding-Lücken).
 fn pod_vec_bytes<T: Copy>(v: &[T]) -> &[u8] {
-    unsafe {
-        std::slice::from_raw_parts(v.as_ptr() as *const u8, v.len() * std::mem::size_of::<T>())
-    }
+    unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, std::mem::size_of_val(v)) }
 }
 
 const VERTEX_ATTRS: [wgpu::VertexAttribute; 3] = [
@@ -148,7 +146,11 @@ pub(crate) fn readback_texture_layer(
         wgpu::TexelCopyTextureInfo {
             texture: tex,
             mip_level: 0,
-            origin: wgpu::Origin3d { x: 0, y: 0, z: layer },
+            origin: wgpu::Origin3d {
+                x: 0,
+                y: 0,
+                z: layer,
+            },
             aspect: wgpu::TextureAspect::All,
         },
         wgpu::TexelCopyBufferInfo {
@@ -159,7 +161,11 @@ pub(crate) fn readback_texture_layer(
                 rows_per_image: Some(h),
             },
         },
-        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
     );
     queue.submit([enc.finish()]);
     let slice = staging.slice(..);
@@ -229,12 +235,8 @@ pub(crate) fn readback_buffer(
 /// Async-Runtime im API-Vertrag des Traits: kleiner Spin-poll-Blocker
 /// (die Requests sind nach wenigen Polls fertig, kein Langzeit-Blocker).
 fn block_on<F: Future>(future: F) -> F::Output {
-    struct NoopWake;
-    impl Wake for NoopWake {
-        fn wake(self: std::sync::Arc<Self>) {}
-    }
-    let waker = Waker::from(std::sync::Arc::new(NoopWake));
-    let mut cx = Context::from_waker(&waker);
+    let waker = Waker::noop();
+    let mut cx = Context::from_waker(waker);
     let mut future = pin!(future);
     loop {
         match future.as_mut().poll(&mut cx) {
@@ -289,7 +291,8 @@ struct Inner {
     /// Fenster-Surface; None = Offscreen-Ziel-Textur.
     surface: Option<wgpu::Surface<'static>>,
     surface_cfg: Option<wgpu::SurfaceConfiguration>,
-    #[allow(dead_code)] // bleibt alive, solange color_view referenziert wird (nur Offscreen echtes Ziel)
+    #[allow(dead_code)]
+    // bleibt alive, solange color_view referenziert wird (nur Offscreen echtes Ziel)
     color: wgpu::Texture,
     color_view: wgpu::TextureView,
     #[allow(dead_code)] // dito für depth_view
@@ -531,15 +534,18 @@ impl WgpuBackend {
             Some(s) => {
                 #[cfg(feature = "window")]
                 let (cw, ch) = {
-                    let w = self.window_src.as_ref().expect("Surface nur mit window_src");
+                    let w = self
+                        .window_src
+                        .as_ref()
+                        .expect("Surface nur mit window_src");
                     let sz = w.inner_size();
                     (sz.width.max(1), sz.height.max(1))
                 };
                 #[cfg(not(feature = "window"))]
                 let (cw, ch) = (1280u32, 720u32);
-                let cfg = s
-                    .get_default_config(&adapter, cw, ch)
-                    .ok_or_else(|| GfxError::Surface("Surface-Konfiguration nicht verfügbar".into()))?;
+                let cfg = s.get_default_config(&adapter, cw, ch).ok_or_else(|| {
+                    GfxError::Surface("Surface-Konfiguration nicht verfügbar".into())
+                })?;
                 s.configure(&device, &cfg);
                 let f = cfg.format;
                 (Some(cfg), f)
@@ -620,7 +626,9 @@ impl WgpuBackend {
         let gpu_atlas = ui.upload_atlas(&inner.device, &inner.queue, atlas);
         let mut encoder = inner
             .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ui-frame") });
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("ui-frame"),
+            });
         ui.render(
             &inner.device,
             &inner.queue,
@@ -659,7 +667,9 @@ impl WgpuBackend {
             .as_ref()
             .ok_or_else(|| GfxError::Device("init nicht ausgeführt".into()))?;
         if inner.surface.is_some() {
-            return Err(GfxError::Surface("Readback im Fenstermodus nicht verfügbar".into()));
+            return Err(GfxError::Surface(
+                "Readback im Fenstermodus nicht verfügbar".into(),
+            ));
         }
         let (w, h) = inner.size;
         let unpadded = w * 4;
@@ -670,9 +680,11 @@ impl WgpuBackend {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut enc = inner.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("re-readback"),
-        });
+        let mut enc = inner
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("re-readback"),
+            });
         enc.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &inner.color,
@@ -944,7 +956,11 @@ impl Inner {
         // (terrain brush, decimate) refresh the stamp, and a fresh mesh that
         // inherits this address gets a new one — both force a re-upload.
         let key = (mesh as *const Mesh) as usize;
-        if self.mesh_cache.get(&key).is_some_and(|g| g.stamp == mesh.stamp) {
+        if self
+            .mesh_cache
+            .get(&key)
+            .is_some_and(|g| g.stamp == mesh.stamp)
+        {
             return;
         }
         let gpu = self.upload_mesh_gpu(mesh);
@@ -1008,7 +1024,9 @@ impl Inner {
         // DDS, KTX2 und EXR misst re-io selbst (16k-Grenze), `image`
         // kennt diese Formate nicht.
         let native = path.rsplit('.').next().is_some_and(|e| {
-            ["dds", "ktx2", "exr"].iter().any(|x| e.eq_ignore_ascii_case(x))
+            ["dds", "ktx2", "exr"]
+                .iter()
+                .any(|x| e.eq_ignore_ascii_case(x))
         });
         if !native {
             let (dw, dh) = image::ImageReader::open(path)
@@ -1089,8 +1107,7 @@ impl Inner {
             );
         }
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
-        self.tex_cache
-            .insert(path.to_string(), (tex, view.clone()));
+        self.tex_cache.insert(path.to_string(), (tex, view.clone()));
         Some(view)
     }
 }
@@ -1144,7 +1161,7 @@ fn make_pipeline(
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: blend.then(|| wgpu::BlendState::ALPHA_BLENDING),
+                blend: blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -1183,7 +1200,13 @@ impl GfxBackend for WgpuBackend {
         WgpuBackend::set_window_source(self, src)
     }
 
-    fn upload_texture(&mut self, id: u64, rgba: &[u8], width: u32, height: u32) -> Result<(), GfxError> {
+    fn upload_texture(
+        &mut self,
+        id: u64,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<(), GfxError> {
         let inner = self
             .inner
             .as_mut()
@@ -1342,14 +1365,12 @@ impl WgpuBackend {
                     has_texture,
                     uv_rect,
                 };
-                let uni_buf = inner
-                    .device
-                    .create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("batch-uni"),
-                        size: std::mem::size_of::<BatchUni>() as u64,
-                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                        mapped_at_creation: false,
-                    });
+                let uni_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("batch-uni"),
+                    size: std::mem::size_of::<BatchUni>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
                 inner.queue.write_buffer(&uni_buf, 0, pod_bytes(&uni));
                 let sampler = inner.sampler.clone();
                 let bind = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1394,7 +1415,9 @@ impl WgpuBackend {
             Some(surface) => match surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(st)
                 | wgpu::CurrentSurfaceTexture::Suboptimal(st) => {
-                    let v = st.texture.create_view(&wgpu::TextureViewDescriptor::default());
+                    let v = st
+                        .texture
+                        .create_view(&wgpu::TextureViewDescriptor::default());
                     frame = Some(st);
                     v
                 }
@@ -1470,9 +1493,19 @@ impl WgpuBackend {
         // es zu löschen; Pipeline lazy für das Ziel-Format angelegt.
         if let Some((dl, atlas)) = ui_dl {
             let (fmt, size) = (inner.format, inner.size);
-            let gpu = inner.ui_over.get_or_insert_with(|| ui::UiGpu::new(&device, fmt));
+            let gpu = inner
+                .ui_over
+                .get_or_insert_with(|| ui::UiGpu::new(&device, fmt));
             let gpu_atlas = gpu.upload_atlas(&device, &queue, atlas);
-            gpu.render_overlay(&device, &queue, &mut enc, &color_view, size, dl, Some(&gpu_atlas))?;
+            gpu.render_overlay(
+                &device,
+                &queue,
+                &mut enc,
+                &color_view,
+                size,
+                dl,
+                Some(&gpu_atlas),
+            )?;
         }
         queue.submit([enc.finish()]);
         if let Some(st) = frame {

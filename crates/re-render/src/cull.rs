@@ -52,18 +52,14 @@ impl Frustum {
         let r2 = row(view_proj, 2);
         let r3 = row(view_proj, 3);
         // (plus, minus) Paare: links/rechts, unten/oben, nah/fern.
-        let raw = [
-            r3 + r0,
-            r3 - r0,
-            r3 + r1,
-            r3 - r1,
-            r3 + r2,
-            r3 - r2,
-        ];
+        let raw = [r3 + r0, r3 - r0, r3 + r1, r3 - r1, r3 + r2, r3 - r2];
         let planes = raw.map(|v| {
             let n = Vec3::new(v.x, v.y, v.z);
             let len = n.length().max(1e-9);
-            Plane { n: n / len, d: v.w / len }
+            Plane {
+                n: n / len,
+                d: v.w / len,
+            }
         });
         Self { planes }
     }
@@ -114,7 +110,11 @@ impl HiZPyramid {
             w = w.div_ceil(2).max(1);
             h = h.div_ceil(2).max(1);
         }
-        Self { width: width.max(1), height: height.max(1), levels }
+        Self {
+            width: width.max(1),
+            height: height.max(1),
+            levels,
+        }
     }
 
     /// Anzahl Level.
@@ -211,11 +211,26 @@ mod tests {
     #[test]
     fn frustum_punkte_richtig() {
         let f = Frustum::from_view_proj(&persp(1.0));
-        assert!(f.intersects_sphere(Vec3::new(0.0, 0.0, -5.0), 0.0), "vorne Mitte");
-        assert!(!f.intersects_sphere(Vec3::new(0.0, 0.0, 5.0), 0.0), "hinter Kamera");
-        assert!(!f.intersects_sphere(Vec3::new(0.0, 0.0, -200.0), 0.5), "hinter fern");
-        assert!(!f.intersects_sphere(Vec3::new(0.0, 0.0, -0.02), 0.0), "vor nah");
-        assert!(!f.intersects_sphere(Vec3::new(50.0, 0.0, -5.0), 0.5), "rechts vorbei");
+        assert!(
+            f.intersects_sphere(Vec3::new(0.0, 0.0, -5.0), 0.0),
+            "vorne Mitte"
+        );
+        assert!(
+            !f.intersects_sphere(Vec3::new(0.0, 0.0, 5.0), 0.0),
+            "hinter Kamera"
+        );
+        assert!(
+            !f.intersects_sphere(Vec3::new(0.0, 0.0, -200.0), 0.5),
+            "hinter fern"
+        );
+        assert!(
+            !f.intersects_sphere(Vec3::new(0.0, 0.0, -0.02), 0.0),
+            "vor nah"
+        );
+        assert!(
+            !f.intersects_sphere(Vec3::new(50.0, 0.0, -5.0), 0.5),
+            "rechts vorbei"
+        );
         // Bei 90° und -5 Entfernung ragt x=±4, y=±4 gerade noch hinein.
         assert!(f.intersects_sphere(Vec3::new(3.9, 0.0, -5.0), 0.0));
         assert!(f.intersects_sphere(Vec3::new(0.0, -3.9, -5.0), 0.0));
@@ -227,7 +242,10 @@ mod tests {
         // Mittelpunkt knapp außerhalb der rechten Ebene, Radius erreicht sie.
         let center = Vec3::new(5.2, 0.0, -5.0);
         assert!(!f.intersects_sphere(center, 0.0));
-        assert!(f.intersects_sphere(center, 1.5), "Radius muss reinschneiden");
+        assert!(
+            f.intersects_sphere(center, 1.5),
+            "Radius muss reinschneiden"
+        );
     }
 
     #[test]
@@ -284,7 +302,7 @@ mod tests {
         let mut depth = vec![1.0; 16];
         depth[2 * 4 + 3] = 0.25; // Texel (3,2) ist nah
         p.build_from_depth(&depth);
-        assert!(approx_eq(p.levels[1][1 * 2 + 1], 0.25)); // Region (2..4, 2..4)
+        assert!(approx_eq(p.levels[1][3], 0.25)); // Region (2..4, 2..4)
         assert!(approx_eq(p.min_depth_in(2, 0, 0, 1, 1), 0.25)); // ganz oben
         assert!(approx_eq(p.min_depth_in(1, 0, 0, 1, 1), 1.0)); // linke obere Ecke: fern
     }

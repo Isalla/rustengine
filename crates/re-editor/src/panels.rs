@@ -65,7 +65,11 @@ pub fn run_command(ctx: &EditorContext, st: &mut PanelState, cmd: &Command) {
     if cmd.capability.is_empty() {
         return;
     }
-    let args = if cmd.args.is_null() { json!({}) } else { cmd.args.clone() };
+    let args = if cmd.args.is_null() {
+        json!({})
+    } else {
+        cmd.args.clone()
+    };
     match ctx.call(&cmd.capability, args.clone()) {
         Ok(v) => st.log(format!("{} → {}", cmd.capability, summarize(&v))),
         Err(e) => st.log(format!("{} FEHLER: {e}", cmd.capability)),
@@ -146,8 +150,14 @@ pub fn draw_menu_popup(
     ctx: &EditorContext,
     st: &mut PanelState,
 ) {
-    let Some(open_id) = st.open_menu.clone() else { st.popup = None; return };
-    let Some(menu) = menus.iter().find(|m| m.id == open_id) else { st.popup = None; return };
+    let Some(open_id) = st.open_menu.clone() else {
+        st.popup = None;
+        return;
+    };
+    let Some(menu) = menus.iter().find(|m| m.id == open_id) else {
+        st.popup = None;
+        return;
+    };
     let slots = menu_bar_layout(menus, atlas, bar, theme.metrics.pad);
     let Some(a) = slots.iter().find(|(id, _)| *id == open_id).map(|(_, r)| *r) else {
         st.popup = None;
@@ -228,7 +238,15 @@ pub fn draw_status_bar(
     let p = theme.metrics.pad;
     let line_h = atlas.measure(0, "Ag", 0.0)[1];
     let ty = area.y + ((area.h - line_h) * 0.5).max(0.0);
-    ui.draw.text(atlas, 0, theme.label("status.hint"), area.x + p, ty, line_h, theme.colors.text_dim);
+    ui.draw.text(
+        atlas,
+        0,
+        theme.label("status.hint"),
+        area.x + p,
+        ty,
+        line_h,
+        theme.colors.text_dim,
+    );
     // Rechte Seite: Projekt-Info + Selektion über Capabilities erfragt.
     let info = ctx.call("project.info", json!({})).unwrap_or(Value::Null);
     let mut right = String::new();
@@ -245,7 +263,15 @@ pub fn draw_status_bar(
     }
     if !right.is_empty() {
         let w = atlas.measure(0, &right, 0.0)[0];
-        ui.draw.text(atlas, 0, &right, (area.right() - w - p).max(area.x), ty, line_h, theme.colors.text);
+        ui.draw.text(
+            atlas,
+            0,
+            &right,
+            (area.right() - w - p).max(area.x),
+            ty,
+            line_h,
+            theme.colors.text,
+        );
     }
 }
 
@@ -325,14 +351,25 @@ pub fn drop_zones(placements: &[PanelPlacement], dragging: &str) -> Vec<(Rect, S
 }
 
 /// Zone unter dem Zeiger (Kanten zuerst — Center wird zuletzt gesucht).
-pub fn drop_target_at(zones: &[(Rect, String, DockEdge)], p: [f32; 2]) -> Option<(Rect, String, DockEdge)> {
-    zones.iter().find(|(r, _, _)| r.contains(p[0], p[1])).cloned()
+pub fn drop_target_at(
+    zones: &[(Rect, String, DockEdge)],
+    p: [f32; 2],
+) -> Option<(Rect, String, DockEdge)> {
+    zones
+        .iter()
+        .find(|(r, _, _)| r.contains(p[0], p[1]))
+        .cloned()
 }
 
 /// Rückmeldung während des Drags: feine Akzentkonturen über den
 /// Kantenstreifen, Leuchtfüllung fürs aktive Ziel — dieselbe Sprache
 /// wie UE5s Kompass, im eigenen Theme.
-pub fn draw_drop_zones(ui: &mut Ui, zones: &[(Rect, String, DockEdge)], active: Option<Rect>, theme: &Theme) {
+pub fn draw_drop_zones(
+    ui: &mut Ui,
+    zones: &[(Rect, String, DockEdge)],
+    active: Option<Rect>,
+    theme: &Theme,
+) {
     let mut faint = theme.colors.accent;
     faint[3] = 0.45;
     let mut glow = theme.colors.accent;
@@ -355,15 +392,26 @@ pub fn draw_drag_ghost(ui: &mut Ui, theme: &Theme, atlas: &FontAtlas, label: &st
     let r = Rect::new(p[0] + 10.0, p[1] + 6.0, w, line_h + theme.metrics.pad);
     ui.draw.rect(r, theme.colors.panel);
     ui.draw.stroke(r, 1.0, theme.colors.accent);
-    ui.draw.text(atlas, 0, label, r.x + theme.metrics.pad, r.y + theme.metrics.pad * 0.5, line_h, theme.colors.text);
+    ui.draw.text(
+        atlas,
+        0,
+        label,
+        r.x + theme.metrics.pad,
+        r.y + theme.metrics.pad * 0.5,
+        line_h,
+        theme.colors.text,
+    );
 }
 
 /// Anzeigename einer Entity: Name-Component, sonst rohe Index-Form.
 fn entity_name(ctx: &EditorContext, e: u32) -> String {
-    ctx.call("ecs.entity.get", json!({ "entity": e, "component": "Name" }))
-        .ok()
-        .and_then(|v| v.get("wert")?.get("value")?.as_str().map(str::to_string))
-        .unwrap_or_else(|| format!("Entity #{e}"))
+    ctx.call(
+        "ecs.entity.get",
+        json!({ "entity": e, "component": "Name" }),
+    )
+    .ok()
+    .and_then(|v| v.get("wert")?.get("value")?.as_str().map(str::to_string))
+    .unwrap_or_else(|| format!("Entity #{e}"))
 }
 
 /// Outliner: Entity-Liste über `ecs.entities`, Klick selektiert über
@@ -381,11 +429,23 @@ pub fn draw_outliner(
         .call("ecs.entities", json!({}))
         .ok()
         .and_then(|v| v.get("entities")?.as_array().cloned())
-        .map(|a| a.iter().filter_map(|e| e.as_u64().map(|x| x as u32)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|e| e.as_u64().map(|x| x as u32))
+                .collect()
+        })
         .unwrap_or_default();
     if entities.is_empty() {
         let line_h = atlas.measure(0, "Ag", 0.0)[1];
-        ui.draw.text(atlas, 0, "—", body.x + theme.metrics.pad, body.y + theme.metrics.pad, line_h, theme.colors.text_dim);
+        ui.draw.text(
+            atlas,
+            0,
+            "—",
+            body.x + theme.metrics.pad,
+            body.y + theme.metrics.pad,
+            line_h,
+            theme.colors.text_dim,
+        );
         return;
     }
     let row = theme.metrics.row_h;
@@ -394,7 +454,12 @@ pub fn draw_outliner(
     ui.draw.push_clip(body);
     for (i, e) in entities.iter().enumerate() {
         let name = entity_name(ctx, *e);
-        let r = Rect::new(body.x, body.y + i as f32 * row - off, (body.w - 5.0).max(0.0), row);
+        let r = Rect::new(
+            body.x,
+            body.y + i as f32 * row - off,
+            (body.w - 5.0).max(0.0),
+            row,
+        );
         if ui.selectable(&format!("outliner/{e}"), r, &name, st.selected == Some(*e)) {
             st.selected = Some(*e);
             st.edits.clear();
@@ -418,14 +483,26 @@ pub fn draw_inspector(
     let body = panel_frame(ui, pl, theme, atlas, st);
     let Some(e) = st.selected else {
         let line_h = atlas.measure(0, "Ag", 0.0)[1];
-        ui.draw.text(atlas, 0, "—", body.x + theme.metrics.pad, body.y + theme.metrics.pad, line_h, theme.colors.text_dim);
+        ui.draw.text(
+            atlas,
+            0,
+            "—",
+            body.x + theme.metrics.pad,
+            body.y + theme.metrics.pad,
+            line_h,
+            theme.colors.text_dim,
+        );
         return;
     };
     let comps: Vec<String> = ctx
         .call("ecs.entity.components", json!({ "entity": e }))
         .ok()
         .and_then(|v| v.get("components")?.as_array().cloned())
-        .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| c.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default();
     let pad = theme.metrics.pad;
     let row = theme.metrics.row_h;
@@ -451,7 +528,11 @@ pub fn draw_inspector(
             // Editierbares Namensfeld — Commit pro Änderung über die
             // Capability (kein direkter Welt-Zugriff).
             let key = format!("{e}/{comp}/value");
-            let cur = wert.get("value").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let cur = wert
+                .get("value")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let buf = st.edits.entry(key).or_insert(cur);
             let fr = Rect::new(body.x + pad * 2.0, y, (body.w - pad * 4.0).max(40.0), row);
             if ui.text_field(&format!("insp/{e}/name/value"), fr, buf) {
@@ -476,17 +557,42 @@ pub fn draw_inspector(
                         }
                         match v {
                             Value::Number(n) => {
-                                y = number_row(ui, body, y, label_w, row, pad, e, comp, k, &Value::Number(n.clone()), &wert, ctx, st);
+                                y = number_row(
+                                    ui,
+                                    body,
+                                    y,
+                                    label_w,
+                                    row,
+                                    pad,
+                                    e,
+                                    comp,
+                                    k,
+                                    &Value::Number(n.clone()),
+                                    &wert,
+                                    ctx,
+                                    st,
+                                );
                             }
                             Value::Array(a) if !a.is_empty() && a.iter().all(Value::is_number) => {
                                 for (i, n) in a.iter().enumerate() {
                                     let path = format!("{k}[{i}]");
-                                    y = number_row(ui, body, y, label_w, row, pad, e, comp, &path, n, &wert, ctx, st);
+                                    y = number_row(
+                                        ui, body, y, label_w, row, pad, e, comp, &path, n, &wert,
+                                        ctx, st,
+                                    );
                                 }
                             }
                             other => {
                                 let line = format!("{k}: {}", summarize(other));
-                                ui.draw.text(atlas, 0, &line, body.x + pad * 2.0, y, line_h, theme.colors.text_dim);
+                                ui.draw.text(
+                                    atlas,
+                                    0,
+                                    &line,
+                                    body.x + pad * 2.0,
+                                    y,
+                                    line_h,
+                                    theme.colors.text_dim,
+                                );
                                 y += line_h + 2.0;
                             }
                         }
@@ -495,12 +601,34 @@ pub fn draw_inspector(
                 }
                 Value::Number(n) => {
                     let label_w = (body.w * 0.45).max(70.0);
-                    y = number_row(ui, body, y, label_w, row, pad, e, comp, "value", &Value::Number(n.clone()), &wert, ctx, st);
+                    y = number_row(
+                        ui,
+                        body,
+                        y,
+                        label_w,
+                        row,
+                        pad,
+                        e,
+                        comp,
+                        "value",
+                        &Value::Number(n.clone()),
+                        &wert,
+                        ctx,
+                        st,
+                    );
                     y += pad * 0.5;
                 }
                 other => {
                     let line = summarize(other);
-                    ui.draw.text(atlas, 0, &line, body.x + pad * 2.0, y, line_h, theme.colors.text_dim);
+                    ui.draw.text(
+                        atlas,
+                        0,
+                        &line,
+                        body.x + pad * 2.0,
+                        y,
+                        line_h,
+                        theme.colors.text_dim,
+                    );
                     y += line_h + 2.0;
                     y += pad * 0.5;
                 }
@@ -540,7 +668,10 @@ fn number_row(
     let vorher = buf.clone();
     let mut touched = false;
     if s.dragging || s.ended {
-        let base = buf.trim().parse::<f64>().unwrap_or_else(|_| leaf.as_f64().unwrap_or(0.0));
+        let base = buf
+            .trim()
+            .parse::<f64>()
+            .unwrap_or_else(|_| leaf.as_f64().unwrap_or(0.0));
         buf = fmt_leaf(is_int, base + f64::from(s.delta));
         touched = true;
     }
@@ -552,7 +683,12 @@ fn number_row(
     } else if s.ended {
         st.scrub = None;
     }
-    let fr = Rect::new(lr.right() + 2.0, y, (body.right() - pad - lr.right()).max(40.0), row);
+    let fr = Rect::new(
+        lr.right() + 2.0,
+        y,
+        (body.right() - pad - lr.right()).max(40.0),
+        row,
+    );
     let mut shown = if s.dragging { vorher } else { buf.clone() };
     if ui.text_field(&format!("insp/{e}/{comp}/{path}"), fr, &mut shown) {
         touched = true;
@@ -625,7 +761,11 @@ fn split_leaf(path: &str) -> (&str, Option<usize>) {
 /// Component-JSON — so bleibt `ecs.entity.set` der einzige Schreibweg.
 fn patched_value(wert: &Value, path: &str, text: &str, is_int: bool) -> Value {
     let n: f64 = text.trim().parse().unwrap_or(0.0);
-    let leaf = if is_int { json!(n.round() as i64) } else { json!(n) };
+    let leaf = if is_int {
+        json!(n.round() as i64)
+    } else {
+        json!(n)
+    };
     let (k, idx) = split_leaf(path);
     let mut out = wert.clone();
     match (&mut out, idx) {
@@ -661,8 +801,18 @@ pub fn draw_console(
     let row = theme.metrics.row_h;
     let line_h = atlas.measure(0, "Ag", 0.0)[1];
     // Kommandozeile unten, Log darüber.
-    let cmd_r = Rect::new(body.x + pad, body.bottom() - row - pad, (body.w - pad * 2.0).max(10.0), row);
-    let log_r = Rect::new(body.x, body.y, body.w, (cmd_r.y - body.y - pad * 0.5).max(0.0));
+    let cmd_r = Rect::new(
+        body.x + pad,
+        body.bottom() - row - pad,
+        (body.w - pad * 2.0).max(10.0),
+        row,
+    );
+    let log_r = Rect::new(
+        body.x,
+        body.y,
+        body.w,
+        (cmd_r.y - body.y - pad * 0.5).max(0.0),
+    );
 
     let content_h = st.log.len() as f32 * (line_h + 2.0);
     let off = ui.scroll("console/scroll", log_r, content_h);
@@ -673,7 +823,15 @@ pub fn draw_console(
         if y > log_r.bottom() {
             continue;
         }
-        ui.draw.text(atlas, 0, line, log_r.x + pad, y, line_h, theme.colors.text_dim);
+        ui.draw.text(
+            atlas,
+            0,
+            line,
+            log_r.x + pad,
+            y,
+            line_h,
+            theme.colors.text_dim,
+        );
     }
     ui.draw.pop_clip();
 
@@ -706,7 +864,12 @@ fn exec_line(ctx: &EditorContext, st: &mut PanelState, line: &str) {
     run_command(
         ctx,
         st,
-        &Command { id: name.to_string(), capability: name.to_string(), args, separator: false },
+        &Command {
+            id: name.to_string(),
+            capability: name.to_string(),
+            args,
+            separator: false,
+        },
     );
 }
 
@@ -735,7 +898,12 @@ pub fn draw_assistant(
         theme.colors.text_dim,
     );
     let mut buf = st.assistant_line.clone();
-    let fr = Rect::new(body.x + pad, body.bottom() - row - pad, (body.w - pad * 2.0).max(10.0), row);
+    let fr = Rect::new(
+        body.x + pad,
+        body.bottom() - row - pad,
+        (body.w - pad * 2.0).max(10.0),
+        row,
+    );
     ui.text_field("assistant/input", fr, &mut buf);
     if input.enter && !buf.is_empty() {
         st.log(format!("assistant → {buf}"));
@@ -753,17 +921,42 @@ pub fn draw_viewport_frame(ui: &mut Ui, pl: &PanelPlacement, theme: &Theme, atla
     let line_h = atlas.measure(0, "Ag", 0.0)[1];
     let pad = theme.metrics.pad;
     let w = atlas.measure(0, &label, 0.0)[0] + pad;
-    ui.draw.rect(Rect::new(r.x + pad, r.y + pad, w, line_h + pad * 0.5), [0.0, 0.0, 0.0, 0.45]);
-    ui.draw.text(atlas, 0, &label, r.x + pad * 1.5, r.y + pad * 0.75, line_h, theme.colors.text_dim);
+    ui.draw.rect(
+        Rect::new(r.x + pad, r.y + pad, w, line_h + pad * 0.5),
+        [0.0, 0.0, 0.0, 0.45],
+    );
+    ui.draw.text(
+        atlas,
+        0,
+        &label,
+        r.x + pad * 1.5,
+        r.y + pad * 0.75,
+        line_h,
+        theme.colors.text_dim,
+    );
 }
 
 /// Unbekanntes Panel: sichtbarer Hinweis statt Stille (Manifest-Fehler
 /// soll im Fenster auffallen, nicht crashen).
-fn draw_unknown(ui: &mut Ui, pl: &PanelPlacement, theme: &Theme, atlas: &FontAtlas, st: &mut PanelState) {
+fn draw_unknown(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    st: &mut PanelState,
+) {
     let body = panel_frame(ui, pl, theme, atlas, st);
     let line_h = atlas.measure(0, "Ag", 0.0)[1];
     let msg = format!("unbekanntes Panel: {}", pl.panel);
-    ui.draw.text(atlas, 0, &msg, body.x + theme.metrics.pad, body.y + theme.metrics.pad, line_h, theme.colors.accent);
+    ui.draw.text(
+        atlas,
+        0,
+        &msg,
+        body.x + theme.metrics.pad,
+        body.y + theme.metrics.pad,
+        line_h,
+        theme.colors.accent,
+    );
 }
 
 /// Dispatch: Platzierung → Panel-Funktion.
@@ -791,8 +984,8 @@ mod tests {
     use super::*;
     use crate::layout::Preset;
     use glam::Vec3;
-    use re_render::ui::widgets::UiState;
     use re_render::ui::dock_layout;
+    use re_render::ui::widgets::UiState;
 
     const FONT: &[u8] = include_bytes!("../../../assets/fonts/inter/Inter-Regular.ttf");
     const FONT_BOLD: &[u8] = include_bytes!("../../../assets/fonts/inter/Inter-Bold.ttf");
@@ -822,7 +1015,10 @@ mod tests {
     fn default_preset_malt_alle_panels() {
         let preset = Preset::embedded_default();
         let ctx = EditorContext::new(Vec3::ZERO);
-        preset.manifest.validate_against(|c| ctx.has(c)).expect("Manifest-Bindings");
+        preset
+            .manifest
+            .validate_against(|c| ctx.has(c))
+            .expect("Manifest-Bindings");
         let atlas = atlas();
         let theme = &preset.theme;
         let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
@@ -832,8 +1028,17 @@ mod tests {
 
         let chrome = theme.metrics.row_h * 2.0 + 4.0;
         let dock = Rect::new(0.0, chrome, 1280.0, 720.0 - chrome - theme.metrics.row_h);
-        let placements = dock_layout(&preset.manifest.dock, dock, theme.metrics.tab_h, theme.metrics.splitter);
-        assert_eq!(placements.len(), 4, "vier Dock-Zellen (Tab-Gruppe zählt eine aktive)");
+        let placements = dock_layout(
+            &preset.manifest.dock,
+            dock,
+            theme.metrics.tab_h,
+            theme.metrics.splitter,
+        );
+        assert_eq!(
+            placements.len(),
+            4,
+            "vier Dock-Zellen (Tab-Gruppe zählt eine aktive)"
+        );
 
         let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
         for pl in &placements {
@@ -850,7 +1055,11 @@ mod tests {
         let ctx = EditorContext::new(Vec3::ZERO);
         let mut st = PanelState::default();
         exec_line(&ctx, &mut st, "project.new {\"name\":\"Konsole\"}");
-        assert!(st.log.iter().any(|l| l.contains("project.new")), "{:?}", st.log);
+        assert!(
+            st.log.iter().any(|l| l.contains("project.new")),
+            "{:?}",
+            st.log
+        );
         let info = ctx.call("project.info", json!({})).unwrap();
         assert_eq!(info["name"], json!("Konsole"));
         // Müll wird abgewiesen, ohne zu paniken.
@@ -865,7 +1074,12 @@ mod tests {
         run_command(
             &ctx,
             &mut st,
-            &Command { id: "x".into(), capability: "gibt.es.nicht".into(), args: json!({}), separator: false },
+            &Command {
+                id: "x".into(),
+                capability: "gibt.es.nicht".into(),
+                args: json!({}),
+                separator: false,
+            },
         );
         assert!(st.log.iter().any(|l| l.contains("FEHLER")));
     }
@@ -878,12 +1092,18 @@ mod tests {
             tabs: vec![],
         }];
         let zones = drop_zones(&ps, "console");
-        assert!(!zones.iter().any(|(_, t, _)| t == "console"), "eigenes Panel hat keine Zonen");
+        assert!(
+            !zones.iter().any(|(_, t, _)| t == "console"),
+            "eigenes Panel hat keine Zonen"
+        );
         let hit = drop_target_at(&zones, [110.0, 150.0]).expect("linker Randstreifen");
         assert_eq!(hit.2, DockEdge::Left);
         let hit = drop_target_at(&zones, [300.0, 150.0]).expect("Flächenmitte");
         assert_eq!(hit.2, DockEdge::Center);
-        assert!(drop_target_at(&zones, [10.0, 10.0]).is_none(), "außerhalb ist kein Ziel");
+        assert!(
+            drop_target_at(&zones, [10.0, 10.0]).is_none(),
+            "außerhalb ist kein Ziel"
+        );
     }
 
     #[test]
@@ -906,23 +1126,51 @@ mod tests {
         let id = {
             let mut w = ctx.world.lock().unwrap();
             let ent = w.spawn();
-            w.insert(ent, Transform { translation: [1.0, 0.0, 0.0], ..Default::default() });
+            w.insert(
+                ent,
+                Transform {
+                    translation: [1.0, 0.0, 0.0],
+                    ..Default::default()
+                },
+            );
             ent.index()
         };
-        let vorher = ctx.call("ecs.entity.get", json!({ "entity": id, "component": "Transform" })).unwrap()["wert"].clone();
+        let vorher = ctx
+            .call(
+                "ecs.entity.get",
+                json!({ "entity": id, "component": "Transform" }),
+            )
+            .unwrap()["wert"]
+            .clone();
 
         let a = atlas();
         let t = Theme::default();
         let row = t.metrics.row_h;
         let pad = t.metrics.pad;
-        let pl = PanelPlacement { panel: "inspector".into(), rect: Rect::new(0.0, 0.0, 300.0, 400.0), tabs: vec![] };
+        let pl = PanelPlacement {
+            panel: "inspector".into(),
+            rect: Rect::new(0.0, 0.0, 300.0, 400.0),
+            tabs: vec![],
+        };
         let mut st = UiState::default();
-        let mut pst = PanelState { selected: Some(id), ..Default::default() };
+        let mut pst = PanelState {
+            selected: Some(id),
+            ..Default::default()
+        };
         // body = unten am Titelstreifen; erste Wertzeile sitzt eine
         // Kopfzeile unter body-Anfang.
         let first_leaf_y = row + pad * 0.5 + row + row * 0.5; // Mitte der ersten Blattzeile
-        let frame = |pointer: Option<[f32; 2]>, pressed: bool, released: bool, st: &mut UiState, pst: &mut PanelState| {
-            let i = UiInput { pointer, pressed, released, ..Default::default() };
+        let frame = |pointer: Option<[f32; 2]>,
+                     pressed: bool,
+                     released: bool,
+                     st: &mut UiState,
+                     pst: &mut PanelState| {
+            let i = UiInput {
+                pointer,
+                pressed,
+                released,
+                ..Default::default()
+            };
             let mut ui = Ui::new(Rect::new(0.0, 0.0, 300.0, 400.0), &t, &a, None, st, &i);
             draw_inspector(&mut ui, &pl, &t, &a, &ctx, pst);
             ui.end();
@@ -933,12 +1181,27 @@ mod tests {
         frame(Some([60.0, first_leaf_y]), false, false, &mut st, &mut pst);
         frame(Some([70.0, first_leaf_y]), false, false, &mut st, &mut pst);
         let (chip, anker) = pst.scrub.clone().expect("Wert-Kästchen läuft mit");
-        assert!(anker[1] > first_leaf_y, "Kästchen-Anker sitzt unter der Zeile");
-        assert!(chip.trim().parse::<f64>().is_ok(), "Kästchen zeigt eine Zahl: {chip}");
+        assert!(
+            anker[1] > first_leaf_y,
+            "Kästchen-Anker sitzt unter der Zeile"
+        );
+        assert!(
+            chip.trim().parse::<f64>().is_ok(),
+            "Kästchen zeigt eine Zahl: {chip}"
+        );
         frame(Some([70.0, first_leaf_y]), false, true, &mut st, &mut pst);
 
-        let nachher = ctx.call("ecs.entity.get", json!({ "entity": id, "component": "Transform" })).unwrap()["wert"].clone();
-        assert_ne!(vorher, nachher, "Scrubben muss die Welt über die Capability ändern");
+        let nachher = ctx
+            .call(
+                "ecs.entity.get",
+                json!({ "entity": id, "component": "Transform" }),
+            )
+            .unwrap()["wert"]
+            .clone();
+        assert_ne!(
+            vorher, nachher,
+            "Scrubben muss die Welt über die Capability ändern"
+        );
         assert!(pst.scrub.is_none(), "nach dem Loslass kein Chip mehr");
     }
 }

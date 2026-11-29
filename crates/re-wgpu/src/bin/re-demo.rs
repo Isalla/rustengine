@@ -45,8 +45,14 @@ fn main() -> Result<()> {
             .cloned()
             .unwrap_or_else(|| "re_render.png".to_string()),
     );
-    let width: u32 = positional.get(2).and_then(|s| s.parse().ok()).unwrap_or(1280);
-    let height: u32 = positional.get(3).and_then(|s| s.parse().ok()).unwrap_or(720);
+    let width: u32 = positional
+        .get(2)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1280);
+    let height: u32 = positional
+        .get(3)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(720);
 
     let project = Project::load(&scene_path)
         .with_context(|| format!("Szene laden: {}", scene_path.display()))?;
@@ -57,7 +63,10 @@ fn main() -> Result<()> {
     let fallback: &'static Material = Box::leak(Box::new(Material::default()));
     let (scene_batches, (mn, mx)) = gather(project, fallback);
     if scene_batches.is_empty() {
-        bail!("Szene enthält keine renderbaren Instanzen: {}", scene_path.display());
+        bail!(
+            "Szene enthält keine renderbaren Instanzen: {}",
+            scene_path.display()
+        );
     }
     let center = (mn + mx) * 0.5;
     let radius = (mx - mn).length().max(1.0) * 0.5;
@@ -123,14 +132,21 @@ pub fn gather(
     let mut mn = Vec3::splat(f32::MAX);
     let mut mx = Vec3::splat(f32::MIN);
 
-    let mut push = |mesh: &'static re_core::mesh::Mesh, material: &'static Material, world: Mat4| {
-        batches.push(DrawBatch { mesh, material, world, sprite: None, cell: None });
-        for p in &mesh.positions {
-            let q = world.transform_point3(Vec3::from_array(*p));
-            mn = mn.min(q);
-            mx = mx.max(q);
-        }
-    };
+    let mut push =
+        |mesh: &'static re_core::mesh::Mesh, material: &'static Material, world: Mat4| {
+            batches.push(DrawBatch {
+                mesh,
+                material,
+                world,
+                sprite: None,
+                cell: None,
+            });
+            for p in &mesh.positions {
+                let q = world.transform_point3(Vec3::from_array(*p));
+                mn = mn.min(q);
+                mx = mx.max(q);
+            }
+        };
 
     project.scene.walk(|id, node| {
         if !node.visible {
@@ -148,11 +164,19 @@ pub fn gather(
                 }
             }
             NodeKind::TileMapInstance { tilemap } => {
-                let Some(tm) = lib.tilemaps.get(tilemap) else { return };
-                let Some(ts) = lib.tilesets.get(&tm.tileset) else { return };
+                let Some(tm) = lib.tilemaps.get(tilemap) else {
+                    return;
+                };
+                let Some(ts) = lib.tilesets.get(&tm.tileset) else {
+                    return;
+                };
                 for cell in &tm.cells {
-                    let Some(tile) = ts.tiles.get(cell.tile as usize) else { continue };
-                    let Some(m) = lib.meshes.get(&tile.mesh) else { continue };
+                    let Some(tile) = ts.tiles.get(cell.tile as usize) else {
+                        continue;
+                    };
+                    let Some(m) = lib.meshes.get(&tile.mesh) else {
+                        continue;
+                    };
                     let mat = tile
                         .material
                         .as_ref()

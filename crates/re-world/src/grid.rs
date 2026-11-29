@@ -64,7 +64,9 @@ mod tests {
             // Der Mittelpunkt seiner Zelle liegt in der Zelle …
             assert_eq!(world_to_cell(cell_center(c, size), size), c);
             // … und die Zelle deckt p ab.
-            assert!(cell_center(c, size) - size / 2.0 <= p && p < cell_center(c, size) + size / 2.0);
+            assert!(
+                cell_center(c, size) - size / 2.0 <= p && p < cell_center(c, size) + size / 2.0
+            );
         }
     }
 

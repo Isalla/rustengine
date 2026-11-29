@@ -9,11 +9,11 @@ use anyhow::Result;
 use glam::Vec3;
 use re_core::material::Material;
 use re_core::project::Project;
-use re_render::{Camera, GfxBackend};
 use re_platform::{
     run_app, App, AppResponse, InputEvent, Key, MouseButton, PlatformEvent, WindowHandleSource,
     WindowOptions,
 };
+use re_render::{Camera, GfxBackend};
 
 use crate::gather;
 use re_wgpu::WgpuBackend;
@@ -85,7 +85,12 @@ impl LiveApp {
             backend: None,
             window_src: None,
             size: (1280, 720),
-            orbit: Orbit { yaw: std::f32::consts::FRAC_PI_4, pitch: 0.61, dist: 10.0, center: Vec3::ZERO },
+            orbit: Orbit {
+                yaw: std::f32::consts::FRAC_PI_4,
+                pitch: 0.61,
+                dist: 10.0,
+                center: Vec3::ZERO,
+            },
             radius: 1.0,
             keys: Vec::new(),
             dragging: false,
@@ -101,7 +106,11 @@ impl LiveApp {
 
     fn on_input(&mut self, ev: &InputEvent) -> AppResponse {
         match ev {
-            InputEvent::Key { key, pressed, repeat } => {
+            InputEvent::Key {
+                key,
+                pressed,
+                repeat,
+            } => {
                 if *pressed {
                     if !*repeat && *key == Key::Escape {
                         return AppResponse::Exit;
@@ -113,7 +122,10 @@ impl LiveApp {
                     self.keys.retain(|k| k != key);
                 }
             }
-            InputEvent::MouseButton { button: MouseButton::Left, pressed } => {
+            InputEvent::MouseButton {
+                button: MouseButton::Left,
+                pressed,
+            } => {
                 self.dragging = *pressed;
             }
             InputEvent::MouseMove { x, y } => {
@@ -159,7 +171,9 @@ impl LiveApp {
 
     /// Ein Frame: Szenen-Batches composed → render (presentt selbst).
     fn draw(&mut self) -> Result<()> {
-        let Some(backend) = self.backend.as_mut() else { return Ok(()) };
+        let Some(backend) = self.backend.as_mut() else {
+            return Ok(());
+        };
         let camera = self.orbit.camera(self.size.0, self.size.1);
         let (batches, _bounds) = gather(self.project, self.fallback);
         backend.render(&camera, &batches)?;
@@ -200,8 +214,11 @@ impl App for LiveApp {
             PlatformEvent::Input(ev) => self.on_input(&ev),
             PlatformEvent::Tick { dt, .. } => {
                 let speed = self.radius * 0.7 * dt;
-                let boost =
-                    if self.held(Key::ShiftLeft) || self.held(Key::ShiftRight) { 4.0 } else { 1.0 };
+                let boost = if self.held(Key::ShiftLeft) || self.held(Key::ShiftRight) {
+                    4.0
+                } else {
+                    1.0
+                };
                 let mut move_by = Vec3::ZERO;
                 if self.held(Key::W) {
                     move_by.x += speed * boost;
@@ -229,7 +246,7 @@ impl App for LiveApp {
                     return AppResponse::Exit;
                 }
                 self.frames += 1;
-                if self.frames % 120 == 0 {
+                if self.frames.is_multiple_of(120) {
                     let secs = self.clock.elapsed().as_secs_f64().max(0.001);
                     eprintln!(
                         "live: {} frames ({:.1} fps)",

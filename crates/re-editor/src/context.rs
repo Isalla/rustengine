@@ -62,7 +62,15 @@ impl EditorContext {
         register_import_tools(&mut capabilities, project.clone(), workspace.clone());
         register_outliner_tools(&mut capabilities, world.clone(), registry.clone());
 
-        Self { state, undo, project, world, registry, workspace, capabilities }
+        Self {
+            state,
+            undo,
+            project,
+            world,
+            registry,
+            workspace,
+            capabilities,
+        }
     }
 
     /// Ist eine Fähigkeit registriert?
@@ -73,7 +81,9 @@ impl EditorContext {
     /// Eine Fähigkeit ausführen — derselbe Weg wie im Fenster und für die
     /// Agentin.
     pub fn call(&self, name: &str, args: Value) -> Result<Value, String> {
-        self.capabilities.call(name, args).map_err(|e| e.to_string())
+        self.capabilities
+            .call(name, args)
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -124,7 +134,8 @@ mod tests {
     #[test]
     fn projekt_und_ecs_teilen_den_kontext() {
         let ctx = EditorContext::new(Vec3::ZERO);
-        ctx.call("project.new", json!({ "name": "Kontext" })).unwrap();
+        ctx.call("project.new", json!({ "name": "Kontext" }))
+            .unwrap();
         let info = ctx.call("project.info", json!({})).unwrap();
         assert_eq!(info["name"], json!("Kontext"));
 

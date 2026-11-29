@@ -14,6 +14,12 @@
 //! Geraden zwischen zwei Endpunkten, Fix-up-Indizes je Subset sparen
 //! ein Bit. Modi 4/5 können Kanäle rotieren (Skalar statt Alpha).
 
+// Die Endpunkt- und Indexschleifen folgen exakt der Lesereihenfolge der
+// Spezifikation (erst alle R-Werte, dann G, dann B, …). Ein Umbau auf
+// Iterator-Schleifen würde diese Bitreihenfolge verstecken; die
+// Range-Schleifen sind hier bewusst die klarste Form.
+#![allow(clippy::needless_range_loop)]
+
 /// Partitionsmuster für 2 Subsets; Bit 7 markiert den Fix-up-Index.
 /// Wert & 3 = Subset-Nummer. Zeilen-major: Index = y * 4 + x.
 #[rustfmt::skip]
@@ -151,7 +157,6 @@ static PARTITION_3: [[u8; 16]; 64] = [
     [128, 1, 1, 129, 2, 0, 1, 1, 130, 2, 0, 1, 2, 2, 2, 0],
 ];
 
-
 const W2: [u32; 4] = [0, 21, 43, 64];
 const W3: [u32; 8] = [0, 9, 18, 27, 37, 46, 55, 64];
 #[rustfmt::skip]
@@ -194,7 +199,10 @@ fn interp(e0: u32, e1: u32, w: &[u32], idx: u32) -> u8 {
 
 /// 16 Blockbytes zu 16 RGBA-Pixeln expandieren (zeilenmajor).
 pub fn decode_block(b: &[u8], out: &mut [[u8; 4]; 16]) {
-    let mut bs = Bits { v: u128::from_le_bytes(b[..16].try_into().unwrap()), pos: 0 };
+    let mut bs = Bits {
+        v: u128::from_le_bytes(b[..16].try_into().unwrap()),
+        pos: 0,
+    };
 
     // Modus: führende Nullen zählen, dann die Eins. Acht Nullen =
     // reservierter Modus → Block wird transparentes Schwarz.
@@ -276,7 +284,11 @@ pub fn decode_block(b: &[u8], out: &mut [[u8; 4]; 16]) {
         for ch in 0..3 {
             ep[e][ch] = unorm8(ep[e][ch], j_rgb);
         }
-        ep[e][3] = if A_BITS[mode] == 0 { 255 } else { unorm8(ep[e][3], j_a) };
+        ep[e][3] = if A_BITS[mode] == 0 {
+            255
+        } else {
+            unorm8(ep[e][3], j_a)
+        };
     }
 
     // Primäre Indizes, zeilenmajor; der Fix-up-Index je Subset liest
@@ -340,11 +352,31 @@ pub fn decode_block(b: &[u8], out: &mut [[u8; 4]; 16]) {
                     r = interp(ep[ps * 2][0], ep[ps * 2 + 1][0], weight_table(ibits), index);
                     g = interp(ep[ps * 2][1], ep[ps * 2 + 1][1], weight_table(ibits), index);
                     b = interp(ep[ps * 2][2], ep[ps * 2 + 1][2], weight_table(ibits), index);
-                    a = interp(ep[ps * 2][3], ep[ps * 2 + 1][3], weight_table(ibits2), index2);
+                    a = interp(
+                        ep[ps * 2][3],
+                        ep[ps * 2 + 1][3],
+                        weight_table(ibits2),
+                        index2,
+                    );
                 } else {
-                    r = interp(ep[ps * 2][0], ep[ps * 2 + 1][0], weight_table(ibits2), index2);
-                    g = interp(ep[ps * 2][1], ep[ps * 2 + 1][1], weight_table(ibits2), index2);
-                    b = interp(ep[ps * 2][2], ep[ps * 2 + 1][2], weight_table(ibits2), index2);
+                    r = interp(
+                        ep[ps * 2][0],
+                        ep[ps * 2 + 1][0],
+                        weight_table(ibits2),
+                        index2,
+                    );
+                    g = interp(
+                        ep[ps * 2][1],
+                        ep[ps * 2 + 1][1],
+                        weight_table(ibits2),
+                        index2,
+                    );
+                    b = interp(
+                        ep[ps * 2][2],
+                        ep[ps * 2 + 1][2],
+                        weight_table(ibits2),
+                        index2,
+                    );
                     a = interp(ep[ps * 2][3], ep[ps * 2 + 1][3], weight_table(ibits), index);
                 }
             }

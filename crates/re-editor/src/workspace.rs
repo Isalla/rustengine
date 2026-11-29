@@ -54,7 +54,11 @@ impl Workspace {
         if p.components().any(|c| matches!(c, Component::ParentDir)) {
             return Err(format!("Pfade mit '..' sind nicht erlaubt: {raw}"));
         }
-        let joined = if p.is_absolute() { p.to_path_buf() } else { self.root.join(p) };
+        let joined = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            self.root.join(p)
+        };
         let canonical = canonical_existing_prefix(&joined)?;
         if !canonical.starts_with(&self.root) {
             return Err(format!("Pfad liegt außerhalb des Workspace: {raw}"));
@@ -105,7 +109,10 @@ mod tests {
     #[test]
     fn relative_und_absolute_pfade_innerhalb() {
         let (dir, ws) = workspace("rel");
-        assert_eq!(ws.resolve("da.wbproj").unwrap(), dir.join("da.wbproj").canonicalize().unwrap());
+        assert_eq!(
+            ws.resolve("da.wbproj").unwrap(),
+            dir.join("da.wbproj").canonicalize().unwrap()
+        );
         let abs = dir.join("sub/neu.wbproj");
         assert_eq!(ws.resolve(abs.to_str().unwrap()).unwrap(), abs);
         let _ = fs::remove_dir_all(&dir);

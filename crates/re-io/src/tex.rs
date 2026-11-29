@@ -88,7 +88,11 @@ pub fn build_mip_chain(rgba: &[u8], width: u32, height: u32) -> Vec<Mip> {
                 }
             }
         }
-        chain.push(Mip { width: nw, height: nh, rgba: next });
+        chain.push(Mip {
+            width: nw,
+            height: nh,
+            rgba: next,
+        });
         cur = chain.last().unwrap().rgba.clone();
         w = nw;
         h = nh;
@@ -99,8 +103,7 @@ pub fn build_mip_chain(rgba: &[u8], width: u32, height: u32) -> Vec<Mip> {
 /// Textur anhand des Dateiinhalts decodieren (Magie schlägt Endung).
 pub fn decode(path: &Path) -> Result<Decoded> {
     let bytes = fs::read(path)?;
-    let d = decode_bytes(&bytes)
-        .map_err(|e| e.context(format!("textur {}", path.display())))?;
+    let d = decode_bytes(&bytes).map_err(|e| e.context(format!("textur {}", path.display())))?;
     Ok(d)
 }
 
@@ -115,26 +118,31 @@ pub fn decode_bytes(bytes: &[u8]) -> anyhow::Result<Decoded> {
     if bytes.starts_with(&EXR_MAGIC) {
         return decode_exr(bytes);
     }
-    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()?;
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
     if reader.format().is_none() {
         anyhow::bail!("unbekanntes Texturformat");
     }
     let img = reader.decode()?;
     let rgba = img.to_rgba8();
     let (w, h) = (rgba.width(), rgba.height());
-    Ok(Decoded { width: w, height: h, rgba: rgba.into_raw(), mips: Vec::new() })
+    Ok(Decoded {
+        width: w,
+        height: h,
+        rgba: rgba.into_raw(),
+        mips: Vec::new(),
+    })
 }
 
 /// Endungen, die [`decode`] versteht (für Auswahl-Dialoge/Doku).
-pub const TEXTURE_EXTENSIONS: &[&str] =
-    &["png", "jpg", "jpeg", "tga", "bmp", "qoi", "dds", "ktx2", "exr"];
+pub const TEXTURE_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "tga", "bmp", "qoi", "dds", "ktx2", "exr",
+];
 
 // ── DDS ──────────────────────────────────────────────────────────────
 
 mod dds {
     use super::{Decoded, Mip};
-    use anyhow::{Result, bail};
+    use anyhow::{bail, Result};
 
     const DDPF_ALPHAPIXELS: u32 = 0x1;
     const DDPF_FOURCC: u32 = 0x4;
@@ -142,7 +150,9 @@ mod dds {
     const DDPF_LUMINANCE: u32 = 0x20_000;
 
     fn u32le(b: &[u8], off: usize) -> Result<u32> {
-        let s = b.get(off..off + 4).ok_or_else(|| anyhow::anyhow!("dds: Datei zu kurz"))?;
+        let s = b
+            .get(off..off + 4)
+            .ok_or_else(|| anyhow::anyhow!("dds: Datei zu kurz"))?;
         Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
     }
 
@@ -219,12 +229,12 @@ mod dds {
     fn bc_alpha_table(a0: u8, a1: u8) -> [u8; 8] {
         let mut t = [0u8; 8];
         if a0 > a1 {
-            for i in 0..8 {
-                t[i] = (((7 - i) as u32 * a0 as u32 + i as u32 * a1 as u32) / 7) as u8;
+            for (i, v) in t.iter_mut().enumerate() {
+                *v = (((7 - i) as u32 * a0 as u32 + i as u32 * a1 as u32) / 7) as u8;
             }
         } else {
-            for i in 0..6 {
-                t[i] = (((5 - i) as u32 * a0 as u32 + i as u32 * a1 as u32) / 5) as u8;
+            for (i, v) in t.iter_mut().take(6).enumerate() {
+                *v = (((5 - i) as u32 * a0 as u32 + i as u32 * a1 as u32) / 5) as u8;
             }
             t[6] = 0;
             t[7] = 255;
@@ -290,7 +300,7 @@ mod dds {
                 let mut color = [[0u8; 3]; 16];
                 let mut alpha = [255u8; 16];
                 match kind {
-                    1 | 2 | 3 => {
+                    1..=3 => {
                         let cblk = if kind == 1 { base } else { base + 8 };
                         decode_bc1_block(&b[cblk..cblk + 8], &mut color);
                         if kind == 2 {
@@ -318,10 +328,18 @@ mod dds {
                         } else {
                             [0u8; 8]
                         };
-                        let gbits = if kind == 5 { bits48(&b[base + 10..base + 16]) } else { 0 };
+                        let gbits = if kind == 5 {
+                            bits48(&b[base + 10..base + 16])
+                        } else {
+                            0
+                        };
                         for i in 0..16 {
                             color[i][0] = tr[((rbits >> (i * 3)) & 7) as usize];
-                            color[i][1] = if kind == 5 { tg[((gbits >> (i * 3)) & 7) as usize] } else { 0 };
+                            color[i][1] = if kind == 5 {
+                                tg[((gbits >> (i * 3)) & 7) as usize]
+                            } else {
+                                0
+                            };
                         }
                     }
                     _ => unreachable!(),
@@ -349,8 +367,16 @@ mod dds {
     /// Nach Level entscheidbare Pixelformat-Auswahl.
     enum Sel {
         Blocks([u8; 4]),
-        Rgba { bpp: u32, masks: [u32; 4], alpha: bool },
-        Luma { bpp: u32, alpha_only: bool, la8: bool },
+        Rgba {
+            bpp: u32,
+            masks: [u32; 4],
+            alpha: bool,
+        },
+        Luma {
+            bpp: u32,
+            alpha_only: bool,
+            la8: bool,
+        },
     }
 
     fn block_bytes(four: &[u8; 4]) -> usize {
@@ -408,7 +434,11 @@ mod dds {
                     rgba[i * 4 + 3] = if *alpha { take(c, ma) } else { 255 };
                 }
             }
-            Sel::Luma { bpp, alpha_only, la8 } => {
+            Sel::Luma {
+                bpp,
+                alpha_only,
+                la8,
+            } => {
                 // L8 / A8 / LA8 / L16 — Graustufen und reine Alpha-Kanäle.
                 for i in 0..pixels {
                     if *bpp == 8 {
@@ -417,7 +447,11 @@ mod dds {
                             bail!("dds: Datendatei zu kurz");
                         }
                         let v = b[o];
-                        let px = if *alpha_only { [0, 0, 0, v] } else { [v, v, v, 255] };
+                        let px = if *alpha_only {
+                            [0, 0, 0, v]
+                        } else {
+                            [v, v, v, 255]
+                        };
                         rgba[i * 4..i * 4 + 4].copy_from_slice(&px);
                     } else {
                         let o = off + i * 2;
@@ -488,7 +522,11 @@ mod dds {
                     if bpp == 16 && masks == [0, 0, 0, 0] {
                         masks = [0x7C00, 0x03E0, 0x001F, 0];
                     }
-                    Sel::Rgba { bpp, masks, alpha: pf_flags & DDPF_ALPHAPIXELS != 0 }
+                    Sel::Rgba {
+                        bpp,
+                        masks,
+                        alpha: pf_flags & DDPF_ALPHAPIXELS != 0,
+                    }
                 }
                 other => bail!("dds: RGB mit {other} bit/pixel nicht unterstützt"),
             }
@@ -526,14 +564,23 @@ mod dds {
             let px = decode_level(b, off, lw, lh, &sel)?;
             match &base {
                 None => base = Some(px),
-                Some(_) => mips.push(Mip { width: lw, height: lh, rgba: px }),
+                Some(_) => mips.push(Mip {
+                    width: lw,
+                    height: lh,
+                    rgba: px,
+                }),
             }
             off += need;
             lw = (lw / 2).max(1);
             lh = (lh / 2).max(1);
         }
         let rgba = base.ok_or_else(|| anyhow::anyhow!("dds: Datendatei zu kurz"))?;
-        Ok(Decoded { width, height, rgba, mips })
+        Ok(Decoded {
+            width,
+            height,
+            rgba,
+            mips,
+        })
     }
 }
 
@@ -558,10 +605,11 @@ mod ktx2 {
     //! 3D und Arrays folgen später.
 
     use super::{Decoded, Mip};
-    use anyhow::{Result, bail};
+    use anyhow::{bail, Result};
 
-    pub const MAGIC: [u8; 12] =
-        [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
+    pub const MAGIC: [u8; 12] = [
+        0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A,
+    ];
 
     fn u32le(b: &[u8], off: usize) -> u32 {
         u32::from_le_bytes(b[off..off + 4].try_into().unwrap())
@@ -694,17 +742,23 @@ mod ktx2 {
         let short = |what: &str| anyhow::anyhow!("ktx2: {what}");
         match vk {
             37 | 43 => {
-                let src = b.get(off..off + pixels * 4).ok_or_else(|| short("RGBA-Daten fehlen"))?;
+                let src = b
+                    .get(off..off + pixels * 4)
+                    .ok_or_else(|| short("RGBA-Daten fehlen"))?;
                 rgba.copy_from_slice(src);
             }
             44 | 50 => {
-                let src = b.get(off..off + pixels * 4).ok_or_else(|| short("BGRA-Daten fehlen"))?;
+                let src = b
+                    .get(off..off + pixels * 4)
+                    .ok_or_else(|| short("BGRA-Daten fehlen"))?;
                 for (d, s) in rgba.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
                     d.copy_from_slice(&[s[2], s[1], s[0], s[3]]);
                 }
             }
             9 => {
-                let src = b.get(off..off + pixels).ok_or_else(|| short("R8-Daten fehlen"))?;
+                let src = b
+                    .get(off..off + pixels)
+                    .ok_or_else(|| short("R8-Daten fehlen"))?;
                 for (d, s) in rgba.chunks_exact_mut(4).zip(src.iter()) {
                     d.copy_from_slice(&[*s, *s, *s, 255]);
                 }
@@ -721,7 +775,9 @@ mod ktx2 {
                 super::dds::decode_blocks(b, off, width, height, &four, &mut rgba)
                     .map_err(|e| e.context("ktx2"))?;
             }
-            140 | 142 => bail!("ktx2: signierte Blockformate (BC4/BC5 SNORM) passen nicht in RGBA8"),
+            140 | 142 => {
+                bail!("ktx2: signierte Blockformate (BC4/BC5 SNORM) passen nicht in RGBA8")
+            }
             143 | 144 => bail!("ktx2: BC6H gehört in die Offline-Pipeline (HDR-Folge)"),
             147..=153 | 155 => {
                 crate::etc2::decode_blocks(vk, b, off, width, height, &mut rgba)
@@ -729,7 +785,8 @@ mod ktx2 {
             }
             154 | 156 => bail!("ktx2: signierte EAC-Formate (SNORM) passen nicht in RGBA8"),
             157..=184 => {
-                let fmt = crate::astc::astc_format(vk).ok_or_else(|| short("ASTC-vkFormat unplausibel"))?;
+                let fmt = crate::astc::astc_format(vk)
+                    .ok_or_else(|| short("ASTC-vkFormat unplausibel"))?;
                 crate::astc::decode_blocks(fmt, b, off, width, height, &mut rgba)
                     .map_err(|e| e.context("ktx2"))?;
             }
@@ -737,7 +794,12 @@ mod ktx2 {
                 // vkFormat UNDEFINED: nur UASTC kennt der Container —
                 // zulässige ASTC-4×4-Blöcke, Profil kam aus dem DFD.
                 let srgb = basis.ok_or_else(|| short("vkFormat undefined ohne UASTC-DFD"))?;
-                let fmt = crate::astc::AstcFormat { block_w: 4, block_h: 4, hdr: false, srgb };
+                let fmt = crate::astc::AstcFormat {
+                    block_w: 4,
+                    block_h: 4,
+                    hdr: false,
+                    srgb,
+                };
                 crate::astc::decode_blocks(fmt, b, off, width, height, &mut rgba)
                     .map_err(|e| e.context("ktx2"))?;
             }
@@ -871,13 +933,22 @@ mod ktx2 {
             };
             match &base {
                 None => base = Some(px),
-                Some(_) => mips.push(Mip { width: lw, height: lh, rgba: px }),
+                Some(_) => mips.push(Mip {
+                    width: lw,
+                    height: lh,
+                    rgba: px,
+                }),
             }
             lw = (lw / 2).max(1);
             lh = (lh / 2).max(1);
         }
         let rgba = base.ok_or_else(|| anyhow::anyhow!("ktx2: Datendatei zu kurz"))?;
-        Ok(Decoded { width, height, rgba, mips })
+        Ok(Decoded {
+            width,
+            height,
+            rgba,
+            mips,
+        })
     }
 
     #[cfg(test)]
@@ -901,7 +972,7 @@ mod ktx2 {
             d[6..8].copy_from_slice(&2u16.to_le_bytes()); // descriptorVersion
             d[12..14].copy_from_slice(&4u16.to_le_bytes()); // blockDescSize (Wörter)
             d[16..20].copy_from_slice(&0x7000u32.to_le_bytes()); // Sample-Position/Länge
-            d[20..24].copy_from_slice(&((model | (transfer << 12)) as u32).to_le_bytes());
+            d[20..24].copy_from_slice(&(model | (transfer << 12)).to_le_bytes());
             d
         }
 
@@ -1006,7 +1077,11 @@ fn decode_exr(b: &[u8]) -> Result<Decoded> {
                     Some(n) if w <= 16384 && h <= 16384 && n > 0 => n,
                     _ => 0,
                 };
-                ExrRgba { w, h, px: vec![0u8; n.saturating_mul(4)] }
+                ExrRgba {
+                    w,
+                    h,
+                    px: vec![0u8; n.saturating_mul(4)],
+                }
             },
             |store: &mut ExrRgba, Vec2(x, y), (r, g, b_, a): (f32, f32, f32, f32)| {
                 if x >= store.w || y >= store.h {

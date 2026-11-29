@@ -106,15 +106,12 @@ impl World {
     }
 
     pub fn has<T: Component>(&self, entity: Entity) -> bool {
-        self.storage_of::<T>()
-            .is_some_and(|s| s.contains(entity))
+        self.storage_of::<T>().is_some_and(|s| s.contains(entity))
     }
 
     /// Wie viele Entitäten tragen diese Komponente?
     pub fn count<T: Component>(&self) -> usize {
-        self.storage_of::<T>()
-            .map(|s| s.len())
-            .unwrap_or(0)
+        self.storage_of::<T>().map(|s| s.len()).unwrap_or(0)
     }
 
     /// Iteriert alle Entitäten mit `T` (unveränderlich).

@@ -29,9 +29,11 @@ pub enum KeyValue {
 impl KeyValue {
     pub fn lerp(&self, other: &KeyValue, t: f32) -> KeyValue {
         match (self, other) {
-            (KeyValue::Vec3(a), KeyValue::Vec3(b)) => {
-                KeyValue::Vec3(Vec3::from_array(*a).lerp(Vec3::from_array(*b), t).to_array())
-            }
+            (KeyValue::Vec3(a), KeyValue::Vec3(b)) => KeyValue::Vec3(
+                Vec3::from_array(*a)
+                    .lerp(Vec3::from_array(*b), t)
+                    .to_array(),
+            ),
             (KeyValue::Quat(a), KeyValue::Quat(b)) => {
                 let qa = Quat::from_array(*a);
                 let qb = Quat::from_array(*b);

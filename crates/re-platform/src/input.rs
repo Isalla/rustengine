@@ -218,12 +218,12 @@ pub fn key_from_scancode(code: u32) -> Option<Key> {
         0x57 => Key::F11,
         0x58 => Key::F12,
         // Extended-Codes (AT-Set-1 E0-Präfix, von winit als Ein-Code geliefert).
-        0x60 => Key::NumpadEnter, // E0 1C
+        0x60 => Key::NumpadEnter,  // E0 1C
         0x61 => Key::ControlRight, // E0 1D
         0x62 => Key::NumpadDivide, // E0 35
-        0x64 => Key::AltRight, // E0 38
-        0x7D => Key::SuperLeft, // E0 5B
-        0x7E => Key::SuperRight, // E0 5F
+        0x64 => Key::AltRight,     // E0 38
+        0x7D => Key::SuperLeft,    // E0 5B
+        0x7E => Key::SuperRight,   // E0 5F
         _ => return None,
     };
     Some(k)
@@ -244,7 +244,11 @@ pub enum MouseButton {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum InputEvent {
     /// Physische Taste gedrückt/losgelassen; `repeat` = Auto-Wiederholung.
-    Key { key: Key, pressed: bool, repeat: bool },
+    Key {
+        key: Key,
+        pressed: bool,
+        repeat: bool,
+    },
     /// Gedrucktes Zeichen (Layout/Shift/UTF-8 bereits angewandt).
     Char(char),
     /// Zeiger bewegt, Koordinaten relativ zur Fenster-Innenkante.
@@ -336,9 +340,17 @@ mod tests {
     #[test]
     fn zustand_haelt_und_differenzen() {
         let mut s = InputState::default();
-        s.apply(&InputEvent::Key { key: Key::W, pressed: true, repeat: false });
+        s.apply(&InputEvent::Key {
+            key: Key::W,
+            pressed: true,
+            repeat: false,
+        });
         assert!(s.pressed(Key::W));
-        s.apply(&InputEvent::Key { key: Key::W, pressed: false, repeat: false });
+        s.apply(&InputEvent::Key {
+            key: Key::W,
+            pressed: false,
+            repeat: false,
+        });
         assert!(!s.pressed(Key::W));
 
         // Erstes Update setzt nur die Position (kein falscher Delta-Sprung).

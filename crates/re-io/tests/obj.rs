@@ -99,16 +99,20 @@ fn mtl_bindet_farbe_glanz_und_textur() {
     assert!((mat.roughness - 0.75).abs() < 1e-6, "Ns 25 → rauh 0.75");
     assert_eq!(mat.albedo_texture_id.as_deref(), Some("tex.png"));
     let node = p.scene.nodes.values().next().unwrap();
-    matches!(&node.kind, NodeKind::MeshInstance { material: Some(_), .. });
+    matches!(
+        &node.kind,
+        NodeKind::MeshInstance {
+            material: Some(_),
+            ..
+        }
+    );
     let _ = fs::remove_dir_all(&d);
 }
 
 #[test]
 fn gruppen_werden_eigene_meshes_mit_eigenen_knoten() {
     let d = tmpdir("grp");
-    let src = format!(
-        "g Alpha\n{TRI}g Beta\nv 5 0 0\nv 6 0 0\nv 5 1 0\nf 4 5 6\n"
-    );
+    let src = format!("g Alpha\n{TRI}g Beta\nv 5 0 0\nv 6 0 0\nv 5 1 0\nf 4 5 6\n");
     fs::write(d.join("g.obj"), src).unwrap();
     let p = obj::import(&d.join("g.obj")).unwrap();
     assert_eq!(p.library.meshes.len(), 2);

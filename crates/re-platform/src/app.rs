@@ -22,7 +22,11 @@ pub struct WindowOptions {
 
 impl Default for WindowOptions {
     fn default() -> Self {
-        Self { title: "RE".into(), width: 1280, height: 720 }
+        Self {
+            title: "RE".into(),
+            width: 1280,
+            height: 720,
+        }
     }
 }
 
@@ -31,9 +35,17 @@ impl Default for WindowOptions {
 pub enum PlatformEvent {
     /// Fenster/bzw. Rendering-Kontext steht: hier Backend + Pipelines anlegen.
     /// Die Maße entsprechen [`WindowOptions`], `scale_factor` kommt vom Fenster.
-    Created { width: u32, height: u32, scale_factor: f64 },
+    Created {
+        width: u32,
+        height: u32,
+        scale_factor: f64,
+    },
     /// Innenfläche geändert (Physikalische Pixel). Surface rekonfigurieren!
-    Resized { width: u32, height: u32, scale_factor: f64 },
+    Resized {
+        width: u32,
+        height: u32,
+        scale_factor: f64,
+    },
     /// Tastatur/Maus (siehe [`crate::input`]).
     Input(InputEvent),
     /// Ein Frame: dt Sekunden seit dem letzten Tick, elapsed seit Start.
@@ -104,7 +116,10 @@ pub fn run_headless(app: &mut dyn App, options: WindowOptions, ticks: u64) -> u6
     let mut ran = 0u64;
     for i in 0..ticks {
         ran += 1;
-        if app.on_event(PlatformEvent::Tick { dt: DT, elapsed: i as f32 * DT }) == AppResponse::Exit
+        if app.on_event(PlatformEvent::Tick {
+            dt: DT,
+            elapsed: i as f32 * DT,
+        }) == AppResponse::Exit
         {
             return ran;
         }
@@ -125,9 +140,11 @@ pub fn run_app(app: &mut dyn App, options: WindowOptions) -> Result<(), String> 
     }
     #[cfg(not(feature = "window"))]
     {
-        Err("Dieser Build hat kein Fenster-Backend (Feature `window` aus). \
+        Err(
+            "Dieser Build hat kein Fenster-Backend (Feature `window` aus). \
              Für Tests/CI: run_headless verwenden."
-            .to_string())
+                .to_string(),
+        )
     }
 }
 
@@ -160,7 +177,10 @@ pub struct SyntheticClock {
 
 impl SyntheticClock {
     pub fn new(step_secs: f64) -> Self {
-        Self { step_secs, now: 0.0 }
+        Self {
+            step_secs,
+            now: 0.0,
+        }
     }
 }
 
@@ -243,7 +263,10 @@ mod tests {
 
     #[test]
     fn headless_exit_ohne_closing() {
-        let mut rec = Recorder { exit_on_third_tick: true, ..Default::default() };
+        let mut rec = Recorder {
+            exit_on_third_tick: true,
+            ..Default::default()
+        };
         let n = run_headless(&mut rec, WindowOptions::default(), 10);
         assert_eq!(n, 3); // Exit beim 3. Tick beendet vor Closing
         assert_eq!(rec.closing, 0);

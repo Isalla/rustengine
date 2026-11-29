@@ -65,7 +65,11 @@ pub struct HandoffConfig {
 
 impl Default for HandoffConfig {
     fn default() -> Self {
-        Self { slots: 3, upload_limit_bytes: 8 * 1024 * 1024, retire_frames: 2 }
+        Self {
+            slots: 3,
+            upload_limit_bytes: 8 * 1024 * 1024,
+            retire_frames: 2,
+        }
     }
 }
 
@@ -167,7 +171,11 @@ impl<P> CellHandoff<P> {
             // Zeichnet vielleicht noch der Frame davor — Schonfrist.
             let due = self.frame + self.cfg.retire_frames;
             self.releases.push_back((due, cell));
-        } else if self.inflight.iter().any(|b| b.cells.iter().any(|(c, _)| *c == cell)) {
+        } else if self
+            .inflight
+            .iter()
+            .any(|b| b.cells.iter().any(|(c, _)| *c == cell))
+        {
             // Fliegt gerade: Tombstone, beim Resident-Werden freigeben.
             self.to_release.insert(cell);
         }
@@ -217,7 +225,8 @@ impl<P> CellHandoff<P> {
                     // Verdrängt, während es flog: nie resident gewesen,
                     // direkt zur Freigabe — aber mit Schonfrist, denn
                     // der Treiber hat die Ressourcen gerade erst angelegt.
-                    self.releases.push_back((frame + self.cfg.retire_frames, cell));
+                    self.releases
+                        .push_back((frame + self.cfg.retire_frames, cell));
                     continue;
                 }
                 self.resident.insert(cell, bytes);
@@ -237,12 +246,17 @@ impl<P> CellHandoff<P> {
             let bytes = jobs.iter().map(|(_, _, b)| *b).sum();
             let cells = jobs.iter().map(|(c, _, b)| (*c, *b)).collect();
             gpu.submit(frame, jobs);
-            self.inflight.push_back(InFlight { retire_at: frame + self.cfg.retire_frames, cells, bytes });
+            self.inflight.push_back(InFlight {
+                retire_at: frame + self.cfg.retire_frames,
+                cells,
+                bytes,
+            });
         }
 
         // 4) Neue Füllung aus der Warteschlange — bis zum Kontingent.
         while let Some((_, _, bytes)) = self.pending.front() {
-            let fits = self.filling.is_empty() || self.filling_bytes + *bytes <= self.cfg.upload_limit_bytes;
+            let fits = self.filling.is_empty()
+                || self.filling_bytes + *bytes <= self.cfg.upload_limit_bytes;
             if !fits {
                 break; // nächster Frame holt ab; nie blockieren
             }
@@ -282,8 +296,10 @@ mod tests {
 
     impl<P> GpuUpload<P> for Spy<P> {
         fn submit(&mut self, frame: u64, jobs: Vec<(CellKey, P, u64)>) {
-            self.submit_bytes.push(jobs.iter().map(|(_, _, b)| *b).sum());
-            self.submits.push((frame, jobs.into_iter().map(|(c, _, _)| c).collect()));
+            self.submit_bytes
+                .push(jobs.iter().map(|(_, _, b)| *b).sum());
+            self.submits
+                .push((frame, jobs.into_iter().map(|(c, _, _)| c).collect()));
         }
         fn release(&mut self, cell: CellKey) {
             self.releases.push(cell);
@@ -291,7 +307,11 @@ mod tests {
     }
 
     fn cfg(slots: usize, limit: u64, retire: u64) -> HandoffConfig {
-        HandoffConfig { slots, upload_limit_bytes: limit, retire_frames: retire }
+        HandoffConfig {
+            slots,
+            upload_limit_bytes: limit,
+            retire_frames: retire,
+        }
     }
 
     #[test]
@@ -304,12 +324,18 @@ mod tests {
         assert_eq!(spy.submits.len(), 0, "gefüllt wird vor der ersten Übergabe");
         h.tick(&mut spy); // übergibt an Frame 2
         assert_eq!(spy.submits, vec![(2, vec![key(1)])]);
-        assert!(!h.is_resident(key(1)), "in der Leitung ist noch nicht resident");
+        assert!(
+            !h.is_resident(key(1)),
+            "in der Leitung ist noch nicht resident"
+        );
         // retire_at = 2 + 2 = 4
         h.tick(&mut spy);
         assert!(!h.is_resident(key(1)));
         h.tick(&mut spy);
-        assert!(h.is_resident(key(1)), "nach retire_frames ist die Zelle zeichenbar");
+        assert!(
+            h.is_resident(key(1)),
+            "nach retire_frames ist die Zelle zeichenbar"
+        );
         assert_eq!(h.resident_cells(), vec![key(1)]);
         assert_eq!(spy.releases, vec![]);
     }
@@ -357,14 +383,21 @@ mod tests {
             h.tick(&mut spy);
             inflight_peaks.push(h.stats().inflight);
         }
-        assert!(inflight_peaks.iter().all(|&n| n <= 1), "nie mehr Slots als erlaubt");
+        assert!(
+            inflight_peaks.iter().all(|&n| n <= 1),
+            "nie mehr Slots als erlaubt"
+        );
         let frames: Vec<_> = spy.submits.iter().map(|(f, _)| *f).collect();
         assert_eq!(frames, vec![2, 5, 8, 11], "Übergaben im Retire-Rhythmus");
         // Stau löst sich vollständig auf: letzte Übergabe Frame 29.
         for _ in 0..30 {
             h.tick(&mut spy);
         }
-        assert_eq!(h.resident_cells().len(), 10, "Stau löst sich vollständig auf");
+        assert_eq!(
+            h.resident_cells().len(),
+            10,
+            "Stau löst sich vollständig auf"
+        );
     }
 
     #[test]
@@ -380,7 +413,10 @@ mod tests {
         h.evict(key(1)); // Frame 4 → fällig ab Frame 6
         assert_eq!(h.stats().resident, 0, "heraus aus der Zeichenliste");
         h.tick(&mut spy); // Frame 5: noch Schonfrist
-        assert!(spy.releases.is_empty(), "zerstört nicht, was noch zeichnen könnte");
+        assert!(
+            spy.releases.is_empty(),
+            "zerstört nicht, was noch zeichnen könnte"
+        );
         h.tick(&mut spy); // Frame 6: fällig
         assert_eq!(spy.releases, vec![key(1)]);
     }
@@ -404,7 +440,11 @@ mod tests {
         h.tick(&mut spy); // f5 — noch nicht fällig
         assert!(spy.releases.is_empty());
         h.tick(&mut spy); // f6 — fällig
-        assert_eq!(spy.releases, vec![key(9)], "GPU-Ressourcen werden trotzdem los");
+        assert_eq!(
+            spy.releases,
+            vec![key(9)],
+            "GPU-Ressourcen werden trotzdem los"
+        );
         assert_eq!(h.stats().committed_bytes, 0, "nichts bleibt gebucht");
 
         // Dieselbe Zelle darf danach regulär wieder einziehen.
@@ -426,7 +466,11 @@ mod tests {
         for _ in 0..10 {
             h.tick(&mut spy);
         }
-        let alle: Vec<_> = spy.submits.iter().flat_map(|(_, c)| c.iter().copied()).collect();
+        let alle: Vec<_> = spy
+            .submits
+            .iter()
+            .flat_map(|(_, c)| c.iter().copied())
+            .collect();
         assert!(!alle.contains(&key(3)), "nie übergeben, nie freigegeben");
         assert!(spy.releases.is_empty());
     }
@@ -439,14 +483,22 @@ mod tests {
             h.enqueue(key(i), vec![0u8; 80], 80);
         }
         h.tick(&mut spy);
-        assert_eq!(h.stats().committed_bytes, 80, "eine Füllung, Kontingent bremst");
+        assert_eq!(
+            h.stats().committed_bytes,
+            80,
+            "eine Füllung, Kontingent bremst"
+        );
         h.tick(&mut spy);
         assert_eq!(h.stats().committed_bytes, 160, "in flight + neue Füllung");
         for _ in 0..10 {
             h.tick(&mut spy);
         }
         assert_eq!(h.stats().resident_bytes, 320);
-        assert_eq!(h.stats().committed_bytes, 320, "Pipeline leer, nur VRAM zählt");
+        assert_eq!(
+            h.stats().committed_bytes,
+            320,
+            "Pipeline leer, nur VRAM zählt"
+        );
     }
 
     #[test]
@@ -458,9 +510,17 @@ mod tests {
         let cells = [key(0), key(1), key(2)];
         let mut streamer = Streamer::new(
             MockSource::new(0.0, 40),
-            StreamConfig { budget_bytes: 1000, max_inflight: 8 },
+            StreamConfig {
+                budget_bytes: 1000,
+                max_inflight: 8,
+            },
         );
-        streamer.sync_demand(cells.iter().map(|k| (*k, Priority(0, 0))).collect::<Vec<_>>());
+        streamer.sync_demand(
+            cells
+                .iter()
+                .map(|k| (*k, Priority(0, 0)))
+                .collect::<Vec<_>>(),
+        );
 
         let mut h = CellHandoff::new(cfg(3, 1000, 2));
         let mut spy = Spy::new();
@@ -475,6 +535,9 @@ mod tests {
         // Alle drei Streamer-Zellen sind nun GPU-resident.
         assert_eq!(h.resident_cells(), cells.to_vec(), "sortierte Übergabe");
         assert_eq!(spy.submits.iter().map(|(_, c)| c.len()).sum::<usize>(), 3);
-        assert!(spy.releases.is_empty(), "nichts verdrängt, nichts freigegeben");
+        assert!(
+            spy.releases.is_empty(),
+            "nichts verdrängt, nichts freigegeben"
+        );
     }
 }

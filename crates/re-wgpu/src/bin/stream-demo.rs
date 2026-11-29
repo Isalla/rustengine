@@ -80,26 +80,39 @@ fn band_of(avg_height: f32) -> usize {
 /// Cluster auf Clusterkante skaliert wird. Ein echter Backer lieferte
 /// hier ein vereinfachtes Terrain-Mesh — für die Demo genügt die Silhouette.
 fn hlod_quad() -> Mesh {
-    let mut mesh = Mesh::default();
-    mesh.name = "hlod_cluster".into();
-    mesh.positions = vec![[-0.5, 0.0, -0.5], [0.5, 0.0, -0.5], [0.5, 0.0, 0.5], [-0.5, 0.0, 0.5]];
-    mesh.normals = Some(vec![[0.0, 1.0, 0.0]; 4]);
-    mesh.indices = Some(vec![0, 1, 2, 0, 2, 3]);
-    mesh
+    Mesh {
+        name: "hlod_cluster".into(),
+        positions: vec![
+            [-0.5, 0.0, -0.5],
+            [0.5, 0.0, -0.5],
+            [0.5, 0.0, 0.5],
+            [-0.5, 0.0, 0.5],
+        ],
+        normals: Some(vec![[0.0, 1.0, 0.0]; 4]),
+        indices: Some(vec![0, 1, 2, 0, 2, 3]),
+        ..Default::default()
+    }
 }
 
 /// Avatar-Marker für den Ego-Handoff: zwei gekreuzte, hochkante Quadrate —
 // von jeder Flugrichtung als heller Strich am Boden sichtbar.
 fn avatar_cross() -> Mesh {
-    let mut mesh = Mesh::default();
-    mesh.name = "avatar".into();
-    mesh.positions = vec![
-        [-1.2, 0.0, 0.0], [1.2, 0.0, 0.0], [1.2, 3.4, 0.0], [-1.2, 3.4, 0.0],
-        [0.0, 0.0, -1.2], [0.0, 0.0, 1.2], [0.0, 3.4, 1.2], [0.0, 3.4, -1.2],
-    ];
-    mesh.normals = Some(vec![[0.0, 0.0, 1.0]; 8]);
-    mesh.indices = Some(vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
-    mesh
+    Mesh {
+        name: "avatar".into(),
+        positions: vec![
+            [-1.2, 0.0, 0.0],
+            [1.2, 0.0, 0.0],
+            [1.2, 3.4, 0.0],
+            [-1.2, 3.4, 0.0],
+            [0.0, 0.0, -1.2],
+            [0.0, 0.0, 1.2],
+            [0.0, 3.4, 1.2],
+            [0.0, 3.4, -1.2],
+        ],
+        normals: Some(vec![[0.0, 0.0, 1.0]; 8]),
+        indices: Some(vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
+        ..Default::default()
+    }
 }
 
 const MATERIALS: [Material; 5] = [
@@ -168,18 +181,29 @@ struct Chunk {
 /// Transform).
 fn decode_chunk(key: CellKey, bytes: &[u8]) -> Result<Chunk, String> {
     if bytes.len() != BLOCK_BYTES {
-        return Err(format!("Block hat {} Byte, erwartet {}", bytes.len(), BLOCK_BYTES));
+        return Err(format!(
+            "Block hat {} Byte, erwartet {}",
+            bytes.len(),
+            BLOCK_BYTES
+        ));
     }
     let size = (BASE_CELL * (1u64 << key.level) as f64) as f32;
     let step = size / (SIDE - 1) as f32;
     let h = |ix: usize, iz: usize| -> f32 {
         let i = iz * SIDE + ix;
-        f32::from_le_bytes([bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]])
+        f32::from_le_bytes([
+            bytes[i * 4],
+            bytes[i * 4 + 1],
+            bytes[i * 4 + 2],
+            bytes[i * 4 + 3],
+        ])
     };
 
-    let mut mesh = Mesh::default();
-    mesh.name = format!("l{}_x{}_y{}", key.level, key.x, key.y);
-    mesh.positions = Vec::with_capacity(SIDE * SIDE);
+    let mut mesh = Mesh {
+        name: format!("l{}_x{}_y{}", key.level, key.x, key.y),
+        positions: Vec::with_capacity(SIDE * SIDE),
+        ..Default::default()
+    };
     let mut sum = 0.0f32;
     for iz in 0..SIDE {
         for ix in 0..SIDE {
@@ -214,11 +238,15 @@ fn decode_chunk(key: CellKey, bytes: &[u8]) -> Result<Chunk, String> {
             idx.extend_from_slice(&[a, c, b, b, c, d]);
         }
     }
-    let bytes_cost =
-        (mesh.positions.len() * 12 + mesh.normals.as_ref().map_or(0, |n| n.len() * 12)) as u64
-            + (idx.len() * 4) as u64;
+    let bytes_cost = (mesh.positions.len() * 12 + mesh.normals.as_ref().map_or(0, |n| n.len() * 12))
+        as u64
+        + (idx.len() * 4) as u64;
     mesh.indices = Some(idx);
-    Ok(Chunk { mesh, band: band_of(sum / (SIDE * SIDE) as f32), bytes: bytes_cost })
+    Ok(Chunk {
+        mesh,
+        band: band_of(sum / (SIDE * SIDE) as f32),
+        bytes: bytes_cost,
+    })
 }
 
 /// Höhe-Blöcke für einen Korridor um den Flugpfad erzeugen — einmalig,
@@ -240,7 +268,10 @@ fn seed_blocks(store: &FileStore, clip: &Clipmap, x0: f64, x1: f64, z0: f64, z1:
                 let mut block = Vec::with_capacity(BLOCK_BYTES);
                 for iz in 0..SIDE {
                     for ix in 0..SIDE {
-                        let h = height_at(ox + ix as f64 * size / (SIDE - 1) as f64, oz + iz as f64 * size / (SIDE - 1) as f64);
+                        let h = height_at(
+                            ox + ix as f64 * size / (SIDE - 1) as f64,
+                            oz + iz as f64 * size / (SIDE - 1) as f64,
+                        );
                         block.extend_from_slice(&h.to_le_bytes());
                     }
                 }
@@ -293,17 +324,29 @@ impl GpuUpload<Chunk> for Exec {
 fn main() -> Result<()> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let frames: u32 = argv.first().and_then(|s| s.parse().ok()).unwrap_or(240);
-    let out_path = PathBuf::from(argv.get(1).cloned().unwrap_or_else(|| "stream_render.png".into()));
+    let out_path = PathBuf::from(
+        argv.get(1)
+            .cloned()
+            .unwrap_or_else(|| "stream_render.png".into()),
+    );
     let width: u32 = argv.get(2).and_then(|s| s.parse().ok()).unwrap_or(960);
     let height: u32 = argv.get(3).and_then(|s| s.parse().ok()).unwrap_or(540);
-    let cells_dir = PathBuf::from(argv.get(4).cloned().unwrap_or_else(|| "stream_cells".into()));
+    let cells_dir = PathBuf::from(
+        argv.get(4)
+            .cloned()
+            .unwrap_or_else(|| "stream_cells".into()),
+    );
 
     // Frische Zellen-Ablage: die Demo ist ein Durchlauf, kein Cache.
     std::fs::remove_dir_all(&cells_dir).ok();
     std::fs::create_dir_all(&cells_dir)
         .with_context(|| format!("Zellen-Ordner: {}", cells_dir.display()))?;
 
-    let clip = Clipmap::new(ClipmapConfig { base_cell: BASE_CELL, radius: 6, levels: 4 });
+    let clip = Clipmap::new(ClipmapConfig {
+        base_cell: BASE_CELL,
+        radius: 6,
+        levels: 4,
+    });
     let store = FileStore::new(&cells_dir);
     // Der Korridor umschließt die ganze Flugstrecke plus Sichtweite der
     // groben Ebenen — was hier fehlt, wäre eine berechtigte Lücke, aber
@@ -319,14 +362,17 @@ fn main() -> Result<()> {
         fly_end
     );
 
-    let codec: CellCodec<Chunk> = Arc::new(|key, bytes| decode_chunk(key, bytes));
+    let codec: CellCodec<Chunk> = Arc::new(decode_chunk);
     let source = AsyncSource::new(FileStore::new(&cells_dir), codec, 4);
     // Budget knapp unter der vollen Clipmap-Last (Rohblöcke à 1156 B):
     // so zeigt der Flug die Verdrängung mitsamt GPU-Freigabe nach
     // Schonfrist, nicht nur den Happy Path.
     let mut streamer = Streamer::new(
         source,
-        StreamConfig { budget_bytes: 400 * 1024, max_inflight: 16 },
+        StreamConfig {
+            budget_bytes: 400 * 1024,
+            max_inflight: 16,
+        },
     );
     let mut handoff = CellHandoff::new(HandoffConfig {
         slots: 3,
@@ -470,11 +516,7 @@ fn main() -> Result<()> {
         let cam2 = rig.camera();
         let s_ground = height_at(sx, sz) + 45.0;
         let e_ground = height_at(cam2.x as f64, cam2.y as f64) + 1.7;
-        let eye = Vec3::new(
-            cam2.x,
-            s_ground as f32 + (e_ground as f32 - s_ground as f32) * b,
-            cam2.y,
-        );
+        let eye = Vec3::new(cam2.x, s_ground + (e_ground - s_ground) * b, cam2.y);
         let ahead = now + 1.2;
         let ax = ahead * SPEED;
         let az = (ahead * 0.13).sin() * 160.0;
@@ -521,7 +563,11 @@ fn main() -> Result<()> {
             };
             let Some(&id) = ids.last() else { continue };
             let size = clip.config().cell_size(cell.level) as f32;
-            let world = glam::Mat4::from_translation(Vec3::new(cell.x as f32 * size, 0.0, cell.y as f32 * size));
+            let world = glam::Mat4::from_translation(Vec3::new(
+                cell.x as f32 * size,
+                0.0,
+                cell.y as f32 * size,
+            ));
             batches.push(DrawBatch {
                 mesh: &chunk.mesh,
                 material: &materials[chunk.band],
@@ -567,7 +613,10 @@ fn main() -> Result<()> {
             let (mw, mh, mrgba) = exec.backend.readback_rgba()?;
             let mid = out_path.with_file_name(format!(
                 "{}-ego-mitte.png",
-                out_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+                out_path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default()
             ));
             if let Some(parent) = mid.parent() {
                 std::fs::create_dir_all(parent).ok();

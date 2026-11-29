@@ -124,9 +124,9 @@ impl IoTelemetry {
         if self.samples == 0 {
             return 1.0;
         }
-        let lat = (self.cfg.ref_latency / self.latency_ewma.max(1e-9)).min(1.0).max(0.0);
+        let lat = (self.cfg.ref_latency / self.latency_ewma.max(1e-9)).clamp(0.0, 1.0);
         let thr = if self.throughput_ewma > 0.0 {
-            (self.throughput_ewma / self.cfg.ref_throughput).min(1.0).max(0.0)
+            (self.throughput_ewma / self.cfg.ref_throughput).clamp(0.0, 1.0)
         } else {
             1.0
         };

@@ -202,7 +202,12 @@ impl<'a> Ui<'a> {
 
     /// Nächste Fluss-Zeile über die volle Breite (eingeschnappt).
     pub fn row(&mut self, h: f32) -> Rect {
-        let r = snap(Rect::new(self.x + self.indent, self.y, (self.w - self.indent).max(0.0), h));
+        let r = snap(Rect::new(
+            self.x + self.indent,
+            self.y,
+            (self.w - self.indent).max(0.0),
+            h,
+        ));
         self.y = r.bottom();
         r
     }
@@ -230,7 +235,8 @@ impl<'a> Ui<'a> {
     fn interact(&mut self, id: &str, r: Rect) -> (bool, bool) {
         let hid = hash_id(id);
         let under = self.input.pointer.is_some_and(|p| r.contains(p[0], p[1]));
-        if under && self.input.pressed && self.state.active.is_none() && self.state.focus.is_none() {
+        if under && self.input.pressed && self.state.active.is_none() && self.state.focus.is_none()
+        {
             self.state.active = Some(hid);
         }
         let clicked = self.input.released && self.state.active == Some(hid) && under;
@@ -294,7 +300,10 @@ impl<'a> Ui<'a> {
             let claim = under && self.input.pressed && self.state.active.is_none();
             if claim {
                 if self.state.focus.is_some()
-                    && !self.state.focus_rect.is_some_and(|r| p.is_some_and(|c| r.contains(c[0], c[1])))
+                    && !self
+                        .state
+                        .focus_rect
+                        .is_some_and(|r| p.is_some_and(|c| r.contains(c[0], c[1])))
                 {
                     self.state.focus = None;
                     self.state.focus_rect = None;
@@ -302,7 +311,13 @@ impl<'a> Ui<'a> {
                 self.state.active = Some(hid);
                 self.state.drag_origin = p;
                 self.state.drag_last = p;
-                DragInfo { claimed: true, moved: min_px <= 0.0, ended: self.input.released, dx: 0.0, dy: 0.0 }
+                DragInfo {
+                    claimed: true,
+                    moved: min_px <= 0.0,
+                    ended: self.input.released,
+                    dx: 0.0,
+                    dy: 0.0,
+                }
             } else {
                 DragInfo::default()
             }
@@ -339,7 +354,11 @@ impl<'a> Ui<'a> {
     // ── Text ─────────────────────────────────────────────────────────
 
     fn pick(&self, small: bool, bold: bool) -> (&'a FontAtlas, usize) {
-        let atlas = if small { self.small.unwrap_or(self.atlas) } else { self.atlas };
+        let atlas = if small {
+            self.small.unwrap_or(self.atlas)
+        } else {
+            self.atlas
+        };
         let font = if bold && atlas.font_count() > 1 { 1 } else { 0 };
         (atlas, font)
     }
@@ -378,7 +397,8 @@ impl<'a> Ui<'a> {
                 let t = 1.0 - i as f32 / n as f32;
                 let cx = (r.x + r.w * 0.5).round();
                 let hw = (r.w * 0.5 * t).round();
-                self.draw.line(cx - hw, r.y + i as f32, cx + hw, r.y + i as f32, 1.0, color);
+                self.draw
+                    .line(cx - hw, r.y + i as f32, cx + hw, r.y + i as f32, 1.0, color);
             }
         } else {
             let n = (r.w as i32).max(1);
@@ -387,7 +407,8 @@ impl<'a> Ui<'a> {
                 let cy = (r.y + r.h * 0.5).round();
                 let hh = (r.h * t).round();
                 let (y0, y1) = ((cy - hh * 0.5).round(), (cy + hh * 0.5).round());
-                self.draw.line(r.x + i as f32, y0, r.x + i as f32, y1, 1.0, color);
+                self.draw
+                    .line(r.x + i as f32, y0, r.x + i as f32, y1, 1.0, color);
             }
         }
     }
@@ -398,7 +419,13 @@ impl<'a> Ui<'a> {
     pub fn label(&mut self, r: Rect, text: &str) {
         let p = self.theme.metrics.pad;
         let c = self.theme.colors.text;
-        self.text_left(Rect::new(r.x + p, r.y, (r.w - p * 2.0).max(0.0), r.h), text, c, false, false);
+        self.text_left(
+            Rect::new(r.x + p, r.y, (r.w - p * 2.0).max(0.0), r.h),
+            text,
+            c,
+            false,
+            false,
+        );
     }
 
     /// Knopf: Fläche, Rand, mittiger Text; `true` beim Klick.
@@ -430,7 +457,13 @@ impl<'a> Ui<'a> {
             self.draw.rect(r, th.colors.hover);
         }
         let p = th.metrics.pad;
-        self.text_left(Rect::new(r.x + p, r.y, (r.w - p * 2.0).max(0.0), r.h), text, th.colors.text, false, false);
+        self.text_left(
+            Rect::new(r.x + p, r.y, (r.w - p * 2.0).max(0.0), r.h),
+            text,
+            th.colors.text,
+            false,
+            false,
+        );
         clicked
     }
 
@@ -466,7 +499,8 @@ impl<'a> Ui<'a> {
             arrow = Some((a, ah, self.is_open(id, true)));
             row_x = a.right();
         }
-        let (hovered, clicked) = self.interact(id, Rect::new(row_x, r.y, (r.right() - row_x).max(0.0), r.h));
+        let (hovered, clicked) =
+            self.interact(id, Rect::new(row_x, r.y, (r.right() - row_x).max(0.0), r.h));
         let mut tx = x0 + th.metrics.pad;
         if let Some((a, _, _)) = arrow {
             tx = a.right();
@@ -479,8 +513,16 @@ impl<'a> Ui<'a> {
             self.draw.rect(r, th.colors.hover);
         }
         if let Some((a, ah, open)) = arrow {
-            let color = if ah || hovered { th.colors.text } else { th.colors.text_dim };
-            self.triangle(Rect::new(a.x + 3.0, a.y + a.h * 0.5 - 4.0, 8.0, 8.0), open, color);
+            let color = if ah || hovered {
+                th.colors.text
+            } else {
+                th.colors.text_dim
+            };
+            self.triangle(
+                Rect::new(a.x + 3.0, a.y + a.h * 0.5 - 4.0, 8.0, 8.0),
+                open,
+                color,
+            );
         }
         self.text_left(
             Rect::new(tx, r.y, (r.right() - tx - th.metrics.pad).max(0.0), r.h),
@@ -539,14 +581,32 @@ impl<'a> Ui<'a> {
         let r = snap(r);
         let (hovered, clicked) = self.interact(id, r);
         let th = self.theme;
-        self.draw.rect(r, if active { th.colors.panel } else { th.colors.background });
+        self.draw.rect(
+            r,
+            if active {
+                th.colors.panel
+            } else {
+                th.colors.background
+            },
+        );
         if hovered && !active {
             self.draw.rect(r, th.colors.hover);
         }
         if active {
-            self.draw.rect(Rect::new(r.x, r.bottom() - 2.0, r.w, 2.0), th.colors.accent);
+            self.draw
+                .rect(Rect::new(r.x, r.bottom() - 2.0, r.w, 2.0), th.colors.accent);
         }
-        self.text_centered(r, text, if active { th.colors.text } else { th.colors.text_dim }, true, active);
+        self.text_centered(
+            r,
+            text,
+            if active {
+                th.colors.text
+            } else {
+                th.colors.text_dim
+            },
+            true,
+            active,
+        );
         clicked
     }
 
@@ -555,20 +615,45 @@ impl<'a> Ui<'a> {
     /// strecke ab `min_px` → Tab aktivieren. Weiterer Weg → Umlager-
     /// Drag; dann bleibt `clicked` false und der Aufrufer hält die
     /// Drag-Info in den Händen.
-    pub fn tab_drag(&mut self, id: &str, r: Rect, text: &str, active: bool, min_px: f32) -> (bool, DragInfo) {
+    pub fn tab_drag(
+        &mut self,
+        id: &str,
+        r: Rect,
+        text: &str,
+        active: bool,
+        min_px: f32,
+    ) -> (bool, DragInfo) {
         let r = snap(r);
         let d = self.drag(id, r, min_px);
         let under = self.input.pointer.is_some_and(|p| r.contains(p[0], p[1]));
         let clicked = d.claimed && d.ended && !d.moved && under;
         let th = self.theme;
-        self.draw.rect(r, if active { th.colors.panel } else { th.colors.background });
+        self.draw.rect(
+            r,
+            if active {
+                th.colors.panel
+            } else {
+                th.colors.background
+            },
+        );
         if under && !d.moved && !active {
             self.draw.rect(r, th.colors.hover);
         }
         if active {
-            self.draw.rect(Rect::new(r.x, r.bottom() - 2.0, r.w, 2.0), th.colors.accent);
+            self.draw
+                .rect(Rect::new(r.x, r.bottom() - 2.0, r.w, 2.0), th.colors.accent);
         }
-        self.text_centered(r, text, if active { th.colors.text } else { th.colors.text_dim }, true, active);
+        self.text_centered(
+            r,
+            text,
+            if active {
+                th.colors.text
+            } else {
+                th.colors.text_dim
+            },
+            true,
+            active,
+        );
         (clicked, d)
     }
 
@@ -586,10 +671,24 @@ impl<'a> Ui<'a> {
         self.draw.rect(bx, th.colors.input);
         self.draw.stroke(bx, 1.0, th.colors.border);
         if checked {
-            self.draw.rect(Rect::new(bx.x + 2.0, bx.y + 2.0, (bx.w - 4.0).max(1.0), (bx.h - 4.0).max(1.0)), th.colors.accent);
+            self.draw.rect(
+                Rect::new(
+                    bx.x + 2.0,
+                    bx.y + 2.0,
+                    (bx.w - 4.0).max(1.0),
+                    (bx.h - 4.0).max(1.0),
+                ),
+                th.colors.accent,
+            );
         }
         let tx = bx.right() + th.metrics.pad * 0.5;
-        self.text_left(Rect::new(tx, r.y, (r.right() - tx - th.metrics.pad).max(0.0), r.h), text, th.colors.text, false, false);
+        self.text_left(
+            Rect::new(tx, r.y, (r.right() - tx - th.metrics.pad).max(0.0), r.h),
+            text,
+            th.colors.text,
+            false,
+            false,
+        );
         clicked
     }
 
@@ -629,18 +728,30 @@ impl<'a> Ui<'a> {
         }
         let th = self.theme;
         self.draw.rect(r, th.colors.input);
-        self.draw.stroke(r, 1.0, if focused { th.colors.accent } else { th.colors.border });
+        self.draw.stroke(
+            r,
+            1.0,
+            if focused {
+                th.colors.accent
+            } else {
+                th.colors.border
+            },
+        );
         let p = th.metrics.pad;
         let inner = Rect::new(r.x + p, r.y, (r.w - p * 2.0).max(0.0), r.h);
         let (atlas, font) = self.pick(false, false);
         let shown = fit(atlas, font, value, inner.w);
         let line_h = atlas.measure(font, "Ag", 0.0)[1];
         let ty = r.y + ((r.h - line_h) * 0.5).max(0.0);
-        self.draw.text(atlas, font, &shown, inner.x, ty, line_h, th.colors.text);
+        self.draw
+            .text(atlas, font, &shown, inner.x, ty, line_h, th.colors.text);
         if focused {
             let w = atlas.measure(font, &shown, line_h)[0];
             let cx = (inner.x + w + 1.0).round();
-            self.draw.rect(Rect::new(cx, r.y + 3.0, 1.0, (r.h - 6.0).max(1.0)), th.colors.text);
+            self.draw.rect(
+                Rect::new(cx, r.y + 3.0, 1.0, (r.h - 6.0).max(1.0)),
+                th.colors.text,
+            );
         }
         edited
     }
@@ -663,7 +774,10 @@ impl<'a> Ui<'a> {
         if max > 0.0 {
             let hh = (r.h * r.h / content_h).max(20.0);
             let ty = r.y + (r.h - hh) * (*off / max);
-            self.draw.rect(snap(Rect::new(r.right() - 5.0, ty, 4.0, hh)), th.colors.border);
+            self.draw.rect(
+                snap(Rect::new(r.right() - 5.0, ty, 4.0, hh)),
+                th.colors.border,
+            );
         }
         *off
     }
@@ -690,7 +804,12 @@ mod tests {
     }
 
     fn inp(pointer: Option<[f32; 2]>, pressed: bool, released: bool) -> UiInput {
-        UiInput { pointer, pressed, released, ..Default::default() }
+        UiInput {
+            pointer,
+            pressed,
+            released,
+            ..Default::default()
+        }
     }
 
     fn area() -> Rect {
@@ -698,7 +817,8 @@ mod tests {
     }
 
     #[test]
-    fn button_klickt_erst_beim_release_innerhalb() {        let a = atlas();
+    fn button_klickt_erst_beim_release_innerhalb() {
+        let a = atlas();
         let t = Theme::default();
         let mut st = UiState::default();
         let r = Rect::new(0.0, 0.0, 50.0, 20.0);
@@ -738,7 +858,10 @@ mod tests {
             let i = inp(Some([10.0, 10.0]), true, false);
             let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
             let (clicked, d) = ui.tab_drag("tab/x", r, "X", false, 6.0);
-            assert!(d.claimed && !d.moved && !d.ended && !clicked, "Press allein noch nicht");
+            assert!(
+                d.claimed && !d.moved && !d.ended && !clicked,
+                "Press allein noch nicht"
+            );
             ui.end();
         }
         {
@@ -814,7 +937,10 @@ mod tests {
             .flat_map(|c| c.vertices.iter())
             .map(|v| v.color)
             .collect();
-        assert!(farben.contains(&t.colors.select), "Auswahl nutzt select-Farbe");
+        assert!(
+            farben.contains(&t.colors.select),
+            "Auswahl nutzt select-Farbe"
+        );
         assert!(farben.contains(&t.colors.hover), "Hover nutzt hover-Farbe");
     }
 
@@ -972,8 +1098,18 @@ mod tests {
                 continue; // Glyphen snappt der Atlas selbst.
             }
             for v in &cmd.vertices {
-                assert_eq!(v.pos[0].fract(), 0.0, "x-Kante {} nicht pixelgesnapst", v.pos[0]);
-                assert_eq!(v.pos[1].fract(), 0.0, "y-Kante {} nicht pixelgesnapst", v.pos[1]);
+                assert_eq!(
+                    v.pos[0].fract(),
+                    0.0,
+                    "x-Kante {} nicht pixelgesnapst",
+                    v.pos[0]
+                );
+                assert_eq!(
+                    v.pos[1].fract(),
+                    0.0,
+                    "y-Kante {} nicht pixelgesnapst",
+                    v.pos[1]
+                );
             }
         }
     }
@@ -985,7 +1121,14 @@ mod tests {
         let mut st = UiState::default();
         let i = inp(Some([30.0, 34.0]), false, false);
         let (w, h) = (320u32, 200u32);
-        let mut ui = Ui::new(Rect::new(0.0, 0.0, w as f32, h as f32), &t, &a, None, &mut st, &i);
+        let mut ui = Ui::new(
+            Rect::new(0.0, 0.0, w as f32, h as f32),
+            &t,
+            &a,
+            None,
+            &mut st,
+            &i,
+        );
         let kopf = ui.row(24.0);
         ui.header("k", kopf, "Outliner");
         let z1 = ui.row(24.0);
@@ -1001,12 +1144,14 @@ mod tests {
         ui.text_field("f", Rect::new(6.0, 140.0, 150.0, 24.0), &mut wert);
         ui.button("ok", Rect::new(162.0, 140.0, 60.0, 24.0), "Ausführen");
         ui.separator(Rect::new(0.0, 175.0, w as f32, 1.0));
-        let px = |c: Rgba| [
-            (c[0] * 255.0).round() as u8,
-            (c[1] * 255.0).round() as u8,
-            (c[2] * 255.0).round() as u8,
-            255,
-        ];
+        let px = |c: Rgba| {
+            [
+                (c[0] * 255.0).round() as u8,
+                (c[1] * 255.0).round() as u8,
+                (c[2] * 255.0).round() as u8,
+                255,
+            ]
+        };
         let bild = super::super::rasterize(&ui.draw, Some(&a), w, h, t.colors.background);
         let hat = |c: Rgba| bild.chunks_exact(4).any(|p| p == px(c));
         assert!(hat(t.colors.header), "Kopfzeile gemalt");
@@ -1015,7 +1160,10 @@ mod tests {
         assert!(hat(t.colors.accent), "Tab-Akzent gemalt");
         if let Ok(p) = std::env::var("RE_WIDGETS_PNG") {
             use image::RgbaImage;
-            RgbaImage::from_raw(w, h, bild).expect("puffer").save(&p).expect("png");
+            RgbaImage::from_raw(w, h, bild)
+                .expect("puffer")
+                .save(&p)
+                .expect("png");
         }
     }
 
@@ -1026,11 +1174,11 @@ mod tests {
         let mut st = UiState::default();
         let grab = Rect::new(4.0, 4.0, 100.0, 24.0);
         let scrub_frame = |pointer: Option<[f32; 2]>,
-                               pressed: bool,
-                               released: bool,
-                               shift: bool,
-                               ctrl: bool,
-                               st: &mut UiState| {
+                           pressed: bool,
+                           released: bool,
+                           shift: bool,
+                           ctrl: bool,
+                           st: &mut UiState| {
             let i = UiInput {
                 pointer,
                 pressed,
@@ -1050,20 +1198,39 @@ mod tests {
         assert!(!s.dragging && s.delta == 0.0, "2 px unter der Schwelle");
         let s = scrub_frame(Some([16.0, 10.0]), false, false, false, false, &mut st);
         assert!(s.dragging, "ab 4 px Weg wird geschrubbt");
-        assert!((s.delta - 0.4).abs() < 1e-6, "4 px x 0.1 = 0.4, war {}", s.delta);
+        assert!(
+            (s.delta - 0.4).abs() < 1e-6,
+            "4 px x 0.1 = 0.4, war {}",
+            s.delta
+        );
         // Senkrechter Weg allein bewegt den Wert nicht (nur horizontal).
         let s = scrub_frame(Some([16.0, 40.0]), false, false, false, false, &mut st);
-        assert!(s.dragging && s.delta == 0.0, "senkrechter Weg ist null, war {}", s.delta);
+        assert!(
+            s.dragging && s.delta == 0.0,
+            "senkrechter Weg ist null, war {}",
+            s.delta
+        );
         let s = scrub_frame(Some([16.0, 10.0]), false, true, false, false, &mut st);
-        assert!(s.ended && !s.dragging && s.delta == 0.0, "Loslass-Frame ohne Bewegung meldet ende");
+        assert!(
+            s.ended && !s.dragging && s.delta == 0.0,
+            "Loslass-Frame ohne Bewegung meldet ende"
+        );
         // Neuer Griff, diesmal mit Shift: zehnfaches Tempo.
         scrub_frame(Some([10.0, 10.0]), true, false, true, false, &mut st);
         let s = scrub_frame(Some([20.0, 10.0]), false, false, true, false, &mut st);
-        assert!(s.dragging && (s.delta - 10.0).abs() < 1e-5, "shift beschleunigt, war {}", s.delta);
+        assert!(
+            s.dragging && (s.delta - 10.0).abs() < 1e-5,
+            "shift beschleunigt, war {}",
+            s.delta
+        );
         // Neuer Griff mit Strg: ein Zehntel Tempo.
         scrub_frame(Some([10.0, 10.0]), true, false, false, true, &mut st);
         let s = scrub_frame(Some([20.0, 10.0]), false, false, false, true, &mut st);
-        assert!(s.dragging && (s.delta - 0.1).abs() < 1e-6, "strg verfeinert, war {}", s.delta);
+        assert!(
+            s.dragging && (s.delta - 0.1).abs() < 1e-6,
+            "strg verfeinert, war {}",
+            s.delta
+        );
     }
 
     #[test]

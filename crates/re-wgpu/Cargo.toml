@@ -32,3 +32,6 @@ path = "src/bin/re-demo.rs"
 [[bin]]
 name = "stream-demo"
 path = "src/bin/stream-demo.rs"
+
+[lints]
+workspace = true

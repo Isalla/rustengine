@@ -12,7 +12,7 @@ fn demo_project() -> Project {
     let mut p = Project::new("demo");
 
     // skeleton instance
-    let (skel_node, _skel_id) = ops::add_humanoid(&mut p, None, "Rig", );
+    let (skel_node, _skel_id) = ops::add_humanoid(&mut p, None, "Rig");
 
     // torso-ish mesh on the rig, bound automatically
     let torso = primitives::generate(PrimitiveKind::Capsule, 0.18, 0.85, 12);
@@ -40,7 +40,15 @@ fn demo_project() -> Project {
     p.library.animations.get_mut(&anim).unwrap().looping = true;
     use glam::{Quat, Vec3};
     let rot = |angle: f32| KeyValue::Quat(Quat::from_rotation_z(angle).to_array());
-    ops::add_keyframe_joint(&mut p, anim, "LeftArm", ChannelPath::Rotation, 0.0, rot(0.0)).unwrap();
+    ops::add_keyframe_joint(
+        &mut p,
+        anim,
+        "LeftArm",
+        ChannelPath::Rotation,
+        0.0,
+        rot(0.0),
+    )
+    .unwrap();
     ops::add_keyframe_joint(
         &mut p,
         anim,
@@ -50,7 +58,15 @@ fn demo_project() -> Project {
         rot(0.7),
     )
     .unwrap();
-    ops::add_keyframe_joint(&mut p, anim, "LeftArm", ChannelPath::Rotation, 1.0, rot(0.0)).unwrap();
+    ops::add_keyframe_joint(
+        &mut p,
+        anim,
+        "LeftArm",
+        ChannelPath::Rotation,
+        1.0,
+        rot(0.0),
+    )
+    .unwrap();
     // also animate the rig root node itself (translation loop)
     ops::add_keyframe_node(
         &mut p,
@@ -88,7 +104,12 @@ fn glb_roundtrip() {
     // one skeleton with all humanoid joints
     assert_eq!(q.library.skeletons.len(), 1, "skeleton count");
     let skel = q.library.skeletons.values().next().unwrap();
-    assert_eq!(skel.joints.len(), 25, "joint count, got {}", skel.joints.len());
+    assert_eq!(
+        skel.joints.len(),
+        25,
+        "joint count, got {}",
+        skel.joints.len()
+    );
     assert!(skel.joint_by_name("Hips").is_some());
     assert!(skel.joint_by_name("LeftArm").is_some());
     assert!(skel.joint_by_name("RightToeBase").is_some());
@@ -101,12 +122,20 @@ fn glb_roundtrip() {
         .filter(|m| m.skin.is_some())
         .count();
     assert!(skinned >= 1, "skinned meshes lost");
-    let m = q.library.meshes.values().find(|m| m.skin.is_some()).unwrap();
+    let m = q
+        .library
+        .meshes
+        .values()
+        .find(|m| m.skin.is_some())
+        .unwrap();
     let skin = m.skin.as_ref().unwrap();
     assert_eq!(skin.joints.len(), m.positions.len());
     for w in &skin.weights {
         let sum: f32 = w.iter().sum();
-        assert!((sum - 1.0).abs() < 1e-3 || sum == 0.0, "weights not normalized");
+        assert!(
+            (sum - 1.0).abs() < 1e-3 || sum == 0.0,
+            "weights not normalized"
+        );
     }
 
     // the wave animation survived with a joint-name target
@@ -116,7 +145,11 @@ fn glb_roundtrip() {
         .channels
         .iter()
         .any(|c| matches!(&c.target, re_core::animation::Target::Joint(n) if n == "LeftArm"));
-    assert!(has_joint_target, "retargetable joint target lost: {:?}", a.channels.iter().map(|c| &c.target).collect::<Vec<_>>());
+    assert!(
+        has_joint_target,
+        "retargetable joint target lost: {:?}",
+        a.channels.iter().map(|c| &c.target).collect::<Vec<_>>()
+    );
 
     std::fs::remove_dir_all(&dir).ok();
 }
@@ -153,7 +186,10 @@ fn pose_sampling_consistency() {
             ids.sort();
             // find the skeleton instance node id
             for id in &ids {
-                if matches!(p.scene.get(*id).unwrap().kind, NodeKind::SkeletonInstance { .. }) {
+                if matches!(
+                    p.scene.get(*id).unwrap().kind,
+                    NodeKind::SkeletonInstance { .. }
+                ) {
                     return *id;
                 }
             }
@@ -165,11 +201,16 @@ fn pose_sampling_consistency() {
     let _ = skel;
     let left_arm_idx = {
         let sid = ops::skeleton_of(&p, skel_node).unwrap();
-        p.library.skeletons.get(&sid).unwrap().joint_by_name("LeftArm").unwrap()
+        p.library
+            .skeletons
+            .get(&sid)
+            .unwrap()
+            .joint_by_name("LeftArm")
+            .unwrap()
     };
     let t = pose.joints.get(&left_arm_idx).expect("LeftArm pose");
     let q = glam::Quat::from_array(t.rotation);
-    let angle = 2.0 * q.w.max(-1.0).min(1.0).abs().acos();
+    let angle = 2.0 * q.w.clamp(-1.0, 1.0).abs().acos();
     assert!((angle - 0.7).abs() < 0.05, "rotation angle {angle}");
 }
 
@@ -203,7 +244,12 @@ fn relative_clip_bakes_to_absolute_on_export() {
         .nodes
         .keys()
         .copied()
-        .find(|id| matches!(q.scene.get(*id).unwrap().kind, NodeKind::SkeletonInstance { .. }))
+        .find(|id| {
+            matches!(
+                q.scene.get(*id).unwrap().kind,
+                NodeKind::SkeletonInstance { .. }
+            )
+        })
         .expect("rig instance");
     let clip = q
         .library
@@ -214,7 +260,8 @@ fn relative_clip_bakes_to_absolute_on_export() {
     assert!(
         clip.channels
             .iter()
-            .all(|c| c.space == Space::Absolute && !matches!(&c.target, Target::Node(NodeId(u32::MAX)))),
+            .all(|c| c.space == Space::Absolute
+                && !matches!(&c.target, Target::Node(NodeId(u32::MAX)))),
         "exported channels must be absolute"
     );
 
@@ -244,13 +291,30 @@ fn tilemap_expands_to_cells_on_export() {
     let mut p = Project::new("tiles");
     let kit = ops::create_tileset(&mut p, "kit", 1.0, 1.0);
     let floor = ops::add_tile_primitive(
-        &mut p, kit, "floor", PrimitiveKind::Plane, 1.0, 1.0, 1,
-        Transform::default(), None,
+        &mut p,
+        kit,
+        "floor",
+        PrimitiveKind::Plane,
+        1.0,
+        1.0,
+        1,
+        Transform::default(),
+        None,
     )
     .unwrap();
     let wall = ops::add_tile_primitive(
-        &mut p, kit, "wall", PrimitiveKind::Box, 0.5, 0.5, 2,
-        Transform { translation: [0.5, 0.5, 0.5], ..Default::default() }, None,
+        &mut p,
+        kit,
+        "wall",
+        PrimitiveKind::Box,
+        0.5,
+        0.5,
+        2,
+        Transform {
+            translation: [0.5, 0.5, 0.5],
+            ..Default::default()
+        },
+        None,
     )
     .unwrap();
     let (_node, map) =
@@ -302,15 +366,21 @@ fn texture_escape_paths_are_skipped() {
     std::fs::write(dir.join("sub/tex.png"), b"\x89PNG fake").unwrap();
 
     let mut p = Project::new("tex");
-    let mesh_id = p.library.add_mesh(primitives::generate(PrimitiveKind::Box, 1.0, 1.0, 1));
-    let mut bad = Material::default();
-    bad.name = "bad".into();
-    bad.albedo_texture_id = Some("../../escape.png".into());
-    bad.normal_texture_id = Some("/etc/hostname".into());
+    let mesh_id = p
+        .library
+        .add_mesh(primitives::generate(PrimitiveKind::Box, 1.0, 1.0, 1));
+    let bad = Material {
+        name: "bad".into(),
+        albedo_texture_id: Some("../../escape.png".into()),
+        normal_texture_id: Some("/etc/hostname".into()),
+        ..Default::default()
+    };
     let bad_id = p.library.add_material(bad);
-    let mut good = Material::default();
-    good.name = "good".into();
-    good.albedo_texture_id = Some("sub/tex.png".into());
+    let good = Material {
+        name: "good".into(),
+        albedo_texture_id: Some("sub/tex.png".into()),
+        ..Default::default()
+    };
     let good_id = p.library.add_material(good);
     for (name, m) in [("Bad", bad_id), ("Good", good_id)] {
         p.scene.insert(
@@ -318,7 +388,11 @@ fn texture_escape_paths_are_skipped() {
             Node {
                 name: name.into(),
                 transform: Transform::default(),
-                kind: NodeKind::MeshInstance { mesh: mesh_id, material: Some(m), skeleton_node: None },
+                kind: NodeKind::MeshInstance {
+                    mesh: mesh_id,
+                    material: Some(m),
+                    skeleton_node: None,
+                },
                 ..Default::default()
             },
         );

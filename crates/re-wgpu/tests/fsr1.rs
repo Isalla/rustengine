@@ -32,12 +32,30 @@ fn cube() -> Mesh {
     let mut nrm: Vec<[f32; 3]> = Vec::with_capacity(24);
     let mut idx: Vec<u32> = Vec::with_capacity(36);
     let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
-        ([0.0, 0.0, 1.0], [[-c, -c, c], [c, -c, c], [c, c, c], [-c, c, c]]),
-        ([0.0, 0.0, -1.0], [[c, -c, -c], [-c, -c, -c], [-c, c, -c], [c, c, -c]]),
-        ([1.0, 0.0, 0.0], [[c, -c, c], [c, -c, -c], [c, c, -c], [c, c, c]]),
-        ([-1.0, 0.0, 0.0], [[-c, -c, -c], [-c, -c, c], [-c, c, c], [-c, c, -c]]),
-        ([0.0, 1.0, 0.0], [[-c, c, c], [c, c, c], [c, c, -c], [-c, c, -c]]),
-        ([0.0, -1.0, 0.0], [[-c, -c, -c], [c, -c, -c], [c, -c, c], [-c, -c, c]]),
+        (
+            [0.0, 0.0, 1.0],
+            [[-c, -c, c], [c, -c, c], [c, c, c], [-c, c, c]],
+        ),
+        (
+            [0.0, 0.0, -1.0],
+            [[c, -c, -c], [-c, -c, -c], [-c, c, -c], [c, c, -c]],
+        ),
+        (
+            [1.0, 0.0, 0.0],
+            [[c, -c, c], [c, -c, -c], [c, c, -c], [c, c, c]],
+        ),
+        (
+            [-1.0, 0.0, 0.0],
+            [[-c, -c, -c], [-c, -c, c], [-c, c, c], [-c, c, -c]],
+        ),
+        (
+            [0.0, 1.0, 0.0],
+            [[-c, c, c], [c, c, c], [c, c, -c], [-c, c, -c]],
+        ),
+        (
+            [0.0, -1.0, 0.0],
+            [[-c, -c, -c], [c, -c, -c], [c, -c, c], [-c, -c, c]],
+        ),
     ];
     for (n, corners) in faces {
         let base = pos.len() as u32;
@@ -45,7 +63,13 @@ fn cube() -> Mesh {
         nrm.extend_from_slice(&[n; 4]);
         idx.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
-    Mesh { positions: pos, normals: Some(nrm), uvs: None, indices: Some(idx), ..Default::default() }
+    Mesh {
+        positions: pos,
+        normals: Some(nrm),
+        uvs: None,
+        indices: Some(idx),
+        ..Default::default()
+    }
 }
 
 /// Toleranz: ein Rasterpunkt (8-Bit) plus Rundungspuffer — dieselbe
@@ -56,8 +80,16 @@ const TOL: f32 = 1.5 / 255.0;
 /// RGBA8-Bytes -> display-kodierte RGB-Werte (der FSR1-Eingabevertrag).
 fn rgb(bytes: &[u8]) -> Vec<[f32; 3]> {
     bytes
-        .chunks_exact(4)
-        .map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0])
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| {
+            [
+                c[0] as f32 / 255.0,
+                c[1] as f32 / 255.0,
+                c[2] as f32 / 255.0,
+            ]
+        })
         .collect()
 }
 
@@ -66,7 +98,7 @@ fn mae(a: &[u8], b: &[u8]) -> f32 {
     assert_eq!(a.len(), b.len());
     let mut sum = 0.0f64;
     let mut n = 0u64;
-    for (pa, pb) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+    for (pa, pb) in a.as_chunks::<4>().0.iter().zip(b.chunks_exact(4)) {
         for k in 0..3 {
             sum += (pa[k] as f64 - pb[k] as f64).abs();
             n += 1;
@@ -131,8 +163,15 @@ fn fsr1_gpu_kette_matcht_cpu_referenz_und_schlaegt_bilinear() {
             intensity: 8.0,
         },
     ];
-    let hdr = DeferredHdr { exposure: 1.0, light_intensity: 5.0, curve: ToneCurve::Aces };
-    let upscale = DeferredUpscale { scale: 2, sharpness_stops: 2.0 };
+    let hdr = DeferredHdr {
+        exposure: 1.0,
+        light_intensity: 5.0,
+        curve: ToneCurve::Aces,
+    };
+    let upscale = DeferredUpscale {
+        scale: 2,
+        sharpness_stops: 2.0,
+    };
 
     // ── (1) Tor: GPU-Display == CPU easu+rcas ueber demselben Internal-Frame.
     let batches_up = [

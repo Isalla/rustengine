@@ -112,7 +112,10 @@ struct Done<P> {
 }
 
 enum Outcome<P> {
-    Ok { payload: P, bytes: u64 },
+    Ok {
+        payload: P,
+        bytes: u64,
+    },
     /// Block nicht vorhanden oder Codec-Fehler — beides: Zelle fällt.
     Failed(String),
 }
@@ -313,8 +316,7 @@ mod tests {
             }
         }
         fn open(&self) {
-            self.gate
-                .store(true, std::sync::atomic::Ordering::Relaxed);
+            self.gate.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -452,7 +454,11 @@ mod tests {
             );
             thread::sleep(std::time::Duration::from_millis(1));
         }
-        assert_eq!(src.pending_results(), 0, "abgebrochene Ergebnisse sammeln sich nicht");
+        assert_eq!(
+            src.pending_results(),
+            0,
+            "abgebrochene Ergebnisse sammeln sich nicht"
+        );
     }
 
     #[test]
@@ -474,7 +480,12 @@ mod tests {
 
         // 1) Alle vier anfragen — bei 350 Budget für je 100 bleibt nur
         //    eine dreifache Menge übrig; eine muss weichen.
-        s.sync_demand(cells.iter().map(|k| (*k, Priority(0, 0))).collect::<Vec<_>>());
+        s.sync_demand(
+            cells
+                .iter()
+                .map(|k| (*k, Priority(0, 0)))
+                .collect::<Vec<_>>(),
+        );
         let mut loaded = 0;
         let mut evicted = 0;
         for step in 0..4000 {
@@ -496,7 +507,7 @@ mod tests {
         // 2) Eine Zelle fällt aus der Nachfrage, eine neue (noch nie
         //    geladene) kommt: die ungeliebte muss zuerst weichen.
         let neu = key(0, 9, 9);
-        store_later.write_block(neu, &vec![b'x'; 100]).unwrap();
+        store_later.write_block(neu, &[b'x'; 100]).unwrap();
         s.sync_demand(
             cells[1..]
                 .iter()

@@ -31,5 +31,8 @@ pub mod world;
 pub use agent::{run_agent, AgentError};
 pub use capability::{CapabilityError, CapabilityRegistry, ToolSpec};
 pub use context::SceneDigest;
-pub use provider::{AiProvider, AssistantTurn, ChatMessage, ChatRequest, ProviderConfig, ProviderKind, Role, ToolCall};
-pub use world::{SharedWorld, WorldSession, register_world_tools};
+pub use provider::{
+    AiProvider, AssistantTurn, ChatMessage, ChatRequest, ProviderConfig, ProviderKind, Role,
+    ToolCall,
+};
+pub use world::{register_world_tools, SharedWorld, WorldSession};

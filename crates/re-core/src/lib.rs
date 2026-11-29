@@ -18,7 +18,9 @@ pub mod tilebuild;
 pub mod tileset;
 pub mod transform;
 
-pub use animation::{Animation, Channel, ChannelPath, Interpolation, KeyValue, Keyframe, Space, Target};
+pub use animation::{
+    Animation, Channel, ChannelPath, Interpolation, KeyValue, Keyframe, Space, Target,
+};
 pub use id::{AnimationId, MaterialId, MeshId, NodeId, SkeletonId};
 pub use material::Material;
 pub use mesh::{Mesh, Skin};

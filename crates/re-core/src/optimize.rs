@@ -34,7 +34,11 @@ pub fn cluster_collapse(mesh: &mut Mesh, cell: f32) -> usize {
         return 0;
     }
     let uv_source = mesh.uvs.clone().unwrap_or_default();
-    let has_uv = mesh.uvs.as_ref().map(|u| u.len() == mesh.positions.len()).unwrap_or(false);
+    let has_uv = mesh
+        .uvs
+        .as_ref()
+        .map(|u| u.len() == mesh.positions.len())
+        .unwrap_or(false);
 
     let mut cell_of: HashMap<(i64, i64, i64), usize> = HashMap::new();
     let mut sums: Vec<(Vec3, u32, [f32; 2])> = Vec::new();
@@ -80,9 +84,11 @@ pub fn cluster_collapse(mesh: &mut Mesh, cell: f32) -> usize {
 
     mesh.positions = sums
         .iter()
-        .map(|(s, n, _)| (Vec3::from_array([0.0; 3]) + *s)
-            .to_array()
-            .map(|v| v / *n as f32))
+        .map(|(s, n, _)| {
+            (Vec3::from_array([0.0; 3]) + *s)
+                .to_array()
+                .map(|v| v / *n as f32)
+        })
         .collect();
     mesh.uvs = has_uv.then(|| {
         sums.iter()
@@ -169,14 +175,20 @@ fn distance(a: &[f32; 8], b: &[f32; 8]) -> f32 {
 /// Merge materials whose signature distance is <= `tolerance` into the
 /// lowest-id one and repoint every node and tile. `double_sided` must match
 /// exactly. Returns how many materials were removed.
+/// Ein kanonischer Material-Kandidat fürs Zusammenlegen: id, Signatur,
+/// Zweiseitigkeit, Albedo- und Normal-Texturname.
+type CanonMaterial = (MaterialId, [f32; 8], bool, Option<String>, Option<String>);
+
 pub fn merge_materials(p: &mut Project, tolerance: f32) -> usize {
     let tol = tolerance.max(0.0);
     let ids: Vec<MaterialId> = p.library.materials.keys().copied().collect();
-    let mut canon: Vec<(MaterialId, [f32; 8], bool, Option<String>, Option<String>)> = Vec::new();
+    let mut canon: Vec<CanonMaterial> = Vec::new();
     let mut remap: HashMap<MaterialId, MaterialId> = HashMap::new();
     for id in ids {
         let (sig, ds, albedo, normal) = signature(&p.library.materials[&id]);
-        match canon.iter().find(|(_, c, cds, ca, cn)| *cds == ds && *ca == albedo && *cn == normal && distance(c, &sig) <= tol) {
+        match canon.iter().find(|(_, c, cds, ca, cn)| {
+            *cds == ds && *ca == albedo && *cn == normal && distance(c, &sig) <= tol
+        }) {
             Some((keep, _, _, _, _)) => {
                 remap.insert(id, *keep);
             }
@@ -188,7 +200,8 @@ pub fn merge_materials(p: &mut Project, tolerance: f32) -> usize {
     }
     for node in p.scene.nodes.values_mut() {
         if let NodeKind::MeshInstance {
-            material: Some(mid), ..
+            material: Some(mid),
+            ..
         } = &mut node.kind
         {
             if let Some(keep) = remap.get(mid) {
@@ -241,8 +254,8 @@ pub fn decimate_mesh(p: &mut Project, mesh_id: MeshId, ratio: f32) -> Result<(us
         let s = terrain::grid_segments(m).unwrap();
         let new_s = ((s as f32) * ratio.clamp(0.02, 1.0).sqrt()).round() as usize;
         if new_s >= 1 && new_s < s {
-            let mut m = p.library.meshes.get_mut(&mesh_id).unwrap();
-            if terrain::resample_grid(&mut m, new_s) {
+            let m = p.library.meshes.get_mut(&mesh_id).unwrap();
+            if terrain::resample_grid(m, new_s) {
                 return Ok((before, m.triangle_count()));
             }
         }
@@ -250,8 +263,8 @@ pub fn decimate_mesh(p: &mut Project, mesh_id: MeshId, ratio: f32) -> Result<(us
             return Ok((before, before)); // already at/below target resolution
         }
     }
-    let mut m = p.library.meshes.get_mut(&mesh_id).unwrap();
-    let (b, a) = decimate_to_ratio(&mut m, ratio);
+    let m = p.library.meshes.get_mut(&mesh_id).unwrap();
+    let (b, a) = decimate_to_ratio(m, ratio);
     Ok((b, a))
 }
 
@@ -331,10 +344,18 @@ mod tests {
     #[test]
     fn merge_materials_repoints_nodes_and_tiles() {
         let mut p = Project::new("opt");
-        let a = p.library.add_material(Material::colored("rot", [0.9, 0.1, 0.1, 1.0]));
-        let b = p.library.add_material(Material::colored("rot2", [0.9, 0.1, 0.09, 1.0]));
-        let c = p.library.add_material(Material::colored("blau", [0.1, 0.1, 0.9, 1.0]));
-        let mesh = p.library.add_mesh(primitives::generate(PrimitiveKind::Box, 1.0, 1.0, 4));
+        let a = p
+            .library
+            .add_material(Material::colored("rot", [0.9, 0.1, 0.1, 1.0]));
+        let b = p
+            .library
+            .add_material(Material::colored("rot2", [0.9, 0.1, 0.09, 1.0]));
+        let c = p
+            .library
+            .add_material(Material::colored("blau", [0.1, 0.1, 0.9, 1.0]));
+        let mesh = p
+            .library
+            .add_mesh(primitives::generate(PrimitiveKind::Box, 1.0, 1.0, 4));
         let n1 = crate::ops::add_node(
             &mut p,
             None,
@@ -354,7 +375,8 @@ mod tests {
         assert!(p.library.materials.contains_key(&a));
         assert!(p.library.materials.contains_key(&c));
         let NodeKind::MeshInstance {
-            material: Some(mid), ..
+            material: Some(mid),
+            ..
         } = &p.scene.get(n1).unwrap().kind
         else {
             panic!("kind")
@@ -366,19 +388,15 @@ mod tests {
     #[test]
     fn skinned_meshes_are_refused() {
         let mut p = Project::new("opt");
-        let (rig, _skel) = crate::ops::add_humanoid(&mut p, None, "rig");
-        let mesh_id = match &p.scene.get(rig).unwrap().kind {
-            _ => {
-                // find a skinned capsule from the preset: build one manually
-                let mut m = primitives::generate(PrimitiveKind::Capsule, 0.2, 1.0, 6);
-                m.skin = Some(crate::mesh::Skin {
-                    skeleton: crate::id::SkeletonId(0),
-                    joints: vec![[0, 0, 0, 0]; m.positions.len()],
-                    weights: vec![[1.0, 0.0, 0.0, 0.0]; m.positions.len()],
-                });
-                p.library.add_mesh(m)
-            }
-        };
+        // Skin-Kapsel von Hand bauen: das Preset-Rig bringt keinen
+        // referenzierbaren Mesh mit.
+        let mut m = primitives::generate(PrimitiveKind::Capsule, 0.2, 1.0, 6);
+        m.skin = Some(crate::mesh::Skin {
+            skeleton: crate::id::SkeletonId(0),
+            joints: vec![[0, 0, 0, 0]; m.positions.len()],
+            weights: vec![[1.0, 0.0, 0.0, 0.0]; m.positions.len()],
+        });
+        let mesh_id = p.library.add_mesh(m);
         let err = decimate_mesh(&mut p, mesh_id, 0.5).unwrap_err();
         assert!(err.to_string().contains("skin"));
     }

@@ -154,7 +154,10 @@ impl RenderGraph {
 
     /// Registriert eine Ressource, gibt ihren Index zurück.
     pub fn add_resource(&mut self, name: &str, initial: Layout) -> usize {
-        self.resources.push(ResourceDesc { name: name.into(), initial });
+        self.resources.push(ResourceDesc {
+            name: name.into(),
+            initial,
+        });
         self.resources.len() - 1
     }
 
@@ -168,7 +171,11 @@ impl RenderGraph {
 
     /// Registriert einen Pass, gibt seinen Index zurück.
     pub fn add_pass(&mut self, name: &str, accesses: Vec<Access>) -> usize {
-        self.passes.push(PassDesc { name: name.into(), accesses, depends_on: Vec::new() });
+        self.passes.push(PassDesc {
+            name: name.into(),
+            accesses,
+            depends_on: Vec::new(),
+        });
         self.passes.len() - 1
     }
 
@@ -179,7 +186,11 @@ impl RenderGraph {
         accesses: Vec<Access>,
         depends_on: Vec<usize>,
     ) -> usize {
-        self.passes.push(PassDesc { name: name.into(), accesses, depends_on });
+        self.passes.push(PassDesc {
+            name: name.into(),
+            accesses,
+            depends_on,
+        });
         self.passes.len() - 1
     }
 
@@ -254,10 +265,9 @@ impl RenderGraph {
 
         // 4. Kahn mit alphabetischem Tie-Break (Min-Heap über
         //    (Name, Reverse(Index))) — deterministisch ohne HashMap-Rest.
-        let mut ready: std::collections::BinaryHeap<std::cmp::Reverse<(
-            &str,
-            std::cmp::Reverse<usize>,
-        )>> = Default::default();
+        let mut ready: std::collections::BinaryHeap<
+            std::cmp::Reverse<(&str, std::cmp::Reverse<usize>)>,
+        > = Default::default();
         for (i, d) in indeg.iter().enumerate() {
             if *d == 0 {
                 ready.push(std::cmp::Reverse((
@@ -372,8 +382,7 @@ impl RenderGraph {
         // 7. Transitionen: pro Pass und Zugriff das Ziel-Layout; der
         //    Graph merkt sich das aktuelle Layout je Ressource und
         //    erzeugt eine Transition bei Wechsel.
-        let mut current: Vec<Layout> =
-            self.resources.iter().map(|r| r.initial).collect();
+        let mut current: Vec<Layout> = self.resources.iter().map(|r| r.initial).collect();
         let mut transitions = Vec::with_capacity(order.len());
         for &pi in &order {
             let mut tr = Vec::new();
@@ -413,7 +422,11 @@ impl RenderGraph {
             }
         }
 
-        Ok(CompiledGraph { order, transitions, spans })
+        Ok(CompiledGraph {
+            order,
+            transitions,
+            spans,
+        })
     }
 }
 
@@ -447,7 +460,10 @@ mod tests {
 
     /// Pass-Namen in Ausführungsreihenfolge.
     fn names(g: &RenderGraph, c: &CompiledGraph) -> Vec<String> {
-        c.order.iter().map(|&i| g.passes()[i].name.clone()).collect()
+        c.order
+            .iter()
+            .map(|&i| g.passes()[i].name.clone())
+            .collect()
     }
 
     #[test]
@@ -461,7 +477,10 @@ mod tests {
     fn transitionen_folgen_den_zustaenden() {
         let c = deferred().compile().unwrap();
         // Pass 0: gbuffer Undefined -> ColorAttachment
-        assert_eq!(c.transitions[0], vec![(1, Layout::Undefined, Layout::ColorAttachment)]);
+        assert_eq!(
+            c.transitions[0],
+            vec![(1, Layout::Undefined, Layout::ColorAttachment)]
+        );
         // Pass 1: gbuffer muss lesbar werden, lit wird geschrieben
         assert!(c.transitions[1].contains(&(1, Layout::ColorAttachment, Layout::ShaderRead)));
         assert!(c.transitions[1].contains(&(2, Layout::Undefined, Layout::ColorAttachment)));
@@ -500,7 +519,12 @@ mod tests {
             ],
         );
         let comp = g.compile().unwrap();
-        let pos = |n: &str| comp.order.iter().position(|&i| g.passes()[i].name == n).unwrap();
+        let pos = |n: &str| {
+            comp.order
+                .iter()
+                .position(|&i| g.passes()[i].name == n)
+                .unwrap()
+        };
         assert!(pos("root") < pos("left"));
         assert!(pos("root") < pos("right"));
         assert!(pos("left") < pos("join"));
@@ -560,7 +584,10 @@ mod tests {
         let e = g.compile().unwrap_err();
         assert_eq!(
             e,
-            GraphError::UninitializedRead { pass: "gierig".into(), resource: "x".into() }
+            GraphError::UninitializedRead {
+                pass: "gierig".into(),
+                resource: "x".into()
+            }
         );
     }
 
@@ -582,9 +609,14 @@ mod tests {
             vec![scene],
         );
         let c = g.compile().unwrap();
-        let pos = |n: &str| c.order.iter().position(|&i| g.passes()[i].name == n).unwrap();
+        let pos = |n: &str| {
+            c.order
+                .iter()
+                .position(|&i| g.passes()[i].name == n)
+                .unwrap()
+        };
         assert!(pos("scene") < pos("taa"));
-        assert_eq!(c.spans[hist].as_ref().unwrap().persistent, true);
+        assert!(c.spans[hist].as_ref().unwrap().persistent);
     }
 
     #[test]
@@ -596,7 +628,11 @@ mod tests {
         // "spaeter" schreibt b, liest nichts — ohne Kante waere es
         // alphabetisch vor "zuerst" (rueckwaerts-Klammer als Tie-Break
         // faellt weg, weil b vor a alphabetisch kommt).
-        g.add_pass_with_deps("spaeter", vec![RenderGraph::access(b, AccessKind::Write)], vec![first]);
+        g.add_pass_with_deps(
+            "spaeter",
+            vec![RenderGraph::access(b, AccessKind::Write)],
+            vec![first],
+        );
         let c = g.compile().unwrap();
         assert_eq!(names(&g, &c), ["zuerst", "spaeter"]);
     }

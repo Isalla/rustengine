@@ -160,7 +160,10 @@ pub struct SphereLight {
 
 impl SphereLight {
     pub fn new(position: Vec3, radius: f32) -> Self {
-        Self { position, radius: radius.max(0.0) }
+        Self {
+            position,
+            radius: radius.max(0.0),
+        }
     }
 }
 
@@ -271,7 +274,10 @@ mod tests {
         let r0 = b[1] / b[0];
         let r1 = b[2] / b[1];
         let r3 = b[4] / b[3];
-        assert!(approx(r0, r1, 1e-3) && approx(r1, r3, 1e-3), "log-Verhältnis {r0},{r1},{r3}");
+        assert!(
+            approx(r0, r1, 1e-3) && approx(r1, r3, 1e-3),
+            "log-Verhältnis {r0},{r1},{r3}"
+        );
         // Absolute Abstände wachsen nach hinten.
         assert!(b[1] - b[0] < b[4] - b[3]);
     }
@@ -320,7 +326,11 @@ mod tests {
             let innen = (b[k] + b[k + 1]) * 0.5;
             assert_eq!(g.slice_of(innen), Some(k as u32), "Mitte Scheibe {k}");
             if k > 0 {
-                assert_eq!(g.slice_of(b[k]), Some((k - 1) as u32), "Grenze {k} -> unten");
+                assert_eq!(
+                    g.slice_of(b[k]),
+                    Some((k - 1) as u32),
+                    "Grenze {k} -> unten"
+                );
             }
         }
         // slice_bounds passt zu slice_of: Mitte der Scheibe liegt in ihr.
@@ -335,7 +345,8 @@ mod tests {
         let g = ClusterGrid::for_render_size([100, 50], 10, 4, 1.0, 1000.0);
         assert_eq!((g.tiles_x, g.tiles_y), (10, 5));
         let tiefe = 1.0; // Scheibe 0
-        assert_eq!(g.locate(0, 0, 10, tiefe), Some(g.index(0, 0, 0)));        assert_eq!(g.locate(10, 0, 10, tiefe), Some(g.index(1, 0, 0)));
+        assert_eq!(g.locate(0, 0, 10, tiefe), Some(g.index(0, 0, 0)));
+        assert_eq!(g.locate(10, 0, 10, tiefe), Some(g.index(1, 0, 0)));
         assert_eq!(g.locate(0, 10, 10, tiefe), Some(g.index(0, 1, 0)));
         // Rand-Pixel (99,49) und darüber hinaus -> letzte Kachel.
         assert_eq!(g.locate(99, 49, 10, tiefe), Some(g.index(9, 4, 0)));
@@ -389,9 +400,18 @@ mod tests {
     fn kugel_aabb_grundfaelle() {
         let (mn, mx) = (Vec3::splat(-1.0), Vec3::splat(1.0));
         assert!(sphere_intersects_aabb(Vec3::ZERO, 0.1, mn, mx), "Innen");
-        assert!(sphere_intersects_aabb(Vec3::new(1.5, 0.0, 0.0), 0.5, mn, mx), "Berührt");
-        assert!(!sphere_intersects_aabb(Vec3::new(1.6, 0.0, 0.0), 0.5, mn, mx), "Außerhalb");
-        assert!(sphere_intersects_aabb(Vec3::new(3.0, 3.0, 0.0), 3.0, mn, mx), "Ecke aus der Ferne");
+        assert!(
+            sphere_intersects_aabb(Vec3::new(1.5, 0.0, 0.0), 0.5, mn, mx),
+            "Berührt"
+        );
+        assert!(
+            !sphere_intersects_aabb(Vec3::new(1.6, 0.0, 0.0), 0.5, mn, mx),
+            "Außerhalb"
+        );
+        assert!(
+            sphere_intersects_aabb(Vec3::new(3.0, 3.0, 0.0), 3.0, mn, mx),
+            "Ecke aus der Ferne"
+        );
     }
 
     #[test]
@@ -419,11 +439,14 @@ mod tests {
         let (view, proj) = test_camera();
         let g = ClusterGrid::new(2, 2, 4, 1.0, 100.0);
         let lights = [
-            SphereLight::new(Vec3::new(0.0, 0.0, 5.0), 0.5),  // dahinter
+            SphereLight::new(Vec3::new(0.0, 0.0, 5.0), 0.5), // dahinter
             SphereLight::new(Vec3::new(50.0, 0.0, -5.0), 0.5), // weit rechts vorbei
         ];
         let lists = cull_lights(&g, &view, &proj, &lights);
-        assert!(lists.iter().all(|l| l.is_empty()), "beide müssen komplett weg sein");
+        assert!(
+            lists.iter().all(|l| l.is_empty()),
+            "beide müssen komplett weg sein"
+        );
     }
 
     #[test]
@@ -433,7 +456,10 @@ mod tests {
         let lights = [SphereLight::new(Vec3::new(0.0, 0.0, -30.0), 500.0)];
         let lists = cull_lights(&g, &view, &proj, &lights);
         assert_eq!(lists.len(), g.cluster_count() as usize);
-        assert!(lists.iter().all(|l| l == &vec![0]), "riesige Kugel schneidet alles");
+        assert!(
+            lists.iter().all(|l| l == &vec![0]),
+            "riesige Kugel schneidet alles"
+        );
     }
 
     #[test]
@@ -457,7 +483,10 @@ mod tests {
         for h in &hits {
             let (x, y, z) = g.coords(*h).unwrap();
             assert_eq!(z, 1, "Treffer in falscher Scheibe: {h}");
-            assert!((x as i32 - 1).abs() <= 1 && (y as i32 - 1).abs() <= 1, "Treffer zu weit weg: {h}");
+            assert!(
+                (x as i32 - 1).abs() <= 1 && (y as i32 - 1).abs() <= 1,
+                "Treffer zu weit weg: {h}"
+            );
         }
     }
 
@@ -479,6 +508,9 @@ mod tests {
             assert_eq!(l, &s, "Listen müssen aufsteigend sortiert sein");
         }
         // Licht 0 und 1 überschneiden sich -> gemeinsame Cluster mit [0,1].
-        assert!(a.iter().any(|l| l == &vec![0u32, 1]), "Überschneidung muss Liste [0,1] erzeugen");
+        assert!(
+            a.iter().any(|l| l == &vec![0u32, 1]),
+            "Überschneidung muss Liste [0,1] erzeugen"
+        );
     }
 }

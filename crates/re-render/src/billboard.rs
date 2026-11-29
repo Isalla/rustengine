@@ -35,7 +35,13 @@ pub fn unit_quad() -> Mesh {
 ///
 /// `yaw_only` hält das Quad senkrecht (nur um die Hochachse zur Kamera,
 /// wie im Original und in VR üblich); sonst kippt es exakt mit ihr.
-pub fn billboard_matrix(camera: &Camera, center: Vec3, width: f32, height: f32, yaw_only: bool) -> Mat4 {
+pub fn billboard_matrix(
+    camera: &Camera,
+    center: Vec3,
+    width: f32,
+    height: f32,
+    yaw_only: bool,
+) -> Mat4 {
     let c2w = camera.view.inverse();
     let (right, up, forward) = if yaw_only {
         // Horizontale Kamerarechte; Welt-Up; Front = rechtwinklig dazwischen.
@@ -121,13 +127,19 @@ mod tests {
         let m = billboard_matrix(&cam, Vec3::ZERO, 1.0, 1.0, false);
         let c2w = cam.view.inverse();
         // Ohne yaw_only sind die Spalten die Kamera-Achsen (skaliert).
-        let d = m.transform_vector3(Vec3::Y).dot(c2w.y_axis.truncate()).abs();
+        let d = m
+            .transform_vector3(Vec3::Y)
+            .dot(c2w.y_axis.truncate())
+            .abs();
         assert!((d - 1.0).abs() < 1e-6);
     }
 
     #[test]
     fn uv_rechteck_rechnet_prozentual() {
-        let s = Sprite { texture: 0, rect: [64, 128, 32, 64] };
+        let s = Sprite {
+            texture: 0,
+            rect: [64, 128, 32, 64],
+        };
         let uv = uv_rect(&s, 2048, 640);
         let close = |a: f32, b: f32| (a - b).abs() < 1e-6;
         assert!(close(uv[0], 64.0 / 2048.0));

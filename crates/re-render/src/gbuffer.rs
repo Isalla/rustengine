@@ -32,10 +32,7 @@ pub fn octahedral_encode(n: Vec3) -> [f32; 2] {
     if p.z < 0.0 {
         let sx = if e[0] >= 0.0 { 1.0 } else { -1.0 };
         let sy = if e[1] >= 0.0 { 1.0 } else { -1.0 };
-        e = [
-            (1.0 - e[1].abs()) * sx,
-            (1.0 - e[0].abs()) * sy,
-        ];
+        e = [(1.0 - e[1].abs()) * sx, (1.0 - e[0].abs()) * sy];
     }
     [e[0] * 0.5 + 0.5, e[1] * 0.5 + 0.5]
 }
@@ -45,7 +42,10 @@ pub fn octahedral_encode(n: Vec3) -> [f32; 2] {
 /// Umkehrung von [`octahedral_encode`]; Werte außerhalb `0..=1` werden
 /// auf das Quadrat geklemmt (robust gegen Rundung/Bilinear-Filterung).
 pub fn octahedral_decode(uv: [f32; 2]) -> Vec3 {
-    let e = [uv[0].clamp(0.0, 1.0) * 2.0 - 1.0, uv[1].clamp(0.0, 1.0) * 2.0 - 1.0];
+    let e = [
+        uv[0].clamp(0.0, 1.0) * 2.0 - 1.0,
+        uv[1].clamp(0.0, 1.0) * 2.0 - 1.0,
+    ];
     let z = 1.0 - e[0].abs() - e[1].abs();
     let v = if z >= 0.0 {
         Vec3::new(e[0], e[1], z)
@@ -94,7 +94,10 @@ impl GfxFormat {
     /// Speicherbedarf pro Pixel in Bytes.
     pub fn bytes_per_pixel(&self) -> u32 {
         match self {
-            GfxFormat::Rgba8Unorm | GfxFormat::Rg16Float | GfxFormat::R32Uint | GfxFormat::Depth32Float => 4,
+            GfxFormat::Rgba8Unorm
+            | GfxFormat::Rg16Float
+            | GfxFormat::R32Uint
+            | GfxFormat::Depth32Float => 4,
         }
     }
 
@@ -203,18 +206,19 @@ impl GBufferLayout {
 
     /// Gesamtbedarf pro Pixel: alle Farb-Targets plus Tiefe.
     pub fn bytes_per_pixel(&self) -> u32 {
-        self.targets.iter().map(|t| t.format.bytes_per_pixel()).sum::<u32>()
+        self.targets
+            .iter()
+            .map(|t| t.format.bytes_per_pixel())
+            .sum::<u32>()
             + self.depth.bytes_per_pixel()
     }
 
     /// Fundstelle eines Semantik-Kanals: `(target, kanal)`.
     pub fn find(&self, sem: ChannelSemantic) -> Option<(usize, usize)> {
-        self.targets.iter().enumerate().find_map(|(t, tgt)| {
-            tgt.channels
-                .iter()
-                .position(|c| *c == sem)
-                .map(|c| (t, c))
-        })
+        self.targets
+            .iter()
+            .enumerate()
+            .find_map(|(t, tgt)| tgt.channels.iter().position(|c| *c == sem).map(|c| (t, c)))
     }
 
     /// Prüft das Layout in sich: keine doppelten Semantiken, keine
@@ -228,7 +232,10 @@ impl GBufferLayout {
                     continue;
                 }
                 if c >= tgt.format.channel_count() {
-                    return Err(format!("Target {t}: Kanal {c} über Formatbreite {}", tgt.format.channel_count()));
+                    return Err(format!(
+                        "Target {t}: Kanal {c} über Formatbreite {}",
+                        tgt.format.channel_count()
+                    ));
                 }
                 if seen.contains(sem) {
                     return Err(format!("doppelte Semantik {sem:?}"));
@@ -237,10 +244,14 @@ impl GBufferLayout {
             }
         }
         let has = |s| seen.contains(&s);
-        let albedo_count = [ChannelSemantic::AlbedoR, ChannelSemantic::AlbedoG, ChannelSemantic::AlbedoB]
-            .iter()
-            .filter(|s| has(**s))
-            .count();
+        let albedo_count = [
+            ChannelSemantic::AlbedoR,
+            ChannelSemantic::AlbedoG,
+            ChannelSemantic::AlbedoB,
+        ]
+        .iter()
+        .filter(|s| has(**s))
+        .count();
         if !(albedo_count == 0 || albedo_count == 3) {
             return Err(format!("Albedo unvollständig ({albedo_count}/3 Kanälen)"));
         }
@@ -296,9 +307,15 @@ impl GBufferLayout {
             ],
             metallic: get(ChannelSemantic::Metallic),
             roughness: get(ChannelSemantic::Roughness),
-            normal: octahedral_decode([get(ChannelSemantic::NormalOctX), get(ChannelSemantic::NormalOctY)]),
+            normal: octahedral_decode([
+                get(ChannelSemantic::NormalOctX),
+                get(ChannelSemantic::NormalOctY),
+            ]),
             material_id: (get(ChannelSemantic::MaterialId) * 255.0).round() as u8,
-            velocity: [get(ChannelSemantic::VelocityX), get(ChannelSemantic::VelocityY)],
+            velocity: [
+                get(ChannelSemantic::VelocityX),
+                get(ChannelSemantic::VelocityY),
+            ],
         }
     }
 }
@@ -351,19 +368,16 @@ mod tests {
     use super::*;
 
     fn angle_deg(a: Vec3, b: Vec3) -> f32 {
-        a.normalize().dot(b.normalize()).clamp(-1.0, 1.0).acos().to_degrees()
+        a.normalize()
+            .dot(b.normalize())
+            .clamp(-1.0, 1.0)
+            .acos()
+            .to_degrees()
     }
 
     #[test]
     fn achsen_runden_exakt() {
-        let achsen = [
-            Vec3::X,
-            -Vec3::X,
-            Vec3::Y,
-            -Vec3::Y,
-            Vec3::Z,
-            -Vec3::Z,
-        ];
+        let achsen = [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z];
         for a in achsen {
             let back = octahedral_decode(octahedral_encode(a));
             assert!(angle_deg(a, back) < 1e-3, "{a:?} -> {back:?}");
@@ -498,7 +512,10 @@ mod tests {
         let back = l.unpack(&l.pack(&s));
         // 8-Bit-Kanäle: Fehler <= ein Rasterpunkt.
         for i in 0..3 {
-            assert!((back.albedo[i] - s.albedo[i]).abs() <= 1.0 / 255.0 + 1e-6, "albedo {i}");
+            assert!(
+                (back.albedo[i] - s.albedo[i]).abs() <= 1.0 / 255.0 + 1e-6,
+                "albedo {i}"
+            );
         }
         assert!((back.metallic - s.metallic).abs() <= 1.0 / 255.0 + 1e-6);
         assert!((back.roughness - s.roughness).abs() <= 1.0 / 255.0 + 1e-6);
@@ -514,12 +531,17 @@ mod tests {
     #[test]
     fn quantisierung_entspricht_dem_format() {
         let l = GBufferLayout::deferred_v1();
-        let mut s = Surface::default();
-        s.albedo = [0.5001, 0.0, 0.0]; // knapp über einem Rasterpunkt
-        s.velocity = [123.456, -0.001]; // Float-Format: unquantisiert
+        let s = Surface {
+            albedo: [0.5001, 0.0, 0.0],  // knapp über einem Rasterpunkt
+            velocity: [123.456, -0.001], // Float-Format: unquantisiert
+            ..Default::default()
+        };
         let packed = l.pack(&s);
         assert_eq!(packed[0][0], 128.0 / 255.0, "Albedo muss auf 8 Bit rastern");
-        assert_eq!(packed[2][0], 123.456, "Velocity (RG16F-Spec) darf nicht rastern");
+        assert_eq!(
+            packed[2][0], 123.456,
+            "Velocity (RG16F-Spec) darf nicht rastern"
+        );
     }
 
     #[test]

@@ -35,7 +35,10 @@ pub use tex::{decode_bytes as decode_texture, Decoded as DecodedTexture, TEXTURE
 pub const EXTENSIONS: &[&str] = &["gltf", "glb", "obj", "fbx", "usda", "usd", "usdc"];
 
 fn ext_of(path: &std::path::Path) -> String {
-    path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
+    path.extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
 }
 
 /// Szene importieren — das Format ergibt sich aus der Endung.
@@ -49,7 +52,10 @@ pub fn import(path: &std::path::Path) -> anyhow::Result<re_core::project::Projec
         "fbx" => fbx::import_fbx(path),
         "usda" | "usd" | "usdc" => usd::import(path),
         "" => anyhow::bail!("ohne Endung — bekannte Formate: {}", EXTENSIONS.join(", ")),
-        other => anyhow::bail!("unbekanntes Format: .{other} (bekannt: {})", EXTENSIONS.join(", ")),
+        other => anyhow::bail!(
+            "unbekanntes Format: .{other} (bekannt: {})",
+            EXTENSIONS.join(", ")
+        ),
     }
 }
 
@@ -62,6 +68,9 @@ pub fn export(p: &re_core::project::Project, path: &std::path::Path) -> anyhow::
         "usda" | "usd" | "usdc" => {
             anyhow::bail!("USD ist nur zum Importieren da — exportiere nach glTF oder OBJ")
         }
-        other => anyhow::bail!("unbekanntes Format: .{other} (bekannt: {})", EXTENSIONS.join(", ")),
+        other => anyhow::bail!(
+            "unbekanntes Format: .{other} (bekannt: {})",
+            EXTENSIONS.join(", ")
+        ),
     }
 }

@@ -72,7 +72,11 @@ impl SceneDigest {
             let _ = writeln!(s, "  {line}");
         }
         if self.nodes > self.node_lines.len() {
-            let _ = writeln!(s, "  … ({} weitere Knoten)", self.nodes - self.node_lines.len());
+            let _ = writeln!(
+                s,
+                "  … ({} weitere Knoten)",
+                self.nodes - self.node_lines.len()
+            );
         }
         s
     }
@@ -104,11 +108,33 @@ mod tests {
         ts.tiles.push(tile);
         let tsid = p.library.add_tileset(ts);
         let mut tm = TileMap::new("boden", tsid);
-        tm.cells.push(TileCell { x: 0, z: 0, tile: 0 });
+        tm.cells.push(TileCell {
+            x: 0,
+            z: 0,
+            tile: 0,
+        });
         let tmid = p.library.add_tilemap(tm);
 
-        p.scene.insert(None, Node { name: "Fels".into(), kind: NodeKind::MeshInstance { mesh, material: Some(mat), skeleton_node: None }, ..Default::default() });
-        p.scene.insert(None, Node { name: "Boden".into(), kind: NodeKind::TileMapInstance { tilemap: tmid }, ..Default::default() });
+        p.scene.insert(
+            None,
+            Node {
+                name: "Fels".into(),
+                kind: NodeKind::MeshInstance {
+                    mesh,
+                    material: Some(mat),
+                    skeleton_node: None,
+                },
+                ..Default::default()
+            },
+        );
+        p.scene.insert(
+            None,
+            Node {
+                name: "Boden".into(),
+                kind: NodeKind::TileMapInstance { tilemap: tmid },
+                ..Default::default()
+            },
+        );
 
         let d = SceneDigest::from_project(&p);
         assert_eq!(d.meshes, 1);

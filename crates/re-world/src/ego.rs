@@ -199,14 +199,10 @@ impl EgoHandoff {
     /// an die Einheitenposition. Bei `duration = 0` sofortiger Wechsel.
     /// `true` liefert, wenn eine Blende gestartet (oder gewechselt) wurde.
     pub fn attach(&mut self) -> bool {
-        let started = self.cfg.duration > 0.0
-            && (self.mode != ControlMode::Ego || self.is_transitioning());
+        let started =
+            self.cfg.duration > 0.0 && (self.mode != ControlMode::Ego || self.is_transitioning());
         self.from = self.camera();
-        self.progress = if self.cfg.duration <= 0.0 {
-            1.0
-        } else {
-            0.0
-        };
+        self.progress = if self.cfg.duration <= 0.0 { 1.0 } else { 0.0 };
         self.to_unit = true;
         if self.progress >= 1.0 {
             self.mode = ControlMode::Ego;
@@ -222,11 +218,7 @@ impl EgoHandoff {
             && (self.mode != ControlMode::Strategy || self.is_transitioning());
         self.anchor = self.camera();
         self.from = self.anchor;
-        self.progress = if self.cfg.duration <= 0.0 {
-            1.0
-        } else {
-            0.0
-        };
+        self.progress = if self.cfg.duration <= 0.0 { 1.0 } else { 0.0 };
         self.to_unit = false;
         if self.progress >= 1.0 {
             self.mode = ControlMode::Strategy;
@@ -258,10 +250,7 @@ mod tests {
     use super::*;
 
     fn rig() -> EgoHandoff {
-        EgoHandoff::new(
-            EgoConfig { duration: 1.0 },
-            Vec2::new(0.0, 0.0),
-        )
+        EgoHandoff::new(EgoConfig { duration: 1.0 }, Vec2::new(0.0, 0.0))
     }
 
     #[test]
@@ -291,7 +280,11 @@ mod tests {
             );
             prev = c;
         }
-        assert_eq!(evs, vec![HandoffEvent::Attached], "ein Abschluss, kein früheres");
+        assert_eq!(
+            evs,
+            vec![HandoffEvent::Attached],
+            "ein Abschluss, kein früheres"
+        );
         assert_eq!(r.mode(), ControlMode::Ego);
         assert_eq!(r.camera(), Vec2::new(100.0, 0.0));
         assert_eq!(r.input_owner(), InputOwner::Unit);
@@ -371,8 +364,8 @@ mod tests {
     /// läuft unverändert weiter — die Welt wird **nicht** neu aufgebaut.
     #[test]
     fn handoff_mitten_im_flug_ohne_szenen_neuaufbau() {
-        use crate::partition::{PartitionConfig, WorldPartition};
         use crate::clipmap::ClipmapConfig;
+        use crate::partition::{PartitionConfig, WorldPartition};
         use crate::stream::{MockSource, StreamConfig};
         use crate::tier::TierPolicy;
 

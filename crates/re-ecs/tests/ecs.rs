@@ -96,7 +96,13 @@ fn iteration_ueber_eine_und_zwei_spalten() {
     let mut world = World::new();
     for i in 0..5 {
         let e = world.spawn();
-        world.insert(e, Position { x: i as f32, y: 0.0 });
+        world.insert(
+            e,
+            Position {
+                x: i as f32,
+                y: 0.0,
+            },
+        );
         if i % 2 == 0 {
             world.insert(e, Velocity { dx: 1.0, dy: 0.0 });
         }
@@ -129,13 +135,7 @@ fn schedule_laeuft_in_einfuegereihenfolge_mit_dt() {
     let mut world = World::new();
     let e = world.spawn();
     world.insert(e, Position { x: 0.0, y: 0.0 });
-    world.insert(
-        e,
-        Velocity {
-            dx: 2.0,
-            dy: -0.5,
-        },
-    );
+    world.insert(e, Velocity { dx: 2.0, dy: -0.5 });
 
     let log = Rc::new(RefCell::new(Vec::new()));
     let mut schedule = Schedule::new();

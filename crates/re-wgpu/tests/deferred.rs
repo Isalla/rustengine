@@ -10,8 +10,8 @@
 
 use re_core::mesh::Mesh;
 use re_render::{
-    cull_lights, Camera, ClusterGrid, GBufferLayout, GfxBackend, HdrPipeline, SphereLight,
-    Surface, ToneCurve,
+    cull_lights, Camera, ClusterGrid, GBufferLayout, GfxBackend, HdrPipeline, SphereLight, Surface,
+    ToneCurve,
 };
 use re_wgpu::{
     DeferredBatch, DeferredHdr, DeferredLight, WgpuBackend, CLUSTER_CAP, CLUSTER_SLICES,
@@ -49,12 +49,30 @@ fn cube() -> Mesh {
     // (Normale, 4 Ecken im Uhrzeigersinn von aussen — Cull ist aus,
     // die Reihenfolge nur fuer die Vollstaendigkeit relevant)
     let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
-        ([0.0, 0.0, 1.0], [[-c, -c, c], [c, -c, c], [c, c, c], [-c, c, c]]),
-        ([0.0, 0.0, -1.0], [[c, -c, -c], [-c, -c, -c], [-c, c, -c], [c, c, -c]]),
-        ([1.0, 0.0, 0.0], [[c, -c, c], [c, -c, -c], [c, c, -c], [c, c, c]]),
-        ([-1.0, 0.0, 0.0], [[-c, -c, -c], [-c, -c, c], [-c, c, c], [-c, c, -c]]),
-        ([0.0, 1.0, 0.0], [[-c, c, c], [c, c, c], [c, c, -c], [-c, c, -c]]),
-        ([0.0, -1.0, 0.0], [[-c, -c, -c], [c, -c, -c], [c, -c, c], [-c, -c, c]]),
+        (
+            [0.0, 0.0, 1.0],
+            [[-c, -c, c], [c, -c, c], [c, c, c], [-c, c, c]],
+        ),
+        (
+            [0.0, 0.0, -1.0],
+            [[c, -c, -c], [-c, -c, -c], [-c, c, -c], [c, c, -c]],
+        ),
+        (
+            [1.0, 0.0, 0.0],
+            [[c, -c, c], [c, -c, -c], [c, c, -c], [c, c, c]],
+        ),
+        (
+            [-1.0, 0.0, 0.0],
+            [[-c, -c, -c], [-c, -c, c], [-c, c, c], [-c, c, -c]],
+        ),
+        (
+            [0.0, 1.0, 0.0],
+            [[-c, c, c], [c, c, c], [c, c, -c], [-c, c, -c]],
+        ),
+        (
+            [0.0, -1.0, 0.0],
+            [[-c, -c, -c], [c, -c, -c], [c, -c, c], [-c, -c, c]],
+        ),
     ];
     for (n, corners) in faces {
         let base = pos.len() as u32;
@@ -62,7 +80,13 @@ fn cube() -> Mesh {
         nrm.extend_from_slice(&[n; 4]);
         idx.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
-    Mesh { positions: pos, normals: Some(nrm), uvs: None, indices: Some(idx), ..Default::default() }
+    Mesh {
+        positions: pos,
+        normals: Some(nrm),
+        uvs: None,
+        indices: Some(idx),
+        ..Default::default()
+    }
 }
 
 /// Toleranz: ein Rasterpunkt (8-Bit) plus Rundungspuffer.
@@ -148,8 +172,13 @@ fn gpu_gbuffer_und_lighting_matchen_cpu_referenz() {
         },
     ];
 
-    let hdr = DeferredHdr { exposure: 1.0, light_intensity: 5.0, curve: ToneCurve::Aces };
-    be.render_deferred(&cam, &batches, hdr, &lights, None, None).expect("render_deferred");
+    let hdr = DeferredHdr {
+        exposure: 1.0,
+        light_intensity: 5.0,
+        curve: ToneCurve::Aces,
+    };
+    be.render_deferred(&cam, &batches, hdr, &lights, None, None)
+        .expect("render_deferred");
     let gb = be.read_gbuffer().expect("read_gbuffer");
     let hdr_rb = be.read_hdr().expect("read_hdr");
     let depth = be.read_deferred_depth().expect("read_deferred_depth");
@@ -158,24 +187,41 @@ fn gpu_gbuffer_und_lighting_matchen_cpu_referenz() {
 
     let layout = GBufferLayout::deferred_v1();
     let light = glam::Vec3::new(0.45, 0.82, 0.35).normalize();
-    let pipe = HdrPipeline { exposure: hdr.exposure, curve: hdr.curve };
+    let pipe = HdrPipeline {
+        exposure: hdr.exposure,
+        curve: hdr.curve,
+    };
 
     // ── Cluster-Referenz auf der CPU: derselbe Kern, dieselben Werte ──
     let (near, far) = cam.depth_range().expect("Perspektivkamera");
     let grid = ClusterGrid::for_render_size([64, 64], CLUSTER_TILE, CLUSTER_SLICES, near, far);
-    let spheres: Vec<SphereLight> =
-        lights.iter().map(|l| SphereLight::new(glam::Vec3::from(l.position), l.range)).collect();
+    let spheres: Vec<SphereLight> = lights
+        .iter()
+        .map(|l| SphereLight::new(glam::Vec3::from(l.position), l.range))
+        .collect();
     let lists = cull_lights(&grid, &cam.view, &cam.proj, &spheres);
 
     // Differenzierungs-Beweis (CPU-Seite): die drei Proben-Pixel
     // liegen in verschiedenen Clustern mit verschiedenen Listen.
-    let c_mid = grid.locate(32, 32, CLUSTER_TILE, 1.7).expect("Wuerfel-Cluster");
-    let c_edge = grid.locate(4, 4, CLUSTER_TILE, 22.0).expect("Flaechen-Cluster");
-    let c_corner = grid.locate(60, 60, CLUSTER_TILE, 22.0).expect("Ecken-Cluster");
-    assert_ne!(c_mid, c_edge, "Wuerfel und Flaeche liegen in verschiedenen Clustern");
+    let c_mid = grid
+        .locate(32, 32, CLUSTER_TILE, 1.7)
+        .expect("Wuerfel-Cluster");
+    let c_edge = grid
+        .locate(4, 4, CLUSTER_TILE, 22.0)
+        .expect("Flaechen-Cluster");
+    let c_corner = grid
+        .locate(60, 60, CLUSTER_TILE, 22.0)
+        .expect("Ecken-Cluster");
+    assert_ne!(
+        c_mid, c_edge,
+        "Wuerfel und Flaeche liegen in verschiedenen Clustern"
+    );
     assert_eq!(lists[c_mid as usize], vec![0], "Mitte sieht nur Licht A");
     assert_eq!(lists[c_edge as usize], vec![1], "Rand sieht nur Licht B");
-    assert!(lists[c_corner as usize].is_empty(), "gegenueberliegende Ecke sieht keines");
+    assert!(
+        lists[c_corner as usize].is_empty(),
+        "gegenueberliegende Ecke sieht keines"
+    );
 
     // (0) GPU-Culling == CPU-Referenz, Index fuer Index: der
     // Compute-Pass hat cluster_view_aabb + sphere_intersects_aabb
@@ -227,11 +273,7 @@ fn gpu_gbuffer_und_lighting_matchen_cpu_referenz() {
     let pb = cam.proj.y_axis.y;
     for (x, y) in [(32u32, 32u32), (4, 4), (60, 60)] {
         let vel = gb.velocity(x, y);
-        let surf = layout.unpack(&[
-            gb.t0_f32(x, y),
-            gb.t1_f32(x, y),
-            [vel[0], vel[1], 0.0, 0.0],
-        ]);
+        let surf = layout.unpack(&[gb.t0_f32(x, y), gb.t1_f32(x, y), [vel[0], vel[1], 0.0, 0.0]]);
         let ndl = surf.normal.dot(light).max(0.0);
         // Gespiegelte Shader-Mathe: Depth -> Sichttiefe -> View-Punkt
         // -> Cluster -> Licht-Summe (Lambert + quadratischer Falloff).
@@ -254,8 +296,8 @@ fn gpu_gbuffer_und_lighting_matchen_cpu_referenz() {
                     let att = t * t;
                     if att > 0.0 {
                         let ndl2 = surf.normal.dot(v / dist.max(1e-7)).max(0.0);
-                        for k in 0..3 {
-                            sum[k] += l.color[k] * l.intensity * att * ndl2;
+                        for (k, sc) in sum.iter_mut().enumerate() {
+                            *sc += l.color[k] * l.intensity * att * ndl2;
                         }
                     }
                 }
@@ -287,11 +329,22 @@ fn gpu_gbuffer_und_lighting_matchen_cpu_referenz() {
         }
         assert_eq!(final_rgba[i + 3], 255, "Alpha deckend");
     }
-    assert!(hdr_max > 1.0, "HDR-Beweis: mindestens ein Kanal muss ueber 1.0 liegen (max {hdr_max})");
+    assert!(
+        hdr_max > 1.0,
+        "HDR-Beweis: mindestens ein Kanal muss ueber 1.0 liegen (max {hdr_max})"
+    );
 
     // (3) Tiefen-Beweis: in der Mitte gewinnt der Wuerfel (andere ID).
-    assert_eq!(gb.t1_f32(32, 32)[3] * 255.0, 173.0, "Mitte muss den Wuerfel zeigen");
-    assert_eq!(gb.t1_f32(4, 4)[3] * 255.0, 9.0, "Rand muss die Flaeche zeigen");
+    assert_eq!(
+        gb.t1_f32(32, 32)[3] * 255.0,
+        173.0,
+        "Mitte muss den Wuerfel zeigen"
+    );
+    assert_eq!(
+        gb.t1_f32(4, 4)[3] * 255.0,
+        9.0,
+        "Rand muss die Flaeche zeigen"
+    );
 
     // (4) Sichtbeleg (opt-in): PNG nur, wenn ein Pfad gesetzt ist —
     // CI-Laeufe schreiben keine Dateien.

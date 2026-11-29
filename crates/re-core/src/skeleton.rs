@@ -28,7 +28,12 @@ impl Skeleton {
     }
 
     /// Append a joint; returns its index.
-    pub fn add_joint(&mut self, name: impl Into<String>, parent: Option<usize>, local: Transform) -> usize {
+    pub fn add_joint(
+        &mut self,
+        name: impl Into<String>,
+        parent: Option<usize>,
+        local: Transform,
+    ) -> usize {
         let idx = self.joints.len();
         self.joints.push(Joint {
             name: name.into(),

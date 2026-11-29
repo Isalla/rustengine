@@ -23,7 +23,11 @@ pub struct ToolSpec {
 
 impl ToolSpec {
     pub fn new(name: impl Into<String>, description: impl Into<String>, params: Json) -> Self {
-        Self { name: name.into(), description: description.into(), params }
+        Self {
+            name: name.into(),
+            description: description.into(),
+            params,
+        }
     }
 
     /// Parameterloses Werkzeug.
@@ -66,7 +70,13 @@ impl CapabilityRegistry {
     {
         let name = spec.name.clone();
         tracing::debug!(tool = %name, "Capability registriert");
-        self.tools.insert(name, Capability { spec, runner: Box::new(f) });
+        self.tools.insert(
+            name,
+            Capability {
+                spec,
+                runner: Box::new(f),
+            },
+        );
     }
 
     pub fn remove(&mut self, name: &str) -> Option<ToolSpec> {
@@ -118,13 +128,22 @@ mod tests {
     #[test]
     fn registry_registriert_und_ruft_au() {
         let mut reg = CapabilityRegistry::new();
-        reg.register(ToolSpec::new("add", "zwei Zahlen addieren", json!({})), |args| {
-            let a = args.get("a").and_then(|v| v.as_i64()).ok_or("a fehlt")?;
-            let b = args.get("b").and_then(|v| v.as_i64()).ok_or("b fehlt")?;
-            Ok(json!(a + b))
-        });
-        assert_eq!(reg.call("add", json!({"a": 2, "b": 40})).unwrap(), json!(42));
-        assert!(matches!(reg.call("fehlt", json!({})), Err(CapabilityError::Unknown(_))));
+        reg.register(
+            ToolSpec::new("add", "zwei Zahlen addieren", json!({})),
+            |args| {
+                let a = args.get("a").and_then(|v| v.as_i64()).ok_or("a fehlt")?;
+                let b = args.get("b").and_then(|v| v.as_i64()).ok_or("b fehlt")?;
+                Ok(json!(a + b))
+            },
+        );
+        assert_eq!(
+            reg.call("add", json!({"a": 2, "b": 40})).unwrap(),
+            json!(42)
+        );
+        assert!(matches!(
+            reg.call("fehlt", json!({})),
+            Err(CapabilityError::Unknown(_))
+        ));
         assert!(reg.call("add", json!({})).is_err());
         assert!(reg.prompt_block().contains("add"));
     }

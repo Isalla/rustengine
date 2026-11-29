@@ -225,7 +225,12 @@ fn place(node: &DockNode, area: Rect, tab_h: f32, sp: f32, out: &mut Vec<PanelPl
             let tabs: Vec<(String, Rect)> = panels
                 .iter()
                 .enumerate()
-                .map(|(i, p)| (p.clone(), Rect::new(area.x + i as f32 * tw, area.y, tw, tab_h)))
+                .map(|(i, p)| {
+                    (
+                        p.clone(),
+                        Rect::new(area.x + i as f32 * tw, area.y, tw, tab_h),
+                    )
+                })
                 .collect();
             let body = Rect::new(area.x, area.y + tab_h, area.w, (area.h - tab_h).max(0.0));
             // Nur das aktive Panel (Index geklemmt) bekommt den Inhalt.
@@ -236,7 +241,12 @@ fn place(node: &DockNode, area: Rect, tab_h: f32, sp: f32, out: &mut Vec<PanelPl
                 tabs,
             });
         }
-        DockNode::Split { vertical, ratio, first, second } => {
+        DockNode::Split {
+            vertical,
+            ratio,
+            first,
+            second,
+        } => {
             let r = ratio.clamp(0.05, 0.95);
             let (fa, sa) = if *vertical {
                 let h1 = (area.h * r - sp * 0.5).max(0.0);
@@ -283,8 +293,25 @@ pub fn dock_splitters(node: &DockNode, area: Rect, tab_h: f32, sp: f32) -> Vec<S
     out
 }
 
-fn splitters(node: &DockNode, area: Rect, tab_h: f32, sp: f32, path: &mut Vec<usize>, out: &mut Vec<SplitHit>) {
-    if let DockNode::Split { vertical, ratio, first, second } = node {
+// `tab_h`/`sp` werden nur an die rekursiven Aufrufe durchgereicht, damit
+// tiefere Ebenen dieselbe Geometrie-Rechnung verwenden — Absaugen in eine
+// Closure würde die Rekursion nur vergrößern.
+#[allow(clippy::only_used_in_recursion)]
+fn splitters(
+    node: &DockNode,
+    area: Rect,
+    tab_h: f32,
+    sp: f32,
+    path: &mut Vec<usize>,
+    out: &mut Vec<SplitHit>,
+) {
+    if let DockNode::Split {
+        vertical,
+        ratio,
+        first,
+        second,
+    } = node
+    {
         let r = ratio.clamp(0.05, 0.95);
         let (fa, sa, band) = if *vertical {
             let h1 = (area.h * r - sp * 0.5).max(0.0);
@@ -312,7 +339,12 @@ fn splitters(node: &DockNode, area: Rect, tab_h: f32, sp: f32, path: &mut Vec<us
             grab.x -= (6.0 - grab.w) * 0.5;
             grab.w = 6.0;
         }
-        out.push(SplitHit { path: path.clone(), grab, track: area, vertical: *vertical });
+        out.push(SplitHit {
+            path: path.clone(),
+            grab,
+            track: area,
+            vertical: *vertical,
+        });
         path.push(0);
         splitters(first, fa, tab_h, sp, path, out);
         path.pop();
@@ -330,7 +362,11 @@ pub fn dock_set_ratio(node: &mut DockNode, path: &[usize], ratio: f32) -> bool {
     for &step in path {
         cur = match cur {
             DockNode::Split { first, second, .. } => {
-                if step == 0 { &mut **first } else { &mut **second }
+                if step == 0 {
+                    &mut **first
+                } else {
+                    &mut **second
+                }
             }
             _ => return false,
         };
@@ -360,7 +396,9 @@ pub fn dock_contains(node: &DockNode, panel: &str) -> bool {
     match node {
         DockNode::Leaf { panel: p } => p == panel,
         DockNode::Tabs { panels, .. } => panels.iter().any(|p| p == panel),
-        DockNode::Split { first, second, .. } => dock_contains(first, panel) || dock_contains(second, panel),
+        DockNode::Split { first, second, .. } => {
+            dock_contains(first, panel) || dock_contains(second, panel)
+        }
     }
 }
 
@@ -412,7 +450,9 @@ fn take_rec(node: &mut DockNode, panel: &str) -> Cut {
                 if panels.is_empty() {
                     Cut::Replace(None)
                 } else if panels.len() == 1 {
-                    Cut::Replace(Some(DockNode::Leaf { panel: panels.remove(0) }))
+                    Cut::Replace(Some(DockNode::Leaf {
+                        panel: panels.remove(0),
+                    }))
                 } else {
                     *active = (*active).min(panels.len() - 1);
                     Cut::Found
@@ -424,7 +464,7 @@ fn take_rec(node: &mut DockNode, panel: &str) -> Cut {
                 Cut::Miss => {}
                 Cut::Found => return Cut::Found,
                 Cut::Replace(Some(n)) => {
-                    *first = Box::new(n);
+                    **first = n;
                     return Cut::Found;
                 }
                 // Erste Hälfte leer → zweite rückt vollständig nach.
@@ -434,7 +474,7 @@ fn take_rec(node: &mut DockNode, panel: &str) -> Cut {
                 Cut::Miss => Cut::Miss,
                 Cut::Found => Cut::Found,
                 Cut::Replace(Some(n)) => {
-                    *second = Box::new(n);
+                    **second = n;
                     Cut::Found
                 }
                 Cut::Replace(None) => Cut::Replace(Some(*first.clone())),
@@ -457,7 +497,9 @@ pub fn dock_put(node: &mut DockNode, panel: &str, target: &str, edge: DockEdge) 
 }
 
 fn split_around(sub: DockNode, panel: &str, edge: DockEdge) -> DockNode {
-    let leaf = DockNode::Leaf { panel: panel.to_string() };
+    let leaf = DockNode::Leaf {
+        panel: panel.to_string(),
+    };
     let (vertical, first, second) = match edge {
         DockEdge::Left => (false, leaf, sub),
         DockEdge::Right => (false, sub, leaf),
@@ -465,7 +507,12 @@ fn split_around(sub: DockNode, panel: &str, edge: DockEdge) -> DockNode {
         DockEdge::Bottom => (true, sub, leaf),
         DockEdge::Center => unreachable!("Center hat keinen Split-Zweig"),
     };
-    DockNode::Split { vertical, ratio: 0.5, first: Box::new(first), second: Box::new(second) }
+    DockNode::Split {
+        vertical,
+        ratio: 0.5,
+        first: Box::new(first),
+        second: Box::new(second),
+    }
 }
 
 impl DockNode {
@@ -499,7 +546,12 @@ fn put_rec(node: &mut DockNode, panel: &str, target: &str, edge: DockEdge) -> bo
                     return true;
                 }
                 e => {
-                    let sub = std::mem::replace(node, DockNode::Leaf { panel: String::new() });
+                    let sub = std::mem::replace(
+                        node,
+                        DockNode::Leaf {
+                            panel: String::new(),
+                        },
+                    );
                     *node = split_around(sub, panel, e);
                     return true;
                 }
@@ -508,9 +560,17 @@ fn put_rec(node: &mut DockNode, panel: &str, target: &str, edge: DockEdge) -> bo
     }
     // Leaf-Ziel: Mitte → Gruppe [Ziel, Panel], Kante → Leaf splitten.
     if node.leaf_panel() == Some(target) {
-        let sub = std::mem::replace(node, DockNode::Leaf { panel: String::new() });
+        let sub = std::mem::replace(
+            node,
+            DockNode::Leaf {
+                panel: String::new(),
+            },
+        );
         *node = match edge {
-            DockEdge::Center => DockNode::Tabs { active: 1, panels: vec![target.to_string(), panel.to_string()] },
+            DockEdge::Center => DockNode::Tabs {
+                active: 1,
+                panels: vec![target.to_string(), panel.to_string()],
+            },
             e => split_around(sub, panel, e),
         };
         return true;
@@ -553,7 +613,10 @@ pub struct DrawList {
 
 impl DrawList {
     pub fn new(clip: Rect) -> Self {
-        Self { cmds: Vec::new(), clips: vec![clip] }
+        Self {
+            cmds: Vec::new(),
+            clips: vec![clip],
+        }
     }
 
     pub fn cmds(&self) -> &[DrawCmd] {
@@ -576,14 +639,25 @@ impl DrawList {
     /// Textur-Modus anders); sonst wird an den letzten angehängt.
     fn open_batch(&mut self, textured: bool) {
         let clip = *self.clips.last().unwrap_or(&Rect::default());
-        let reuse = self.cmds.last().is_some_and(|c| c.textured == textured && c.clip == clip);
+        let reuse = self
+            .cmds
+            .last()
+            .is_some_and(|c| c.textured == textured && c.clip == clip);
         if !reuse {
-            self.cmds.push(DrawCmd { clip, textured, vertices: Vec::new() });
+            self.cmds.push(DrawCmd {
+                clip,
+                textured,
+                vertices: Vec::new(),
+            });
         }
     }
 
     fn quad(&mut self, r: Rect, uv: Rect, color: Rgba, textured: bool) {
-        let v = |x: f32, y: f32, u: f32, vv: f32| UiVertex { pos: [x, y], uv: [u, vv], color };
+        let v = |x: f32, y: f32, u: f32, vv: f32| UiVertex {
+            pos: [x, y],
+            uv: [u, vv],
+            color,
+        };
         let a = v(r.x, r.y, uv.x, uv.y);
         let b = v(r.right(), r.y, uv.right(), uv.y);
         let c = v(r.right(), r.bottom(), uv.right(), uv.bottom());
@@ -616,10 +690,16 @@ impl DrawList {
     pub fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, color: Rgba) {
         if (y0 - y1).abs() <= w {
             let top = (y0 - w * 0.5).round();
-            self.rect(Rect::new(x0.min(x1), top, (x1 - x0).abs(), w.max(1.0)), color);
+            self.rect(
+                Rect::new(x0.min(x1), top, (x1 - x0).abs(), w.max(1.0)),
+                color,
+            );
         } else {
             let left = (x0 - w * 0.5).round();
-            self.rect(Rect::new(left, y0.min(y1), w.max(1.0), (y1 - y0).abs()), color);
+            self.rect(
+                Rect::new(left, y0.min(y1), w.max(1.0), (y1 - y0).abs()),
+                color,
+            );
         }
     }
 
@@ -629,6 +709,7 @@ impl DrawList {
     }
 
     /// Text in die Liste legen (texturiert); gibt die bbox (w, h) zurück.
+    #[allow(clippy::too_many_arguments)]
     pub fn text(
         &mut self,
         atlas: &FontAtlas,
@@ -682,7 +763,7 @@ pub fn rasterize(dl: &DrawList, atlas: Option<&FontAtlas>, w: u32, h: u32, clear
         if sw == 0 || sh == 0 {
             continue;
         }
-        for quad in cmd.vertices.chunks_exact(6) {
+        for quad in cmd.vertices.as_chunks::<6>().0 {
             // quad[0] = linke obere Ecke, quad[2] = rechte untere.
             let (x0, y0) = (quad[0].pos[0], quad[0].pos[1]);
             let (x1, y1) = (quad[2].pos[0], quad[2].pos[1]);
@@ -782,7 +863,13 @@ pub const ASCII_CHARS: &str =
 impl FontAtlas {
     /// Baut das Atlas aus TTF-Bytes (Font-Reihenfolge = Font-Index).
     /// `extra` ergänzt ASCII um weitere Zeichen (z. B. Umlaute).
-    pub fn build(ttf_fonts: &[&[u8]], px: f32, extra: &str, width: u32, height: u32) -> Result<Self, UiError> {
+    pub fn build(
+        ttf_fonts: &[&[u8]],
+        px: f32,
+        extra: &str,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, UiError> {
         let mut fonts = Vec::with_capacity(ttf_fonts.len());
         for bytes in ttf_fonts {
             fonts.push(
@@ -819,12 +906,15 @@ impl FontAtlas {
                 let gh = bounds.map_or(0, |b| b.height().ceil().max(0.0) as u32);
                 if og.is_none() || gw == 0 || gh == 0 {
                     // Leerer Glyph (z. B. Leerzeichen): nur Vorschub.
-                    entries.insert((fi, ch), Glyph {
-                        uv: Rect::default(),
-                        offset: [0.0, 0.0],
-                        size: [0.0, 0.0],
-                        advance: adv,
-                    });
+                    entries.insert(
+                        (fi, ch),
+                        Glyph {
+                            uv: Rect::default(),
+                            offset: [0.0, 0.0],
+                            size: [0.0, 0.0],
+                            advance: adv,
+                        },
+                    );
                     continue;
                 }
                 if shelf_x + gw + 1 > width {
@@ -900,7 +990,9 @@ impl FontAtlas {
                 pen_y += line_h;
                 continue;
             }
-            let Some(g) = self.glyph(font, ch) else { continue };
+            let Some(g) = self.glyph(font, ch) else {
+                continue;
+            };
             pen_x += g.advance;
         }
         max_w = max_w.max(pen_x);
@@ -930,7 +1022,15 @@ impl FontAtlas {
     /// Grundlinie liegt bei `y + ascent`), `color` färbt die Glyphen.
     /// Rückgabe: Vertices + bbox (w, h). Unbekannte Zeichen werden
     /// übersprungen, `\n` bricht die Zeile (`line_h`).
-    pub fn text(&self, font: usize, text: &str, x: f32, y: f32, line_h: f32, color: Rgba) -> (Vec<UiVertex>, [f32; 2]) {
+    pub fn text(
+        &self,
+        font: usize,
+        text: &str,
+        x: f32,
+        y: f32,
+        line_h: f32,
+        color: Rgba,
+    ) -> (Vec<UiVertex>, [f32; 2]) {
         let ascent = self.ascents[font];
         let descent = self.descents[font];
         let mut verts = Vec::new();
@@ -944,7 +1044,9 @@ impl FontAtlas {
                 pen_y += line_h;
                 continue;
             }
-            let Some(g) = self.glyph(font, ch) else { continue };
+            let Some(g) = self.glyph(font, ch) else {
+                continue;
+            };
             if g.size[0] > 0.0 && g.size[1] > 0.0 {
                 let baseline = pen_y + ascent;
                 // Pixel-Snapping: die Glyphenfläche rastet auf das
@@ -961,7 +1063,11 @@ impl FontAtlas {
                 // UV = exakt die Texel der Glyphenfläche; der 1px-Rand
                 // im Atlas schützt beim linearen Filtern vor Bluten.
                 let uv = g.uv;
-                let v = |px: f32, py: f32, u: f32, vv: f32| UiVertex { pos: [px, py], uv: [u, vv], color };
+                let v = |px: f32, py: f32, u: f32, vv: f32| UiVertex {
+                    pos: [px, py],
+                    uv: [u, vv],
+                    color,
+                };
                 verts.extend_from_slice(&[
                     v(r.x, r.y, uv.x, uv.y),
                     v(r.right(), r.y, uv.right(), uv.y),
@@ -994,8 +1100,14 @@ mod tests {
     #[test]
     fn rechteck_schnitt_und_enthalt() {
         let a = r(0.0, 0.0, 100.0, 50.0);
-        assert_eq!(a.intersect(&r(50.0, 25.0, 100.0, 100.0)), r(50.0, 25.0, 50.0, 25.0));
-        assert_eq!(a.intersect(&r(200.0, 0.0, 10.0, 10.0)), r(200.0, 0.0, 0.0, 0.0));
+        assert_eq!(
+            a.intersect(&r(50.0, 25.0, 100.0, 100.0)),
+            r(50.0, 25.0, 50.0, 25.0)
+        );
+        assert_eq!(
+            a.intersect(&r(200.0, 0.0, 10.0, 10.0)),
+            r(200.0, 0.0, 0.0, 0.0)
+        );
         assert!(a.contains(0.0, 0.0) && a.contains(99.9, 49.9) && !a.contains(100.0, 25.0));
     }
 
@@ -1004,7 +1116,10 @@ mod tests {
         let t = Theme::default();
         // Rust-Orange-Akzent: mehr Rot als Grün als Blau, gesättigt.
         let [rr, gg, bb, _] = t.colors.accent;
-        assert!(rr > 0.7 && gg < rr && bb < gg, "Akzent muss warm-orange sein");
+        assert!(
+            rr > 0.7 && gg < rr && bb < gg,
+            "Akzent muss warm-orange sein"
+        );
         let json = serde_json::to_string(&t).expect("serialisiert");
         let back: Theme = serde_json::from_str(&json).expect("deserialisiert");
         assert_eq!(back, t);
@@ -1016,8 +1131,12 @@ mod tests {
         let tree = DockNode::Split {
             vertical: false,
             ratio: 0.25,
-            first: Box::new(DockNode::Leaf { panel: "outliner".into() }),
-            second: Box::new(DockNode::Leaf { panel: "viewport".into() }),
+            first: Box::new(DockNode::Leaf {
+                panel: "outliner".into(),
+            }),
+            second: Box::new(DockNode::Leaf {
+                panel: "viewport".into(),
+            }),
         };
         let p = dock_layout(&tree, r(0.0, 0.0, 1000.0, 600.0), 26.0, 4.0);
         assert_eq!(p.len(), 2);
@@ -1062,7 +1181,13 @@ mod tests {
         }
         for i in 0..p.len() {
             for j in i + 1..p.len() {
-                assert_eq!(p[i].rect.intersect(&p[j].rect).w * p[i].rect.intersect(&p[j].rect).h, 0.0, "Überlappung {} vs {}", p[i].panel, p[j].panel);
+                assert_eq!(
+                    p[i].rect.intersect(&p[j].rect).w * p[i].rect.intersect(&p[j].rect).h,
+                    0.0,
+                    "Überlappung {} vs {}",
+                    p[i].panel,
+                    p[j].panel
+                );
             }
         }
     }
@@ -1072,7 +1197,11 @@ mod tests {
         let mut dl = DrawList::new(r(0.0, 0.0, 100.0, 100.0));
         dl.rect(r(0.0, 0.0, 10.0, 10.0), [1.0, 0.0, 0.0, 1.0]);
         dl.rect(r(20.0, 0.0, 10.0, 10.0), [0.0, 1.0, 0.0, 1.0]);
-        assert_eq!(dl.cmds().len(), 1, "gleicher Clip + untexturiert => ein Batch");
+        assert_eq!(
+            dl.cmds().len(),
+            1,
+            "gleicher Clip + untexturiert => ein Batch"
+        );
         assert_eq!(dl.cmds()[0].vertices.len(), 12);
         dl.push_clip(r(50.0, 0.0, 50.0, 100.0));
         dl.rect(r(60.0, 0.0, 10.0, 10.0), [0.0, 0.0, 1.0, 1.0]);
@@ -1080,7 +1209,11 @@ mod tests {
         assert_eq!(dl.cmds()[1].clip, r(50.0, 0.0, 50.0, 100.0));
         dl.pop_clip();
         dl.rect(r(0.0, 0.0, 5.0, 5.0), [1.0, 1.0, 1.0, 1.0]);
-        assert_eq!(dl.cmds().len(), 3, "zurück: eigener Batch (Batch-Reihenfolge zählt)");
+        assert_eq!(
+            dl.cmds().len(),
+            3,
+            "zurück: eigener Batch (Batch-Reihenfolge zählt)"
+        );
     }
 
     #[test]
@@ -1089,7 +1222,11 @@ mod tests {
         dl.push_clip(r(10.0, 10.0, 80.0, 80.0));
         dl.push_clip(r(50.0, 50.0, 80.0, 80.0));
         dl.rect(r(60.0, 60.0, 5.0, 5.0), [1.0, 1.0, 1.0, 1.0]);
-        assert_eq!(dl.cmds()[0].clip, r(50.0, 50.0, 40.0, 40.0), "Kind-Clip = Schnitt");
+        assert_eq!(
+            dl.cmds()[0].clip,
+            r(50.0, 50.0, 40.0, 40.0),
+            "Kind-Clip = Schnitt"
+        );
         dl.pop_clip();
         dl.rect(r(20.0, 20.0, 5.0, 5.0), [1.0, 1.0, 1.0, 1.0]);
         assert_eq!(dl.cmds()[1].clip, r(10.0, 10.0, 80.0, 80.0));
@@ -1105,7 +1242,10 @@ mod tests {
     #[test]
     fn atlas_rastert_inter_und_legt_text_aus() {
         let atlas = FontAtlas::build(&[FONT_REGULAR], 15.0, "äöüÄÖÜß", 512, 512).expect("Atlas");
-        assert!(atlas.pixels.iter().any(|&p| p > 0), "Atlas muss Abdeckungen haben");
+        assert!(
+            atlas.pixels.iter().any(|&p| p > 0),
+            "Atlas muss Abdeckungen haben"
+        );
         let a = atlas.glyph(0, 'A').expect("A im Atlas");
         let sp = atlas.glyph(0, ' ').expect("Leerzeichen im Atlas");
         assert!(a.size[0] > 0.0 && a.advance > 0.0);
@@ -1114,19 +1254,30 @@ mod tests {
         let uml = atlas.glyph(0, 'ö').expect("ö im Atlas");
         assert!(uml.size[0] > 0.0, "extra-Zeichen im Atlas");
         // UV-Rechtecke dürfen sich nicht überlappen (1px Rand inklusive).
-        let mut rects: Vec<(usize, char, Rect)> =
-            atlas.entries.iter().map(|((f, c), g)| (*f, *c, g.uv)).filter(|(_, _, uv)| uv.w > 0.0).collect();
+        let mut rects: Vec<(usize, char, Rect)> = atlas
+            .entries
+            .iter()
+            .map(|((f, c), g)| (*f, *c, g.uv))
+            .filter(|(_, _, uv)| uv.w > 0.0)
+            .collect();
         rects.sort_by_key(|(f, c, _)| (*f, *c as u32));
         for w in rects.windows(2) {
             let (a, b) = (w[0].2, w[1].2);
             let ix = a.intersect(&b);
-            assert!(ix.w <= 0.0 || ix.h <= 0.0, "UV-Überlappung {:?} vs {:?}", w[0], w[1]);
+            assert!(
+                ix.w <= 0.0 || ix.h <= 0.0,
+                "UV-Überlappung {:?} vs {:?}",
+                w[0],
+                w[1]
+            );
         }
         // Text-Auslage: zwei Zeichen => 12 Vertices, Breite > 0.
         let (verts, size) = atlas.text(0, "Aö", 10.0, 20.0, 18.0, [1.0, 1.0, 1.0, 1.0]);
         assert_eq!(verts.len(), 12);
         assert!(size[0] > 0.0 && size[1] >= 15.0);
-        assert!(verts.iter().all(|v| v.uv[0] >= 0.0 && v.uv[0] <= 1.0 && v.uv[1] >= 0.0 && v.uv[1] <= 1.0));
+        assert!(verts
+            .iter()
+            .all(|v| v.uv[0] >= 0.0 && v.uv[0] <= 1.0 && v.uv[1] >= 0.0 && v.uv[1] <= 1.0));
         // Mehrzeilig: Höhe wächst um line_h.
         let (_, size2) = atlas.text(0, "A\nA", 0.0, 0.0, 18.0, [1.0, 1.0, 1.0, 1.0]);
         assert!(size2[1] > size[1]);
@@ -1168,19 +1319,27 @@ mod tests {
         let img = rasterize(&dl, Some(&atlas), 160, 48, [0.0, 0.0, 0.0, 1.0]);
         let lit = |x: u32, y: u32| img[((y * 160 + x) as usize) * 4] > 40;
         let inside = (8..8 + size[0] as u32 + 2).flat_map(|x| (6..40).map(move |y| (x, y)));
-        assert!(inside.filter(|&(x, y)| lit(x, y)).count() > 100, "Glyphenfläche");
-        // Außerhalb der Textbbox (mit Rand) darf nichts leuchten.
-        let outside = (0..160u32).flat_map(|x| (0..48u32).map(move |y| (x, y))).filter(
-            |(x, y)| *x < 6 || *x > 8 + size[0] as u32 + 2 || *y < 4 || *y > 42,
+        assert!(
+            inside.filter(|&(x, y)| lit(x, y)).count() > 100,
+            "Glyphenfläche"
         );
-        assert!(outside.filter(|&(x, y)| lit(x, y)).count() == 0, "kein Ausbluten");
+        // Außerhalb der Textbbox (mit Rand) darf nichts leuchten.
+        let outside = (0..160u32)
+            .flat_map(|x| (0..48u32).map(move |y| (x, y)))
+            .filter(|(x, y)| *x < 6 || *x > 8 + size[0] as u32 + 2 || *y < 4 || *y > 42);
+        assert!(
+            outside.filter(|&(x, y)| lit(x, y)).count() == 0,
+            "kein Ausbluten"
+        );
     }
 
     #[test]
     fn rasterizer_png_beweis() {
         // Opt-in: RE_UI_PNG=/pfad/mock.png schreibt ein zusammengesetztes
         // Panel-Bild — Augenbeweis für Theme, Atlas und Rasterizer.
-        let Ok(path) = std::env::var("RE_UI_PNG") else { return };
+        let Ok(path) = std::env::var("RE_UI_PNG") else {
+            return;
+        };
         const FONT_BOLD: &[u8] = include_bytes!("../../../assets/fonts/inter/Inter-Bold.ttf");
         let theme = Theme::default();
         let atlas = FontAtlas::build(&[FONT_REGULAR, FONT_BOLD], 15.0, "äöüÄÖÜß—", 1024, 512)
@@ -1192,11 +1351,27 @@ mod tests {
         // Kopfleiste
         dl.rect(r(0.0, 0.0, wf, 28.0), theme.colors.header);
         dl.line(0.0, 28.0, wf, 28.0, 1.0, theme.colors.border);
-        dl.text(&atlas, 1, "re-editor — P1", 10.0, 6.0, 20.0, theme.colors.text);
+        dl.text(
+            &atlas,
+            1,
+            "re-editor — P1",
+            10.0,
+            6.0,
+            20.0,
+            theme.colors.text,
+        );
         // Outliner-Attrappe links
         dl.rect(r(6.0, 36.0, 170.0, hf - 42.0), theme.colors.panel);
         dl.stroke(r(6.0, 36.0, 170.0, hf - 42.0), 1.0, theme.colors.border);
-        dl.text(&atlas, 1, "Outliner", 14.0, 42.0, 18.0, theme.colors.text_dim);
+        dl.text(
+            &atlas,
+            1,
+            "Outliner",
+            14.0,
+            42.0,
+            18.0,
+            theme.colors.text_dim,
+        );
         for i in 0..6u32 {
             let y = 66.0 + i as f32 * 22.0;
             if i == 1 {
@@ -1216,13 +1391,36 @@ mod tests {
         }
         // Viewport rechts
         let vx = 182.0;
-        dl.rect(r(vx, 36.0, wf - vx - 6.0, hf - 42.0), theme.colors.viewport_bg);
-        dl.stroke(r(vx, 36.0, wf - vx - 6.0, hf - 42.0), 1.0, theme.colors.border);
-        dl.text(&atlas, 0, "Perspektive", vx + 10.0, 44.0, 18.0, theme.colors.text_dim);
+        dl.rect(
+            r(vx, 36.0, wf - vx - 6.0, hf - 42.0),
+            theme.colors.viewport_bg,
+        );
+        dl.stroke(
+            r(vx, 36.0, wf - vx - 6.0, hf - 42.0),
+            1.0,
+            theme.colors.border,
+        );
+        dl.text(
+            &atlas,
+            0,
+            "Perspektive",
+            vx + 10.0,
+            44.0,
+            18.0,
+            theme.colors.text_dim,
+        );
         // Akzent-Button (Rust-Orange)
         let btn = r(vx + 12.0, hf - 46.0, 120.0, 26.0);
         dl.rect(btn, theme.colors.accent);
-        dl.text(&atlas, 1, "Anwenden", btn.x + 22.0, btn.y + 5.0, 18.0, [1.0, 1.0, 1.0, 1.0]);
+        dl.text(
+            &atlas,
+            1,
+            "Anwenden",
+            btn.x + 22.0,
+            btn.y + 5.0,
+            18.0,
+            [1.0, 1.0, 1.0, 1.0],
+        );
         let img = rasterize(&dl, Some(&atlas), w, h, theme.colors.background);
         image::RgbaImage::from_raw(w, h, img)
             .expect("bild")
@@ -1251,7 +1449,10 @@ mod tests {
         let ps = dock_layout(&root, area, 20.0, 4.0);
         assert_eq!(ps.len(), 2);
         for pl in &ps {
-            assert!(!g.grab.contains(pl.rect.x + 1.0, pl.rect.y + 1.0), "Greifband über Panel");
+            assert!(
+                !g.grab.contains(pl.rect.x + 1.0, pl.rect.y + 1.0),
+                "Greifband über Panel"
+            );
         }
     }
 
@@ -1280,14 +1481,23 @@ mod tests {
                 panic!("first ist kein Split");
             }
         }
-        assert!(dock_set_ratio(&mut root, &[0], 0.3), "innerer Split erneut gesetzt");
+        assert!(
+            dock_set_ratio(&mut root, &[0], 0.3),
+            "innerer Split erneut gesetzt"
+        );
         if let DockNode::Split { first, .. } = &root {
             if let DockNode::Split { ratio, .. } = &**first {
                 assert!((*ratio - 0.3).abs() < 1e-6);
             }
         }
-        assert!(!dock_set_ratio(&mut root, &[1, 0], 0.5), "Blatt am Pfadende — abweg");
-        assert!(!dock_set_ratio(&mut root, &[0, 0], 0.5), "Blatt im Inneren — abweg");
+        assert!(
+            !dock_set_ratio(&mut root, &[1, 0], 0.5),
+            "Blatt am Pfadende — abweg"
+        );
+        assert!(
+            !dock_set_ratio(&mut root, &[0, 0], 0.5),
+            "Blatt im Inneren — abweg"
+        );
     }
 
     #[test]
@@ -1300,19 +1510,39 @@ mod tests {
                 active: 0,
                 panels: vec!["console".into(), "assistant".into()],
             }),
-            second: Box::new(DockNode::Leaf { panel: "viewport".into() }),
+            second: Box::new(DockNode::Leaf {
+                panel: "viewport".into(),
+            }),
         };
         assert_eq!(dock_panel_count(&root), 3);
         // assistant → tabs[Mitte]console
         assert!(dock_take(&mut root, "assistant"));
-        assert_eq!(dock_panel_count(&root), 2, "Rest-Tabs mit einem Kind kollabiert zu Leaf");
-        assert!(dock_put(&mut root, "assistant", "console", DockEdge::Center));
+        assert_eq!(
+            dock_panel_count(&root),
+            2,
+            "Rest-Tabs mit einem Kind kollabiert zu Leaf"
+        );
+        assert!(dock_put(
+            &mut root,
+            "assistant",
+            "console",
+            DockEdge::Center
+        ));
         assert_eq!(dock_panel_count(&root), 3);
         let ps = dock_layout(&root, Rect::new(0.0, 0.0, 1000.0, 600.0), 20.0, 4.0);
-        assert!(ps.iter().any(|p| p.panel == "assistant" && !p.tabs.is_empty()), "assistant aktiv in der Gruppe");
+        assert!(
+            ps.iter()
+                .any(|p| p.panel == "assistant" && !p.tabs.is_empty()),
+            "assistant aktiv in der Gruppe"
+        );
         // assistant → Kante rechts vom viewport
         assert!(dock_take(&mut root, "assistant"));
-        assert!(dock_put(&mut root, "assistant", "viewport", DockEdge::Right));
+        assert!(dock_put(
+            &mut root,
+            "assistant",
+            "viewport",
+            DockEdge::Right
+        ));
         if let DockNode::Split { second, .. } = &root {
             assert!(
                 matches!(&**second, DockNode::Split { vertical: false, ratio, .. } if (*ratio - 0.5).abs() < 1e-6),
@@ -1327,7 +1557,9 @@ mod tests {
 
     #[test]
     fn take_schuetzt_letztes_panel_put_prueft_bindungen() {
-        let mut single = DockNode::Leaf { panel: "solo".into() };
+        let mut single = DockNode::Leaf {
+            panel: "solo".into(),
+        };
         assert!(!dock_take(&mut single, "solo"), "das letzte Panel bleibt");
 
         let mut root = DockNode::Split {
@@ -1336,10 +1568,19 @@ mod tests {
             first: Box::new(DockNode::Leaf { panel: "a".into() }),
             second: Box::new(DockNode::Leaf { panel: "b".into() }),
         };
-        assert!(!dock_put(&mut root, "c", "wo.nichts.ist", DockEdge::Center), "Ziel fehlt");
-        assert!(!dock_put(&mut root, "a", "b", DockEdge::Center), "Panel sitzt schon im Baum");
+        assert!(
+            !dock_put(&mut root, "c", "wo.nichts.ist", DockEdge::Center),
+            "Ziel fehlt"
+        );
+        assert!(
+            !dock_put(&mut root, "a", "b", DockEdge::Center),
+            "Panel sitzt schon im Baum"
+        );
         assert!(dock_take(&mut root, "a"));
-        assert!(!dock_put(&mut root, "a", "a", DockEdge::Center), "nicht auf sich selbst");
+        assert!(
+            !dock_put(&mut root, "a", "a", DockEdge::Center),
+            "nicht auf sich selbst"
+        );
         assert!(dock_put(&mut root, "a", "b", DockEdge::Center));
         if let DockNode::Tabs { active, panels } = &root {
             assert_eq!(panels, &vec!["b".to_string(), "a".to_string()]);

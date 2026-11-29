@@ -29,7 +29,13 @@ pub struct Pose {
 
 // ---------------------------------------------------------------- nodes
 
-pub fn add_node(p: &mut Project, parent: Option<NodeId>, name: &str, transform: Transform, kind: NodeKind) -> NodeId {
+pub fn add_node(
+    p: &mut Project,
+    parent: Option<NodeId>,
+    name: &str,
+    transform: Transform,
+    kind: NodeKind,
+) -> NodeId {
     p.scene.insert(
         parent,
         Node {
@@ -41,6 +47,10 @@ pub fn add_node(p: &mut Project, parent: Option<NodeId>, name: &str, transform: 
     )
 }
 
+// Die Primitive-Bauer halten ihre Parameter flach (Name, Maße, Segmente,
+// Transform, Material) — das hält die RPC-Formate der Capabilities
+// eins zu eins abbildbar, ein Params-Struct würde hier nur Rauschen bauen.
+#[allow(clippy::too_many_arguments)]
 pub fn add_primitive(
     p: &mut Project,
     parent: Option<NodeId>,
@@ -55,6 +65,7 @@ pub fn add_primitive(
 }
 
 /// Like [`add_primitive`], but immediately assigns a material to the instance.
+#[allow(clippy::too_many_arguments)]
 pub fn add_primitive_with_material(
     p: &mut Project,
     parent: Option<NodeId>,
@@ -86,7 +97,11 @@ pub fn add_primitive_with_material(
 }
 
 /// Attach a material to an existing mesh instance node.
-pub fn set_node_material(p: &mut Project, node: NodeId, material: Option<MaterialId>) -> Result<()> {
+pub fn set_node_material(
+    p: &mut Project,
+    node: NodeId,
+    material: Option<MaterialId>,
+) -> Result<()> {
     let n = p.scene.get_mut(node).context("node not found")?;
     match &mut n.kind {
         NodeKind::MeshInstance { material: slot, .. } => {
@@ -127,7 +142,13 @@ pub fn add_skeleton_instance(
         .skeletons
         .get(&skeleton)
         .context("skeleton asset not found")?;
-    Ok(add_node(p, parent, name, transform, NodeKind::SkeletonInstance { skeleton }))
+    Ok(add_node(
+        p,
+        parent,
+        name,
+        transform,
+        NodeKind::SkeletonInstance { skeleton },
+    ))
 }
 
 pub fn add_humanoid(p: &mut Project, parent: Option<NodeId>, name: &str) -> (NodeId, SkeletonId) {
@@ -189,7 +210,8 @@ pub fn skeleton_of(p: &Project, skel_node: NodeId) -> Option<SkeletonId> {
 /// Assumes mesh and skeleton share the rest pose (typical when the mesh was
 /// modelled around the rig).
 pub fn auto_bind(p: &mut Project, mesh_node: NodeId, skel_node: NodeId) -> Result<()> {
-    let skel_id = skeleton_of(p, skel_node).ok_or_else(|| anyhow!("node {} is not a skeleton instance", skel_node))?;
+    let skel_id = skeleton_of(p, skel_node)
+        .ok_or_else(|| anyhow!("node {} is not a skeleton instance", skel_node))?;
     let mesh_id = match p.scene.get(mesh_node).map(|n| &n.kind) {
         Some(NodeKind::MeshInstance { mesh, .. }) => *mesh,
         _ => bail!("node {} is not a mesh instance", mesh_node),
@@ -213,7 +235,11 @@ pub fn auto_bind(p: &mut Project, mesh_node: NodeId, skel_node: NodeId) -> Resul
         })
         .collect();
 
-    let mesh = p.library.meshes.get_mut(&mesh_id).context("mesh asset missing")?;
+    let mesh = p
+        .library
+        .meshes
+        .get_mut(&mesh_id)
+        .context("mesh asset missing")?;
     let mut joints = Vec::with_capacity(mesh.positions.len());
     let mut weights = Vec::with_capacity(mesh.positions.len());
 
@@ -231,7 +257,11 @@ pub fn auto_bind(p: &mut Project, mesh_node: NodeId, skel_node: NodeId) -> Resul
         }
         let (d0, j0) = best[0];
         let (d1, j1) = best[1];
-        let w0 = if d0 + d1 > 1e-6 { 1.0 - d0 / (d0 + d1) } else { 1.0 };
+        let w0 = if d0 + d1 > 1e-6 {
+            1.0 - d0 / (d0 + d1)
+        } else {
+            1.0
+        };
         let w1 = 1.0 - w0;
         joints.push([j0 as u16, j1 as u16, 0, 0]);
         weights.push([w0, w1, 0.0, 0.0]);
@@ -250,7 +280,9 @@ pub fn auto_bind(p: &mut Project, mesh_node: NodeId, skel_node: NodeId) -> Resul
     }
     mesh.touch();
     // remember the binding on the node too
-    if let Some(NodeKind::MeshInstance { skeleton_node, .. }) = p.scene.get_mut(mesh_node).map(|n| &mut n.kind) {
+    if let Some(NodeKind::MeshInstance { skeleton_node, .. }) =
+        p.scene.get_mut(mesh_node).map(|n| &mut n.kind)
+    {
         *skeleton_node = Some(skel_node);
     }
     Ok(())
@@ -333,9 +365,9 @@ pub fn sample_pose(p: &Project, skel_node: NodeId, anim: &Animation, t: f32) -> 
             }
             Target::Node(n) => {
                 if *n == skel_node {
-                    let base = pose
-                        .node_override
-                        .get_or_insert_with(|| p.scene.get(*n).map(|x| x.transform).unwrap_or_default());
+                    let base = pose.node_override.get_or_insert_with(|| {
+                        p.scene.get(*n).map(|x| x.transform).unwrap_or_default()
+                    });
                     write(base, channel, value);
                 }
             }
@@ -399,7 +431,12 @@ pub fn skinned_positions(
     skel_node: NodeId,
     pose: &Pose,
 ) -> Result<Vec<[f32; 3]>> {
-    let mesh = p.library.meshes.get(&mesh_id).context("mesh missing")?.clone();
+    let mesh = p
+        .library
+        .meshes
+        .get(&mesh_id)
+        .context("mesh missing")?
+        .clone();
     let skin = mesh.skin.clone().ok_or_else(|| anyhow!("no skin"))?;
     let mats = skinning_matrices(p, mesh_node, skel_node, pose)?;
     let mut out = Vec::with_capacity(mesh.positions.len());
@@ -407,8 +444,7 @@ pub fn skinned_positions(
         let v = Vec3::from_array(*pos);
         let mut acc = Vec3::ZERO;
         let w = skin.weights[vi];
-        for k in 0..4 {
-            let wk = w[k];
+        for (k, &wk) in w.iter().enumerate() {
             if wk <= 0.0 {
                 continue;
             }
@@ -431,10 +467,12 @@ pub fn create_animation(p: &mut Project, name: &str) -> AnimationId {
 
 /// Create an empty tileset with the given cell size (X width, Z depth).
 pub fn create_tileset(p: &mut Project, name: &str, cell_w: f32, cell_d: f32) -> TileSetId {
-    p.library.add_tileset(crate::tileset::TileSet::new(name, cell_w, cell_d))
+    p.library
+        .add_tileset(crate::tileset::TileSet::new(name, cell_w, cell_d))
 }
 
 /// Generate a primitive mesh and register it as a tile. Returns the tile index.
+#[allow(clippy::too_many_arguments)]
 pub fn add_tile_primitive(
     p: &mut Project,
     tileset: TileSetId,
@@ -526,7 +564,9 @@ pub fn create_tilemap(
     if !p.library.tilesets.contains_key(&tileset) {
         bail!("tileset not found");
     }
-    let map = p.library.add_tilemap(crate::tileset::TileMap::new(name, tileset));
+    let map = p
+        .library
+        .add_tilemap(crate::tileset::TileMap::new(name, tileset));
     let node = add_node(
         p,
         parent,
@@ -539,9 +579,16 @@ pub fn create_tilemap(
 
 fn validate_tile(p: &Project, map: TileMapId, tile: u32) -> Result<()> {
     let m = p.library.tilemaps.get(&map).context("tilemap not found")?;
-    let ts = p.library.tilesets.get(&m.tileset).context("tileset not found")?;
+    let ts = p
+        .library
+        .tilesets
+        .get(&m.tileset)
+        .context("tileset not found")?;
     if tile as usize >= ts.tiles.len() {
-        bail!("tile {tile} out of range (tileset has {} tiles)", ts.tiles.len());
+        bail!(
+            "tile {tile} out of range (tileset has {} tiles)",
+            ts.tiles.len()
+        );
     }
     Ok(())
 }
@@ -593,8 +640,7 @@ pub fn tilemap_fill_rect(
 
 /// Remove one cell; returns whether anything was there.
 pub fn tilemap_erase(p: &mut Project, map: TileMapId, x: i32, z: i32) -> Result<bool> {
-    Ok(p
-        .library
+    Ok(p.library
         .tilemaps
         .get_mut(&map)
         .context("tilemap not found")?
@@ -603,8 +649,7 @@ pub fn tilemap_erase(p: &mut Project, map: TileMapId, x: i32, z: i32) -> Result<
 
 /// Remove all cells. Returns the count.
 pub fn tilemap_clear(p: &mut Project, map: TileMapId) -> Result<usize> {
-    Ok(p
-        .library
+    Ok(p.library
         .tilemaps
         .get_mut(&map)
         .context("tilemap not found")?
@@ -620,9 +665,19 @@ mod tests {
     fn project_with_rig() -> (Project, NodeId, SkeletonId) {
         let mut p = Project::new("t");
         let mut sk = Skeleton::new("rig");
-        sk.add_joint("Hips", None, Transform::from_parts(Vec3::new(0.0, 1.0, 0.0), Quat::IDENTITY, Vec3::ONE));
+        sk.add_joint(
+            "Hips",
+            None,
+            Transform::from_parts(Vec3::new(0.0, 1.0, 0.0), Quat::IDENTITY, Vec3::ONE),
+        );
         let rig = p.library.add_skeleton(sk);
-        let node = add_node(&mut p, None, "hero", Transform::default(), NodeKind::SkeletonInstance { skeleton: rig });
+        let node = add_node(
+            &mut p,
+            None,
+            "hero",
+            Transform::default(),
+            NodeKind::SkeletonInstance { skeleton: rig },
+        );
         (p, node, rig)
     }
 
@@ -685,7 +740,10 @@ mod tests {
             let w = p.scene.world_transform(n).to_mat4() * g.to_mat4();
             let pos = w.transform_point3(Vec3::ZERO);
             assert!((pos[1] - 1.2).abs() < 1e-5, "hip height, got {pos:?}");
-            assert!((pos[0] - expect_x).abs() < 1e-5, "instance offset, got {pos:?}");
+            assert!(
+                (pos[0] - expect_x).abs() < 1e-5,
+                "instance offset, got {pos:?}"
+            );
         }
     }
 
@@ -693,16 +751,28 @@ mod tests {
     fn tileset_tilemap_ops_and_validation() {
         let mut p = Project::new("tiles");
         let kit = create_tileset(&mut p, "kit", 2.0, 2.0);
-        let floor =
-            add_tile_primitive(&mut p, kit, "floor", PrimitiveKind::Plane, 2.0, 2.0, 1, Transform::default(), None)
-                .unwrap();
+        let floor = add_tile_primitive(
+            &mut p,
+            kit,
+            "floor",
+            PrimitiveKind::Plane,
+            2.0,
+            2.0,
+            1,
+            Transform::default(),
+            None,
+        )
+        .unwrap();
         assert_eq!(floor, 0);
         // referencing an unknown mesh must fail
         let bad = add_tile_mesh(&mut p, kit, "ghost", MeshId(99), Transform::default(), None);
         assert!(bad.is_err());
 
         let (node, map) = create_tilemap(&mut p, "field", kit, None, Transform::default()).unwrap();
-        assert_eq!(tilemap_fill_rect(&mut p, map, -1, -1, 1, 1, floor).unwrap(), 9);
+        assert_eq!(
+            tilemap_fill_rect(&mut p, map, -1, -1, 1, 1, floor).unwrap(),
+            9
+        );
         // out-of-range tile index rejected, map stays untouched
         assert!(tilemap_set_cell(&mut p, map, 5, 5, 7).is_err());
         assert_eq!(p.library.tilemaps[&map].bounds(), Some((-1, -1, 1, 1)));

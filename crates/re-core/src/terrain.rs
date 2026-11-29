@@ -69,7 +69,8 @@ pub fn grid_mesh(name: &str, size_x: f32, size_z: f32, segments: u32) -> Mesh {
         for x in 0..=seg {
             let fx = x as f32 / seg as f32;
             let fz = z as f32 / seg as f32;
-            mesh.positions.push([-hx + fx * 2.0 * hx, 0.0, -hz + fz * 2.0 * hz]);
+            mesh.positions
+                .push([-hx + fx * 2.0 * hx, 0.0, -hz + fz * 2.0 * hz]);
         }
     }
     let stride = seg + 1;
@@ -174,7 +175,11 @@ pub fn brush(
 }
 
 /// Find or create a named material so repeated calls don't pile up duplicates.
-pub fn material_by_name(p: &mut Project, name: &str, make: impl FnOnce() -> Material) -> MaterialId {
+pub fn material_by_name(
+    p: &mut Project,
+    name: &str,
+    make: impl FnOnce() -> Material,
+) -> MaterialId {
     if let Some((id, _)) = p.library.materials.iter().find(|(_, m)| m.name == name) {
         return *id;
     }
@@ -309,7 +314,7 @@ pub fn resample_grid(mesh: &mut Mesh, new_segments: usize) -> bool {
     let Some(s_old) = grid_segments(mesh) else {
         return false;
     };
-    if new_segments < 1 || new_segments > 512 {
+    if !(1..=512).contains(&new_segments) {
         return false;
     }
     let (min, max) = mesh.aabb();
@@ -384,7 +389,11 @@ mod tests {
         assert!((m.positions[center][1] - 0.25).abs() < 1e-5);
         // towards the rim the pull is only partial
         let mid = &m.positions[center + 2];
-        assert!(mid[1] > 0.25 && mid[1] < 1.9, "partial blend, got {}", mid[1]);
+        assert!(
+            mid[1] > 0.25 && mid[1] < 1.9,
+            "partial blend, got {}",
+            mid[1]
+        );
         // outside the brush radius nothing changes
         assert!((m.positions[center + 4][1] - far_before).abs() < 1e-6);
     }
@@ -412,9 +421,18 @@ mod tests {
             crate::scene::NodeKind::MeshInstance { .. }
         ));
         // brush through the asset, like the GUI does
-        brush(p.library.meshes.get_mut(&mesh).unwrap(), [1.0, 0.0, 1.0], 3.0, 0.5, BrushMode::Raise);
+        brush(
+            p.library.meshes.get_mut(&mesh).unwrap(),
+            [1.0, 0.0, 1.0],
+            3.0,
+            0.5,
+            BrushMode::Raise,
+        );
         let (wnode, _, wmat) = add_water(&mut p, None, "Wasser", 30.0, 30.0, -0.2);
-        assert!(p.library.materials[&wmat].base_color[3] < 1.0, "water must be translucent");
+        assert!(
+            p.library.materials[&wmat].base_color[3] < 1.0,
+            "water must be translucent"
+        );
         assert_eq!(p.scene.get(wnode).unwrap().transform.translation[1], -0.2);
 
         let json = serde_json::to_string(&p).unwrap();
@@ -452,7 +470,8 @@ mod tests {
         assert!((max[0] - min[0] - 10.0).abs() < 1e-4);
 
         // a non-grid mesh is refused
-        let mut boxy = crate::primitives::generate(crate::primitives::PrimitiveKind::Box, 1.0, 1.0, 4);
+        let mut boxy =
+            crate::primitives::generate(crate::primitives::PrimitiveKind::Box, 1.0, 1.0, 4);
         boxy.compute_normals();
         assert_eq!(grid_segments(&boxy), None);
         assert!(!resample_grid(&mut boxy, 4));

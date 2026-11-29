@@ -38,8 +38,8 @@ pub struct BakeOptions {
     pub shaded: bool,
     /// Motion cycle samples per azimuth (1..=24). 1 = sprite at rest;
     /// > 1 bakes the procedural motion as a strip: waves/sway/bob run one
-    /// full loop cycle (`2π` of loop time, independent of `speed` — pick the
-    /// playback fps in your engine instead).
+    /// > full loop cycle (`2π` of loop time, independent of `speed` — pick the
+    /// > playback fps in your engine instead).
     pub anim_frames: u32,
     /// Keyframe clip to bake: with `Some`, every animation column samples
     /// this clip at `t = duration·k/anim_frames` (rigs are skinned, cf.
@@ -107,7 +107,11 @@ impl BakedSheet {
         }
         let px = self.frame_px as usize;
         let (rows, cols) = self.grid();
-        let (r, c) = if self.anim() == 1 { (0, view) } else { (view, frame) };
+        let (r, c) = if self.anim() == 1 {
+            (0, view)
+        } else {
+            (view, frame)
+        };
         if r >= rows || c >= cols {
             return None;
         }
@@ -235,7 +239,9 @@ fn gather(
                     m,
                     &m.positions,
                     &w,
-                    tile.material.as_ref().and_then(|id| p.library.materials.get(id)),
+                    tile.material
+                        .as_ref()
+                        .and_then(|id| p.library.materials.get(id)),
                     shaded,
                     light,
                     mo,
@@ -332,10 +338,21 @@ pub fn bake(p: &Project, root: NodeId, opt: &BakeOptions) -> Result<BakedSheet> 
     // one triangle set per column; sample 0 is the pose at rest / clip start
     let mut frames: Vec<Vec<WorldTri>> = Vec::with_capacity(anim);
     for k in 0..anim {
-        let frac = if anim == 1 { 0.0 } else { k as f32 / anim as f32 };
+        let frac = if anim == 1 {
+            0.0
+        } else {
+            k as f32 / anim as f32
+        };
         let (motion_t, clip_t) = match &clip {
             Some((a, dur)) => (None, Some((*a, dur * frac))),
-            None => (if anim == 1 { None } else { Some(std::f32::consts::TAU * frac) }, None),
+            None => (
+                if anim == 1 {
+                    None
+                } else {
+                    Some(std::f32::consts::TAU * frac)
+                },
+                None,
+            ),
         };
         let mut tris = Vec::new();
         gather(p, root, opt.shaded, motion_t, clip_t, &mut tris);
@@ -363,7 +380,11 @@ pub fn bake(p: &Project, root: NodeId, opt: &BakeOptions) -> Result<BakedSheet> 
     // Sheet geometry (also what PNG/preview read as a row-major image):
     // anim == 1 → one row with a column per view (classic left-to-right strip);
     // anim > 1  → `views` rows × `anim` columns, frame k of a loop in row `vi`.
-    let (rows, cols) = if anim == 1 { (1usize, views) } else { (views, anim) };
+    let (rows, cols) = if anim == 1 {
+        (1usize, views)
+    } else {
+        (views, anim)
+    };
     let w_px = cols * frame as usize;
     let mut rgba = vec![0u8; w_px * rows * frame as usize * 4];
     let mut cell = vec![0u8; bytes];
@@ -371,7 +392,15 @@ pub fn bake(p: &Project, root: NodeId, opt: &BakeOptions) -> Result<BakedSheet> 
         // one scale for the whole row: the loop must not zoom in and out
         let union_scale = (anim > 1).then(|| row_scale(&frames, center, az, opt.pitch_deg, res));
         for (ti, tris) in frames.iter().enumerate() {
-            let hi = render_frame(tris, center, az, opt.pitch_deg, res, opt.margin, union_scale);
+            let hi = render_frame(
+                tris,
+                center,
+                az,
+                opt.pitch_deg,
+                res,
+                opt.margin,
+                union_scale,
+            );
             downsample(&hi, os, &mut cell, frame);
             let (dr, dc) = if anim == 1 { (0usize, vi) } else { (vi, ti) };
             let stride = frame as usize * 4;
@@ -459,8 +488,7 @@ fn render_frame(
     let u = s.cross(f).normalize();
 
     let mut rts: Vec<Rt> = Vec::with_capacity(tris.len());
-    let (mut minx, mut miny, mut maxx, mut maxy) =
-        (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    let (mut minx, mut miny, mut maxx, mut maxy) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
     for t in tris {
         let pr_pts: [[f32; 2]; 3] = t.pts.map(|v| {
             let d = v - center;
@@ -480,8 +508,8 @@ fn render_frame(
         });
     }
 
-    let fit = (res as f32 * (1.0 - margin.clamp(0.0, 0.4)))
-        / (maxx - minx).max(maxy - miny).max(1e-4);
+    let fit =
+        (res as f32 * (1.0 - margin.clamp(0.0, 0.4))) / (maxx - minx).max(maxy - miny).max(1e-4);
     // With a row-wide union scale the frame belongs to an animation loop:
     // keep the shared pivot (coords are already relative to it) — re-centering
     // per frame would cancel the very motion the loop bakes. Without it
@@ -521,9 +549,19 @@ fn raster(buf: &mut [u8], res: u32, pts: &[[f32; 2]; 3], color: [u8; 4], alpha: 
         return;
     }
     let minx = a[0].min(b[0]).min(c[0]).floor().max(0.0) as u32;
-    let maxx = a[0].max(b[0]).max(c[0]).ceil().min(res as f32 - 1.0).max(0.0) as u32;
+    let maxx = a[0]
+        .max(b[0])
+        .max(c[0])
+        .ceil()
+        .min(res as f32 - 1.0)
+        .max(0.0) as u32;
     let miny = a[1].min(b[1]).min(c[1]).floor().max(0.0) as u32;
-    let maxy = a[1].max(b[1]).max(c[1]).ceil().min(res as f32 - 1.0).max(0.0) as u32;
+    let maxy = a[1]
+        .max(b[1])
+        .max(c[1])
+        .ceil()
+        .min(res as f32 - 1.0)
+        .max(0.0) as u32;
     for py in miny..=maxy {
         for px in minx..=maxx {
             let x = px as f32 + 0.5;
@@ -531,8 +569,8 @@ fn raster(buf: &mut [u8], res: u32, pts: &[[f32; 2]; 3], color: [u8; 4], alpha: 
             let w0 = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
             let w1 = (c[0] - b[0]) * (y - b[1]) - (c[1] - b[1]) * (x - b[0]);
             let w2 = (a[0] - c[0]) * (y - c[1]) - (a[1] - c[1]) * (x - c[0]);
-            let inside = (w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0)
-                || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0);
+            let inside =
+                (w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0) || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0);
             if !inside {
                 continue;
             }
@@ -640,8 +678,15 @@ mod tests {
     fn bake_covers_terrain_tilemap_and_water() {
         let mut p = Project::new("bake2");
         let root = ops::add_node(&mut p, None, "root", Transform::default(), NodeKind::Empty);
-        let (_t, _) =
-            terrain::add_terrain(&mut p, Some(root), "Karte", 4.0, 4.0, 4, Transform::default());
+        let (_t, _) = terrain::add_terrain(
+            &mut p,
+            Some(root),
+            "Karte",
+            4.0,
+            4.0,
+            4,
+            Transform::default(),
+        );
         let (_w, _) = ops::add_primitive(
             &mut p,
             Some(root),
@@ -659,9 +704,18 @@ mod tests {
             ..Default::default()
         };
         let sheet = bake(&p, root, &opt).unwrap();
-        let opaque = sheet.rgba.iter().skip(3).step_by(4).filter(|a| **a > 200).count();
+        let opaque = sheet
+            .rgba
+            .iter()
+            .skip(3)
+            .step_by(4)
+            .filter(|a| **a > 200)
+            .count();
         // a flat 4×4 m map seen at 35° fills roughly w·w·sin(pitch)/2 ≈ 460 px of 2304
-        assert!(opaque > 250, "subtree bake should cover the frame, got {opaque}");
+        assert!(
+            opaque > 250,
+            "subtree bake should cover the frame, got {opaque}"
+        );
     }
 
     /// Anim-Bake: Bewegung wird als Loop-Serie gebacken – Zeilen = Ansichten,
@@ -728,7 +782,8 @@ mod tests {
     }
 
     #[test]
-    fn invisible_subtrees_are_skipped() {        let mut p = Project::new("bake3");
+    fn invisible_subtrees_are_skipped() {
+        let mut p = Project::new("bake3");
         let (node, _) = ops::add_primitive(
             &mut p,
             None,
@@ -747,7 +802,10 @@ mod tests {
             ..Default::default()
         };
         let sheet = bake(&p, node, &opt).unwrap();
-        assert!(sheet.rgba.iter().all(|b| *b == 0), "hidden node bakes nothing");
+        assert!(
+            sheet.rgba.iter().all(|b| *b == 0),
+            "hidden node bakes nothing"
+        );
     }
 
     /// Clip-Back: bei `animation` samplen die Spalten den Keyframe-Clip und
@@ -756,17 +814,23 @@ mod tests {
     fn bake_clip_animation_poses_skins_per_column() {
         let mut p = Project::new("clip");
         let mut sk = crate::skeleton::Skeleton::new("rig");
-        sk.add_joint("Hips", None, Transform::from_parts(Vec3::ZERO, Quat::IDENTITY, Vec3::ONE));
+        sk.add_joint(
+            "Hips",
+            None,
+            Transform::from_parts(Vec3::ZERO, Quat::IDENTITY, Vec3::ONE),
+        );
         let rig = p.library.add_skeleton(sk);
 
-        let mut m = Mesh::default();
-        m.name = "tri".into();
-        m.positions = vec![[0.0, 0.0, 0.0], [0.8, 0.0, 0.0], [0.0, 0.8, 0.0]];
-        m.skin = Some(crate::mesh::Skin {
-            skeleton: rig,
-            joints: vec![[0, 0, 0, 0]; 3],
-            weights: vec![[1.0, 0.0, 0.0, 0.0]; 3],
-        });
+        let m = Mesh {
+            name: "tri".into(),
+            positions: vec![[0.0, 0.0, 0.0], [0.8, 0.0, 0.0], [0.0, 0.8, 0.0]],
+            skin: Some(crate::mesh::Skin {
+                skeleton: rig,
+                joints: vec![[0, 0, 0, 0]; 3],
+                weights: vec![[1.0, 0.0, 0.0, 0.0]; 3],
+            }),
+            ..Default::default()
+        };
         let mesh = p.library.add_mesh(m);
 
         let hero = ops::add_node(
@@ -781,7 +845,11 @@ mod tests {
             Some(hero),
             "body",
             Transform::default(),
-            NodeKind::MeshInstance { mesh, material: None, skeleton_node: Some(hero) },
+            NodeKind::MeshInstance {
+                mesh,
+                material: None,
+                skeleton_node: Some(hero),
+            },
         );
 
         let mut a = crate::animation::Animation::new("lift");

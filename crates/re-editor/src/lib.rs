@@ -21,20 +21,18 @@ pub mod undo;
 pub mod workspace;
 
 pub use context::EditorContext;
-pub use import::{ImportResult, import_gltf, import_summary, register_import_tools};
-pub use layout::{
-    activate_tab, Command as LayoutCommand, LayoutManifest, Menu, Preset, Shortcut,
-};
+pub use import::{import_gltf, import_summary, register_import_tools, ImportResult};
+pub use layout::{activate_tab, Command as LayoutCommand, LayoutManifest, Menu, Preset, Shortcut};
 pub use outliner::{
-    ComponentRegistry, Name, Outliner, SharedRegistry, Visible, register_outliner_tools,
+    register_outliner_tools, ComponentRegistry, Name, Outliner, SharedRegistry, Visible,
 };
 pub use panels::PanelState;
-pub use project::{ProjectDoc, SharedProjectDoc, register_project_tools};
-pub use workspace::Workspace;
+pub use project::{register_project_tools, ProjectDoc, SharedProjectDoc};
 pub use undo::{
-    Command, CommandStack, SetCameraCommand, SetSelectionCommand, SetViewModeCommand,
-    SharedCommandStack, register_undo_tools,
+    register_undo_tools, Command, CommandStack, SetCameraCommand, SetSelectionCommand,
+    SetViewModeCommand, SharedCommandStack,
 };
+pub use workspace::Workspace;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -55,7 +53,11 @@ pub struct EditorCamera {
 
 impl EditorCamera {
     pub fn new(position: Vec3) -> Self {
-        Self { position, yaw: 0.0, pitch: 0.0 }
+        Self {
+            position,
+            yaw: 0.0,
+            pitch: 0.0,
+        }
     }
 
     /// Blickrichtung (Einheitsvektor) aus Gier/Nick.
@@ -154,18 +156,13 @@ impl Selection {
 }
 
 /// Editor-Modus der Szenen-Ansicht.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ViewMode {
     /// Freies Fliegen (WASD + Maus).
+    #[default]
     Fly,
     /// Strategie-Übersicht (Orbit).
     Orbit,
-}
-
-impl Default for ViewMode {
-    fn default() -> Self {
-        Self::Fly
-    }
 }
 
 /// Kopfloser Editor-Zustand: alles, was die Capabilities adressieren.
@@ -196,7 +193,9 @@ impl EditorState {
 pub type SharedEditorState = Arc<Mutex<EditorState>>;
 
 fn lock(state: &SharedEditorState) -> Result<MutexGuard<'_, EditorState>, String> {
-    state.lock().map_err(|_| "Editor-Sperre vergiftet".to_string())
+    state
+        .lock()
+        .map_err(|_| "Editor-Sperre vergiftet".to_string())
 }
 
 /// Hängt die Editor-Capabilities an die Registry. `call` ist `&self`, also
@@ -348,21 +347,31 @@ mod tests {
         let state = Arc::new(Mutex::new(EditorState::new(Vec3::new(1.0, 2.0, 3.0))));
         let mut reg = CapabilityRegistry::new();
         register_editor_tools(&mut reg, Arc::clone(&state));
-        for name in ["editor.camera.get", "editor.camera.set", "editor.selection.set",
-                     "editor.selection.clear", "editor.stats"] {
+        for name in [
+            "editor.camera.get",
+            "editor.camera.set",
+            "editor.selection.set",
+            "editor.selection.clear",
+            "editor.stats",
+        ] {
             assert!(reg.has(name), "fehlt: {name}");
         }
         let got = reg.call("editor.camera.get", json!({})).unwrap();
         assert_eq!(got["position"]["x"], json!(1.0));
-        reg.call("editor.camera.set", json!({ "x": 5.0, "yaw": 0.7 })).unwrap();
+        reg.call("editor.camera.set", json!({ "x": 5.0, "yaw": 0.7 }))
+            .unwrap();
         let got = reg.call("editor.camera.get", json!({})).unwrap();
         assert_eq!(got["position"]["x"], json!(5.0));
         assert!((got["yaw"].as_f64().unwrap() - 0.7).abs() < 1e-5);
-        reg.call("editor.selection.set", json!({ "ids": [1, 2, 2] })).unwrap();
+        reg.call("editor.selection.set", json!({ "ids": [1, 2, 2] }))
+            .unwrap();
         let st = reg.call("editor.stats", json!({})).unwrap();
         assert_eq!(st["selektion"], json!([1, 2]));
         reg.call("editor.selection.clear", json!({})).unwrap();
-        assert_eq!(reg.call("editor.stats", json!({})).unwrap()["selektion"], json!([]));
+        assert_eq!(
+            reg.call("editor.stats", json!({})).unwrap()["selektion"],
+            json!([])
+        );
     }
 
     #[test]

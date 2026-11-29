@@ -233,13 +233,17 @@ impl<S: CellSource> WorldPartition<S> {
         let tiers = if self.cfg.tiers_adaptive {
             self.streamer.telemetry().adapt(&self.cfg.tiers)
         } else {
-            self.cfg.tiers.clone()
+            self.cfg.tiers
         };
         for (id, inst) in self.instances.iter_mut().enumerate() {
             let dist = (inst.position - camera).length();
             let from = inst.tier.tier;
             if let Some(to) = tiers.update(&mut inst.tier, dist, self.time as f32) {
-                delta.tier_changed.push(TierChange { instance: id, from, to });
+                delta.tier_changed.push(TierChange {
+                    instance: id,
+                    from,
+                    to,
+                });
             }
         }
         delta
@@ -351,7 +355,11 @@ mod tests {
             p.tier_of(inst).unwrap()
         }
         assert_eq!(fliege(false), Tier::T1, "Basis-Regel: bei 75 m ist T1 frei");
-        assert_eq!(fliege(true), Tier::T2, "langsame Platte: T1 bleibt gesperrt");
+        assert_eq!(
+            fliege(true),
+            Tier::T2,
+            "langsame Platte: T1 bleibt gesperrt"
+        );
     }
 
     #[test]
@@ -402,7 +410,10 @@ mod tests {
         assert_eq!(a.len(), b.len());
         // Nicht nur Leere vergleichen: es müssen wirklich Ereignisse da sein.
         let events: usize = a.iter().map(|(e, t)| e.len() + t.len()).sum();
-        assert!(events > 20, "Skript erzeugt messbar viel Betrieb ({events})");
+        assert!(
+            events > 20,
+            "Skript erzeugt messbar viel Betrieb ({events})"
+        );
         for (fa, fb) in a.iter().zip(&b) {
             assert_eq!(fa.0, fb.0, "Zell-Ereignisse pro Frame identisch");
             assert_eq!(fa.1, fb.1, "Stufenwechsel pro Frame identisch");

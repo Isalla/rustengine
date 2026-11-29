@@ -15,11 +15,19 @@ pub enum NodeKind {
         skeleton_node: Option<NodeId>,
     },
     /// Instantiates a skeleton asset; its joints form a virtual hierarchy.
-    SkeletonInstance { skeleton: SkeletonId },
+    SkeletonInstance {
+        skeleton: SkeletonId,
+    },
     /// Painted grid of tiles; expands to one mesh placement per cell.
-    TileMapInstance { tilemap: TileMapId },
-    Camera { fov_deg: f32 },
-    Light { intensity: f32 },
+    TileMapInstance {
+        tilemap: TileMapId,
+    },
+    Camera {
+        fov_deg: f32,
+    },
+    Light {
+        intensity: f32,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -116,10 +124,7 @@ impl Scene {
 
     /// Remove a node and its whole subtree.
     pub fn remove_subtree(&mut self, id: NodeId) {
-        let children: Vec<NodeId> = self
-            .get(id)
-            .map(|n| n.children.clone())
-            .unwrap_or_default();
+        let children: Vec<NodeId> = self.get(id).map(|n| n.children.clone()).unwrap_or_default();
         for c in children {
             self.remove_subtree(c);
         }

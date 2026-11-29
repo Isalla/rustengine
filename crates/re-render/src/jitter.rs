@@ -42,7 +42,9 @@ impl Default for JitterPattern {
 impl JitterPattern {
     /// Muster mit `frames` Zyklenlänge (mindestens 1).
     pub fn new(frames: u32) -> Self {
-        Self { frames: frames.max(1) }
+        Self {
+            frames: frames.max(1),
+        }
     }
 
     /// Versatz in Pixeln, zentriert um 0 (jeder Kanal in `-0.5 .. 0.5`),
@@ -120,7 +122,10 @@ mod tests {
         for f in 0..16 {
             let [x, y] = p.offset(f);
             // Exakte Dubletten wären ein kaputtes Muster.
-            assert!(seen.insert((x.to_bits(), y.to_bits())), "Dublette bei Frame {f}");
+            assert!(
+                seen.insert((x.to_bits(), y.to_bits())),
+                "Dublette bei Frame {f}"
+            );
             sx += x;
             sy += y;
         }

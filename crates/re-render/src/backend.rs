@@ -73,7 +73,13 @@ pub trait GfxBackend: Send {
     /// Sheet-Textur (RGBA8, dicht, 4 Byte/Pixel) unter `id` hochladen,
     /// damit Batches mit `sprite.texture == id` sie sampeln koennen.
     /// Backends ohne GPU duellen den No-op.
-    fn upload_texture(&mut self, _id: u64, _rgba: &[u8], _width: u32, _height: u32) -> Result<(), GfxError> {
+    fn upload_texture(
+        &mut self,
+        _id: u64,
+        _rgba: &[u8],
+        _width: u32,
+        _height: u32,
+    ) -> Result<(), GfxError> {
         Ok(())
     }
 
@@ -107,7 +113,9 @@ pub trait GfxBackend: Send {
         &mut self,
         _src: std::sync::Arc<dyn std::any::Any + Send + Sync>,
     ) -> Result<(), GfxError> {
-        Err(GfxError::Surface("Backend unterstuetzt kein Fenster".into()))
+        Err(GfxError::Surface(
+            "Backend unterstuetzt kein Fenster".into(),
+        ))
     }
 }
 
@@ -169,12 +177,21 @@ mod tests {
             16.0 / 9.0,
         );
         let batches = [
-            DrawBatch { mesh: &mesh, material: &mat, world: Mat4::IDENTITY, sprite: None, cell: None },
+            DrawBatch {
+                mesh: &mesh,
+                material: &mat,
+                world: Mat4::IDENTITY,
+                sprite: None,
+                cell: None,
+            },
             DrawBatch {
                 mesh: &mesh,
                 material: &mat,
                 world: Mat4::from_translation(glam::Vec3::X),
-                sprite: Some(Sprite { texture: 7, rect: [0, 0, 64, 64] }),
+                sprite: Some(Sprite {
+                    texture: 7,
+                    rect: [0, 0, 64, 64],
+                }),
                 cell: None,
             },
         ];

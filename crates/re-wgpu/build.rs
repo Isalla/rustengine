@@ -10,9 +10,8 @@
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    let manifest = std::path::PathBuf::from(
-        std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"),
-    );
+    let manifest =
+        std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let res = manifest.join("../../media/icons/icon.res");
     println!("cargo:rerun-if-changed={}", res.display());
 

@@ -129,19 +129,14 @@ pub fn preset_tileset(
     let h = cell / 2.0; // center offset applied to every tile
     let wall_h = cell * 1.6;
     let kind = kind.to_ascii_lowercase();
-    let ts = ops::create_tileset(
-        p,
-        if name.is_empty() { "kit" } else { name },
-        cell,
-        cell,
-    );
+    let ts = ops::create_tileset(p, if name.is_empty() { "kit" } else { name }, cell, cell);
     let mut tiles: Vec<KitTile> = Vec::new();
 
     let add = |p: &mut Project,
-                   tiles: &mut Vec<KitTile>,
-                   tname: &str,
-                   mesh: Mesh,
-                   mat: MaterialId|
+               tiles: &mut Vec<KitTile>,
+               tname: &str,
+               mesh: Mesh,
+               mat: MaterialId|
      -> Result<()> {
         let mut mesh = mesh;
         mesh.name = format!("{name}/{tname}");
@@ -170,7 +165,15 @@ pub fn preset_tileset(
         Ok(())
     };
 
-    let slab = |height: f32| box_at(cell, height, cell, Vec3::new(0.0, height / 2.0, 0.0), Quat::IDENTITY);
+    let slab = |height: f32| {
+        box_at(
+            cell,
+            height,
+            cell,
+            Vec3::new(0.0, height / 2.0, 0.0),
+            Quat::IDENTITY,
+        )
+    };
 
     match kind.as_str() {
         "dungeon" | "verlies" => {
@@ -183,11 +186,23 @@ pub fn preset_tileset(
                 p,
                 &mut tiles,
                 "wand",
-                box_at(cell, wall_h, cell, Vec3::new(0.0, wall_h / 2.0, 0.0), Quat::IDENTITY),
+                box_at(
+                    cell,
+                    wall_h,
+                    cell,
+                    Vec3::new(0.0, wall_h / 2.0, 0.0),
+                    Quat::IDENTITY,
+                ),
                 wall,
             )?;
             let ecke = merge_meshes(&[
-                box_at(cell, wall_h, cell, Vec3::new(0.0, wall_h / 2.0, 0.0), Quat::IDENTITY),
+                box_at(
+                    cell,
+                    wall_h,
+                    cell,
+                    Vec3::new(0.0, wall_h / 2.0, 0.0),
+                    Quat::IDENTITY,
+                ),
                 box_at(
                     cell,
                     wall_h,
@@ -240,7 +255,12 @@ pub fn preset_tileset(
             let floor = kit_mat(p, "Kit-Höhlenboden", [0.20, 0.19, 0.22, 1.0], [0.0; 3]);
             let wall = kit_mat(p, "Kit-Höhlenwand", [0.34, 0.31, 0.36, 1.0], [0.0; 3]);
             let rock = kit_mat(p, "Kit-Fels", [0.42, 0.40, 0.42, 1.0], [0.0; 3]);
-            let crystal = kit_mat(p, "Kit-Kristall", [0.30, 0.62, 0.80, 1.0], [0.12, 0.30, 0.45]);
+            let crystal = kit_mat(
+                p,
+                "Kit-Kristall",
+                [0.30, 0.62, 0.80, 1.0],
+                [0.12, 0.30, 0.45],
+            );
             let water = material_by_name(p, "Wasser", crate::terrain::water_material);
             add(p, &mut tiles, "boden", slab(cell * 0.10), floor)?;
             add(
@@ -256,8 +276,12 @@ pub fn preset_tileset(
                 ),
                 wall,
             )?;
-            let mut brocken_mesh =
-                primitives::generate(crate::primitives::PrimitiveKind::Sphere, cell * 0.3, cell * 0.22, 6);
+            let mut brocken_mesh = primitives::generate(
+                crate::primitives::PrimitiveKind::Sphere,
+                cell * 0.3,
+                cell * 0.22,
+                6,
+            );
             // uv_sphere uses `a` as radius in all axes → center at the radius so the rock rests on y = 0
             let brocken = Vec3::new(0.0, cell * 0.3, 0.0);
             let t = Transform::from_parts(brocken, Quat::IDENTITY, Vec3::ONE).to_mat4();
@@ -284,19 +308,40 @@ pub fn preset_tileset(
             let water = material_by_name(p, "Wasser", crate::terrain::water_material);
             add(p, &mut tiles, "boden", slab(cell * 0.12), grass)?;
             add(p, &mut tiles, "weg", slab(cell * 0.14), path)?;
-            let mut fels =
-                primitives::generate(crate::primitives::PrimitiveKind::Sphere, cell * 0.34, cell * 0.26, 6);
-            let t = Transform::from_parts(Vec3::new(0.0, cell * 0.34, 0.0), Quat::IDENTITY, Vec3::ONE).to_mat4();
+            let mut fels = primitives::generate(
+                crate::primitives::PrimitiveKind::Sphere,
+                cell * 0.34,
+                cell * 0.26,
+                6,
+            );
+            let t =
+                Transform::from_parts(Vec3::new(0.0, cell * 0.34, 0.0), Quat::IDENTITY, Vec3::ONE)
+                    .to_mat4();
             for q in &mut fels.positions {
                 *q = t.transform_point3(Vec3::from_array(*q)).to_array();
             }
             add(p, &mut tiles, "felsen", fels, rock)?;
             let baum = merge_meshes(&[
-                box_at(cell * 0.16, cell * 0.9, cell * 0.16, Vec3::new(0.0, cell * 0.45, 0.0), Quat::IDENTITY),
+                box_at(
+                    cell * 0.16,
+                    cell * 0.9,
+                    cell * 0.16,
+                    Vec3::new(0.0, cell * 0.45, 0.0),
+                    Quat::IDENTITY,
+                ),
                 {
-                    let mut crown =
-                        primitives::generate(crate::primitives::PrimitiveKind::Sphere, cell * 0.42, cell * 0.34, 6);
-                    let t = Transform::from_parts(Vec3::new(0.0, cell * 1.1, 0.0), Quat::IDENTITY, Vec3::ONE).to_mat4();
+                    let mut crown = primitives::generate(
+                        crate::primitives::PrimitiveKind::Sphere,
+                        cell * 0.42,
+                        cell * 0.34,
+                        6,
+                    );
+                    let t = Transform::from_parts(
+                        Vec3::new(0.0, cell * 1.1, 0.0),
+                        Quat::IDENTITY,
+                        Vec3::ONE,
+                    )
+                    .to_mat4();
                     for q in &mut crown.positions {
                         *q = t.transform_point3(Vec3::from_array(*q)).to_array();
                     }
@@ -304,18 +349,22 @@ pub fn preset_tileset(
                 },
             ]);
             add(p, &mut tiles, "baum", baum, wood)?;
-            let mut hecke =
-                primitives::generate(crate::primitives::PrimitiveKind::Sphere, cell * 0.28, cell * 0.2, 5);
-            let t = Transform::from_parts(Vec3::new(0.0, cell * 0.28, 0.0), Quat::IDENTITY, Vec3::ONE).to_mat4();
+            let mut hecke = primitives::generate(
+                crate::primitives::PrimitiveKind::Sphere,
+                cell * 0.28,
+                cell * 0.2,
+                5,
+            );
+            let t =
+                Transform::from_parts(Vec3::new(0.0, cell * 0.28, 0.0), Quat::IDENTITY, Vec3::ONE)
+                    .to_mat4();
             for q in &mut hecke.positions {
                 *q = t.transform_point3(Vec3::from_array(*q)).to_array();
             }
             add(p, &mut tiles, "hecke", hecke, leaves)?;
             add(p, &mut tiles, "wasser", slab(cell * 0.05), water)?;
         }
-        other => bail!(
-            "unknown kit kind '{other}' (use dungeon, cave or outdoor)"
-        ),
+        other => bail!("unknown kit kind '{other}' (use dungeon, cave or outdoor)"),
     }
     Ok((ts, tiles))
 }
@@ -356,7 +405,10 @@ pub fn paint_line(
     let dx = (x1 as i64 - x0 as i64).abs();
     let dz = (z1 as i64 - z0 as i64).abs();
     if dx.max(dz) as usize > crate::ops::MAX_PAINT_CELLS {
-        bail!("line too long (limit {} cells)", crate::ops::MAX_PAINT_CELLS);
+        bail!(
+            "line too long (limit {} cells)",
+            crate::ops::MAX_PAINT_CELLS
+        );
     }
     let sx = if x0 < x1 { 1 } else { -1 };
     let sz = if z0 < z1 { 1 } else { -1 };
@@ -558,6 +610,10 @@ pub fn gen_cave(p: &mut Project, map: TileMapId, opt: &CaveOpts) -> Result<Build
     let mut rng = Rng::new(opt.seed);
 
     let mut alive = vec![vec![true; h]; w];
+    // Zuerst z, dann x — diese Reihenfolge legt die Rng-Ziehungen fest und
+    // ist damit speicherkompatibel. Spalten-Iteratoren wären hier nicht
+    // natürlich, deshalb Range-Schleife mit dokumentiertem Allow.
+    #[allow(clippy::needless_range_loop)]
     for z in 0..h {
         for x in 0..w {
             alive[x][z] = x == 0 || z == 0 || x == w - 1 || z == h - 1 || rng.f32() < fill;
@@ -627,8 +683,7 @@ mod tests {
 
     fn dungeon_map(p: &mut Project) -> TileMapId {
         let (ts, _) = preset_tileset(p, "dungeon", 2.0, "k").unwrap();
-        let (node, map) =
-            ops::create_tilemap(p, "m", ts, None, Transform::default()).unwrap();
+        let (node, map) = ops::create_tilemap(p, "m", ts, None, Transform::default()).unwrap();
         let _ = node;
         map
     }
@@ -692,7 +747,10 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(rep.floors > 50 && rep.walls > 50 && rep.extra > 10, "{rep:?}");
+        assert!(
+            rep.floors > 50 && rep.walls > 50 && rep.extra > 10,
+            "{rep:?}"
+        );
         let m = &p.library.tilemaps[&map];
         // every open cell touches at least one wall somewhere (ring exists)
         let open: Vec<(i32, i32)> = m

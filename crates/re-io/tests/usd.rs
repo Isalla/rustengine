@@ -55,5 +55,8 @@ fn export_bleibt_verboten() {
     let proj = re_core::project::Project::new("x");
     let p = PathBuf::from("ziel.usda");
     let e = re_io::export(&proj, &p).unwrap_err();
-    assert!(e.to_string().contains("nur zum Importieren"), "klare Ansage: {e}");
+    assert!(
+        e.to_string().contains("nur zum Importieren"),
+        "klare Ansage: {e}"
+    );
 }

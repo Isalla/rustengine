@@ -29,3 +29,6 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 [[bin]]
 name = "re-editor"
 path = "src/bin/editor.rs"
+
+[lints]
+workspace = true

@@ -47,8 +47,8 @@ pub mod tier;
 pub use clipmap::{ClipDiff, Clipmap, ClipmapConfig};
 pub use ego::{ControlMode, EgoConfig, EgoHandoff, HandoffEvent, InputOwner};
 pub use grid::CellKey;
-pub use hlod::{HlodCell, HlodConfig, HlodDelta, HlodSet};
 pub use handoff::{CellHandoff, GpuUpload, HandoffConfig, HandoffStats};
+pub use hlod::{HlodCell, HlodConfig, HlodDelta, HlodSet};
 pub use io::{AsyncSource, BlockStore, CellCodec, FileStore};
 pub use partition::{Instance, PartitionConfig, PartitionDelta, TierChange, WorldPartition};
 pub use stream::{

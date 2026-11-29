@@ -90,7 +90,11 @@ pub struct DeferredHdr {
 
 impl Default for DeferredHdr {
     fn default() -> Self {
-        Self { exposure: 1.0, light_intensity: 1.0, curve: ToneCurve::default() }
+        Self {
+            exposure: 1.0,
+            light_intensity: 1.0,
+            curve: ToneCurve::default(),
+        }
     }
 }
 
@@ -107,7 +111,7 @@ struct PostUni {
 }
 
 impl DeferredHdr {
-    fn to_uni(&self) -> Result<PostUni, GfxError> {
+    fn to_uni(self) -> Result<PostUni, GfxError> {
         let (curve, white) = match self.curve {
             ToneCurve::Reinhard => (0.0, 0.0),
             ToneCurve::ReinhardExtended { white } => (1.0, white),
@@ -372,7 +376,10 @@ fn build_graph(upscale: bool, shadow: bool) -> (RenderGraph, CompiledGraph) {
     let rcas = g.add_resource("rcas", Layout::Undefined);
     // Kamera-, Post- und Licht-Buffer sind Frame-Eingaben der CPU —
     // kein Pass-zu-Pass-Fluss, sie gehören nicht in den Graphen.
-    g.add_pass("d-cull", vec![RenderGraph::access(lists, AccessKind::Write)]);
+    g.add_pass(
+        "d-cull",
+        vec![RenderGraph::access(lists, AccessKind::Write)],
+    );
     g.add_pass(
         "d-geometry",
         vec![
@@ -386,7 +393,10 @@ fn build_graph(upscale: bool, shadow: bool) -> (RenderGraph, CompiledGraph) {
         // Tiefen-Pass der Sonne — schreibt die Map, die `d-light`
         // vergleicht. Eigene Target-Größe (unabhängig vom Display),
         // darum hier nur als Fluss-Knoten, nicht als Resize-Target.
-        g.add_pass("d-shadow", vec![RenderGraph::access(shadow_map, AccessKind::Write)]);
+        g.add_pass(
+            "d-shadow",
+            vec![RenderGraph::access(shadow_map, AccessKind::Write)],
+        );
     }
     let mut light_access = vec![
         RenderGraph::access(gb0, AccessKind::Read),
@@ -428,7 +438,9 @@ fn build_graph(upscale: bool, shadow: bool) -> (RenderGraph, CompiledGraph) {
     }
     // Die Deklaration ist statisch und bewusst fehlerfrei gebaut —
     // ein Compile-Fehler hier ist ein Programmierfehler, kein Szenario.
-    let compiled = g.compile().expect("Deferred-Deklaration kompiliert fehlerfrei");
+    let compiled = g
+        .compile()
+        .expect("Deferred-Deklaration kompiliert fehlerfrei");
     (g, compiled)
 }
 
@@ -777,7 +789,11 @@ impl Deferred {
         let gb2 = Self::tex_rg16f(device, iw, ih, "gb2");
         let depth = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("d-depth"),
-            size: wgpu::Extent3d { width: iw.max(1), height: ih.max(1), depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: iw.max(1),
+                height: ih.max(1),
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -797,7 +813,11 @@ impl Deferred {
         // Bytes ueber eine Rgba8Unorm-Rohansicht (view_formats).
         let final_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("d-final"),
-            size: wgpu::Extent3d { width: iw.max(1), height: ih.max(1), depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: iw.max(1),
+                height: ih.max(1),
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -814,7 +834,11 @@ impl Deferred {
         // auf 16F wechseln (Format ist eine Profil-Entscheidung, M13).
         let hdr = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("d-hdr"),
-            size: wgpu::Extent3d { width: iw.max(1), height: ih.max(1), depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: iw.max(1),
+                height: ih.max(1),
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -845,7 +869,7 @@ impl Deferred {
         });
         let cluster_lights_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("d-cluster-lights"),
-            size: (cluster_count * CLUSTER_CAP as u32 * 4) as u64,
+            size: (cluster_count * CLUSTER_CAP * 4) as u64,
             // Der Compute-Pass schreibt die Listen, der Test liest sie.
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
@@ -860,8 +884,14 @@ impl Deferred {
             label: Some("d-post-bind"),
             layout: &g_post,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&hdr_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: post_buf.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&hdr_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: post_buf.as_entire_binding(),
+                },
             ],
         });
 
@@ -907,16 +937,24 @@ impl Deferred {
                 let sk = [iw as f32 / w.max(1) as f32, ih as f32 / h.max(1) as f32];
                 // FsrEasuCon + FsrRcasCon in einem Upload — die Blende
                 // -> linear-Zahl ist dieselbe wie in der CPU-Referenz.
-                inner.queue.write_buffer(&con, 0, pod_bytes(&FsrCon {
-                    sk,
-                    ofs: [0.5 * sk[0] - 0.5, 0.5 * sk[1] - 0.5],
-                    sharp: (-u.sharpness_stops).exp2(),
-                    _pad: 0.0,
-                }));
+                inner.queue.write_buffer(
+                    &con,
+                    0,
+                    pod_bytes(&FsrCon {
+                        sk,
+                        ofs: [0.5 * sk[0] - 0.5, 0.5 * sk[1] - 0.5],
+                        sharp: (-u.sharpness_stops).exp2(),
+                        _pad: 0.0,
+                    }),
+                );
                 let mk = |label: &str| {
                     let t = device.create_texture(&wgpu::TextureDescriptor {
                         label: Some(label),
-                        size: wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 },
+                        size: wgpu::Extent3d {
+                            width: w.max(1),
+                            height: h.max(1),
+                            depth_or_array_layers: 1,
+                        },
                         mip_level_count: 1,
                         sample_count: 1,
                         dimension: wgpu::TextureDimension::D2,
@@ -941,19 +979,38 @@ impl Deferred {
                     label: Some("d-fsr-bind"),
                     layout: &g_fsr,
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&final_raw) },
-                        wgpu::BindGroupEntry { binding: 1, resource: con.as_entire_binding() },
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&final_raw),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: con.as_entire_binding(),
+                        },
                     ],
                 });
                 let rcas_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("d-rcas-bind"),
                     layout: &g_fsr,
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&easu_view) },
-                        wgpu::BindGroupEntry { binding: 1, resource: con.as_entire_binding() },
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&easu_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: con.as_entire_binding(),
+                        },
                     ],
                 });
-                (Some(easu_tex), Some(easu_view), Some(rcas_tex), Some(rcas_view), Some(fsr_bind), Some(rcas_bind))
+                (
+                    Some(easu_tex),
+                    Some(easu_view),
+                    Some(rcas_tex),
+                    Some(rcas_view),
+                    Some(fsr_bind),
+                    Some(rcas_bind),
+                )
             } else {
                 (None, None, None, None, None, None)
             };
@@ -967,7 +1024,11 @@ impl Deferred {
         let ncasc = shadow.map(|s| s.cascades.clamp(1, 4)).unwrap_or(1);
         let shadow_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("d-shadow-map"),
-            size: wgpu::Extent3d { width: smap, height: smap, depth_or_array_layers: ncasc as u32 },
+            size: wgpu::Extent3d {
+                width: smap,
+                height: smap,
+                depth_or_array_layers: ncasc as u32,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1369,7 +1430,11 @@ impl Deferred {
     ) -> wgpu::Texture {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
-            size: wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w.max(1),
+                height: h.max(1),
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1405,7 +1470,9 @@ impl Deferred {
             inv_view_proj: crate::mat4(vp.inverse()),
         };
         inner.queue.write_buffer(&self.cam_buf, 0, pod_bytes(&cam));
-        inner.queue.write_buffer(&self.post_buf, 0, pod_bytes(&post));
+        inner
+            .queue
+            .write_buffer(&self.post_buf, 0, pod_bytes(&post));
 
         // ── Shadow 2.0: Kaskaden-Aufteilung und Light-Space-Fits laufen ──
         // pro Frame auf der CPU (dieselben Kern-Aufrufe wie im Test —
@@ -1414,7 +1481,9 @@ impl Deferred {
         // view_proj, die Lighting-Matrix-Tabelle, Grenzen und Bias.
         let dr = camera.depth_range();
         if self.shadow.is_some() && dr.is_none() {
-            return Err(GfxError::Device("kaskadierte Schatten brauchen eine Perspektiv-Kamera".into()));
+            return Err(GfxError::Device(
+                "kaskadierte Schatten brauchen eine Perspektiv-Kamera".into(),
+            ));
         }
         let mut suni = ShadowUni {
             light_view_proj: [[[0.0; 4]; 4]; 4],
@@ -1444,11 +1513,15 @@ impl Deferred {
                     light_dir_time: [0.0; 4],
                     inv_view_proj: [[0.0; 4]; 4],
                 };
-                inner.queue.write_buffer(&self.shadow_cams[ci].0, 0, pod_bytes(&scu));
+                inner
+                    .queue
+                    .write_buffer(&self.shadow_cams[ci].0, 0, pod_bytes(&scu));
             }
             suni.params = [setup.count as f32, s.bias_constant, s.bias_slope, 0.0];
         }
-        inner.queue.write_buffer(&self.shadow_uni_buf, 0, pod_bytes(&suni));
+        inner
+            .queue
+            .write_buffer(&self.shadow_uni_buf, 0, pod_bytes(&suni));
 
         // ── Geclusterte Lichter: Das Culling uebernimmt der GPU-Compute-
         // Pass `cs_cull` (gespiegeltes cluster_view_aabb +
@@ -1457,7 +1530,9 @@ impl Deferred {
         // Listen-Vergleich beweist die Gleichheit Index-fuer-Index. ──────
         let (w, h) = self.size;
         if !lights.is_empty() && dr.is_none() {
-            return Err(GfxError::Device("geclusterte Lichter brauchen eine Perspektiv-Kamera".into()));
+            return Err(GfxError::Device(
+                "geclusterte Lichter brauchen eine Perspektiv-Kamera".into(),
+            ));
         }
         let (near, far) = dr.unwrap_or((0.1, 4000.0));
         let grid = ClusterGrid::for_render_size([w, h], CLUSTER_TILE, CLUSTER_SLICES, near, far);
@@ -1507,17 +1582,30 @@ impl Deferred {
                 mapped_at_creation: false,
             });
         }
-        inner.queue.write_buffer(&self.cluster_uni_buf, 0, pod_bytes(&cuni));
+        inner
+            .queue
+            .write_buffer(&self.cluster_uni_buf, 0, pod_bytes(&cuni));
         if !lgs.is_empty() {
-            inner.queue.write_buffer(&self.lights_buf, 0, pod_vec_bytes(&lgs));
+            inner
+                .queue
+                .write_buffer(&self.lights_buf, 0, pod_vec_bytes(&lgs));
         }
         let cull_bind = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("d-cull-bind"),
             layout: &self.g_cull,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: self.cluster_uni_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: self.lights_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: self.cluster_lights_buf.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.cluster_uni_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: self.lights_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: self.cluster_lights_buf.as_entire_binding(),
+                },
             ],
         });
         let cluster_count = grid.cluster_count();
@@ -1527,18 +1615,54 @@ impl Deferred {
             label: Some("d-light-bind"),
             layout: &self.g1_light,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.gb0_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&self.gb1_view) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.gb2_view) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                wgpu::BindGroupEntry { binding: 4, resource: self.post_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&self.depth_view) },
-                wgpu::BindGroupEntry { binding: 6, resource: self.cluster_uni_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 7, resource: self.cluster_lights_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 8, resource: self.lights_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&self.shadow_view) },
-                wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::Sampler(&self.shadow_cmp) },
-                wgpu::BindGroupEntry { binding: 11, resource: self.shadow_uni_buf.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&self.gb0_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.gb1_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&self.gb2_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: self.post_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&self.depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: self.cluster_uni_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: self.cluster_lights_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: self.lights_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: wgpu::BindingResource::TextureView(&self.shadow_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 10,
+                    resource: wgpu::BindingResource::Sampler(&self.shadow_cmp),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 11,
+                    resource: self.shadow_uni_buf.as_entire_binding(),
+                },
             ],
         });
 
@@ -1578,7 +1702,12 @@ impl Deferred {
                     resource: uni_buf.as_entire_binding(),
                 }],
             });
-            prep.push(Prep { vbuf, ibuf, n_indices: gpu.n_indices, bind });
+            prep.push(Prep {
+                vbuf,
+                ibuf,
+                n_indices: gpu.n_indices,
+                bind,
+            });
         }
 
         let device = inner.device.clone();
@@ -1594,66 +1723,72 @@ impl Deferred {
         let mut order = Vec::with_capacity(self.compiled.order.len());
         for &pi in &self.compiled.order {
             if pi == self.idx_cull {
-                    // Licht-Culling auf der GPU — die Listen liest erst
-                    // `d-light`; die Ordnung sichert der Graph.
-                    let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                        label: Some("d-cull"),
-                        timestamp_writes: None,
-                    });
-                    pass.set_pipeline(&self.pipe_cull);
-                    pass.set_bind_group(0, &cull_bind, &[]);
-                    pass.dispatch_workgroups(cluster_count.div_ceil(64), 1, 1);
+                // Licht-Culling auf der GPU — die Listen liest erst
+                // `d-light`; die Ordnung sichert der Graph.
+                let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("d-cull"),
+                    timestamp_writes: None,
+                });
+                pass.set_pipeline(&self.pipe_cull);
+                pass.set_bind_group(0, &cull_bind, &[]);
+                pass.dispatch_workgroups(cluster_count.div_ceil(64), 1, 1);
             } else if pi == self.idx_geometry {
-                    let c = camera.clear_color;
-                    let clear = wgpu::Color {
-                        r: c[0] as f64,
-                        g: c[1] as f64,
-                        b: c[2] as f64,
-                        a: c[3] as f64,
-                    };
-                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("d-geometry"),
-                        color_attachments: &[
-                            Some(wgpu::RenderPassColorAttachment {
-                                view: &self.gb0_view,
-                                depth_slice: None,
-                                resolve_target: None,
-                                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store },
-                            }),
-                            Some(wgpu::RenderPassColorAttachment {
-                                view: &self.gb1_view,
-                                depth_slice: None,
-                                resolve_target: None,
-                                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store },
-                            }),
-                            Some(wgpu::RenderPassColorAttachment {
-                                view: &self.gb2_view,
-                                depth_slice: None,
-                                resolve_target: None,
-                                ops: wgpu::Operations {
-                                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                                    store: wgpu::StoreOp::Store,
-                                },
-                            }),
-                        ],
-                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                            view: &self.depth_view,
-                            depth_ops: Some(wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(1.0),
+                let c = camera.clear_color;
+                let clear = wgpu::Color {
+                    r: c[0] as f64,
+                    g: c[1] as f64,
+                    b: c[2] as f64,
+                    a: c[3] as f64,
+                };
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("d-geometry"),
+                    color_attachments: &[
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &self.gb0_view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(clear),
                                 store: wgpu::StoreOp::Store,
-                            }),
-                            stencil_ops: None,
+                            },
                         }),
-                        ..Default::default()
-                    });
-                    pass.set_pipeline(&self.pipe_geometry);
-                    pass.set_bind_group(0, &self.cam_bind, &[]);
-                    for p in &prep {
-                        pass.set_bind_group(1, &p.bind, &[]);
-                        pass.set_vertex_buffer(0, p.vbuf.slice(..));
-                        pass.set_index_buffer(p.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..p.n_indices, 0, 0..1);
-                    }
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &self.gb1_view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(clear),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        }),
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &self.gb2_view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        }),
+                    ],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.pipe_geometry);
+                pass.set_bind_group(0, &self.cam_bind, &[]);
+                for p in &prep {
+                    pass.set_bind_group(1, &p.bind, &[]);
+                    pass.set_vertex_buffer(0, p.vbuf.slice(..));
+                    pass.set_index_buffer(p.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..p.n_indices, 0, 0..1);
+                }
             } else if Some(pi) == self.idx_shadow {
                 // Schatten-Werfer: Geometrie tiefenbezogen je Kaskade in
                 // ihre Map-Schicht — dieselben Meshes, dieselben Batch-
@@ -1662,8 +1797,11 @@ impl Deferred {
                 let Some(s) = self.shadow else {
                     unreachable!("Schatten-Knoten im Plan => Schatten-Konfiguration")
                 };
-                for (ci, layer) in
-                    self.shadow_layers.iter().enumerate().take(s.cascades.clamp(1, 4))
+                for (ci, layer) in self
+                    .shadow_layers
+                    .iter()
+                    .enumerate()
+                    .take(s.cascades.clamp(1, 4))
                 {
                     let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("d-shadow"),
@@ -1688,82 +1826,90 @@ impl Deferred {
                     }
                 }
             } else if pi == self.idx_light {
-                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("d-light"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: &self.hdr_view,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                                store: wgpu::StoreOp::Store,
-                            },
-                        })],
-                        depth_stencil_attachment: None,
-                        ..Default::default()
-                    });
-                    pass.set_pipeline(&self.pipe_light);
-                    pass.set_bind_group(0, &self.cam_bind, &[]);
-                    pass.set_bind_group(1, &light_bind, &[]);
-                    pass.draw(0..3, 0..1);
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("d-light"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.hdr_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.pipe_light);
+                pass.set_bind_group(0, &self.cam_bind, &[]);
+                pass.set_bind_group(1, &light_bind, &[]);
+                pass.draw(0..3, 0..1);
             } else if pi == self.idx_tone {
-                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("d-tonemap"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: &self.final_view,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                                store: wgpu::StoreOp::Store,
-                            },
-                        })],
-                        depth_stencil_attachment: None,
-                        ..Default::default()
-                    });
-                    pass.set_pipeline(&self.pipe_tonemap);
-                    pass.set_bind_group(0, &self.post_bind, &[]);
-                    pass.draw(0..3, 0..1);
-                    // FSR1-Kette (nur im Plan, wenn Upscale an ist): EASU
-                    // skaliert das interne Ziel aufs Display, RCAS schaerft
-                    // nach — der Pi-Pfad (M13). Beide Passes lesen
-                    // display-kodierte 8-Bit-Werte, wie AMD es verlangt.
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("d-tonemap"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.final_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.pipe_tonemap);
+                pass.set_bind_group(0, &self.post_bind, &[]);
+                pass.draw(0..3, 0..1);
+                // FSR1-Kette (nur im Plan, wenn Upscale an ist): EASU
+                // skaliert das interne Ziel aufs Display, RCAS schaerft
+                // nach — der Pi-Pfad (M13). Beide Passes lesen
+                // display-kodierte 8-Bit-Werte, wie AMD es verlangt.
             } else if Some(pi) == self.idx_easu {
-                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("d-easu"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: self.easu_view.as_ref().expect("Pass im Plan => easu_view"),
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                                store: wgpu::StoreOp::Store,
-                            },
-                        })],
-                        depth_stencil_attachment: None,
-                        ..Default::default()
-                    });
-                    pass.set_pipeline(&self.pipe_fsr);
-                    pass.set_bind_group(0, self.fsr_bind.as_ref().expect("Pass im Plan => fsr_bind"), &[]);
-                    pass.draw(0..3, 0..1);
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("d-easu"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: self.easu_view.as_ref().expect("Pass im Plan => easu_view"),
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.pipe_fsr);
+                pass.set_bind_group(
+                    0,
+                    self.fsr_bind.as_ref().expect("Pass im Plan => fsr_bind"),
+                    &[],
+                );
+                pass.draw(0..3, 0..1);
             } else if Some(pi) == self.idx_rcas {
-                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("d-rcas"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: self.rcas_view.as_ref().expect("Pass im Plan => rcas_view"),
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                                store: wgpu::StoreOp::Store,
-                            },
-                        })],
-                        depth_stencil_attachment: None,
-                        ..Default::default()
-                    });
-                    pass.set_pipeline(&self.pipe_rcas);
-                    pass.set_bind_group(0, self.rcas_bind.as_ref().expect("Pass im Plan => rcas_bind"), &[]);
-                    pass.draw(0..3, 0..1);
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("d-rcas"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: self.rcas_view.as_ref().expect("Pass im Plan => rcas_view"),
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.pipe_rcas);
+                pass.set_bind_group(
+                    0,
+                    self.rcas_bind.as_ref().expect("Pass im Plan => rcas_bind"),
+                    &[],
+                );
+                pass.draw(0..3, 0..1);
             } else {
                 unreachable!("Pass {pi} ist nicht deklariert");
             }
@@ -1818,7 +1964,9 @@ impl Deferred {
         let (w, h) = self.size;
         let raw = crate::readback_texture(&inner.device, &inner.queue, &self.depth, w, h, 4)?;
         Ok(raw
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| f32::from_bits(u32::from_le_bytes([c[0], c[1], c[2], c[3]])))
             .collect())
     }
@@ -1836,7 +1984,9 @@ impl Deferred {
             u64::from(clusters * CLUSTER_CAP * 4),
         )?;
         Ok(bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect())
     }
@@ -1870,7 +2020,9 @@ impl Deferred {
         )?;
         Ok((
             size,
-            raw.chunks_exact(4)
+            raw.as_chunks::<4>()
+                .0
+                .iter()
                 .map(|c| f32::from_bits(u32::from_le_bytes([c[0], c[1], c[2], c[3]])))
                 .collect(),
         ))
@@ -1943,13 +2095,16 @@ impl Deferred {
             gpu.n_indices = idx.len() as u32;
             gpu.index = Some(b);
         }
-        inner.mesh_cache.insert(key, MeshGpu {
-            vertex: gpu.vertex.clone(),
-            index: gpu.index.clone(),
-            n_vertices: gpu.n_vertices,
-            n_indices: gpu.n_indices,
-            stamp: gpu.stamp,
-        });
+        inner.mesh_cache.insert(
+            key,
+            MeshGpu {
+                vertex: gpu.vertex.clone(),
+                index: gpu.index.clone(),
+                n_vertices: gpu.n_vertices,
+                n_indices: gpu.n_indices,
+                stamp: gpu.stamp,
+            },
+        );
         gpu
     }
 

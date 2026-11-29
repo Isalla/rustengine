@@ -74,7 +74,13 @@ mod tests {
 
     #[test]
     fn perspektiv_matrix_ist_nicht_entartet() {
-        let cam = Camera::perspective(Vec3::Z * 10.0, Vec3::ZERO, Vec3::Y, std::f32::consts::FRAC_PI_3, 1.6);
+        let cam = Camera::perspective(
+            Vec3::Z * 10.0,
+            Vec3::ZERO,
+            Vec3::Y,
+            std::f32::consts::FRAC_PI_3,
+            1.6,
+        );
         let p = cam.view_proj().transform_point3(Vec3::ZERO);
         // Ursprung vor der Kamera landet im sichtbaren Clip-Bereich (-1..1 in NDC-xy).
         assert!(p.x.abs() < 1e-3 && p.y.abs() < 1e-3);
@@ -82,8 +88,16 @@ mod tests {
 
     #[test]
     fn depth_range_gibt_perspektive_zurueck_ortho_ist_none() {
-        let cam = Camera::perspective(Vec3::Z * 2.0, Vec3::ZERO, Vec3::Y, std::f32::consts::FRAC_PI_3, 1.0);
-        let (n, f) = cam.depth_range().expect("Perspektive hat eine Tiefen-Spanne");
+        let cam = Camera::perspective(
+            Vec3::Z * 2.0,
+            Vec3::ZERO,
+            Vec3::Y,
+            std::f32::consts::FRAC_PI_3,
+            1.0,
+        );
+        let (n, f) = cam
+            .depth_range()
+            .expect("Perspektive hat eine Tiefen-Spanne");
         // Die Konstanten des Konstruktors (0.1 .. 4000). near ist auf
         // Divisionsrundung genau; far traegt die dokumentierte
         // Ausloeschung der Rueckgewinnung (~1e-3 relativ, gemessen

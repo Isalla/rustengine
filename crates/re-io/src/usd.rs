@@ -43,7 +43,7 @@
 //! Skelette werden wie bei glTF/FBX nicht als Sonderknoten importiert —
 //! sie bleiben leere Knoten in der Hierarchie.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use std::collections::HashMap;
 use std::path::Path;
@@ -122,7 +122,8 @@ fn tokenize(src: &str) -> Result<Vec<Tok>> {
             i += 1;
             continue;
         }
-        let negative = c == '-' && i + 1 < b.len() && (b[i + 1].is_ascii_digit() || b[i + 1] == '.');
+        let negative =
+            c == '-' && i + 1 < b.len() && (b[i + 1].is_ascii_digit() || b[i + 1] == '.');
         if !negative && !is_word_char(c) {
             bail!("USD: unerwartetes Zeichen {c:?}");
         }
@@ -170,7 +171,10 @@ impl Val {
     }
 
     fn floats(&self) -> Vec<f64> {
-        self.scalars().iter().filter_map(|s| s.parse().ok()).collect()
+        self.scalars()
+            .iter()
+            .filter_map(|s| s.parse().ok())
+            .collect()
     }
 
     /// Pfad-Notation `</a/b>` normalisieren (ohne spitze Klammern, ohne führende `/`).
@@ -301,7 +305,12 @@ impl Parser {
     fn value(&mut self) -> Result<Val> {
         match self.peek().cloned() {
             Some(Tok::Punct('[')) | Some(Tok::Punct('(')) => {
-                let close = if self.eat_punct('[') { ']' } else { self.expect_punct('(')?; ')' };
+                let close = if self.eat_punct('[') {
+                    ']'
+                } else {
+                    self.expect_punct('(')?;
+                    ')'
+                };
                 let mut xs = Vec::new();
                 while !self.eat_punct(close) {
                     if self.i >= self.t.len() {
@@ -376,7 +385,11 @@ impl Parser {
                             if key == "variantSets" {
                                 bail!("USD: Varianten sind außerhalb der Teilmenge");
                             }
-                            let val = if self.eat_punct('=') { Some(self.value()?) } else { None };
+                            let val = if self.eat_punct('=') {
+                                Some(self.value()?)
+                            } else {
+                                None
+                            };
                             self.eat_punct(';');
                             prim.rels.push((key, val));
                         }
@@ -417,7 +430,11 @@ impl Parser {
             // Attribut-Metadaten (interpolation, hidden, componentNames …) — egal.
             let _ = self.meta_block()?;
         }
-        let val = if self.eat_punct('=') { Some(self.value()?) } else { None };
+        let val = if self.eat_punct('=') {
+            Some(self.value()?)
+        } else {
+            None
+        };
         self.eat_punct(';');
         prim.attrs.push(Attr { name, val });
         Ok(())
@@ -431,8 +448,19 @@ impl Parser {
             _ => String::new(),
         };
         let name = self.string()?;
-        let meta = if self.peek() == Some(&Tok::Punct('(')) { self.meta_block()? } else { Vec::new() };
-        let mut prim = Prim { ty, name, meta, rels: Vec::new(), attrs: Vec::new(), children: Vec::new() };
+        let meta = if self.peek() == Some(&Tok::Punct('(')) {
+            self.meta_block()?
+        } else {
+            Vec::new()
+        };
+        let mut prim = Prim {
+            ty,
+            name,
+            meta,
+            rels: Vec::new(),
+            attrs: Vec::new(),
+            children: Vec::new(),
+        };
         if self.eat_punct('{') {
             self.prim_body(&mut prim)?;
         }
@@ -498,8 +526,11 @@ impl<'a> Builder<'a> {
     /// Bindungs-Pfad eines Prims: `rel material:binding` oder Metadatum;
     /// sonst geerbte Bindung.
     fn binding_of(&self, prim: &Prim, inherited: Option<String>) -> Option<String> {
-        for (key, val) in
-            prim.rels.iter().map(|(k, v)| (k, v)).chain(prim.meta.iter().map(|m| (&m.key, &m.val)))
+        for (key, val) in prim
+            .rels
+            .iter()
+            .map(|(k, v)| (k, v))
+            .chain(prim.meta.iter().map(|m| (&m.key, &m.val)))
         {
             if key == "material:binding" {
                 if let Some(p) = val.as_ref().and_then(|v| v.path()) {
@@ -536,7 +567,10 @@ impl<'a> Builder<'a> {
     }
 
     fn build_material(&mut self, prim: &Prim) -> Result<Material> {
-        let mut m = Material { name: prim.name.clone(), ..Default::default() };
+        let mut m = Material {
+            name: prim.name.clone(),
+            ..Default::default()
+        };
         m.double_sided = Self::bool_attr(prim, "doubleSided").unwrap_or(false);
         let mut albedo: Option<String> = None;
         for sh in &prim.children {
@@ -546,7 +580,10 @@ impl<'a> Builder<'a> {
                 .unwrap_or_default();
             match id.as_str() {
                 "UsdPreviewSurface" => {
-                    if let Some(v) = sh.attr("inputs:diffuseColor").or_else(|| sh.attr("inputs:color")) {
+                    if let Some(v) = sh
+                        .attr("inputs:diffuseColor")
+                        .or_else(|| sh.attr("inputs:color"))
+                    {
                         if let Some(c) = Self::color3(v) {
                             m.base_color[..3].copy_from_slice(&c);
                         }
@@ -572,16 +609,14 @@ impl<'a> Builder<'a> {
                         }
                     }
                 }
-                "UsdUVTexture" => {
-                    if albedo.is_none() {
-                        let a = sh
-                            .attr("file")
-                            .or_else(|| sh.attr("inputs:file"))
-                            .map(|v| v.scalars())
-                            .unwrap_or_default();
-                        if let Some(f) = a.first() {
-                            albedo = Some(f.trim_matches('@').replace('\\', "/"));
-                        }
+                "UsdUVTexture" if albedo.is_none() => {
+                    let a = sh
+                        .attr("file")
+                        .or_else(|| sh.attr("inputs:file"))
+                        .map(|v| v.scalars())
+                        .unwrap_or_default();
+                    if let Some(f) = a.first() {
+                        albedo = Some(f.trim_matches('@').replace('\\', "/"));
                     }
                 }
                 _ => {}
@@ -616,14 +651,16 @@ impl<'a> Builder<'a> {
                 Some(rest) => (rest.to_string(), true),
                 None => (op.clone(), false),
             };
-            let mut op_m = self.op_matrix(prim, &name).with_context(|| format!("USD: {name}"))?;
+            let mut op_m = self
+                .op_matrix(prim, &name)
+                .with_context(|| format!("USD: {name}"))?;
             if invert {
                 if op_m.determinant().abs() < 1e-8 {
                     bail!("USD: !invert! auf nicht invertierbarer Matrix in {name}");
                 }
                 op_m = op_m.inverse();
             }
-            m = m * op_m;
+            m *= op_m;
         }
         Ok(Transform::from_mat4(&m).unwrap_or_default())
     }
@@ -651,7 +688,10 @@ impl<'a> Builder<'a> {
             }
         };
         let one = || -> Result<f32> {
-            nums.first().copied().map(|x| x as f32).ok_or_else(|| anyhow::anyhow!("Zahl erwartet"))
+            nums.first()
+                .copied()
+                .map(|x| x as f32)
+                .ok_or_else(|| anyhow::anyhow!("Zahl erwartet"))
         };
         let mat = match kind {
             "matrix" | "transform" => {
@@ -681,9 +721,13 @@ impl<'a> Builder<'a> {
                 if nums.len() < 4 {
                     bail!("quat erwartet vier Werte (w, x, y, z)");
                 }
-                let q =
-                    Quat::from_xyzw(nums[1] as f32, nums[2] as f32, nums[3] as f32, nums[0] as f32)
-                        .normalize();
+                let q = Quat::from_xyzw(
+                    nums[1] as f32,
+                    nums[2] as f32,
+                    nums[3] as f32,
+                    nums[0] as f32,
+                )
+                .normalize();
                 Mat4::from_quat(q)
             }
             other if other.starts_with("rotate") => {
@@ -740,7 +784,11 @@ impl<'a> Builder<'a> {
             let kind = if p.ty == "Mesh" && p.attr("points").is_some() {
                 let mesh = self.build_mesh(p)?;
                 let mat = my_binding.as_ref().and_then(|b| self.mats.get(b).copied());
-                NodeKind::MeshInstance { mesh, material: mat, skeleton_node: None }
+                NodeKind::MeshInstance {
+                    mesh,
+                    material: mat,
+                    skeleton_node: None,
+                }
             } else {
                 NodeKind::Empty
             };
@@ -761,8 +809,10 @@ impl<'a> Builder<'a> {
         if pts.is_empty() || pts.len() % 3 != 0 {
             bail!("points muss ein Vielfaches von drei Zahlen sein");
         }
-        let positions: Vec<[f32; 3]> =
-            pts.chunks_exact(3).map(|c| [c[0] as f32, c[1] as f32, c[2] as f32]).collect();
+        let positions: Vec<[f32; 3]> = pts
+            .chunks_exact(3)
+            .map(|c| [c[0] as f32, c[1] as f32, c[2] as f32])
+            .collect();
 
         let idx_raw = self.scalars(prim, "faceVertexIndices");
         let counts_raw = self.scalars(prim, "faceVertexCounts");
@@ -770,12 +820,12 @@ impl<'a> Builder<'a> {
         let mut indices: Vec<u32> = Vec::new();
         if counts_raw.is_empty() {
             if idx_raw.is_empty() {
-                if n % 3 != 0 {
+                if !n.is_multiple_of(3) {
                     bail!("Mesh ohne faceVertexIndices: Punktzahl {n} ist kein Dreiecksraster");
                 }
                 indices = (0..n as u32).collect();
             } else {
-                if idx_raw.len() % 3 != 0 {
+                if !idx_raw.len().is_multiple_of(3) {
                     bail!("faceVertexIndices ohne faceVertexCounts: Länge ist kein Dreiecks-Vielfaches");
                 }
                 indices = idx_raw.iter().map(|v| *v as u32).collect();
@@ -809,12 +859,16 @@ impl<'a> Builder<'a> {
             indices.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
         }
 
-        let normals = self
-            .flat_attr_matching(prim, "normals", n, 3)
-            .map(|f| f.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect::<Vec<[f32; 3]>>());
-        let uvs = self
-            .flat_attr_matching(prim, "primvars:st", n, 2)
-            .map(|f| f.chunks_exact(2).map(|c| [c[0], c[1]]).collect::<Vec<[f32; 2]>>());
+        let normals = self.flat_attr_matching(prim, "normals", n, 3).map(|f| {
+            f.chunks_exact(3)
+                .map(|c| [c[0], c[1], c[2]])
+                .collect::<Vec<[f32; 3]>>()
+        });
+        let uvs = self.flat_attr_matching(prim, "primvars:st", n, 2).map(|f| {
+            f.chunks_exact(2)
+                .map(|c| [c[0], c[1]])
+                .collect::<Vec<[f32; 2]>>()
+        });
 
         let mesh = WMesh {
             name: prim.name.clone(),
@@ -843,7 +897,11 @@ impl<'a> Builder<'a> {
 /// Liest `.usda`-Inhalt und baut das Projekt (Name: Dateistamm).
 pub fn import(path: &Path) -> Result<Project> {
     let bytes = std::fs::read(path).with_context(|| format!("open {}", path.display()))?;
-    let text = if bytes.starts_with(b"\xEF\xBB\xBF") { &bytes[3..] } else { &bytes[..] };
+    let text = if bytes.starts_with(b"\xEF\xBB\xBF") {
+        &bytes[3..]
+    } else {
+        &bytes[..]
+    };
     if text.starts_with(b"PXR-USDC") {
         bail!(
             "USD: {} ist binäres .usdc — die Teilmenge liest nur ASCII-USD (.usda); \
@@ -853,7 +911,10 @@ pub fn import(path: &Path) -> Result<Project> {
     }
     let text = std::str::from_utf8(text)
         .with_context(|| format!("{} ist kein UTF-8-Text (binäres USD?)", path.display()))?;
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("imported");
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("imported");
     parse_to_project(text, stem).with_context(|| format!("parse {}", path.display()))
 }
 
@@ -894,7 +955,10 @@ pub fn parse_to_project(text: &str, name_hint: &str) -> Result<Project> {
         None
     };
 
-    let mut b = Builder { mats: HashMap::new(), proj: &mut proj };
+    let mut b = Builder {
+        mats: HashMap::new(),
+        proj: &mut proj,
+    };
     b.collect_materials(&prims, "")?;
     b.build(&prims, "", root_parent, None)?;
     Ok(proj)
@@ -918,7 +982,7 @@ mod tests {
             .expect("Knoten nicht gefunden")
     }
 
-    fn mesh_of<'a>(p: &'a Project, node: NodeId) -> &'a WMesh {
+    fn mesh_of(p: &Project, node: NodeId) -> &WMesh {
         match &p.scene.get(node).unwrap().kind {
             NodeKind::MeshInstance { mesh, .. } => p.library.meshes.get(mesh).unwrap(),
             other => panic!("kein Mesh-Knoten: {other:?}"),
@@ -1037,7 +1101,10 @@ mod tests {
         let v = m.transform_point3(Vec3::X);
         // Anwenden gegen die Listenreihenfolge: erst skalieren (2,0,0),
         // dann Y90 (→ (0,0,−2)), dann +T.
-        assert!((v - Vec3::new(2.0, 0.0, -2.0)).length() < 1e-5, "gefunden {v}");
+        assert!(
+            (v - Vec3::new(2.0, 0.0, -2.0)).length() < 1e-5,
+            "gefunden {v}"
+        );
     }
 
     #[test]
@@ -1056,7 +1123,10 @@ mod tests {
         .unwrap();
         let m = p.scene.world_transform(find_node(&p, "A")).to_mat4();
         let v = m.transform_point3(Vec3::Z);
-        assert!((v - Vec3::new(1.0, 0.0, 0.0)).length() < 1e-5, "gefunden {v}");
+        assert!(
+            (v - Vec3::new(1.0, 0.0, 0.0)).length() < 1e-5,
+            "gefunden {v}"
+        );
     }
 
     #[test]
@@ -1138,7 +1208,9 @@ mod tests {
         .unwrap();
         let node = find_node(&p, "M");
         let mat = match &p.scene.get(node).unwrap().kind {
-            NodeKind::MeshInstance { material: Some(id), .. } => p.library.materials.get(id).unwrap(),
+            NodeKind::MeshInstance {
+                material: Some(id), ..
+            } => p.library.materials.get(id).unwrap(),
             other => panic!("erwartete gebundenes Mesh, gefunden {other:?}"),
         };
         assert_eq!(mat.base_color, [1.0, 0.0, 0.0, 0.5]);

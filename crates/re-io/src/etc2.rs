@@ -21,7 +21,7 @@
 //! R11/RG11 über den 11-Bit-Umweg (×8, Rundung +4, Multiplikator 0
 //! zählt als 1) und schiebt auf 8 Bit.
 
-use anyhow::{Result, bail};
+use anyhow::{bail, Result};
 
 /// Distanztabelle der T-/H-Modi (Spezifikation, Tabelle C.8).
 const DIST: [i32; 8] = [3, 6, 11, 16, 23, 32, 41, 64];
@@ -134,7 +134,11 @@ fn subset_paint(
     let tables = if no { &MOD_NO } else { &MOD };
     for (n, px) in out.iter_mut().enumerate() {
         let (col, row) = (n / 4, n % 4);
-        let sb = if flip { (row >= 2) as usize } else { (col >= 2) as usize };
+        let sb = if flip {
+            (row >= 2) as usize
+        } else {
+            (col >= 2) as usize
+        };
         let sel = index2(v, col, row);
         if no && sel == 2 {
             hole[n] = true;
@@ -172,7 +176,11 @@ fn palette_paint(
 /// B0 51..48; R1 47..44; G1 43..40; B1 39..36; da = 35..34, db = 32
 /// (Bit 33 ist bei A1 das Opaken-Bit und wird übersprungen).
 fn t_mode(v: u64, out: &mut [[u8; 3]; 16], hole: &mut [bool; 16], no: bool) {
-    let c0 = [e4(b(v, 60, 2) << 2 | b(v, 57, 2)), e4(b(v, 55, 4)), e4(b(v, 51, 4))];
+    let c0 = [
+        e4(b(v, 60, 2) << 2 | b(v, 57, 2)),
+        e4(b(v, 55, 4)),
+        e4(b(v, 51, 4)),
+    ];
     let c1 = [e4(b(v, 47, 4)), e4(b(v, 43, 4)), e4(b(v, 39, 4))];
     let d = DIST[((b(v, 35, 2) << 1) | b(v, 32, 1)) as usize];
     let pal = [c0, c1.map(|x| x + d), c1, c1.map(|x| x - d)];
@@ -276,7 +284,11 @@ fn color_block(v: u64, punch: Option<bool>, out: &mut [[u8; 3]; 16], hole: &mut 
 /// 11-Bit-Umweg `Basis×8 + Mod×(×8) + 4` (bzw. +1023 bei `signed`,
 /// Basis dann vorzeichenbehaftet), clamp [0,2047], rechts 3.
 fn eac_word(d: &[u8], alpha8: bool, signed: bool) -> [u8; 16] {
-    let cw = if signed { (d[0] as i8) as i32 } else { d[0] as i32 };
+    let cw = if signed {
+        (d[0] as i8) as i32
+    } else {
+        d[0] as i32
+    };
     let mult = (d[1] >> 4) as i32;
     let tab = (d[1] & 0xF) as usize;
     let v = be64(d);
@@ -408,10 +420,18 @@ mod tests {
         color_block((diff_w1() as u64) << 32, None, &mut px, &mut hole);
         let c0 = [e5(21), e5(11), e5(9)];
         let c1 = [e5(23), e5(10), e5(6)];
-        for n in 0..16 {
+        for (n, &p) in px.iter().enumerate() {
             let col = n / 4;
-            let (base, t) = if col < 2 { (c0, MOD[4][0]) } else { (c1, MOD[5][0]) };
-            assert_eq!(px[n], [c8(base[0] + t), c8(base[1] + t), c8(base[2] + t)], "px {n}");
+            let (base, t) = if col < 2 {
+                (c0, MOD[4][0])
+            } else {
+                (c1, MOD[5][0])
+            };
+            assert_eq!(
+                p,
+                [c8(base[0] + t), c8(base[1] + t), c8(base[2] + t)],
+                "px {n}"
+            );
         }
         assert!(!hole.iter().any(|h| *h));
     }
@@ -427,14 +447,13 @@ mod tests {
             | (0x5 << 48)
             | (0xA << 44)
             | (0x4 << 40)
-            | (0 << 37)
             | (7u64 << 34)
             | (1u64 << 32)
             | 0x0000_FFFF; // LSB-Hälfte 1, MSB-Hälfte 0 → Index 1
         let mut px = [[0u8; 3]; 16];
         let mut hole = [false; 16];
         color_block(v, None, &mut px, &mut hole);
-        for n in 0..16 {
+        for (n, &p) in px.iter().enumerate() {
             let row = n % 4;
             // Flip 1: rows 0–1 = Subblock 1 (Tab 0), rows 2–3 = Subblock 2.
             let (base, t) = if row < 2 {
@@ -442,7 +461,11 @@ mod tests {
             } else {
                 ([0x11, 0x55, 0x44], MOD[7][1])
             };
-            assert_eq!(px[n], [c8(base[0] + t), c8(base[1] + t), c8(base[2] + t)], "px {n}");
+            assert_eq!(
+                p,
+                [c8(base[0] + t), c8(base[1] + t), c8(base[2] + t)],
+                "px {n}"
+            );
         }
     }
 
@@ -505,17 +528,16 @@ mod tests {
             | (1u64 << 39) // G1-Vierentes Bit 39
             | (0b1100u64 << 35) // B1 = Bits 38..35
             | (1u64 << 34) // da = 1
-            | (1u64 << 33) // Diff-Bit (RGB8: T/H/P nur bei Diff = 1)
-            | (0u64 << 32); // db = 0
-        // Rekonstruierte Felder laut H-Layout:
-        // R0 = [62..59] = 10; G0 = [58,57,56,52] = 0,1,1,1 = 7;
-        // B0 = [51,50,49,47] = 1,0,0,1 = 9; R1 = [46..43] = 0;
-        // G1 = [42,41,40,39] = 0,0,0,1 = 1 (dB-Reste ungenutzt);
-        // B1 = [38..35] = 0b1100 = 12.
+            | (1u64 << 33); // Diff-Bit (RGB8: T/H/P nur bei Diff = 1); db = 0
+                            // Rekonstruierte Felder laut H-Layout:
+                            // R0 = [62..59] = 10; G0 = [58,57,56,52] = 0,1,1,1 = 7;
+                            // B0 = [51,50,49,47] = 1,0,0,1 = 9; R1 = [46..43] = 0;
+                            // G1 = [42,41,40,39] = 0,0,0,1 = 1 (dB-Reste ungenutzt);
+                            // B1 = [38..35] = 0b1100 = 12.
         let c0 = [e4(0b1010), e4(0b0111), e4(0b1001)];
         let c1 = [e4(0b0000), e4(0b0001), e4(0b1100)];
         assert!(c0[0] > c1[0]); // Trickbit = 1
-        let d = DIST[(1 << 2) | (0 << 1) | 1]; // → Index 5 → 32
+        let d = DIST[(1 << 2) | 1]; // → Index 5 → 32
         assert_eq!(d, 32);
         let mut px = [[0u8; 3]; 16];
         let mut hole = [false; 16];
@@ -574,7 +596,7 @@ mod tests {
         // Differenzial-Block mit Pixel n = 3 (col 0, row 3) auf Index 10
         // (= Palette/Modifier 2 → Stanzen wenn nicht opak).
         let w2 = 1u32 << 19; // msb Bit 19 für n = 3
-        // Opaken-Bit = Bit 33 = data[3] Bit 1.
+                             // Opaken-Bit = Bit 33 = data[3] Bit 1.
         let d_opak = blk(diff_w1() | 2, w2);
         assert_eq!((d_opak[3] >> 1) & 1, 1);
         let mut px = [[0u8; 3]; 16];
@@ -585,7 +607,11 @@ mod tests {
         let col = [e5(21), e5(11), e5(9)];
         assert_eq!(
             px[3],
-            [c8(col[0] + MOD[4][2]), c8(col[1] + MOD[4][2]), c8(col[2] + MOD[4][2])]
+            [
+                c8(col[0] + MOD[4][2]),
+                c8(col[1] + MOD[4][2]),
+                c8(col[2] + MOD[4][2])
+            ]
         );
         // nicht opak (Bit 33 = 0): Pixel 3 stantzt.
         let d_no = blk(diff_w1() & !2, w2);
@@ -595,14 +621,29 @@ mod tests {
         // Die Modifier der Nicht-opak-Tabelle (Zeile 4): Index 0 = +0,
         // 1 = +groß (60), 3 = −groß (−60).
         let mut px1 = [[0u8; 3]; 16];
-        color_block(be64(&blk(diff_w1() & !2, 0xFFFF)), Some(false), &mut px1, &mut hole);
+        color_block(
+            be64(&blk(diff_w1() & !2, 0xFFFF)),
+            Some(false),
+            &mut px1,
+            &mut hole,
+        );
         assert_eq!(px1[0], [c8(col[0] + 60), c8(col[1] + 60), c8(col[2] + 60)]);
         let mut px3 = [[0u8; 3]; 16];
-        color_block(be64(&blk(diff_w1() & !2, 0xFFFF_FFFF)), Some(false), &mut px3, &mut hole);
+        color_block(
+            be64(&blk(diff_w1() & !2, 0xFFFF_FFFF)),
+            Some(false),
+            &mut px3,
+            &mut hole,
+        );
         assert_eq!(px3[0], [c8(col[0] - 60), c8(col[1] - 60), c8(col[2] - 60)]);
         let mut px0 = [[0u8; 3]; 16];
-        color_block(be64(&blk(diff_w1() & !2, 0)), Some(false), &mut px0, &mut hole);
-        assert_eq!(px0[0], col.map(|x| c8(x)));
+        color_block(
+            be64(&blk(diff_w1() & !2, 0)),
+            Some(false),
+            &mut px0,
+            &mut hole,
+        );
+        assert_eq!(px0[0], col.map(c8));
     }
 
     #[test]
@@ -658,7 +699,7 @@ mod tests {
         let col = [e5(21), e5(11), e5(9)].map(c8);
         assert_eq!(&rgba[0..4], &[col[0], col[1], col[2], 255]); // (0,0)
         assert_eq!(&rgba[48..52], &[0, 0, 0, 0]); // (0,3) gestanzt
-        // Opak: kein Alpha-Loch, Index 2 = −klein (Tabelle 4 → −18).
+                                                  // Opak: kein Alpha-Loch, Index 2 = −klein (Tabelle 4 → −18).
         let block = blk(diff_w1() | 2, 1 << 19);
         decode_blocks(149, &block, 0, 4, 4, &mut rgba).unwrap();
         let m = MOD[4][2];

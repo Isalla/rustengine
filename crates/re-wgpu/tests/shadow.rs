@@ -15,9 +15,7 @@ use re_render::{
     cascade_for_depth, depth_bias, fit_cascade, pcf_box3x3, project_shadow, Camera, CascadeFit,
     CascadeSetup, GBufferLayout, GfxBackend, ToneCurve,
 };
-use re_wgpu::{
-    DeferredBatch, DeferredHdr, DeferredShadow, HdrReadback, WgpuBackend, LIGHT_DIR,
-};
+use re_wgpu::{DeferredBatch, DeferredHdr, DeferredShadow, HdrReadback, WgpuBackend, LIGHT_DIR};
 
 /// Kleine, feste Schatten-Konfiguration: zwei Kaskaden bis 25 Einheiten,
 /// 1024er-Map — groß genug für scharfe Kanten, klein genug für llvmpipe.
@@ -38,12 +36,30 @@ fn cube() -> Mesh {
     let mut nrm: Vec<[f32; 3]> = Vec::with_capacity(24);
     let mut idx: Vec<u32> = Vec::with_capacity(36);
     let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
-        ([0.0, 0.0, 1.0], [[-c, -c, c], [c, -c, c], [c, c, c], [-c, c, c]]),
-        ([0.0, 0.0, -1.0], [[c, -c, -c], [-c, -c, -c], [-c, c, -c], [c, c, -c]]),
-        ([1.0, 0.0, 0.0], [[c, -c, c], [c, -c, -c], [c, c, -c], [c, c, c]]),
-        ([-1.0, 0.0, 0.0], [[-c, -c, -c], [-c, -c, c], [-c, c, c], [-c, c, -c]]),
-        ([0.0, 1.0, 0.0], [[-c, c, c], [c, c, c], [c, c, -c], [-c, c, -c]]),
-        ([0.0, -1.0, 0.0], [[-c, -c, -c], [c, -c, -c], [c, -c, c], [-c, -c, c]]),
+        (
+            [0.0, 0.0, 1.0],
+            [[-c, -c, c], [c, -c, c], [c, c, c], [-c, c, c]],
+        ),
+        (
+            [0.0, 0.0, -1.0],
+            [[c, -c, -c], [-c, -c, -c], [-c, c, -c], [c, c, -c]],
+        ),
+        (
+            [1.0, 0.0, 0.0],
+            [[c, -c, c], [c, -c, -c], [c, c, -c], [c, c, c]],
+        ),
+        (
+            [-1.0, 0.0, 0.0],
+            [[-c, -c, -c], [-c, -c, c], [-c, c, c], [-c, c, -c]],
+        ),
+        (
+            [0.0, 1.0, 0.0],
+            [[-c, c, c], [c, c, c], [c, c, -c], [-c, c, -c]],
+        ),
+        (
+            [0.0, -1.0, 0.0],
+            [[-c, -c, -c], [c, -c, -c], [c, -c, c], [-c, -c, c]],
+        ),
     ];
     for (n, corners) in faces {
         let base = pos.len() as u32;
@@ -51,7 +67,13 @@ fn cube() -> Mesh {
         nrm.extend_from_slice(&[n; 4]);
         idx.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
-    Mesh { positions: pos, normals: Some(nrm), uvs: None, indices: Some(idx), ..Default::default() }
+    Mesh {
+        positions: pos,
+        normals: Some(nrm),
+        uvs: None,
+        indices: Some(idx),
+        ..Default::default()
+    }
 }
 
 /// Horizontaler Boden in der Ebene y = 0 (Welt-Matrix schiebt ihn auf -1).
@@ -86,13 +108,20 @@ fn cpu_visibility(
     normal: glam::Vec3,
     fall: glam::Vec3,
 ) -> f32 {
-    let Some(c) = cascade_for_depth(bounds, d) else { return 1.0 };
+    let Some(c) = cascade_for_depth(bounds, d) else {
+        return 1.0;
+    };
     let q = project_shadow(&fits[c], world);
     if q[0] < 0.0 || q[0] > 1.0 || q[1] < 0.0 || q[1] > 1.0 {
         return 1.0; // außerhalb der Map — wie im Shader: kein Eintrag
     }
     let bias = depth_bias(normal, fall, SHADOW.bias_constant, SHADOW.bias_slope);
-    pcf_box3x3(&maps[c], SHADOW.map_size as usize, [q[0], q[1]], q[2] - bias)
+    pcf_box3x3(
+        &maps[c],
+        SHADOW.map_size as usize,
+        [q[0], q[1]],
+        q[2] - bias,
+    )
 }
 
 #[test]
@@ -130,7 +159,11 @@ fn gpu_schattenpass_mirrored_den_cpu_kern() {
             material_id: 2,
         },
     ];
-    let hdr = DeferredHdr { exposure: 1.0, light_intensity: 1.0, curve: ToneCurve::Aces };
+    let hdr = DeferredHdr {
+        exposure: 1.0,
+        light_intensity: 1.0,
+        curve: ToneCurve::Aces,
+    };
 
     be.render_deferred(&cam, &batches, hdr, &[], None, Some(SHADOW))
         .expect("Deferred-Frame mit Schatten");
@@ -170,20 +203,31 @@ fn gpu_schattenpass_mirrored_den_cpu_kern() {
     let top = glam::Vec3::new(0.0, 0.3, 0.0);
     let c_top = cascade_for_depth(&bounds, view_depth(&cam, top)).expect("Decke in Reichweite");
     let (want, got) = probe(&maps[c_top], &fits[c_top], top);
-    assert!(got < 1.0, "Decke muss in die Map schreiben (Kaskade {c_top})");
-    assert!((want - got).abs() <= 5e-3, "Deckentiefe {got} vs analytisch {want}");
+    assert!(
+        got < 1.0,
+        "Decke muss in die Map schreiben (Kaskade {c_top})"
+    );
+    assert!(
+        (want - got).abs() <= 5e-3,
+        "Deckentiefe {got} vs analytisch {want}"
+    );
     // Bodenpunkt (2, -1, 1.5): ebenfalls echte Tiefe des Bodens.
     let fp = glam::Vec3::new(2.0, -1.0, 1.5);
     let c_fp = cascade_for_depth(&bounds, view_depth(&cam, fp)).expect("Boden in Reichweite");
     let (want, got) = probe(&maps[c_fp], &fits[c_fp], fp);
-    assert!((want - got).abs() <= 5e-3, "Bodentiefe {got} vs analytisch {want}");
+    assert!(
+        (want - got).abs() <= 5e-3,
+        "Bodentiefe {got} vs analytisch {want}"
+    );
     // Freie Luft, deren Lichtstrahl auch den Boden verfehlt (tritt bei
     // x ≈ −7 aus, Boden endet bei −6): nichts gezeichnet -> 1.0.
     let air = glam::Vec3::new(-5.5, 2.0, 0.0);
     let c_air = cascade_for_depth(&bounds, view_depth(&cam, air)).expect("Luft in Reichweite");
     let q_air = project_shadow(&fits[c_air], air);
-    assert!(q_air[0] > 0.05 && q_air[0] < 0.95 && q_air[1] > 0.05 && q_air[1] < 0.95,
-        "Luftsonde muss innerhalb der Map liegen: {q_air:?}");
+    assert!(
+        q_air[0] > 0.05 && q_air[0] < 0.95 && q_air[1] > 0.05 && q_air[1] < 0.95,
+        "Luftsonde muss innerhalb der Map liegen: {q_air:?}"
+    );
     let (_, got) = probe(&maps[c_air], &fits[c_air], air);
     assert_eq!(got, 1.0, "freie Luft darf keinen Tiefeneintrag haben");
 
@@ -219,7 +263,8 @@ fn gpu_schattenpass_mirrored_den_cpu_kern() {
             }
             let d = near * far / (far - z * (far - near));
             let vel = gb.velocity(x, y);
-            let surf = layout.unpack(&[gb.t0_f32(x, y), gb.t1_f32(x, y), [vel[0], vel[1], 0.0, 0.0]]);
+            let surf =
+                layout.unpack(&[gb.t0_f32(x, y), gb.t1_f32(x, y), [vel[0], vel[1], 0.0, 0.0]]);
             let normal = surf.normal;
             let vis = cpu_visibility(&bounds, &fits, &maps, world, d, normal, fall);
             let ndl = normal.dot(toward).max(0.0);

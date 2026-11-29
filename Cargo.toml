@@ -16,6 +16,12 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+
+[workspace.lints.clippy]
+# `chunks_exact(n)` mit Konstante ist unsere etablierte Byte-Slicing-
+# Idiomatik (Decoder, Tests); das vorgeschlagene `as_chunks` liefert ein
+# (Rest-, Haupt)-Tuple und rauscht für diesen Zweck nur mehr.
+chunks_exact_to_as_chunks = { level = "allow", priority = -1 }
 # Kein `repository` hier: kein Crate erbt das Feld (Cargo warnt vor
 # ungenutzten workspace.package-Feldern). Bei einem echten Publish
 # setzen wir es pro Crate oder lassen es dann alle erben.

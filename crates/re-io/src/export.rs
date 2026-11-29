@@ -39,7 +39,12 @@ fn mk_buffer(byte_length: usize, uri: Option<String>) -> json::Buffer {
     }
 }
 
-fn mk_view(buffer: json::Index<json::Buffer>, byte_length: usize, byte_offset: usize, target: json::buffer::Target) -> json::buffer::View {
+fn mk_view(
+    buffer: json::Index<json::Buffer>,
+    byte_length: usize,
+    byte_offset: usize,
+    target: json::buffer::Target,
+) -> json::buffer::View {
     json::buffer::View {
         buffer,
         byte_length: USize64::from(byte_length),
@@ -165,11 +170,11 @@ pub(crate) fn export_gltf(p: &Project, path: &Path) -> Result<()> {
     if glb {
         write_glb(&ex.root, &ex.bytes, path)?;
     } else {
-        let writer = fs::File::create(path).with_context(|| format!("create {}", path.display()))?;
+        let writer =
+            fs::File::create(path).with_context(|| format!("create {}", path.display()))?;
         json::serialize::to_writer_pretty(writer, &ex.root).context("write gltf json")?;
         let bin_path = path.with_extension("bin");
-        fs::write(&bin_path, &ex.bytes)
-            .with_context(|| format!("write {}", bin_path.display()))?;
+        fs::write(&bin_path, &ex.bytes).with_context(|| format!("write {}", bin_path.display()))?;
     }
     Ok(())
 }
@@ -196,7 +201,7 @@ impl Exporter {
     // ------------------------------------------------------------ buffer
 
     fn push_view(&mut self, target: json::buffer::Target, data: &[u8]) -> usize {
-        while self.bytes.len() % 4 != 0 {
+        while !self.bytes.len().is_multiple_of(4) {
             self.bytes.push(0);
         }
         let offset = self.bytes.len();
@@ -242,7 +247,14 @@ impl Exporter {
             ),
             None => (None, None),
         };
-        self.push_accessor(view, count, json::accessor::ComponentType::F32, ty, min, max)
+        self.push_accessor(
+            view,
+            count,
+            json::accessor::ComponentType::F32,
+            ty,
+            min,
+            max,
+        )
     }
 
     fn add_times(&mut self, times: &[f32]) -> usize {
@@ -376,7 +388,10 @@ impl Exporter {
         // absolute paths and `..` components could smuggle any file on disk
         // into the exported .glb.
         let rel = Path::new(path);
-        if rel.is_absolute() || rel.components().any(|c| matches!(c, std::path::Component::ParentDir))
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
         {
             return None;
         }
@@ -421,7 +436,12 @@ impl Exporter {
     }
 
     /// glTF mesh (single primitive) from a wb mesh asset.
-    fn mesh(&mut self, p: &Project, mesh_id: MeshId, material: Option<MaterialId>) -> Result<usize> {
+    fn mesh(
+        &mut self,
+        p: &Project,
+        mesh_id: MeshId,
+        material: Option<MaterialId>,
+    ) -> Result<usize> {
         let key = (mesh_id.0, material.map(|m| m.0));
         if let Some(&idx) = self.mesh_of.get(&key) {
             return Ok(idx);
@@ -440,25 +460,49 @@ impl Exporter {
         > = BTreeMap::new();
         let flat3 = |v: &[[f32; 3]]| -> Vec<f32> { v.iter().flatten().copied().collect() };
 
-        let positions =
-            self.add_f32(&flat3(&m.positions), json::accessor::Type::Vec3, m.positions.len(), Some((mn, mx)));
-        attributes.insert(Valid(json::mesh::Semantic::Positions), json::Index::new(positions as u32));
+        let positions = self.add_f32(
+            &flat3(&m.positions),
+            json::accessor::Type::Vec3,
+            m.positions.len(),
+            Some((mn, mx)),
+        );
+        attributes.insert(
+            Valid(json::mesh::Semantic::Positions),
+            json::Index::new(positions as u32),
+        );
 
         if let Some(n) = &m.normals {
             let a = self.add_f32(&flat3(n), json::accessor::Type::Vec3, n.len(), None);
-            attributes.insert(Valid(json::mesh::Semantic::Normals), json::Index::new(a as u32));
+            attributes.insert(
+                Valid(json::mesh::Semantic::Normals),
+                json::Index::new(a as u32),
+            );
         }
         if let Some(uv) = &m.uvs {
             let flat: Vec<f32> = uv.iter().flatten().copied().collect();
             let a = self.add_f32(&flat, json::accessor::Type::Vec2, uv.len(), None);
-            attributes.insert(Valid(json::mesh::Semantic::TexCoords(0)), json::Index::new(a as u32));
+            attributes.insert(
+                Valid(json::mesh::Semantic::TexCoords(0)),
+                json::Index::new(a as u32),
+            );
         }
         if let Some(skin_d) = &m.skin {
             let j = self.add_u16x4(&skin_d.joints);
-            attributes.insert(Valid(json::mesh::Semantic::Joints(0)), json::Index::new(j as u32));
+            attributes.insert(
+                Valid(json::mesh::Semantic::Joints(0)),
+                json::Index::new(j as u32),
+            );
             let flat: Vec<f32> = skin_d.weights.iter().flatten().copied().collect();
-            let w = self.add_f32(&flat, json::accessor::Type::Vec4, skin_d.weights.len(), None);
-            attributes.insert(Valid(json::mesh::Semantic::Weights(0)), json::Index::new(w as u32));
+            let w = self.add_f32(
+                &flat,
+                json::accessor::Type::Vec4,
+                skin_d.weights.len(),
+                None,
+            );
+            attributes.insert(
+                Valid(json::mesh::Semantic::Weights(0)),
+                json::Index::new(w as u32),
+            );
         }
 
         let indices = m
@@ -514,9 +558,9 @@ impl Exporter {
             .clone();
 
         let mut joint_indices = vec![usize::MAX; skel.joints.len()];
-        for ji in 0..skel.joints.len() {
-            let mut jn = Self::node_transform(&skel.joints[ji].local);
-            jn.name = Some(skel.joints[ji].name.clone());
+        for (ji, joint) in skel.joints.iter().enumerate() {
+            let mut jn = Self::node_transform(&joint.local);
+            jn.name = Some(joint.name.clone());
             let idx = self.root.push(jn).value();
             joint_indices[ji] = idx;
             self.joint_node.insert((inst, ji), idx);
@@ -671,7 +715,8 @@ impl Exporter {
             }
 
             // (animation name, [(exported gltf node index, channel)])
-            let mut emissions: Vec<(String, Vec<(usize, re_core::animation::Channel)>)> = Vec::new();
+            let mut emissions: Vec<(String, Vec<(usize, re_core::animation::Channel)>)> =
+                Vec::new();
 
             for &(inst_node, skel_id) in &self.instances {
                 let Some(skel) = p.library.skeletons.get(&skel_id) else {
@@ -684,7 +729,10 @@ impl Exporter {
                         let (node_idx, bind) = match &ch.target {
                             Target::Joint(name) => {
                                 let ji = skel.joint_by_name(name)?;
-                                (*self.joint_node.get(&(inst_node, ji))?, skel.joints[ji].local)
+                                (
+                                    *self.joint_node.get(&(inst_node, ji))?,
+                                    skel.joints[ji].local,
+                                )
                             }
                             Target::Node(n) if *n == inst_node => {
                                 let t = p.scene.get(*n).map(|x| x.transform)?;
@@ -702,7 +750,10 @@ impl Exporter {
                     format!(
                         "{} [{}]",
                         anim.name,
-                        p.scene.get(inst_node).map(|n| n.name.as_str()).unwrap_or("?")
+                        p.scene
+                            .get(inst_node)
+                            .map(|n| n.name.as_str())
+                            .unwrap_or("?")
                     )
                 } else {
                     anim.name.clone()
@@ -828,11 +879,11 @@ fn write_glb(root: &json::Root, bin: &[u8], path: &Path) -> Result<()> {
     let mut json_bytes = json::serialize::to_string(root)
         .context("serialize gltf json")?
         .into_bytes();
-    while json_bytes.len() % 4 != 0 {
+    while !json_bytes.len().is_multiple_of(4) {
         json_bytes.push(b' ');
     }
     let mut bin_pad = bin.to_vec();
-    while bin_pad.len() % 4 != 0 {
+    while !bin_pad.len().is_multiple_of(4) {
         bin_pad.push(0);
     }
 
@@ -908,7 +959,11 @@ fn u16_bytes(data: &[u16]) -> &[u8] {
 }
 
 fn clamp3(v: [f32; 3]) -> [f32; 3] {
-    [v[0].clamp(0.0, 1.0), v[1].clamp(0.0, 1.0), v[2].clamp(0.0, 1.0)]
+    [
+        v[0].clamp(0.0, 1.0),
+        v[1].clamp(0.0, 1.0),
+        v[2].clamp(0.0, 1.0),
+    ]
 }
 
 fn clamp4(v: [f32; 4]) -> [f32; 4] {

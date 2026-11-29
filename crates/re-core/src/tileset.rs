@@ -48,11 +48,7 @@ impl TileSet {
     /// Transform that moves the origin to the corner of cell `(x, z)`.
     pub fn cell_transform(&self, x: i32, z: i32) -> Transform {
         Transform {
-            translation: [
-                x as f32 * self.cell[0],
-                0.0,
-                z as f32 * self.cell[1],
-            ],
+            translation: [x as f32 * self.cell[0], 0.0, z as f32 * self.cell[1]],
             ..Transform::default()
         }
     }

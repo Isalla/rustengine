@@ -142,7 +142,11 @@ pub fn fit_cascade(
         light_dir.normalize()
     };
     // Up-Wahl gegen degenerale look-at (dir parallel zu Y).
-    let up = if dir.abs().dot(Vec3::Y) > 0.98 { Vec3::X } else { Vec3::Y };
+    let up = if dir.abs().dot(Vec3::Y) > 0.98 {
+        Vec3::X
+    } else {
+        Vec3::Y
+    };
 
     let corners = cascade_corners(view, proj, cascade.0, cascade.1);
     let center = corners.iter().fold(Vec3::ZERO, |a, c| a + *c) / 8.0;
@@ -166,8 +170,7 @@ pub fn fit_cascade(
     };
 
     let light_view = Mat4::look_at_rh(center_final - dir * radius, center_final, up);
-    let light_proj =
-        Mat4::orthographic_rh(-radius, radius, -radius, radius, 0.0, 2.0 * radius);
+    let light_proj = Mat4::orthographic_rh(-radius, radius, -radius, radius, 0.0, 2.0 * radius);
     let light_view_proj = light_proj * light_view;
     CascadeFit {
         light_view,
@@ -198,12 +201,7 @@ pub fn cascade_for_depth(boundaries: &[f32], d: f32) -> Option<usize> {
         return None;
     }
     // Lineare Suche: höchstens fünf Grenzen — kein Binary Search noetig.
-    for i in 0..last {
-        if d < boundaries[i + 1] {
-            return Some(i);
-        }
-    }
-    None
+    (0..last).find(|&i| d < boundaries[i + 1])
 }
 
 /// Welt-Punkt → (u, v, Referenz-Tiefe) in der Kaskade — dieselbe
@@ -318,7 +316,10 @@ mod tests {
         let s = CascadeSetup::new(4, 1.0, 256.0, 0.0);
         let b = s.boundaries();
         let gaps: Vec<f32> = b.windows(2).map(|w| w[1] - w[0]).collect();
-        assert!(gaps[0] < gaps[1] && gaps[1] < gaps[2] && gaps[2] < gaps[3], "log-Gaps {gaps:?}");
+        assert!(
+            gaps[0] < gaps[1] && gaps[1] < gaps[2] && gaps[2] < gaps[3],
+            "log-Gaps {gaps:?}"
+        );
     }
 
     #[test]
@@ -374,8 +375,10 @@ mod tests {
                 let h = fit.light_view_proj * Vec4::new(c.x, c.y, c.z, 1.0);
                 let n = h.truncate() / h.w;
                 assert!(
-                    n.x.abs() <= 1.0 + 1e-3 && n.y.abs() <= 1.0 + 1e-3
-                        && n.z >= -1e-3 && n.z <= 1.0 + 1e-3,
+                    n.x.abs() <= 1.0 + 1e-3
+                        && n.y.abs() <= 1.0 + 1e-3
+                        && n.z >= -1e-3
+                        && n.z <= 1.0 + 1e-3,
                     "Kaskade {cascade:?}: Ecke {n:?} außerhalb NDC"
                 );
             }
@@ -411,11 +414,22 @@ mod tests {
         let ra = 2.0 * a.radius / 512.0;
         let rb = 2.0 * b.radius / 512.0;
         // Gleiche Texel-Indizes -> die Map-Inhalte wandern nicht mit der Kamera.
-        assert_eq!((ta.x / ra).round(), (tb.x / rb).round(), "x-Texel index kippt");
-        assert_eq!((ta.y / ra).round(), (tb.y / rb).round(), "y-Texel index kippt");
+        assert_eq!(
+            (ta.x / ra).round(),
+            (tb.x / rb).round(),
+            "x-Texel index kippt"
+        );
+        assert_eq!(
+            (ta.y / ra).round(),
+            (tb.y / rb).round(),
+            "y-Texel index kippt"
+        );
         // Ohne Snapping würde sich die Licht-Kamera sofort mit bewegen.
         let c = fit_cascade((0.5, 40.0), &view2, &proj, dir, 512, false);
-        assert_ne!(a.light_view.transform_point3(a.sphere_center).x, c.light_view.transform_point3(c.sphere_center).x);
+        assert_ne!(
+            a.light_view.transform_point3(a.sphere_center).x,
+            c.light_view.transform_point3(c.sphere_center).x
+        );
     }
 
     #[test]
@@ -424,7 +438,14 @@ mod tests {
         // dir = Nullvektor -> Fallback −Z; dir senkrecht (reines Y) -> up-Kip.
         for dir in [Vec3::ZERO, Vec3::Y, Vec3::new(0.0, -1.0, 0.0)] {
             let fit = fit_cascade((1.0, 20.0), &view, &proj, dir, 256, true);
-            assert!(fit.light_view_proj.to_cols_array_2d().iter().flatten().all(|v| v.is_finite()), "NaN bei {dir:?}");
+            assert!(
+                fit.light_view_proj
+                    .to_cols_array_2d()
+                    .iter()
+                    .flatten()
+                    .all(|v| v.is_finite()),
+                "NaN bei {dir:?}"
+            );
         }
     }
 
@@ -445,18 +466,30 @@ mod tests {
     #[test]
     fn projektion_legt_kugelmittelpunkt_auf_map_mitte() {
         let (view, proj) = test_cam();
-        let fit =
-            fit_cascade((1.0, 40.0), &view, &proj, Vec3::new(-0.4, -1.0, -0.3), 1024, true);
+        let fit = fit_cascade(
+            (1.0, 40.0),
+            &view,
+            &proj,
+            Vec3::new(-0.4, -1.0, -0.3),
+            1024,
+            true,
+        );
         let p = project_shadow(&fit, fit.sphere_center);
-        assert!((p[0] - 0.5).abs() < 1e-4 && (p[1] - 0.5).abs() < 1e-4, "uv {p:?}");
+        assert!(
+            (p[0] - 0.5).abs() < 1e-4 && (p[1] - 0.5).abs() < 1e-4,
+            "uv {p:?}"
+        );
         assert!((p[2] - 0.5).abs() < 1e-4, "Tiefe {}", p[2]);
         // Kaskaden-Ecken bleiben im Map-Bereich (der Sphere-Fit ist grosszuegig).
         for c in cascade_corners(&view, &proj, 1.0, 40.0) {
             let q = project_shadow(&fit, c);
             assert!(
-                q[0] >= -1e-3 && q[0] <= 1.0 + 1e-3
-                    && q[1] >= -1e-3 && q[1] <= 1.0 + 1e-3
-                    && q[2] >= -1e-3 && q[2] <= 1.0 + 1e-3,
+                q[0] >= -1e-3
+                    && q[0] <= 1.0 + 1e-3
+                    && q[1] >= -1e-3
+                    && q[1] <= 1.0 + 1e-3
+                    && q[2] >= -1e-3
+                    && q[2] <= 1.0 + 1e-3,
                 "Ecke jenseits Map: {q:?}"
             );
         }
@@ -511,8 +544,9 @@ mod tests {
     fn pcf_deterministisch_und_normiert() {
         let size = 16;
         // Pseudo-zufaellige, aber feste Map (kein RNG — kein Gluecksspiel).
-        let map: Vec<f32> =
-            (0..size * size).map(|i| ((i * 2654435761) % 97) as f32 / 96.0).collect();
+        let map: Vec<f32> = (0..size * size)
+            .map(|i| ((i * 2654435761) % 97) as f32 / 96.0)
+            .collect();
         let a = pcf_box3x3(&map, size, [0.31, 0.77], 0.5);
         let b = pcf_box3x3(&map, size, [0.31, 0.77], 0.5);
         assert_eq!(a, b, "zwei Laeufe müssen bitidentisch sein");

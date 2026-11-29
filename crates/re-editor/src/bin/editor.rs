@@ -43,9 +43,8 @@ const SEED_HALF_Z: f64 = 700.0;
 const SEED_AHEAD: f64 = 3_600.0;
 
 fn height_at(x: f64, z: f64) -> f64 {
-    let h = (x * 0.007).sin() * 28.0
-        + (z * 0.011).cos() * 22.0
-        + (x * 0.003 + z * 0.005).sin() * 40.0;
+    let h =
+        (x * 0.007).sin() * 28.0 + (z * 0.011).cos() * 22.0 + (x * 0.003 + z * 0.005).sin() * 40.0;
     h + 60.0
 }
 
@@ -59,11 +58,10 @@ fn decode_chunk(key: CellKey, bytes: &[u8]) -> Result<Chunk, String> {
     if bytes.len() != BLOCK_BYTES {
         return Err(format!("erwarte {BLOCK_BYTES} Bytes, got {}", bytes.len()));
     }
-    let mut heights = vec![0.0f32; SIDE * SIDE];
-    for i in 0..SIDE * SIDE {
-        let off = i * 4;
-        heights[i] = f32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]]);
-    }
+    let heights: Vec<f32> = bytes
+        .chunks_exact(4)
+        .map(|q| f32::from_le_bytes([q[0], q[1], q[2], q[3]]))
+        .collect();
     let n = SIDE;
     let mut positions = Vec::with_capacity(n * n);
     let mut normals = Vec::with_capacity(n * n);
@@ -84,7 +82,10 @@ fn decode_chunk(key: CellKey, bytes: &[u8]) -> Result<Chunk, String> {
         }
     }
     let scale = BASE_CELL as f32 / (n - 1) as f32;
-    let positions = positions.iter().map(|p| [p[0] * scale, p[1], p[2] * scale]).collect();
+    let positions = positions
+        .iter()
+        .map(|p| [p[0] * scale, p[1], p[2] * scale])
+        .collect();
     let mesh = Mesh {
         name: format!("cell_{}_{}", key.x, key.y),
         positions,
@@ -97,7 +98,14 @@ fn decode_chunk(key: CellKey, bytes: &[u8]) -> Result<Chunk, String> {
     Ok(Chunk { mesh, band })
 }
 
-fn seed_blocks(store: &re_world::FileStore, _clip: &re_world::Clipmap, x0: f64, x1: f64, z0: f64, z1: f64) -> usize {
+fn seed_blocks(
+    store: &re_world::FileStore,
+    _clip: &re_world::Clipmap,
+    x0: f64,
+    x1: f64,
+    z0: f64,
+    z1: f64,
+) -> usize {
     let mut blocks = 0usize;
     let step = BASE_CELL;
     // Align to the cell grid: the streamer asks for floor_div(world/cell),
@@ -117,7 +125,11 @@ fn seed_blocks(store: &re_world::FileStore, _clip: &re_world::Clipmap, x0: f64, 
                     bytes[off..off + 4].copy_from_slice(&h.to_le_bytes());
                 }
             }
-            let key = re_world::CellKey { level: 0, x: (x / step).floor() as i64, y: (z / step).floor() as i64 };
+            let key = re_world::CellKey {
+                level: 0,
+                x: (x / step).floor() as i64,
+                y: (z / step).floor() as i64,
+            };
             store.write_block(key, &bytes).ok();
             blocks += 1;
             z += step;
@@ -144,7 +156,13 @@ fn seed_entities(ctx: &EditorContext) {
     let Ok(mut w) = ctx.world.lock() else { return };
     for (i, name) in ["Player", "Lager-Halle", "Sendeantenne"].iter().enumerate() {
         let e = w.spawn();
-        w.insert(e, re_core::transform::Transform { translation: [i as f32 * 4.0, 0.0, 0.0], ..Default::default() });
+        w.insert(
+            e,
+            re_core::transform::Transform {
+                translation: [i as f32 * 4.0, 0.0, 0.0],
+                ..Default::default()
+            },
+        );
         w.insert(e, re_editor::Name::new(*name));
         w.insert(e, re_editor::Visible::default());
     }
@@ -208,7 +226,9 @@ impl EditorUi {
                 .panels
                 .popup
                 .is_some_and(|p| input.pointer.is_some_and(|pt| p.contains(pt[0], pt[1])));
-            let in_bar = input.pointer.is_some_and(|pt| pt[1] < self.theme.metrics.row_h);
+            let in_bar = input
+                .pointer
+                .is_some_and(|pt| pt[1] < self.theme.metrics.row_h);
             if !in_popup && !in_bar {
                 self.panels.open_menu = None;
             }
@@ -218,14 +238,23 @@ impl EditorUi {
         let toolbar = Rect::new(0.0, row, w, row);
         let status = Rect::new(0.0, (h - row).max(0.0), w, row);
         let dock = Rect::new(0.0, row * 2.0, w, (h - row * 3.0).max(0.0));
-        let placements =
-            dock_layout(&self.dock, dock, self.theme.metrics.tab_h, self.theme.metrics.splitter);
+        let placements = dock_layout(
+            &self.dock,
+            dock,
+            self.theme.metrics.tab_h,
+            self.theme.metrics.splitter,
+        );
 
         let mut ui = Ui::new(area, &self.theme, &self.atlas, None, &mut self.state, input);
         // Splitter ZUERST: der Druck gehört dem Greifband, nicht den
         // Panels; das Verhältnis kommt direkt aus Zeiger→Track (absolut
         // — kein Drift über Frames).
-        for hit in dock_splitters(&self.dock, dock, self.theme.metrics.tab_h, self.theme.metrics.splitter) {
+        for hit in dock_splitters(
+            &self.dock,
+            dock,
+            self.theme.metrics.tab_h,
+            self.theme.metrics.splitter,
+        ) {
             let mut id = String::from("split");
             for step in &hit.path {
                 id.push('-');
@@ -250,7 +279,15 @@ impl EditorUi {
             if pl.panel == "viewport" {
                 self.viewport = pl.rect;
             }
-            re_editor::panels::draw_panel(&mut ui, pl, &self.theme, &self.atlas, input, &self.ctx, &mut self.panels);
+            re_editor::panels::draw_panel(
+                &mut ui,
+                pl,
+                &self.theme,
+                &self.atlas,
+                input,
+                &self.ctx,
+                &mut self.panels,
+            );
         }
         // Umlager-Drag: Zonen-Rückmeldung übers Dock, Apply im Loslass-Frame.
         if let Some(dragging) = self.panels.drag_panel.clone() {
@@ -266,7 +303,8 @@ impl EditorUi {
                             DockEdge::Top => "oben",
                             DockEdge::Bottom => "unten",
                         };
-                        self.panels.log(format!("umgelagert: {dragging} → {target} {kante}"));
+                        self.panels
+                            .log(format!("umgelagert: {dragging} → {target} {kante}"));
                     }
                 }
                 self.panels.drag_panel = None;
@@ -275,16 +313,51 @@ impl EditorUi {
                 let zones = re_editor::panels::drop_zones(&placements, &dragging);
                 let hit = re_editor::panels::drop_target_at(&zones, pt);
                 self.panels.drop = hit.clone().map(|(_, t, e)| (t, e));
-                re_editor::panels::draw_drop_zones(&mut ui, &zones, hit.map(|(r, _, _)| r), &self.theme);
+                re_editor::panels::draw_drop_zones(
+                    &mut ui,
+                    &zones,
+                    hit.map(|(r, _, _)| r),
+                    &self.theme,
+                );
                 let key = format!("panel.{dragging}");
                 let label = self.theme.label(&key).to_string();
                 re_editor::panels::draw_drag_ghost(&mut ui, &self.theme, &self.atlas, &label, pt);
             }
         }
-        re_editor::panels::draw_menu_bar(&mut ui, menu_bar, &self.manifest.menu_bar, &self.theme, &self.atlas, &mut self.panels);
-        re_editor::panels::draw_toolbar(&mut ui, toolbar, &self.manifest.toolbar, &self.theme, &self.atlas, &self.ctx, &mut self.panels);
-        re_editor::panels::draw_status_bar(&mut ui, status, &self.theme, &self.atlas, &self.ctx, &self.panels);
-        re_editor::panels::draw_menu_popup(&mut ui, &self.manifest.menu_bar, &self.theme, &self.atlas, menu_bar, &self.ctx, &mut self.panels);
+        re_editor::panels::draw_menu_bar(
+            &mut ui,
+            menu_bar,
+            &self.manifest.menu_bar,
+            &self.theme,
+            &self.atlas,
+            &mut self.panels,
+        );
+        re_editor::panels::draw_toolbar(
+            &mut ui,
+            toolbar,
+            &self.manifest.toolbar,
+            &self.theme,
+            &self.atlas,
+            &self.ctx,
+            &mut self.panels,
+        );
+        re_editor::panels::draw_status_bar(
+            &mut ui,
+            status,
+            &self.theme,
+            &self.atlas,
+            &self.ctx,
+            &self.panels,
+        );
+        re_editor::panels::draw_menu_popup(
+            &mut ui,
+            &self.manifest.menu_bar,
+            &self.theme,
+            &self.atlas,
+            menu_bar,
+            &self.ctx,
+            &mut self.panels,
+        );
         // Scrub-Wert im Kästchen unter der Zeile — oberste Ebene, nach allem.
         if let Some((txt, pt)) = self.panels.scrub.clone() {
             re_editor::panels::draw_drag_ghost(&mut ui, &self.theme, &self.atlas, &txt, pt);
@@ -308,7 +381,8 @@ fn run_ui_png(out: PathBuf, w: u32, h: u32) -> Result<()> {
         std::fs::create_dir_all(p).ok();
     }
     let img = RgbaImage::from_raw(w, h, rgba).context("puffer")?;
-    img.save(&out).with_context(|| format!("PNG: {}", out.display()))?;
+    img.save(&out)
+        .with_context(|| format!("PNG: {}", out.display()))?;
     eprintln!("preset-frame ({}x{}) -> {}", w, h, out.display());
     Ok(())
 }
@@ -317,25 +391,88 @@ fn run_ui_png(out: PathBuf, w: u32, h: u32) -> Result<()> {
 #[cfg(feature = "window")]
 mod live {
     use super::*;
-    use re_platform::{run_app, App, AppResponse, InputEvent, Key, MouseButton, PlatformEvent, WindowHandleSource, WindowOptions};
+    use re_platform::{
+        run_app, App, AppResponse, InputEvent, Key, MouseButton, PlatformEvent, WindowHandleSource,
+        WindowOptions,
+    };
     use re_wgpu::WgpuBackend;
 
     const MATERIALS: [Material; 5] = [
-        Material { name: String::new(), base_color: [0.35, 0.55, 0.30, 1.0], metallic: 0.0, roughness: 0.9, emissive: [0.0; 3], double_sided: false, albedo_texture_id: None, normal_texture_id: None },
-        Material { name: String::new(), base_color: [0.45, 0.60, 0.32, 1.0], metallic: 0.0, roughness: 0.9, emissive: [0.0; 3], double_sided: false, albedo_texture_id: None, normal_texture_id: None },
-        Material { name: String::new(), base_color: [0.55, 0.62, 0.38, 1.0], metallic: 0.0, roughness: 0.9, emissive: [0.0; 3], double_sided: false, albedo_texture_id: None, normal_texture_id: None },
-        Material { name: String::new(), base_color: [0.62, 0.66, 0.50, 1.0], metallic: 0.0, roughness: 0.9, emissive: [0.0; 3], double_sided: false, albedo_texture_id: None, normal_texture_id: None },
-        Material { name: String::new(), base_color: [0.70, 0.72, 0.60, 1.0], metallic: 0.0, roughness: 0.9, emissive: [0.0; 3], double_sided: false, albedo_texture_id: None, normal_texture_id: None },
+        Material {
+            name: String::new(),
+            base_color: [0.35, 0.55, 0.30, 1.0],
+            metallic: 0.0,
+            roughness: 0.9,
+            emissive: [0.0; 3],
+            double_sided: false,
+            albedo_texture_id: None,
+            normal_texture_id: None,
+        },
+        Material {
+            name: String::new(),
+            base_color: [0.45, 0.60, 0.32, 1.0],
+            metallic: 0.0,
+            roughness: 0.9,
+            emissive: [0.0; 3],
+            double_sided: false,
+            albedo_texture_id: None,
+            normal_texture_id: None,
+        },
+        Material {
+            name: String::new(),
+            base_color: [0.55, 0.62, 0.38, 1.0],
+            metallic: 0.0,
+            roughness: 0.9,
+            emissive: [0.0; 3],
+            double_sided: false,
+            albedo_texture_id: None,
+            normal_texture_id: None,
+        },
+        Material {
+            name: String::new(),
+            base_color: [0.62, 0.66, 0.50, 1.0],
+            metallic: 0.0,
+            roughness: 0.9,
+            emissive: [0.0; 3],
+            double_sided: false,
+            albedo_texture_id: None,
+            normal_texture_id: None,
+        },
+        Material {
+            name: String::new(),
+            base_color: [0.70, 0.72, 0.60, 1.0],
+            metallic: 0.0,
+            roughness: 0.9,
+            emissive: [0.0; 3],
+            double_sided: false,
+            albedo_texture_id: None,
+            normal_texture_id: None,
+        },
     ];
-    const HLOD_MATERIAL: Material = Material { name: String::new(), base_color: [0.62, 0.66, 0.58, 1.0], metallic: 0.0, roughness: 0.9, emissive: [0.0; 3], double_sided: true, albedo_texture_id: None, normal_texture_id: None };
+    const HLOD_MATERIAL: Material = Material {
+        name: String::new(),
+        base_color: [0.62, 0.66, 0.58, 1.0],
+        metallic: 0.0,
+        roughness: 0.9,
+        emissive: [0.0; 3],
+        double_sided: true,
+        albedo_texture_id: None,
+        normal_texture_id: None,
+    };
 
     fn hlod_quad() -> Mesh {
-        let mut mesh = Mesh::default();
-        mesh.name = "hlod_cluster".into();
-        mesh.positions = vec![[-0.5, 0.0, -0.5], [0.5, 0.0, -0.5], [0.5, 0.0, 0.5], [-0.5, 0.0, 0.5]];
-        mesh.normals = Some(vec![[0.0, 1.0, 0.0]; 4]);
-        mesh.indices = Some(vec![0, 1, 2, 0, 2, 3]);
-        mesh
+        Mesh {
+            name: "hlod_cluster".into(),
+            positions: vec![
+                [-0.5, 0.0, -0.5],
+                [0.5, 0.0, -0.5],
+                [0.5, 0.0, 0.5],
+                [-0.5, 0.0, 0.5],
+            ],
+            normals: Some(vec![[0.0, 1.0, 0.0]; 4]),
+            indices: Some(vec![0, 1, 2, 0, 2, 3]),
+            ..Default::default()
+        }
     }
 
     struct ExecState {
@@ -347,7 +484,13 @@ mod live {
     }
     impl ExecState {
         fn new(backend: WgpuBackend) -> Self {
-            Self { next_id: 1, ids: Default::default(), chunks: Default::default(), backend, releases: 0 }
+            Self {
+                next_id: 1,
+                ids: Default::default(),
+                chunks: Default::default(),
+                backend,
+                releases: 0,
+            }
         }
     }
     impl GpuUpload<Chunk> for ExecState {
@@ -355,7 +498,9 @@ mod live {
             for (cell, chunk, _bytes) in jobs {
                 let id = self.next_id;
                 self.next_id += 1;
-                if self.backend.upload_cell(id, &chunk.mesh).is_err() { continue; }
+                if self.backend.upload_cell(id, &chunk.mesh).is_err() {
+                    continue;
+                }
                 self.ids.entry(cell).or_default().push(id);
                 self.chunks.insert(cell, chunk);
             }
@@ -403,15 +548,34 @@ mod live {
 
     impl EditorApp {
         pub fn new(cells_dir: PathBuf, seed_x0: f64, seed_x1: f64) -> Result<Self> {
-            let clip_cfg = ClipmapConfig { base_cell: BASE_CELL, radius: 2, levels: 3 };
+            let clip_cfg = ClipmapConfig {
+                base_cell: BASE_CELL,
+                radius: 2,
+                levels: 3,
+            };
             let clip = Clipmap::new(clip_cfg);
             let store = re_world::FileStore::new(&cells_dir);
-            let codec: re_world::CellCodec<Chunk> = Arc::new(|key, bytes| decode_chunk(key, bytes));
+            let codec: re_world::CellCodec<Chunk> = Arc::new(decode_chunk);
             let source = re_world::AsyncSource::new(store, codec, 4);
-            let streamer = Streamer::new(source, StreamConfig { budget_bytes: 100_000, max_inflight: 64 });
-            let handoff = CellHandoff::<Chunk>::new(HandoffConfig { slots: 3, upload_limit_bytes: 4 * 1024 * 1024, retire_frames: 2 });
+            let streamer = Streamer::new(
+                source,
+                StreamConfig {
+                    budget_bytes: 100_000,
+                    max_inflight: 64,
+                },
+            );
+            let handoff = CellHandoff::<Chunk>::new(HandoffConfig {
+                slots: 3,
+                upload_limit_bytes: 4 * 1024 * 1024,
+                retire_frames: 2,
+            });
             let outer = clip_cfg.cell_size(clip_cfg.levels - 1);
-            let hlod = re_world::HlodSet::new(re_world::HlodConfig { cell_size: outer, take_over: clip_cfg.outer_radius(), fade_out: clip_cfg.outer_radius() * 8.0, hysteresis: 0.05 });
+            let hlod = re_world::HlodSet::new(re_world::HlodConfig {
+                cell_size: outer,
+                take_over: clip_cfg.outer_radius(),
+                fade_out: clip_cfg.outer_radius() * 8.0,
+                hysteresis: 0.05,
+            });
             let seeded = move |key: CellKey| -> bool {
                 let s = clip_cfg.cell_size(key.level);
                 let gx0 = (seed_x0 / s).floor() as i64;
@@ -449,7 +613,9 @@ mod live {
             })
         }
 
-        fn held(&self, k: Key) -> bool { self.keys.contains(&k) }
+        fn held(&self, k: Key) -> bool {
+            self.keys.contains(&k)
+        }
 
         /// Passt ein gerade gedrückter Key zu einem Manifest-Shortcut?
         /// Liefert das zugehörige Command (Modifikatoren aus dem
@@ -459,32 +625,42 @@ mod live {
             let ctrl = self.held(Key::ControlLeft) || self.held(Key::ControlRight);
             let shift = self.held(Key::ShiftLeft) || self.held(Key::ShiftRight);
             let alt = self.held(Key::AltLeft) || self.held(Key::AltRight);
-            self.ui.manifest.shortcuts.iter().find(|s| {
-                s.key == name && s.ctrl == ctrl && s.shift == shift && s.alt == alt
-            }).map(|s| re_editor::LayoutCommand {
-                id: s.capability.clone(),
-                capability: s.capability.clone(),
-                args: s.args.clone(),
-                separator: false,
-            })
+            self.ui
+                .manifest
+                .shortcuts
+                .iter()
+                .find(|s| s.key == name && s.ctrl == ctrl && s.shift == shift && s.alt == alt)
+                .map(|s| re_editor::LayoutCommand {
+                    id: s.capability.clone(),
+                    capability: s.capability.clone(),
+                    args: s.args.clone(),
+                    separator: false,
+                })
         }
 
         /// Zeiger liegt über dem Viewport-Fenster (Szene, kein Panel)?
         fn over_viewport(&self) -> bool {
-            self.ui_pointer.is_some_and(|p| self.ui.viewport.contains(p[0], p[1]))
+            self.ui_pointer
+                .is_some_and(|p| self.ui.viewport.contains(p[0], p[1]))
         }
     }
 
     impl App for EditorApp {
-        fn attach_window(&mut self, window: WindowHandleSource) { self.window_src = Some(window); }
+        fn attach_window(&mut self, window: WindowHandleSource) {
+            self.window_src = Some(window);
+        }
 
         fn on_event(&mut self, event: PlatformEvent) -> AppResponse {
             match event {
                 PlatformEvent::Created { width, height, .. } => {
                     self.size = (width.max(1), height.max(1));
                     let mut backend = WgpuBackend::new();
-                    if let Some(src) = &self.window_src { backend.set_window_source(src.as_any()).ok(); }
-                    if backend.init().is_err() { return AppResponse::Exit; }
+                    if let Some(src) = &self.window_src {
+                        backend.set_window_source(src.as_any()).ok();
+                    }
+                    if backend.init().is_err() {
+                        return AppResponse::Exit;
+                    }
                     backend.resize(self.size.0, self.size.1);
                     self.exec.backend = backend;
                     eprintln!("re-editor: {}x{} — WASD/QE fliegen, Maus ziehen = Blick, Rad = Tempo, Esc = Ende",
@@ -499,23 +675,41 @@ mod live {
                 PlatformEvent::Input(ev) => {
                     self.input.apply(&ev);
                     match ev {
-                        InputEvent::Key { key, pressed, repeat } => {
+                        InputEvent::Key {
+                            key,
+                            pressed,
+                            repeat,
+                        } => {
                             if pressed && !repeat {
                                 // Manifest-Shortcuts haben Vorrang (Ctrl+S/Z/Y).
                                 if let Some(cmd) = self.match_shortcut(key) {
-                                    re_editor::panels::run_command(&self.ui.ctx, &mut self.ui.panels, &cmd);
+                                    re_editor::panels::run_command(
+                                        &self.ui.ctx,
+                                        &mut self.ui.panels,
+                                        &cmd,
+                                    );
                                 } else if key == Key::Escape {
                                     return AppResponse::Exit;
                                 }
-                                if key == Key::Enter { self.ui_enter = true; }
-                                if key == Key::Backspace { self.ui_backspace = true; }
+                                if key == Key::Enter {
+                                    self.ui_enter = true;
+                                }
+                                if key == Key::Backspace {
+                                    self.ui_backspace = true;
+                                }
                             }
                             if pressed {
-                                if !self.keys.contains(&key) { self.keys.push(key); }
-                            } else { self.keys.retain(|k| *k != key); }
+                                if !self.keys.contains(&key) {
+                                    self.keys.push(key);
+                                }
+                            } else {
+                                self.keys.retain(|k| *k != key);
+                            }
                         }
                         InputEvent::Char(c) => {
-                            if !c.is_control() { self.ui_chars.push(c); }
+                            if !c.is_control() {
+                                self.ui_chars.push(c);
+                            }
                         }
                         InputEvent::MouseMove { x, y } => {
                             self.ui_pointer = Some([x as f32, y as f32]);
@@ -527,8 +721,15 @@ mod live {
                                 }
                             }
                         }
-                        InputEvent::MouseButton { button: MouseButton::Left, pressed } => {
-                            if pressed { self.ui_pressed = true; } else { self.ui_released = true; }
+                        InputEvent::MouseButton {
+                            button: MouseButton::Left,
+                            pressed,
+                        } => {
+                            if pressed {
+                                self.ui_pressed = true;
+                            } else {
+                                self.ui_released = true;
+                            }
                             // Ziehen startet nur über dem Viewport — Panels
                             // beanspruchen Klicks zuerst (Widget-Regel).
                             self.dragging = pressed && self.over_viewport();
@@ -550,31 +751,54 @@ mod live {
                     // Text gehört dem Widget, nicht der Kamera.
                     if !self.ui.state.has_focus() {
                         let speed = self.speed * dt;
-                        let boost = if self.held(Key::ShiftLeft) || self.held(Key::ShiftRight) { 4.0 } else { 1.0 };
+                        let boost = if self.held(Key::ShiftLeft) || self.held(Key::ShiftRight) {
+                            4.0
+                        } else {
+                            1.0
+                        };
                         let fwd = self.camera.forward();
                         let right = self.camera.right();
                         let mut move_by = Vec3::ZERO;
-                        if self.held(Key::W) { move_by += fwd * speed * boost; }
-                        if self.held(Key::S) { move_by -= fwd * speed * boost; }
-                        if self.held(Key::D) { move_by += right * speed * boost; }
-                        if self.held(Key::A) { move_by -= right * speed * boost; }
-                        if self.held(Key::E) { move_by += Vec3::Y * speed * boost; }
-                        if self.held(Key::Q) { move_by -= Vec3::Y * speed * boost; }
+                        if self.held(Key::W) {
+                            move_by += fwd * speed * boost;
+                        }
+                        if self.held(Key::S) {
+                            move_by -= fwd * speed * boost;
+                        }
+                        if self.held(Key::D) {
+                            move_by += right * speed * boost;
+                        }
+                        if self.held(Key::A) {
+                            move_by -= right * speed * boost;
+                        }
+                        if self.held(Key::E) {
+                            move_by += Vec3::Y * speed * boost;
+                        }
+                        if self.held(Key::Q) {
+                            move_by -= Vec3::Y * speed * boost;
+                        }
                         self.camera.translate(move_by);
                     }
                     self.input.frame_start();
 
                     let cam2 = Vec2::new(self.camera.position.x, self.camera.position.z);
                     self.clip.set_center(cam2);
-                    if let Some(_) = self.hlod.update(cam2) {}
+                    let _ = self.hlod.update(cam2);
                     self.streamer.set_now(self.now);
                     self.streamer.sync_demand(
-                        self.clip.cells().iter().filter(|a| (self.seeded)(a.key))
+                        self.clip
+                            .cells()
+                            .iter()
+                            .filter(|a| (self.seeded)(a.key))
                             .map(|a| (a.key, Priority(a.key.level, a.dist_base))),
                     );
                     let delta = self.streamer.drive();
-                    for (cell, chunk) in delta.loaded { self.handoff.enqueue(cell, chunk, BLOCK_BYTES as u64); }
-                    for cell in delta.evicted { self.handoff.evict(cell); }
+                    for (cell, chunk) in delta.loaded {
+                        self.handoff.enqueue(cell, chunk, BLOCK_BYTES as u64);
+                    }
+                    for cell in delta.evicted {
+                        self.handoff.evict(cell);
+                    }
                     self.handoff.tick(&mut self.exec);
 
                     let materials = &MATERIALS;
@@ -583,11 +807,27 @@ mod live {
                     let camera = self.camera.camera(self.size.0, self.size.1);
                     let mut batches: Vec<DrawBatch> = Vec::new();
                     for cell in self.handoff.resident_cells() {
-                        let (Some(ids), Some(chunk)) = (self.exec.ids.get(&cell), self.exec.chunks.get(&cell)) else { continue; };
-                        let Some(&id) = ids.last() else { continue; };
+                        let (Some(ids), Some(chunk)) =
+                            (self.exec.ids.get(&cell), self.exec.chunks.get(&cell))
+                        else {
+                            continue;
+                        };
+                        let Some(&id) = ids.last() else {
+                            continue;
+                        };
                         let size = BASE_CELL as f32;
-                        let world = glam::Mat4::from_translation(Vec3::new(cell.x as f32 * size, 0.0, cell.y as f32 * size));
-                        batches.push(DrawBatch { mesh: &chunk.mesh, material: &materials[chunk.band], world, sprite: None, cell: Some(id) });
+                        let world = glam::Mat4::from_translation(Vec3::new(
+                            cell.x as f32 * size,
+                            0.0,
+                            cell.y as f32 * size,
+                        ));
+                        batches.push(DrawBatch {
+                            mesh: &chunk.mesh,
+                            material: &materials[chunk.band],
+                            world,
+                            sprite: None,
+                            cell: Some(id),
+                        });
                     }
                     for c in self.hlod.shown() {
                         let ctr = self.hlod.config().cluster_center(c);
@@ -597,7 +837,13 @@ mod live {
                             glam::Quat::IDENTITY,
                             Vec3::new(ctr.x, h as f32 + 0.6, ctr.y),
                         );
-                        batches.push(DrawBatch { mesh: &hlod_quads, material: hlod_material, world, sprite: None, cell: None });
+                        batches.push(DrawBatch {
+                            mesh: &hlod_quads,
+                            material: hlod_material,
+                            world,
+                            sprite: None,
+                            cell: None,
+                        });
                     }
                     // UI-Frame: Eingabe-Kanten → Draw-Liste; Szene mit
                     // Overlay rendern, Kanten für nächsten Frame leeren.
@@ -613,13 +859,22 @@ mod live {
                         ctrl: self.held(Key::ControlLeft) || self.held(Key::ControlRight),
                     };
                     let dl = self.ui.frame(self.size, &ui_input);
-                    if let Err(e) = self.exec.backend.render_with_ui(&camera, &batches, Some((&dl, &self.ui.atlas))) {
+                    if let Err(e) = self.exec.backend.render_with_ui(
+                        &camera,
+                        &batches,
+                        Some((&dl, &self.ui.atlas)),
+                    ) {
                         eprintln!("render: {e}");
                         return AppResponse::Exit;
                     }
                     self.frames += 1;
-                    if self.frames % 120 == 0 {
-                        eprintln!("editor: {} frames, {} resident, speed {:.0}", self.frames, self.handoff.stats().resident, self.speed);
+                    if self.frames.is_multiple_of(120) {
+                        eprintln!(
+                            "editor: {} frames, {} resident, speed {:.0}",
+                            self.frames,
+                            self.handoff.stats().resident,
+                            self.speed
+                        );
                     }
                     AppResponse::Continue
                 }
@@ -632,27 +887,63 @@ mod live {
         // Welt backen.
         std::fs::remove_dir_all(&cells_dir).ok();
         std::fs::create_dir_all(&cells_dir).context("Zellen-Ordner")?;
-        let clip = Clipmap::new(ClipmapConfig { base_cell: BASE_CELL, radius: 2, levels: 3 });
+        let clip = Clipmap::new(ClipmapConfig {
+            base_cell: BASE_CELL,
+            radius: 2,
+            levels: 3,
+        });
         let store = re_world::FileStore::new(&cells_dir);
         let blocks = seed_blocks(&store, &clip, seed_x0, seed_x1, -SEED_HALF_Z, SEED_HALF_Z);
-        eprintln!("Welt erzeugt: {blocks} Blöcke in {} — Flugstrecke {:.0} m", cells_dir.display(), (seed_x1 - seed_x0));
+        eprintln!(
+            "Welt erzeugt: {blocks} Blöcke in {} — Flugstrecke {:.0} m",
+            cells_dir.display(),
+            (seed_x1 - seed_x0)
+        );
         let mut app = EditorApp::new(cells_dir, seed_x0, seed_x1)?;
-        let options = WindowOptions { title: "RE — Editor (scene view)".into(), width: 1280, height: 720 };
+        let options = WindowOptions {
+            title: "RE — Editor (scene view)".into(),
+            width: 1280,
+            height: 720,
+        };
         run_app(&mut app, options).map_err(anyhow::Error::msg)
     }
 
-    pub fn run_headless(cells_dir: PathBuf, frames: u32, out_path: PathBuf, seed_x0: f64, seed_x1: f64) -> Result<()> {
+    pub fn run_headless(
+        cells_dir: PathBuf,
+        frames: u32,
+        out_path: PathBuf,
+        seed_x0: f64,
+        seed_x1: f64,
+    ) -> Result<()> {
         std::fs::remove_dir_all(&cells_dir).ok();
         std::fs::create_dir_all(&cells_dir).context("Zellen-Ordner")?;
-        let clip_cfg = ClipmapConfig { base_cell: BASE_CELL, radius: 2, levels: 3 };
+        let clip_cfg = ClipmapConfig {
+            base_cell: BASE_CELL,
+            radius: 2,
+            levels: 3,
+        };
         let mut clip = Clipmap::new(clip_cfg);
         let store = re_world::FileStore::new(&cells_dir);
         let blocks = seed_blocks(&store, &clip, seed_x0, seed_x1, -SEED_HALF_Z, SEED_HALF_Z);
-        eprintln!("Welt erzeugt: {blocks} Blöcke in {} — Flugstrecke {:.0} m", cells_dir.display(), (seed_x1 - seed_x0));
-        let codec: re_world::CellCodec<Chunk> = Arc::new(|key, bytes| decode_chunk(key, bytes));
+        eprintln!(
+            "Welt erzeugt: {blocks} Blöcke in {} — Flugstrecke {:.0} m",
+            cells_dir.display(),
+            (seed_x1 - seed_x0)
+        );
+        let codec: re_world::CellCodec<Chunk> = Arc::new(decode_chunk);
         let source = re_world::AsyncSource::new(re_world::FileStore::new(&cells_dir), codec, 4);
-        let mut streamer = Streamer::new(source, StreamConfig { budget_bytes: 100_000, max_inflight: 64 });
-        let mut handoff = CellHandoff::<Chunk>::new(HandoffConfig { slots: 3, upload_limit_bytes: 4 * 1024 * 1024, retire_frames: 2 });
+        let mut streamer = Streamer::new(
+            source,
+            StreamConfig {
+                budget_bytes: 100_000,
+                max_inflight: 64,
+            },
+        );
+        let mut handoff = CellHandoff::<Chunk>::new(HandoffConfig {
+            slots: 3,
+            upload_limit_bytes: 4 * 1024 * 1024,
+            retire_frames: 2,
+        });
         let mut exec = ExecState::new(WgpuBackend::new());
         let seeded = move |key: CellKey| -> bool {
             let s = clip_cfg.cell_size(key.level);
@@ -663,7 +954,12 @@ mod live {
             key.x >= gx0 && key.x <= gx1 && key.y >= gz0 && key.y <= gz1
         };
         let outer = clip_cfg.cell_size(clip_cfg.levels - 1);
-        let mut hlod = re_world::HlodSet::new(re_world::HlodConfig { cell_size: outer, take_over: clip_cfg.outer_radius(), fade_out: clip_cfg.outer_radius() * 8.0, hysteresis: 0.05 });
+        let mut hlod = re_world::HlodSet::new(re_world::HlodConfig {
+            cell_size: outer,
+            take_over: clip_cfg.outer_radius(),
+            fade_out: clip_cfg.outer_radius() * 8.0,
+            hysteresis: 0.05,
+        });
         let mut backend = WgpuBackend::new();
         backend.init().context("Backend-Init")?;
         let (w, h) = (960u32, 540u32);
@@ -675,12 +971,21 @@ mod live {
             now += 1.0 / 60.0;
             let cam2 = Vec2::new(camera.position.x, camera.position.z);
             clip.set_center(cam2);
-            if let Some(_) = hlod.update(cam2) {}
+            let _ = hlod.update(cam2);
             streamer.set_now(now);
-            streamer.sync_demand(clip.cells().iter().filter(|a| seeded(a.key)).map(|a| (a.key, Priority(a.key.level, a.dist_base))));
+            streamer.sync_demand(
+                clip.cells()
+                    .iter()
+                    .filter(|a| seeded(a.key))
+                    .map(|a| (a.key, Priority(a.key.level, a.dist_base))),
+            );
             let delta = streamer.drive();
-            for (cell, chunk) in delta.loaded { handoff.enqueue(cell, chunk, BLOCK_BYTES as u64); }
-            for cell in delta.evicted { handoff.evict(cell); }
+            for (cell, chunk) in delta.loaded {
+                handoff.enqueue(cell, chunk, BLOCK_BYTES as u64);
+            }
+            for cell in delta.evicted {
+                handoff.evict(cell);
+            }
             handoff.tick(&mut exec);
         }
         let materials = &MATERIALS;
@@ -689,11 +994,25 @@ mod live {
         let cam = camera.camera(w, h);
         let mut batches: Vec<DrawBatch> = Vec::new();
         for cell in handoff.resident_cells() {
-            let (Some(ids), Some(chunk)) = (exec.ids.get(&cell), exec.chunks.get(&cell)) else { continue; };
-            let Some(&id) = ids.last() else { continue; };
+            let (Some(ids), Some(chunk)) = (exec.ids.get(&cell), exec.chunks.get(&cell)) else {
+                continue;
+            };
+            let Some(&id) = ids.last() else {
+                continue;
+            };
             let size = BASE_CELL as f32;
-            let world = glam::Mat4::from_translation(Vec3::new(cell.x as f32 * size, 0.0, cell.y as f32 * size));
-            batches.push(DrawBatch { mesh: &chunk.mesh, material: &materials[chunk.band], world, sprite: None, cell: Some(id) });
+            let world = glam::Mat4::from_translation(Vec3::new(
+                cell.x as f32 * size,
+                0.0,
+                cell.y as f32 * size,
+            ));
+            batches.push(DrawBatch {
+                mesh: &chunk.mesh,
+                material: &materials[chunk.band],
+                world,
+                sprite: None,
+                cell: Some(id),
+            });
         }
         for c in hlod.shown() {
             let ctr = hlod.config().cluster_center(c);
@@ -703,13 +1022,22 @@ mod live {
                 glam::Quat::IDENTITY,
                 Vec3::new(ctr.x, hh as f32 + 0.6, ctr.y),
             );
-            batches.push(DrawBatch { mesh: &hlod_quads, material: hlod_material, world, sprite: None, cell: None });
+            batches.push(DrawBatch {
+                mesh: &hlod_quads,
+                material: hlod_material,
+                world,
+                sprite: None,
+                cell: None,
+            });
         }
         backend.render(&cam, &batches).context("render")?;
         let (rw, rh, rgba) = backend.readback_rgba().context("readback")?;
-        if let Some(p) = out_path.parent() { std::fs::create_dir_all(p).ok(); }
+        if let Some(p) = out_path.parent() {
+            std::fs::create_dir_all(p).ok();
+        }
         let img = RgbaImage::from_raw(rw, rh, rgba).context("puffer")?;
-        img.save(&out_path).with_context(|| format!("PNG: {}", out_path.display()))?;
+        img.save(&out_path)
+            .with_context(|| format!("PNG: {}", out_path.display()))?;
         eprintln!("letzter Frame -> {}", out_path.display());
         Ok(())
     }
@@ -719,7 +1047,11 @@ mod live {
 fn main() -> Result<()> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.first().map(|s| s.as_str()) == Some("--ui-png") {
-        let out = PathBuf::from(argv.get(1).cloned().unwrap_or_else(|| "editor_ui.png".into()));
+        let out = PathBuf::from(
+            argv.get(1)
+                .cloned()
+                .unwrap_or_else(|| "editor_ui.png".into()),
+        );
         let w: u32 = argv.get(2).and_then(|s| s.parse().ok()).unwrap_or(1280);
         let h: u32 = argv.get(3).and_then(|s| s.parse().ok()).unwrap_or(720);
         return run_ui_png(out, w, h);
@@ -727,15 +1059,33 @@ fn main() -> Result<()> {
     if argv.first().map(|s| s.as_str()) == Some("--headless") {
         let frames: u32 = argv.get(1).and_then(|s| s.parse().ok()).unwrap_or(60);
         let out = PathBuf::from(argv.get(2).cloned().unwrap_or_else(|| "editor.png".into()));
-        let cells = PathBuf::from(argv.get(3).cloned().unwrap_or_else(|| "editor_cells".into()));
+        let cells = PathBuf::from(
+            argv.get(3)
+                .cloned()
+                .unwrap_or_else(|| "editor_cells".into()),
+        );
         #[cfg(feature = "window")]
-        { return live::run_headless(cells, frames, out, -SEED_AHEAD, SEED_AHEAD); }
+        {
+            return live::run_headless(cells, frames, out, -SEED_AHEAD, SEED_AHEAD);
+        }
         #[cfg(not(feature = "window"))]
-        { let _ = (cells, frames, out); anyhow::bail!("window feature deaktiviert"); }
+        {
+            let _ = (cells, frames, out);
+            anyhow::bail!("window feature deaktiviert");
+        }
     }
-    let cells = PathBuf::from(argv.first().cloned().unwrap_or_else(|| "editor_cells".into()));
+    let cells = PathBuf::from(
+        argv.first()
+            .cloned()
+            .unwrap_or_else(|| "editor_cells".into()),
+    );
     #[cfg(feature = "window")]
-    { return live::run_windowed(cells, -SEED_AHEAD, SEED_AHEAD); }
+    {
+        live::run_windowed(cells, -SEED_AHEAD, SEED_AHEAD)
+    }
     #[cfg(not(feature = "window"))]
-    { let _ = cells; anyhow::bail!("window feature deaktiviert"); }
+    {
+        let _ = cells;
+        anyhow::bail!("window feature deaktiviert");
+    }
 }

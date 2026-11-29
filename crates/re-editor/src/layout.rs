@@ -83,8 +83,8 @@ impl LayoutManifest {
 
     pub fn load(path: impl AsRef<std::path::Path>) -> Result<Self> {
         let path = path.as_ref();
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("read {}", path.display()))?;
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
         Self::from_json(&text).with_context(|| format!("parse {}", path.display()))
     }
 
@@ -131,7 +131,10 @@ impl Preset {
     pub fn embedded_default() -> Self {
         let theme: Theme = serde_json::from_str(include_str!("../presets/default/theme.json"))
             .expect("eingebautes default-Theme");
-        Self { manifest: LayoutManifest::embedded(), theme }
+        Self {
+            manifest: LayoutManifest::embedded(),
+            theme,
+        }
     }
 
     /// Preset aus einem Ordner laden (`layout.json` + `theme.json`).
@@ -142,7 +145,8 @@ impl Preset {
         let theme = if theme_path.exists() {
             let text = std::fs::read_to_string(&theme_path)
                 .with_context(|| format!("read {}", theme_path.display()))?;
-            serde_json::from_str(&text).with_context(|| format!("parse {}", theme_path.display()))?
+            serde_json::from_str(&text)
+                .with_context(|| format!("parse {}", theme_path.display()))?
         } else {
             Theme::default()
         };
@@ -181,7 +185,10 @@ mod tests {
         let mut panels = Vec::new();
         collect_panels(&p.manifest.dock, &mut panels);
         for want in ["outliner", "inspector", "viewport", "console", "assistant"] {
-            assert!(panels.contains(&want.to_string()), "Panel {want} fehlt im Dock-Baum");
+            assert!(
+                panels.contains(&want.to_string()),
+                "Panel {want} fehlt im Dock-Baum"
+            );
         }
         // Theme-Labels decken alle Chrome-IDs ein (Menüs, Panels, Commands).
         for m in &p.manifest.menu_bar {
@@ -218,7 +225,10 @@ mod tests {
             26.0,
             4.0,
         );
-        assert!(pl.iter().any(|p| p.panel == "assistant"), "assistant nicht aktiv");
+        assert!(
+            pl.iter().any(|p| p.panel == "assistant"),
+            "assistant nicht aktiv"
+        );
         assert!(!activate_tab(&mut m.dock, "unbekannt"));
     }
 

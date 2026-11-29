@@ -178,7 +178,12 @@ impl Clipmap {
             }
         }
         out.sort_by(|a, b| {
-            (a.key.level, a.dist_base, a.key.x, a.key.y).cmp(&(b.key.level, b.dist_base, b.key.x, b.key.y))
+            (a.key.level, a.dist_base, a.key.x, a.key.y).cmp(&(
+                b.key.level,
+                b.dist_base,
+                b.key.x,
+                b.key.y,
+            ))
         });
         out
     }
@@ -227,7 +232,9 @@ mod tests {
     #[test]
     fn erste_kamera_setzt_ebene_null_quadrat() {
         let mut c = cm(10.0, 2, 1);
-        let d = c.set_center(Vec2::ZERO).expect("erster Setzen liefert Diff");
+        let d = c
+            .set_center(Vec2::ZERO)
+            .expect("erster Setzen liefert Diff");
         // Eine einzige Ebene: (2·2+1)² = 25 Zellen, keine verlassenen.
         assert_eq!(d.entered.len(), 25);
         assert!(d.left.is_empty());
@@ -337,10 +344,7 @@ mod tests {
             assert!(before.contains(k) && !after.contains(k));
         }
         // Menge der Wechsel ist symmetrisch vollständig.
-        assert_eq!(
-            d.entered.len() + before.len(),
-            d.left.len() + after.len()
-        );
+        assert_eq!(d.entered.len() + before.len(), d.left.len() + after.len());
     }
 
     #[test]
@@ -350,6 +354,10 @@ mod tests {
         let a = c.cells().to_vec();
         c.set_center(Vec2::new(500.0, 500.0));
         c.set_center(Vec2::new(5.0, 5.0));
-        assert_eq!(a, c.cells().to_vec(), "gleiche Kamera → gleiche Reihenfolge");
+        assert_eq!(
+            a,
+            c.cells().to_vec(),
+            "gleiche Kamera → gleiche Reihenfolge"
+        );
     }
 }

@@ -22,7 +22,7 @@
 //! * 3D-Blockmodi (aus KTX2-3D-Texturen) werden als Fehlerblock behandelt —
 //!   der Decoder kennt nur 2D-Blöcke.
 
-use anyhow::{Result, bail};
+use anyhow::{bail, Result};
 
 /// Bitmuster eines 128-Bit-ASTC-Blocks.
 #[derive(Clone, Copy)]
@@ -114,8 +114,8 @@ const fn ise_levels(range: usize) -> usize {
 const fn ise_sequence_bits(count: usize, range: usize) -> usize {
     let t = ISE_RANGES[range];
     (t[0] as usize) * count
-        + (8 * t[1] as usize * count + 4) / 5
-        + (7 * t[2] as usize * count + 2) / 3
+        + (8 * t[1] as usize * count).div_ceil(5)
+        + (7 * t[2] as usize * count).div_ceil(3)
 }
 
 const FIRST_ENDPOINT_RANGE: usize = 4; // 0..5 — kleiner ist für Endpunkte illegal
@@ -713,7 +713,7 @@ fn select_partition(seed_in: u32, x: u32, y: u32, partitions: usize, small_block
     for (i, sh) in shifts.iter().enumerate() {
         s[i] = ((rnum >> *sh) & 0xF) as u8;
     }
-    s[11] = (((rnum >> 30) | (rnum << 2)) & 0xF) as u8;
+    s[11] = (rnum.rotate_left(2) & 0xF) as u8;
     for v in s.iter_mut() {
         *v = v.wrapping_mul(*v);
     }
@@ -753,12 +753,14 @@ fn select_partition(seed_in: u32, x: u32, y: u32, partitions: usize, small_block
 /// Zehn 2D-Blockmodus-Zeilen der Spezifikation (Tabelle „2D block modes“):
 /// (DualPlane-Bitposition, P-Bitposition, W-Position, W-Bits, H-Position,
 /// H-Bits, W-Bias, H-Bias, rho-Bitpositionen p0, p1, p2). `-1` = Feld fehlt.
-const DEC_ROWS: [(i32, i32, i32, u32, i32, u32, u32, u32, i32, i32, i32); 10] = [
-    (10, 9, 7, 2, 5, 2, 4, 2, 4, 0, 1), // 4 2
-    (10, 9, 7, 2, 5, 2, 8, 2, 4, 0, 1), // 8 2
-    (10, 9, 5, 2, 7, 2, 2, 8, 4, 0, 1), // 2 8
-    (10, 9, 5, 2, 7, 1, 2, 6, 4, 0, 1), // 2 6
-    (10, 9, 7, 1, 5, 2, 2, 2, 4, 0, 1), // 2 2
+type DecRow = (i32, i32, i32, u32, i32, u32, u32, u32, i32, i32, i32);
+
+const DEC_ROWS: [DecRow; 10] = [
+    (10, 9, 7, 2, 5, 2, 4, 2, 4, 0, 1),  // 4 2
+    (10, 9, 7, 2, 5, 2, 8, 2, 4, 0, 1),  // 8 2
+    (10, 9, 5, 2, 7, 2, 2, 8, 4, 0, 1),  // 2 8
+    (10, 9, 5, 2, 7, 1, 2, 6, 4, 0, 1),  // 2 6
+    (10, 9, 7, 1, 5, 2, 2, 2, 4, 0, 1),  // 2 2
     (10, 9, 0, 0, 5, 2, 12, 2, 4, 2, 3), // 12 2
     (10, 9, 5, 2, 0, 0, 2, 12, 4, 2, 3), // 2 12
     (10, 9, 0, 0, 0, 0, 6, 10, 4, 2, 3), // 6 10
@@ -822,25 +824,42 @@ fn clamp_unorm8_pair(ep: &mut Endpoints) {
 fn decode_cem(cem: u32, v: &[u32]) -> Endpoints {
     let vv = |i: usize| v[i] as i32;
     match cem {
-        0 => Endpoints { e0: [vv(0), vv(0), vv(0), 0xFF], e1: [vv(1), vv(1), vv(1), 0xFF] },
+        0 => Endpoints {
+            e0: [vv(0), vv(0), vv(0), 0xFF],
+            e1: [vv(1), vv(1), vv(1), 0xFF],
+        },
         1 => {
             let l0 = (vv(0) >> 2) | (vv(1) & 0xC0);
             let mut l1 = l0 + (vv(1) & 0x3F);
             if l1 > 0xFF {
                 l1 = 0xFF;
             }
-            Endpoints { e0: [l0, l0, l0, 0xFF], e1: [l1, l1, l1, 0xFF] }
+            Endpoints {
+                e0: [l0, l0, l0, 0xFF],
+                e1: [l1, l1, l1, 0xFF],
+            }
         }
-        4 => Endpoints { e0: [vv(0), vv(0), vv(0), vv(2)], e1: [vv(1), vv(1), vv(1), vv(3)] },
+        4 => Endpoints {
+            e0: [vv(0), vv(0), vv(0), vv(2)],
+            e1: [vv(1), vv(1), vv(1), vv(3)],
+        },
         5 => {
             let (a, c) = bts(vv(1), vv(0));
             let (b, d) = bts(vv(3), vv(2));
-            let mut ep = Endpoints { e0: [c, c, c, d], e1: [c + a, c + a, c + a, d + b] };
+            let mut ep = Endpoints {
+                e0: [c, c, c, d],
+                e1: [c + a, c + a, c + a, d + b],
+            };
             clamp_unorm8_pair(&mut ep);
             ep
         }
         6 => Endpoints {
-            e0: [(vv(0) * vv(3)) >> 8, (vv(1) * vv(3)) >> 8, (vv(2) * vv(3)) >> 8, 0xFF],
+            e0: [
+                (vv(0) * vv(3)) >> 8,
+                (vv(1) * vv(3)) >> 8,
+                (vv(2) * vv(3)) >> 8,
+                0xFF,
+            ],
             e1: [vv(0), vv(1), vv(2), 0xFF],
         },
         8 => {
@@ -877,7 +896,12 @@ fn decode_cem(cem: u32, v: &[u32]) -> Endpoints {
             ep
         }
         10 => Endpoints {
-            e0: [(vv(0) * vv(3)) >> 8, (vv(1) * vv(3)) >> 8, (vv(2) * vv(3)) >> 8, vv(4)],
+            e0: [
+                (vv(0) * vv(3)) >> 8,
+                (vv(1) * vv(3)) >> 8,
+                (vv(2) * vv(3)) >> 8,
+                vv(4),
+            ],
             e1: [vv(0), vv(1), vv(2), vv(5)],
         },
         12 => {
@@ -923,7 +947,10 @@ fn decode_cem(cem: u32, v: &[u32]) -> Endpoints {
                 y0 = (vv(1) << 4) + 8;
                 y1 = (vv(0) << 4) - 8;
             }
-            Endpoints { e0: [y0, y0, y0, 0x780], e1: [y1, y1, y1, 0x780] }
+            Endpoints {
+                e0: [y0, y0, y0, 0x780],
+                e1: [y1, y1, y1, 0x780],
+            }
         }
         3 => {
             let (y0, d);
@@ -939,7 +966,10 @@ fn decode_cem(cem: u32, v: &[u32]) -> Endpoints {
             if y1 > 0xFFF {
                 y1 = 0xFFF;
             }
-            Endpoints { e0: [y0, y0, y0, 0x780], e1: [y1, y1, y1, 0x780] }
+            Endpoints {
+                e0: [y0, y0, y0, 0x780],
+                e1: [y1, y1, y1, 0x780],
+            }
         }
         7 => decode_hdr_mode7(v),
         11 => decode_hdr_mode11(v),
@@ -961,9 +991,9 @@ fn decode_cem(cem: u32, v: &[u32]) -> Endpoints {
                 ep.e1[3] = v7 << 5;
             } else {
                 v6 |= (v7 << (mode + 1)) & 0x780;
-                v7 &= (0x3F >> mode) as i32;
-                v7 ^= (0x20 >> mode) as i32;
-                v7 -= (0x20 >> mode) as i32;
+                v7 &= 0x3F >> mode;
+                v7 ^= 0x20 >> mode;
+                v7 -= 0x20 >> mode;
                 v6 = ((v6 as u32) << (4 - mode)) as i32;
                 v7 = ((v7 as u32) << (4 - mode)) as i32;
                 v7 += v6;
@@ -1081,8 +1111,18 @@ fn decode_hdr_mode11(v: &[u32]) -> Endpoints {
     let majcomp = ((v[4] & 0x80) >> 7) | ((v[5] & 0x80) >> 6);
     if majcomp == 3 {
         return Endpoints {
-            e0: [(v[0] << 4) as i32, (v[2] << 4) as i32, ((v[4] & 0x7F) << 5) as i32, 0x780],
-            e1: [(v[1] << 4) as i32, (v[3] << 4) as i32, ((v[5] & 0x7F) << 5) as i32, 0x780],
+            e0: [
+                (v[0] << 4) as i32,
+                (v[2] << 4) as i32,
+                ((v[4] & 0x7F) << 5) as i32,
+                0x780,
+            ],
+            e1: [
+                (v[1] << 4) as i32,
+                (v[3] << 4) as i32,
+                ((v[5] & 0x7F) << 5) as i32,
+                0x780,
+            ],
         };
     }
     let mode = ((v[1] & 0x80) >> 7) | ((v[2] & 0x80) >> 6) | ((v[3] & 0x80) >> 5);
@@ -1164,8 +1204,8 @@ fn decode_hdr_mode11(v: &[u32]) -> Endpoints {
 /// der Referenzen (entspricht Intel-F32TO16 mit RTZ) für Werte < 1.0.
 fn f16_toward_zero(v: f32) -> u16 {
     let bits = v.to_bits() as i32;
-    let flt_m = bits & 0x7F_FF_FFFF & 0x7F_FFFF;
-    let flt_e = ((bits >> 23) & 0xFF) as i32;
+    let flt_m = bits & 0x7FFF_FFFF & 0x7F_FFFF;
+    let flt_e = (bits >> 23) & 0xFF;
     let (mut e, mut m) = (0i32, 0i32);
     if flt_e == 0xFF {
         e = 31;
@@ -1260,7 +1300,12 @@ pub fn astc_format(vk: u32) -> Option<AstcFormat> {
         return None;
     }
     let (block_w, block_h) = DIMS[off / 2];
-    Some(AstcFormat { block_w, block_h, hdr: false, srgb: off % 2 == 1 })
+    Some(AstcFormat {
+        block_w,
+        block_h,
+        hdr: false,
+        srgb: off % 2 == 1,
+    })
 }
 
 /// Block FOOTPRINT (Texel je Block) einer ASTC-Vulkanformatnummer — für
@@ -1308,7 +1353,10 @@ enum BlockContent {
     /// Illegal kodierter Block: Norm-Fehlerfarbe.
     Error,
     /// Void-Extent: Direktfarbe je Kanal (UNORM16 bzw. FP16-Bits).
-    Void { solid: [u16; 4], hdr: bool },
+    Void {
+        solid: [u16; 4],
+        hdr: bool,
+    },
     Normal(Box<LogicalBlock>),
 }
 
@@ -1337,8 +1385,8 @@ fn decode_config(block: &Block, bw: usize, bh: usize) -> BlockContent {
         }
         let hdr = block.bits(9, 1) != 0;
         let mut solid = [0u16; 4];
-        for c in 0..4 {
-            solid[c] = block.bits(64 + 16 * c as u32, 16) as u16;
+        for (c, s) in solid.iter_mut().enumerate() {
+            *s = block.bits(64 + 16 * c as u32, 16) as u16;
         }
         if hdr && solid.iter().any(|h| is_f16_inf_or_nan(*h)) {
             return BlockContent::Error;
@@ -1440,8 +1488,7 @@ fn unpack_block(block: &Block, bw: usize, bh: usize) -> BlockContent {
     // Verbotene Kodierungen (Spezifikation „Illegal Encodings“)
     if total_weights == 0
         || total_weights > MAX_GRID_WEIGHTS
-        || total_weight_bits < 24
-        || total_weight_bits > 96
+        || !(24..=96).contains(&total_weight_bits)
     {
         return BlockContent::Error;
     }
@@ -1475,8 +1522,8 @@ fn unpack_block(block: &Block, bw: usize, bh: usize) -> BlockContent {
             let mut cpos = (end_of_weight_bits - extra_cem_bits) as u32;
             cem_bits >>= 2;
             let mut c = [0u32; 4];
-            for i in 0..n {
-                c[i] = cem_bits & 1;
+            for v in c.iter_mut().take(n) {
+                *v = cem_bits & 1;
                 cem_bits >>= 1;
             }
             let mut m = [0u32; 4];
@@ -1491,8 +1538,8 @@ fn unpack_block(block: &Block, bw: usize, bh: usize) -> BlockContent {
                     m[2] = block.take(&mut cpos, 2);
                 }
                 _ => {
-                    for i in 0..4 {
-                        m[i] = block.take(&mut cpos, 2);
+                    for v in m.iter_mut() {
+                        *v = block.take(&mut cpos, 2);
                     }
                 }
             }
@@ -1557,7 +1604,13 @@ fn unpack_block(block: &Block, bw: usize, bh: usize) -> BlockContent {
         config_bits as u32,
         false,
     );
-    decode_bise(block, bd.weight_range, &mut bd.weights[..total_weights], 0, true);
+    decode_bise(
+        block,
+        bd.weight_range,
+        &mut bd.weights[..total_weights],
+        0,
+        true,
+    );
     // ISE-Symbole können durch Trit-/Quint-Überlappung über die Stufenzahl
     // hinauslaufen — solche Blöcke sind illegal.
     let ep_levels = ise_levels(endpoint_range);
@@ -1568,7 +1621,10 @@ fn unpack_block(block: &Block, bw: usize, bh: usize) -> BlockContent {
         return BlockContent::Error;
     }
     let w_levels = ise_levels(bd.weight_range);
-    if bd.weights[..total_weights].iter().any(|v| *v as usize >= w_levels) {
+    if bd.weights[..total_weights]
+        .iter()
+        .any(|v| *v as usize >= w_levels)
+    {
         return BlockContent::Error;
     }
     content
@@ -1587,7 +1643,11 @@ fn make_taps(grid_w: usize, grid_h: usize, bw: usize, bh: usize) -> Vec<Tap> {
     if grid_w == bw && grid_h == bh {
         for y in 0..bh {
             for x in 0..bw {
-                taps.push(Tap { base: x + y * grid_w, col_span: 0, w: [64, 0, 0, 0] });
+                taps.push(Tap {
+                    base: x + y * grid_w,
+                    col_span: 0,
+                    w: [64, 0, 0, 0],
+                });
             }
         }
         return taps;
@@ -1604,7 +1664,11 @@ fn make_taps(grid_w: usize, grid_h: usize, bw: usize, bh: usize) -> Vec<Tap> {
             let w10 = fy - w11;
             let w01 = fx - w11;
             let w00 = 16 + w11 - fx - fy; // Umgestellt: Zwischenwerte bleiben ≥ 0
-            taps.push(Tap { base: jx + jy * grid_w, col_span: grid_w, w: [w00, w01, w10, w11] });
+            taps.push(Tap {
+                base: jx + jy * grid_w,
+                col_span: grid_w,
+                w: [w00, w01, w10, w11],
+            });
         }
     }
     taps
@@ -1660,9 +1724,12 @@ fn decode_block(content: &BlockContent, fmt: AstcFormat, out: &mut [u8]) -> bool
     match content {
         BlockContent::Error => {
             write_error(out, hdr);
-            return false;
+            false
         }
-        BlockContent::Void { solid, hdr: void_hdr } => {
+        BlockContent::Void {
+            solid,
+            hdr: void_hdr,
+        } => {
             if *void_hdr == hdr {
                 // HDR-Block in HDR-Pfad: Rohwerte, LDR-Block in LDR-Pfad:
                 // oberes Byte.
@@ -1688,10 +1755,10 @@ fn decode_block(content: &BlockContent, fmt: AstcFormat, out: &mut [u8]) -> bool
                 write_error(out, false);
                 return false;
             }
-            return true;
+            true
         }
         BlockContent::Normal(bd) => {
-            let (bw, bh) = (bd.block_w, bd.block_h);            // Endpunkte dequantisieren
+            let (bw, bh) = (bd.block_w, bd.block_h); // Endpunkte dequantisieren
             let mut ep = [0u32; MAX_ENDPOINT_VALUES];
             for (i, slot) in ep.iter_mut().enumerate().take(bd.total_cem_values) {
                 *slot = dequant_endpoint(bd.endpoints[i], bd.endpoint_range);
@@ -1721,9 +1788,9 @@ fn decode_block(content: &BlockContent, fmt: AstcFormat, out: &mut [u8]) -> bool
             // Endpunkte je Partition
             let mut eps = [Endpoints::default(); 4];
             let mut off = 0usize;
-            for i in 0..bd.partitions {
-                eps[i] = decode_cem(bd.cems[i], &ep[off..]);
-                off += cem_values(bd.cems[i]);
+            for (e, &cem) in eps.iter_mut().zip(&bd.cems).take(bd.partitions) {
+                *e = decode_cem(cem, &ep[off..]);
+                off += cem_values(cem);
             }
             let small_block = bw * bh < 31;
             let ccs = if bd.dual_plane { bd.ccs } else { usize::MAX };
@@ -1773,6 +1840,9 @@ fn decode_block(content: &BlockContent, fmt: AstcFormat, out: &mut [u8]) -> bool
                         continue;
                     }
                     let dst = &mut out[t * 4..t * 4 + 4];
+                    // Kanalschleife: c adressiert dst, e0 und e1 parallel —
+                    // die Range-Form ist hier die klarste.
+                    #[allow(clippy::needless_range_loop)]
                     for c in 0..4 {
                         let w = if c == ccs { w1 } else { w0 };
                         let (l, h) = (e.e0[c], e.e1[c]);

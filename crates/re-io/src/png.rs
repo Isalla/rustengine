@@ -75,7 +75,10 @@ pub fn write_png_rgba8(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Res
     }
     let expect = (width as usize) * (height as usize) * 4;
     if rgba.len() != expect {
-        bail!("PNG pixel buffer too small: {} bytes, expected {expect}", rgba.len());
+        bail!(
+            "PNG pixel buffer too small: {} bytes, expected {expect}",
+            rgba.len()
+        );
     }
     let mut raw = Vec::with_capacity(expect + height as usize);
     let w = width as usize;
@@ -104,15 +107,17 @@ mod tests {
 
     /// Test scratch inside the workspace (system temp dirs are off-limits).
     fn scratch_dir() -> std::path::PathBuf {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/tmp-tests");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp-tests");
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
 
     /// Re-parse a PNG written by us: chunks, CRCs and stored-block pixels.
     fn decode(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
-        assert_eq!(&bytes[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+        assert_eq!(
+            &bytes[..8],
+            &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]
+        );
         let mut pos = 8;
         let mut idat = Vec::new();
         let mut ihdr: Option<(u32, u32)> = None;
@@ -124,7 +129,12 @@ mod tests {
             let mut ci = Vec::new();
             ci.extend_from_slice(kind);
             ci.extend_from_slice(body);
-            assert_eq!(crc32(&ci), want, "CRC of chunk {:?}", std::str::from_utf8(kind));
+            assert_eq!(
+                crc32(&ci),
+                want,
+                "CRC of chunk {:?}",
+                std::str::from_utf8(kind)
+            );
             match kind {
                 b"IHDR" => {
                     ihdr = Some((
@@ -174,7 +184,14 @@ mod tests {
     fn png_roundtrip_exact() {
         let (w, h) = (5u32, 3u32);
         let img: Vec<u8> = (0..w * h)
-            .flat_map(|i| [((i * 40) % 256) as u8, ((i * 7) % 256) as u8, 128, (i % 2) as u8 * 255])
+            .flat_map(|i| {
+                [
+                    ((i * 40) % 256) as u8,
+                    ((i * 7) % 256) as u8,
+                    128,
+                    (i % 2) as u8 * 255,
+                ]
+            })
             .collect();
         let dir = scratch_dir();
         let path = dir.join(format!("t_{}.png", std::process::id()));

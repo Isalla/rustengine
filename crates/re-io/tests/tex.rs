@@ -17,7 +17,14 @@ fn put32_at(b: &mut [u8], o: usize, v: u32) {
 }
 
 /// 128-Byte-DDS-Kopf: Magie, Maße, pixelFormat bei Versatz 76.
-fn dds_header(w: u32, h: u32, pf_flags: u32, fourcc: [u8; 4], bpp: u32, masks: [u32; 4]) -> Vec<u8> {
+fn dds_header(
+    w: u32,
+    h: u32,
+    pf_flags: u32,
+    fourcc: [u8; 4],
+    bpp: u32,
+    masks: [u32; 4],
+) -> Vec<u8> {
     let mut b = vec![0u8; 128];
     b[0..4].copy_from_slice(b"DDS ");
     put32_at(&mut b, 4, 124); // Headergröße
@@ -48,7 +55,14 @@ const PF_A: u32 = 0x2;
 
 #[test]
 fn dds_rgba8_unkomprimiert() {
-    let mut b = dds_header(2, 1, PF_RGB | PF_ALPHA, *b"\0\0\0\0", 32, [0xFF, 0xFF00, 0xFF0000, 0xFF000000]);
+    let mut b = dds_header(
+        2,
+        1,
+        PF_RGB | PF_ALPHA,
+        *b"\0\0\0\0",
+        32,
+        [0xFF, 0xFF00, 0xFF0000, 0xFF000000],
+    );
     put32(&mut b, 0xFF_00_00_FF); // A=255 B=0 G=0 R=255
     put32(&mut b, 0xFF_00_FF_00); // Grün
     let d = tex::decode_bytes(&b).unwrap();
@@ -60,7 +74,14 @@ fn dds_rgba8_unkomprimiert() {
 #[test]
 fn dds_bgra_wird_korrekt_geradegriffen() {
     // R-Maske auf Bit 16..23 (BGRA): ein Wort mit Rot oben und Alpha ganz oben.
-    let mut b = dds_header(1, 1, PF_RGB | PF_ALPHA, *b"\0\0\0\0", 32, [0xFF0000, 0xFF00, 0xFF, 0xFF000000]);
+    let mut b = dds_header(
+        1,
+        1,
+        PF_RGB | PF_ALPHA,
+        *b"\0\0\0\0",
+        32,
+        [0xFF0000, 0xFF00, 0xFF, 0xFF000000],
+    );
     put32(&mut b, 0xFFFF_0000); // A=255, R=255 (Bit 16), G/B=0
     let d = tex::decode_bytes(&b).unwrap();
     assert_eq!(&d.rgba[0..4], &[255, 0, 0, 255]);
@@ -123,7 +144,11 @@ fn bc4_rotkanal_ohne_alpha() {
     let mut b = dds_header(4, 4, PF_FOURCC, *b"ATI1", 0, [0; 4]);
     b.extend_from_slice(&[200, 0, 0, 0, 0, 0, 0, 0]);
     let d = tex::decode_bytes(&b).unwrap();
-    assert_eq!(&d.rgba[0..4], &[200, 0, 0, 255], "BC4 schreibt Rot, Alpha 255");
+    assert_eq!(
+        &d.rgba[0..4],
+        &[200, 0, 0, 255],
+        "BC4 schreibt Rot, Alpha 255"
+    );
 }
 
 #[test]
@@ -144,8 +169,8 @@ fn bc7_legacy_viercc_wird_decodiert() {
     // Modus 6, alle Endpunkte 255 (+P-Bit) → Block gleich weiß.
     let mut b = dds_header(4, 4, PF_FOURCC, *b"BC7\0", 0, [0; 4]);
     b.extend_from_slice(&[
-        0xC0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x5B, 0x55, 0x55, 0x55, 0x55, 0x55,
-        0x55, 0x55,
+        0xC0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x5B, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55,
+        0x55,
     ]);
     let d = tex::decode_bytes(&b).unwrap();
     assert_eq!((d.width, d.height), (4, 4));
@@ -164,8 +189,8 @@ fn bc7_ueber_dx10_kopf() {
     dx10[0..4].copy_from_slice(&100u32.to_le_bytes());
     b.extend_from_slice(&dx10);
     b.extend_from_slice(&[
-        0xC0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x5B, 0x55, 0x55, 0x55, 0x55, 0x55,
-        0x55, 0x55,
+        0xC0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x5B, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55,
+        0x55,
     ]);
     let d = tex::decode_bytes(&b).unwrap();
     assert!(d.rgba.chunks_exact(4).all(|p| p == [255, 255, 255, 255]));
@@ -197,7 +222,10 @@ fn png_wirdüber_magie_erkannt() {
 #[test]
 fn fremde_bytes_sind_kein_texturformat() {
     let e = tex::decode_bytes(b"GARBAGE-GARBAGE-GARBAGE").unwrap_err();
-    assert!(e.to_string().contains("unbekanntes"), "sauberer Fehler: {e}");
+    assert!(
+        e.to_string().contains("unbekanntes"),
+        "sauberer Fehler: {e}"
+    );
 }
 
 // ── KTX 2.0 ──────────────────────────────────────────────────────────
@@ -206,7 +234,9 @@ fn fremde_bytes_sind_kein_texturformat() {
 /// Daten ab Versatz 104 (dfd/kvd leer).
 fn ktx2(vk: u32, w: u32, h: u32, supercomp: u32, data: &[u8]) -> Vec<u8> {
     let mut b = vec![0u8; 80];
-    b[0..12].copy_from_slice(&[0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]);
+    b[0..12].copy_from_slice(&[
+        0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A,
+    ]);
     b[12..16].copy_from_slice(&vk.to_le_bytes());
     b[16..20].copy_from_slice(&1u32.to_le_bytes());
     b[20..24].copy_from_slice(&w.to_le_bytes());
@@ -249,8 +279,8 @@ fn ktx2_bc7_srgb_block() {
     // vkFormat 146 = BC7_SRGB — Bytes identisch zu UNORM, derselbe
     // Modus-6-Block wie im DDS-Test.
     let block = [
-        0xC0u8, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x5B, 0x55, 0x55, 0x55, 0x55, 0x55,
-        0x55, 0x55,
+        0xC0u8, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x5B, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55,
+        0x55,
     ];
     let d = tex::decode_bytes(&ktx2(146, 4, 4, 0, &block)).unwrap();
     assert!(d.rgba.chunks_exact(4).all(|p| p == [255, 255, 255, 255]));
@@ -268,7 +298,10 @@ fn ktx2_basislzss_ohne_etc1s_profil_meldet_klar() {
     // (hier rohes ETC2_RGBA8) darf sie nicht auftreten.
     let e = tex::decode_bytes(&ktx2(151, 4, 4, 1, &[0u8; 8])).unwrap_err();
     let t = e.to_string();
-    assert!(t.contains("BasisLZSS") && t.contains("ETC1S"), "klare Ansage: {e}");
+    assert!(
+        t.contains("BasisLZSS") && t.contains("ETC1S"),
+        "klare Ansage: {e}"
+    );
 }
 
 /// FNV-1a 64 — kompakter, stabiler Fingerabdruck von Pixelketten.
@@ -340,7 +373,9 @@ fn ktx2_dfd(
 ) -> Vec<u8> {
     assert!(!levels.is_empty());
     let mut b = vec![0u8; 80];
-    b[0..12].copy_from_slice(&[0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]);
+    b[0..12].copy_from_slice(&[
+        0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A,
+    ]);
     b[12..16].copy_from_slice(&vk.to_le_bytes());
     b[16..20].copy_from_slice(&1u32.to_le_bytes());
     b[20..24].copy_from_slice(&w.to_le_bytes());
@@ -375,7 +410,7 @@ fn dfd_farbe(model: u32, transfer: u32) -> Vec<u8> {
     d[6..8].copy_from_slice(&2u16.to_le_bytes());
     d[12..14].copy_from_slice(&4u16.to_le_bytes());
     d[16..20].copy_from_slice(&0x7000u32.to_le_bytes());
-    d[20..24].copy_from_slice(&((model | (transfer << 12)) as u32).to_le_bytes());
+    d[20..24].copy_from_slice(&(model | (transfer << 12)).to_le_bytes());
     d
 }
 
@@ -394,7 +429,10 @@ fn ktx2_uastc_wird_als_astc_4x4_gelesen() {
     let block = uastc_block();
     let d = tex::decode_bytes(&ktx2_dfd(0, 4, 4, 0, &dfd_farbe(166, 2), &[(&block, 16)])).unwrap();
     assert_eq!((d.width, d.height), (4, 4));
-    assert!(d.rgba.chunks_exact(4).all(|p| p == [0x12, 0x56, 0x9A, 0xDE]));
+    assert!(d
+        .rgba
+        .chunks_exact(4)
+        .all(|p| p == [0x12, 0x56, 0x9A, 0xDE]));
 }
 
 #[test]
@@ -454,8 +492,15 @@ fn ktx2_etc1s_mit_zstd_meldet_klar() {
 
 #[test]
 fn ktx2_uastc_hdr_meldet_klar() {
-    let e = tex::decode_bytes(&ktx2_dfd(0, 4, 4, 0, &dfd_farbe(167, 1), &[(&[0u8; 16], 16)]))
-        .unwrap_err();
+    let e = tex::decode_bytes(&ktx2_dfd(
+        0,
+        4,
+        4,
+        0,
+        &dfd_farbe(167, 1),
+        &[(&[0u8; 16], 16)],
+    ))
+    .unwrap_err();
     assert!(e.to_string().contains("HDR"), "klare Ansage: {e}");
 }
 
@@ -468,16 +513,26 @@ fn ktx2_vk0_ohne_dfd_meldet_klar() {
 /// Zstd-Rahmen aus dem `zstd`-CLI (Level 19) über einen UASTC-Void-
 /// Block — unabhängiger Generator, vom CLI selbst rückverifiziert.
 const UASTC_ZSTD_CLI: &[u8] = &[
-    0x28, 0xB5, 0x2F, 0xFD, 0x24, 0x10, 0x81, 0x00, 0x00, 0xFC, 0xFD, 0xFF, 0xFF, 0xFF, 0xFF,
-    0xFF, 0xFF, 0x34, 0x12, 0x78, 0x56, 0xBC, 0x9A, 0xF0, 0xDE, 0x48, 0xE7, 0x1F, 0x0B,
+    0x28, 0xB5, 0x2F, 0xFD, 0x24, 0x10, 0x81, 0x00, 0x00, 0xFC, 0xFD, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0x34, 0x12, 0x78, 0x56, 0xBC, 0x9A, 0xF0, 0xDE, 0x48, 0xE7, 0x1F, 0x0B,
 ];
 
 #[test]
 fn ktx2_uastc_zstd_cli_frame() {
     // Superkompression 2 + vkFormat 0: Zstd aufpacken, dann ASTC-Pfad.
-    let d = tex::decode_bytes(&ktx2_dfd(0, 4, 4, 2, &dfd_farbe(166, 1), &[(UASTC_ZSTD_CLI, 16)]))
-        .unwrap();
-    assert!(d.rgba.chunks_exact(4).all(|p| p == [0x12, 0x56, 0x9A, 0xDE]));
+    let d = tex::decode_bytes(&ktx2_dfd(
+        0,
+        4,
+        4,
+        2,
+        &dfd_farbe(166, 1),
+        &[(UASTC_ZSTD_CLI, 16)],
+    ))
+    .unwrap();
+    assert!(d
+        .rgba
+        .chunks_exact(4)
+        .all(|p| p == [0x12, 0x56, 0x9A, 0xDE]));
 }
 
 #[test]
@@ -491,7 +546,10 @@ fn ktx2_zstd_kette_mit_rohen_bc1_stufen() {
     let d = tex::decode_bytes(&ktx2_dfd(133, 4, 4, 2, &[], &[(&lvl0, 8), (&lvl1, 8)])).unwrap();
     assert!(d.rgba.chunks_exact(4).all(|p| p == [255, 255, 255, 255]));
     assert_eq!(d.mips.len(), 1);
-    assert!(d.mips[0].rgba.chunks_exact(4).all(|p| p == [255, 255, 255, 255]));
+    assert!(d.mips[0]
+        .rgba
+        .chunks_exact(4)
+        .all(|p| p == [255, 255, 255, 255]));
 }
 
 #[test]
@@ -534,7 +592,10 @@ fn ktx2_astc_void_extent_4x4() {
     block[1] = 0xFD;
     block[8..].copy_from_slice(&[0x34, 0x12, 0x78, 0x56, 0xBC, 0x9A, 0xF0, 0xDE]);
     let d = tex::decode_bytes(&ktx2(157, 4, 4, 0, &block)).unwrap(); // 4x4 UNORM
-    assert!(d.rgba.chunks_exact(4).all(|p| p == [0x12, 0x56, 0x9A, 0xDE]));
+    assert!(d
+        .rgba
+        .chunks_exact(4)
+        .all(|p| p == [0x12, 0x56, 0x9A, 0xDE]));
 }
 
 #[test]
@@ -554,7 +615,10 @@ fn ktx2_astc_12x12_footprint() {
     let d = tex::decode_bytes(&ktx2(184, 5, 5, 0, &block)).unwrap();
     // UNORM16 0x8000/0x4000/0x2000/0x1000 → RGBA8 = k >> 8.
     assert_eq!(d.rgba.len(), 25 * 4);
-    assert!(d.rgba.chunks_exact(4).all(|p| p == [0x80, 0x40, 0x20, 0x10]));
+    assert!(d
+        .rgba
+        .chunks_exact(4)
+        .all(|p| p == [0x80, 0x40, 0x20, 0x10]));
 }
 
 #[test]
@@ -582,7 +646,10 @@ fn dds_dxt1_liefert_mip_kette() {
     let d = tex::decode_bytes(&b).unwrap();
     assert_eq!(d.mips.len(), 1);
     assert_eq!((d.mips[0].width, d.mips[0].height), (2, 2));
-    assert!(d.mips[0].rgba.chunks_exact(4).all(|p| p == [255, 255, 255, 255]));
+    assert!(d.mips[0]
+        .rgba
+        .chunks_exact(4)
+        .all(|p| p == [255, 255, 255, 255]));
 }
 
 #[test]
@@ -612,7 +679,9 @@ fn ktx2_liefert_deklarierte_stufen() {
     // Zwei Rohstufen (4×2 und 2×1) mit echten Indexeinträgen.
     let data: Vec<u8> = (0..40u8).collect(); // 32 Byte Stufe 0 + 8 Byte Stufe 1
     let mut b = vec![0u8; 80];
-    b[0..12].copy_from_slice(&[0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]);
+    b[0..12].copy_from_slice(&[
+        0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A,
+    ]);
     b[12..16].copy_from_slice(&37u32.to_le_bytes());
     b[16..20].copy_from_slice(&1u32.to_le_bytes());
     b[20..24].copy_from_slice(&4u32.to_le_bytes());

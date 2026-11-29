@@ -99,13 +99,21 @@ impl Library {
     }
 
     pub fn duplicate_skeleton(&mut self, id: SkeletonId) -> Result<SkeletonId> {
-        let mut s = self.skeletons.get(&id).context("skeleton not found")?.clone();
+        let mut s = self
+            .skeletons
+            .get(&id)
+            .context("skeleton not found")?
+            .clone();
         s.name = format!("{} (copy)", s.name);
         Ok(self.add_skeleton(s))
     }
 
     pub fn duplicate_animation(&mut self, id: AnimationId) -> Result<AnimationId> {
-        let mut a = self.animations.get(&id).context("animation not found")?.clone();
+        let mut a = self
+            .animations
+            .get(&id)
+            .context("animation not found")?
+            .clone();
         a.name = format!("{} (copy)", a.name);
         Ok(self.add_animation(a))
     }
@@ -144,17 +152,16 @@ impl Project {
             }
         }
         let json = serde_json::to_string_pretty(self).context("serialize project")?;
-        std::fs::write(path, json)
-            .with_context(|| format!("write {}", path.display()))?;
+        std::fs::write(path, json).with_context(|| format!("write {}", path.display()))?;
         Ok(())
     }
 
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("read {}", path.display()))?;
-        let p: Project = serde_json::from_str(&text)
-            .with_context(|| format!("parse {}", path.display()))?;
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+        let p: Project =
+            serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
         if p.scene.nodes.is_empty() && p.library.meshes.is_empty() && p.name.is_empty() {
             bail!("file does not look like a WorldBuilder project");
         }
@@ -230,26 +237,67 @@ mod tests {
     fn validate_struktur_erkennt_zyklen() {
         // Parent cycle: A is B's parent and B is A's parent.
         let mut p = Project::new("z");
-        let a = p.scene.insert(None, Node { name: "A".into(), ..Default::default() });
-        let b = p.scene.insert(Some(a), Node { name: "B".into(), ..Default::default() });
+        let a = p.scene.insert(
+            None,
+            Node {
+                name: "A".into(),
+                ..Default::default()
+            },
+        );
+        let b = p.scene.insert(
+            Some(a),
+            Node {
+                name: "B".into(),
+                ..Default::default()
+            },
+        );
         p.scene.get_mut(a).unwrap().parent = Some(b);
-        assert!(p.validate_structure().is_err(), "parent cycle must be rejected");
+        assert!(
+            p.validate_structure().is_err(),
+            "parent cycle must be rejected"
+        );
 
         // Children cycle without parent backlink, reachable from a root.
         let mut q = Project::new("z");
-        let x = q.scene.insert(None, Node { name: "X".into(), ..Default::default() });
-        let y = q.scene.insert(None, Node { name: "Y".into(), ..Default::default() });
+        let x = q.scene.insert(
+            None,
+            Node {
+                name: "X".into(),
+                ..Default::default()
+            },
+        );
+        let y = q.scene.insert(
+            None,
+            Node {
+                name: "Y".into(),
+                ..Default::default()
+            },
+        );
         q.scene.get_mut(x).unwrap().children.push(y);
         q.scene.get_mut(y).unwrap().children.push(x);
-        assert!(q.validate_structure().is_err(), "children cycle must be rejected");
+        assert!(
+            q.validate_structure().is_err(),
+            "children cycle must be rejected"
+        );
 
         // Joint parent cycle in a skeleton.
         let mut s = Skeleton::new("s");
-        s.joints.push(crate::skeleton::Joint { name: "j0".into(), parent: Some(1), local: Transform::default() });
-        s.joints.push(crate::skeleton::Joint { name: "j1".into(), parent: Some(0), local: Transform::default() });
+        s.joints.push(crate::skeleton::Joint {
+            name: "j0".into(),
+            parent: Some(1),
+            local: Transform::default(),
+        });
+        s.joints.push(crate::skeleton::Joint {
+            name: "j1".into(),
+            parent: Some(0),
+            local: Transform::default(),
+        });
         let mut r = Project::new("z");
         r.library.skeletons.insert(crate::id::SkeletonId(7), s);
-        assert!(r.validate_structure().is_err(), "joint cycle must be rejected");
+        assert!(
+            r.validate_structure().is_err(),
+            "joint cycle must be rejected"
+        );
 
         // A clean project passes.
         let clean = Project::new("z");
@@ -262,24 +310,30 @@ mod tests {
         let mesh = crate::primitives::cube(1.0, 1.0, 1.0);
         let m = p.library.add_mesh(mesh);
         let skel = p.library.add_skeleton(Skeleton::humanoid("rig"));
-        let sk_node = p.scene.insert(None, Node {
-            name: "rig".into(),
-            kind: crate::scene::NodeKind::SkeletonInstance { skeleton: skel },
-            ..Default::default()
-        });
-        p.scene.insert(None, Node {
-            name: "box".into(),
-            transform: Transform {
-                translation: [1.0, 0.5, 0.0],
+        let sk_node = p.scene.insert(
+            None,
+            Node {
+                name: "rig".into(),
+                kind: crate::scene::NodeKind::SkeletonInstance { skeleton: skel },
                 ..Default::default()
             },
-            kind: crate::scene::NodeKind::MeshInstance {
-                mesh: m,
-                material: None,
-                skeleton_node: Some(sk_node),
+        );
+        p.scene.insert(
+            None,
+            Node {
+                name: "box".into(),
+                transform: Transform {
+                    translation: [1.0, 0.5, 0.0],
+                    ..Default::default()
+                },
+                kind: crate::scene::NodeKind::MeshInstance {
+                    mesh: m,
+                    material: None,
+                    skeleton_node: Some(sk_node),
+                },
+                ..Default::default()
             },
-            ..Default::default()
-        });
+        );
         let json = serde_json::to_string(&p).unwrap();
         let back: Project = serde_json::from_str(&json).unwrap();
         assert_eq!(p, back);

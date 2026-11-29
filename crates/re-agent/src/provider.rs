@@ -38,7 +38,12 @@ pub struct ProviderConfig {
 
 impl ProviderConfig {
     pub fn ollama(model: impl Into<String>) -> Self {
-        Self { kind: ProviderKind::Ollama, base_url: "http://localhost:11434".into(), model: model.into(), api_key_env: None }
+        Self {
+            kind: ProviderKind::Ollama,
+            base_url: "http://localhost:11434".into(),
+            model: model.into(),
+            api_key_env: None,
+        }
     }
     pub fn llama_cpp(model: impl Into<String>, port: u16) -> Self {
         Self {
@@ -49,8 +54,17 @@ impl ProviderConfig {
         }
     }
     /// Auch für lokale Proxy-Endpunkte (z. B. Strata) — alles OpenAI-kompatibel.
-    pub fn openai_compatible(base_url: impl Into<String>, model: impl Into<String>, key_env: impl Into<String>) -> Self {
-        Self { kind: ProviderKind::OpenAiCompatible, base_url: base_url.into(), model: model.into(), api_key_env: Some(key_env.into()) }
+    pub fn openai_compatible(
+        base_url: impl Into<String>,
+        model: impl Into<String>,
+        key_env: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: base_url.into(),
+            model: model.into(),
+            api_key_env: Some(key_env.into()),
+        }
     }
     pub fn anthropic(model: impl Into<String>) -> Self {
         Self {
@@ -63,7 +77,9 @@ impl ProviderConfig {
 
     /// Schlüssel aus der konfigurierten Umgebungsvariable (M4 nutzt ihn der Transport).
     pub fn api_key(&self) -> Option<String> {
-        self.api_key_env.as_ref().and_then(|var| std::env::var(var).ok())
+        self.api_key_env
+            .as_ref()
+            .and_then(|var| std::env::var(var).ok())
     }
 }
 
@@ -86,11 +102,33 @@ pub struct ChatMessage {
 }
 
 impl ChatMessage {
-    pub fn system(s: impl Into<String>) -> Self { Self { role: Role::System, content: s.into(), tool_call_id: None } }
-    pub fn user(s: impl Into<String>) -> Self { Self { role: Role::User, content: s.into(), tool_call_id: None } }
-    pub fn assistant(s: impl Into<String>) -> Self { Self { role: Role::Assistant, content: s.into(), tool_call_id: None } }
+    pub fn system(s: impl Into<String>) -> Self {
+        Self {
+            role: Role::System,
+            content: s.into(),
+            tool_call_id: None,
+        }
+    }
+    pub fn user(s: impl Into<String>) -> Self {
+        Self {
+            role: Role::User,
+            content: s.into(),
+            tool_call_id: None,
+        }
+    }
+    pub fn assistant(s: impl Into<String>) -> Self {
+        Self {
+            role: Role::Assistant,
+            content: s.into(),
+            tool_call_id: None,
+        }
+    }
     pub fn tool(id: impl Into<String>, result: impl Into<String>) -> Self {
-        Self { role: Role::Tool, content: result.into(), tool_call_id: Some(id.into()) }
+        Self {
+            role: Role::Tool,
+            content: result.into(),
+            tool_call_id: Some(id.into()),
+        }
     }
 }
 
@@ -117,7 +155,10 @@ pub enum AssistantTurn {
     /// Modell will Werkzeuge ausführen — der Loop ruft sie auf und antwortet mit Role::Tool.
     Calls(Vec<ToolCall>),
     /// Manche Modelle mischen beides (Kommentar + Calls).
-    Both { text: String, calls: Vec<ToolCall> },
+    Both {
+        text: String,
+        calls: Vec<ToolCall>,
+    },
 }
 
 impl AssistantTurn {
@@ -163,7 +204,11 @@ mod tests {
     fn turn_helpers_aggregieren() {
         let t = AssistantTurn::Both {
             text: "schaue nach".into(),
-            calls: vec![ToolCall { call_id: "1".into(), name: "scene.stats".into(), args: Value::Null }],
+            calls: vec![ToolCall {
+                call_id: "1".into(),
+                name: "scene.stats".into(),
+                args: Value::Null,
+            }],
         };
         assert_eq!(t.calls().len(), 1);
         assert_eq!(t.text(), "schaue nach");
