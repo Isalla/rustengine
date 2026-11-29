@@ -238,8 +238,19 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Vorwärtsstreuung und Mehrtstreuungs-Approximation, gestreamt über
   `re-world`-Zellen. Bewusst keine Skybox-Bemalung — der nahtlose
   Perspektivenwechsel verlangt Wolken, in die man einfliegen kann.
-* Radiance Cascades: weiche GI und Schatten rein per Compute als günstige
-  Stufe neben dem SDF-Pfad — ohne Ray-Tracing, browserfähig.
+* Radiance Cascades (geliefert, 2D): weiche GI und Schatten rein per
+  Compute als günstige Stufe neben dem SDF-Pfad — ohne Ray-Tracing,
+  browserfähig. Der Referenzkern `re_render::gi` (Li & Eisemann 2023)
+  sucht je Kaskaden-Level (Schrittweite verdoppelt sich, Level 0 am
+  feinsten) bis zum groben Lookup: Strahlen enden in extinktionsgewichteter
+  Grobradianz, das Endlevel in Emission plus Ambient; die Winkelzuordnung
+  zum groben Level mischt linear zwischen Nachbarn, Updates laufen
+  grob→fein. Der WGSL-Compute-Spiegel `rc.wgsl` (`re_wgpu::RcGpu`) wird
+  Tap für Tap gegen den CPU-Kern verifiziert — gleiche Doktrin wie bei
+  Schatten, FSR1 und dem GPU-getriebenen Draw-Pfad (`re-wgpu/tests/gi.rs`).
+  Eine geplante Abweichung: Die GPU hält ein gemeinsames flaches
+  Kaskadenfeld mit Basis-Offsets je Level, der CPU-Kern je Level einen
+  eigenen Vektor. 3D-Welt-GI bleibt in der Lumen-Box.
 * WebGPU-Stufe: Probes + SSAO/SSR, keine Strahlen; identische
   Materialien, weniger Auflösung der Effekte.
 * Referenzen: „Unreal Engine 5 Best Practices“ und

@@ -250,8 +250,14 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Hülle, getastete Basis + Fractal-Detail, Vorwärtsstreuung,
       Stream über `re-world`-Zellen) — keine Skybox-Bemalung, der
       Perspektivenwechsel verlangt Wolken, in die man einfliegen kann
-- [ ] Radiance Cascades als günstige GI-Stufe (Compute-only, weiche
-      GI/Schatten ohne Hardware-RT, browserfähig)
+- [x] Radiance Cascades als günstige GI-Stufe (Compute-only, weiche
+      GI/Schatten ohne Hardware-RT, browserfähig) — 2D-Referenzkern
+      `re_render::gi` (Li & Eisemann 2023): Level-Raster mit verdoppelter
+      Schrittweite, Suchstrahlen enden im groben Lookup (Extinktion +
+      Winkel-Mix), Update grob→fein; der WGSL-Compute-Spiegel `rc.wgsl`
+      (`re_wgpu::RcGpu`) liefert dasselbe Kaskadenfeld Tap für Tap über
+      Level, Richtungen und Kanäle (`re-wgpu/tests/gi.rs`). 3D-Welt-GI
+      bleibt in der Lumen-Box
 
 ## M7 — Pfad-Tracing ⬜
 

@@ -227,8 +227,19 @@ Two paths sharing one hookup to the surface data:
   forward-scattering phase and a multi-scatter approximation, streamed
   through `re-world` cells. Deliberately not a skybox painting — the
   seamless perspective switch demands clouds you can fly into.
-* Radiance Cascades: compute-only soft GI and shadows as a cheap tier
-  beside the SDF path — no ray tracing, browser-capable.
+* Radiance Cascades (shipped, 2D): compute-only soft GI and shadows as a
+  cheap tier beside the SDF path — no ray tracing, browser-capable. The
+  reference kernel `re_render::gi` (Li & Eisemann 2023) traces each
+  cascade level (steps doubling per level, level 0 finest) to the coarse
+  lookup: rays terminate in extinction-weighted coarse radiance, the
+  last level in emission plus ambient; direction to coarse-angle mapping
+  mixes linearly between neighbours, updates run coarse→fine. The WGSL
+  compute mirror `rc.wgsl` (`re_wgpu::RcGpu`) is verified tap-for-tap
+  against the CPU core — the same doctrine as shadows, FSR1 and the
+  GPU-driven draw path (`re-wgpu/tests/gi.rs`). One shared deviation by
+  design: the GPU keeps one flat cascade buffer with per-level base
+  offsets while the CPU core holds a vector per level. 3D world GI
+  stays in the Lumen box.
 * WebGPU tier: probes + SSAO/SSR, no rays; identical materials, lower
   effect resolution.
 * References: "Unreal Engine 5 Best Practices" and the "UE5

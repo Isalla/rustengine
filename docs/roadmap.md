@@ -237,8 +237,13 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       sampled base + fractal detail, forward scattering, streamed via
       `re-world` cells) — no skybox painting, the perspective switch
       demands clouds you can fly into
-- [ ] Radiance Cascades as a cheap GI tier (compute-only soft GI/shadows,
-      no hardware RT, browser-capable)
+- [x] Radiance Cascades as a cheap GI tier (compute-only soft GI/shadows,
+      no hardware RT, browser-capable) — 2D reference core `re_render::gi`
+      (Li & Eisemann 2023): level grids with doubling steps, rays terminated
+      by the coarse lookup (extinction + angle mix), updated coarse→fine;
+      the WGSL compute mirror `rc.wgsl` (`re_wgpu::RcGpu`) lands the same
+      cascade field tap-for-tap across levels, directions and channels
+      (`re-wgpu/tests/gi.rs`). 3D world GI stays in the Lumen box
 
 ## M7 — Path tracing ⬜
 

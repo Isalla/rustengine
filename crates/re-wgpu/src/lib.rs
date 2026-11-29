@@ -25,7 +25,10 @@ use re_core::mesh::Mesh;
 use re_render::{Camera, DrawBatch, GfxBackend, GfxError};
 
 pub mod deferred;
+pub mod rc;
 pub mod ui;
+
+pub use rc::RcGpu;
 
 use deferred::Deferred;
 pub use deferred::{
@@ -80,12 +83,12 @@ struct Vtx {
 
 /// Bytes eines #[repr(C)]-POD-Werts (bewusst ohne bytemuck — hält den
 /// Abhängigkeitsbaum klein; alle Structs hier sind Copy + repr(C)).
-fn pod_bytes<T>(v: &T) -> &[u8] {
+pub(crate) fn pod_bytes<T>(v: &T) -> &[u8] {
     unsafe { std::slice::from_raw_parts(v as *const T as *const u8, std::mem::size_of::<T>()) }
 }
 
 /// Bytes eines dichten POD-Vektors (Vtx/u32 — alle repr(C), keine Padding-Lücken).
-fn pod_vec_bytes<T: Copy>(v: &[T]) -> &[u8] {
+pub(crate) fn pod_vec_bytes<T: Copy>(v: &[T]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, std::mem::size_of_val(v)) }
 }
 
