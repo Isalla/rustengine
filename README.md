@@ -31,7 +31,9 @@ first backend, the window layer, ECS and the world-streaming core are
 working — including async file IO, the GPU handoff, far-field HLOD, IO
 telemetry and the mid-flight strategy↔first-person control handoff,
 demonstrated end-to-end by the `stream-demo` fly-over. The editor (M4)
-is next; audio/physics follow milestone by milestone (see below).
+is complete: dockable panels, live inspector, import pipelines and a
+capability console, headless-testable to the pixel. The render pipeline
+V2 (M5) is next; audio/physics follow milestone by milestone (see below).
 
 **Privacy:** no telemetry, no phone-home, no update checks. Engine
 binaries only ever contact endpoints a human explicitly supplied, and
@@ -42,17 +44,17 @@ the word "telemetry" inside this repo means local performance counters
 
 | Crate | Purpose | Status |
 |---|---|---|
-| `re-core` | Data model: scene, mesh, material, animation, terrain, tilesets | done |
-| `re-io` | glTF 2.0 import/export incl. texture embedding | done |
+| `re-core` | Data model: scene, mesh, material, animation & skeleton, terrain & tilesets, worldbuilder project | done |
+| `re-io` | Import/export: glTF 2.0, OBJ/MTL, FBX, USD (ASCII); textures PNG/JPEG/TGA/BMP/QOI/DDS/KTX2/EXR | done |
 | `re-ecs` | Entity-component-system: world, sparse-set storage, schedule | done |
 | `re-world` | World partition: grid cells, clipmap streaming, quality tiers T0..T4, streaming budget, HLOD, IO telemetry, ego handoff | done |
-| `re-render` | Backend-neutral render layer (`GfxBackend`), camera, billboards | in progress |
-| `re-wgpu` | wgpu backend: Vulkan/Metal/WebGPU (DirectX via wgpu), offscreen and windowed | in progress |
-| `re-platform` | Windows, input, event loop, time (winit; headless for tests) | in progress |
+| `re-render` | Backend-neutral render layer (`GfxBackend`): camera, billboards + the deferred pipeline's CPU reference (G-buffer, clustered lighting, cascaded shadows, HDR, FSR1), render graph, UI toolkit | in progress |
+| `re-wgpu` | wgpu backend: Vulkan/Metal/WebGPU (DirectX via wgpu); runs the deferred chain on the GPU, pixel-verified against the CPU reference; ships `re-demo` and `stream-demo` | in progress |
+| `re-platform` | Windows, input, event loop, time (winit; headless for tests) | done |
 | `re-agent` | Capability registry + AI provider bindings (Ollama, llama.cpp, OpenAI-compatible, Anthropic) + agent-facing world tools | in progress |
-| `re-editor` | Editor core: scene view, undo/redo, outliner & inspector over the ECS, glTF import, project loader — all as capabilities | in progress |
+| `re-editor` | Editor: scene view, undo/redo, outliner & live inspector, docking UI, import pipelines, project loader, capability console + RPC bridge — all as capabilities | done (M4) |
 
-Planned: `re-editor` (M4, in progress), native backend `re-native` (M6/M7 for ray
+Planned: native backend `re-native` (M6/M7 for ray
 tracing and DLSS), `re-audio`/`re-vfx`/`re-physics` (M8), Go services
 under `services/` (M9).
 
@@ -103,9 +105,9 @@ log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 - **M1** — `re-render` + `re-wgpu`: render scenes with glTF textures (offscreen) ✅
 - **M2** — `re-platform`: windows, input, delta time, surface rendering ✅
 - **M3** — ECS + world streaming ✅ (`re-ecs` + `re-world`: grid, clipmap, tiers, async IO pipeline, GPU handoff, HLOD, IO telemetry, first-person handoff, agent world tools)
-- **Wiki** — documentation in three layers 🟡: rustdoc on GitHub Pages ✅, user handbook EN/DE as mdBook ✅, API browser inside the editor (M4)
-- **M4** — editor: scene view, outliner, inspector, import pipelines, undo
-- **M5** — render pipeline V2: deferred HDR, shadows 2.0, upscaling adapters (FSR/XeSS/DLSS) ([docs/rendering.md](docs/rendering.md))
+- **Wiki** — documentation in three layers 🟡: rustdoc on GitHub Pages ✅, user handbook EN/DE as mdBook ✅, API browser inside the editor (open)
+- **M4** — editor ✅: scene view, outliner & live inspector, docking UI, import pipelines (glTF/OBJ/FBX/USD), undo/redo, project loader, capability console + RPC bridge
+- **M5** — render pipeline V2 (current focus): deferred HDR ✅, shadows 2.0 cascaded ✅, upscaling adapters FSR1 ✅ — remaining: clustered shadow-casting point lights, FSR2/3 · XeSS · DLSS, GPU-driven draws ([docs/rendering.md](docs/rendering.md))
 - **M6** — dynamic GI and reflections: Lumen-style software ray-tracing path, hardware RT optional
 - **M7** — path tracing and ray reconstruction (progressive, offline mode, baked outputs)
 - **M8** — audio (SFX events), VFX (GPU particles, effect graphs), physics, animation

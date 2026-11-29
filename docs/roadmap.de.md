@@ -20,6 +20,14 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 * Zellen wandern asynchron in den VRAM und werden verzögert wieder
   freigegeben — Überflug-Demo `stream-demo` zeigt die ganze Kette
   (`re-world::handoff`, `re-wgpu`)
+* Deferred-Render-Pipeline V2: G-Buffer → gebündelte Beleuchtung →
+  HDR + Tone Map → Kaskaden-Schatten → FSR1, gesteuert durch einen
+  deklarierten Render-Graph; jede Stufe pixelgleich gegen die
+  CPU-Referenz verifiziert (`re-render`, `re-wgpu/tests/deferred.rs`)
+* Editor-Frontend mit dockbaren Panels, Live-Inspektor und
+  Wert-Scrubbing über die ECS, Projekt laden/speichern, glTF-/OBJ-/
+  USD-Import — im Fenster und als Headless-`--ui-png`-CPU-Bild
+  (`re-editor`)
 
 ## M0 — Repo & Kern-Datenmodell ✅
 
@@ -76,7 +84,7 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       (`re-agent::world` — Welt-/Zell-/Instanz-Werkzeuge auf der geteilten
       `WorldPartition`, dieselbe Registry wie der Editor)
 
-## M4 — Editor ⬜ ← aktueller Fokus
+## M4 — Editor ✅
 
 - [x] Szenen-Ansicht mit live Kamera in die streamende Welt
       (`re-editor` — frei fliegende Kamera, streamende Welt folgt dem
@@ -148,7 +156,7 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Zstd-superkomprimierte Stufen (`ruzstd`, reines Rust) funktionier-
       ten schon — die Decoder-Breite für den Streaming-Pfad ist fertig
 
-## M5 — Render-Pipeline V2 ⬜
+## M5 — Render-Pipeline V2 ⬜ ← aktueller Fokus
 
 - [x] Deferred-Pipeline: MRT-G-Buffer (`deferred_v1`) + Lighting-Pass über
       die abstrakte `surface_at`-Schnittstelle — GPU-Ausgabe per Pixel-Diff

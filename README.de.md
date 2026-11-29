@@ -30,9 +30,11 @@ Testfelder geplant. Details: [docs/architecture.de.md](docs/architecture.de.md).
 Backend, Fenster-Layer, ECS und der World-Streaming-Kern sind
 funktionsfähig — inklusive asynchroner Datei-IO, GPU-Handoff,
 Fernfeld-HLOD, IO-Telemetrie und der Steuerungs-Übergabe Strategie↔Ego
-mitten im Flug, demonstriert vom `stream-demo`-Rundflug. Als nächstes
-folgt der Editor (M4), Audio/Physik Meilenstein für Meilenstein
-(siehe unten).
+mitten im Flug, demonstriert vom `stream-demo`-Rundflug. Der Editor
+(M4) ist fertig: dockbare Panels, Live-Inspektor, Import-Pipelines und
+eine Capability-Konsole, headless bis aufs Pixel testbar. Als nächstes
+folgt die Render-Pipeline V2 (M5), Audio/Physik Meilenstein für
+Meilenstein (siehe unten).
 
 **Privatsphäre:** keine Telemetrie, kein Phone-Home, keine
 Update-Checks. Engine-Binaries kontaktieren ausschließlich Endpunkte,
@@ -44,17 +46,17 @@ steht, sind lokale Leistungszähler gemeint
 
 | Crate | Zweck | Status |
 |---|---|---|
-| `re-core` | Datenmodell: Szene, Mesh, Material, Animation, Terrain, Tilesets | fertig |
-| `re-io` | glTF-2.0-Import/Export inkl. Textur-Einbettung | fertig |
+| `re-core` | Datenmodell: Szene, Mesh, Material, Animation & Skelett, Terrain & Tilesets, Worldbuilder-Projekt | fertig |
+| `re-io` | Import/Export: glTF 2.0, OBJ/MTL, FBX, USD (ASCII); Texturen PNG/JPEG/TGA/BMP/QOI/DDS/KTX2/EXR | fertig |
 | `re-ecs` | Entity-Component-System: Welt, Sparse-Set-Speicher, Schedule | fertig |
 | `re-world` | World-Partition: Rasterzellen, Clipmap-Streaming, Quality-Tiers T0..T4, Streaming-Budget, HLOD, IO-Telemetrie, Ego-Übergabe | fertig |
-| `re-render` | Backend-neutrale Render-Schicht (`GfxBackend`), Kamera, Billboards | in Arbeit |
-| `re-wgpu` | wgpu-Backend: Vulkan/Metal/WebGPU (DirectX über wgpu), Offscreen und Fenster | in Arbeit |
-| `re-platform` | Fenster, Eingabe, Event-Loop, Zeit (winit; headless für Tests) | in Arbeit |
+| `re-render` | Backend-neutrale Render-Schicht (`GfxBackend`): Kamera, Billboards + CPU-Referenz der Deferred-Pipeline (G-Buffer, gebündelte Beleuchtung, Kaskaden-Schatten, HDR, FSR1), Render-Graph, UI-Toolkit | in Arbeit |
+| `re-wgpu` | wgpu-Backend: Vulkan/Metal/WebGPU (DirectX über wgpu); führt die Deferred-Kette auf der GPU aus, pixelgleich gegen die CPU-Referenz verifiziert; liefert `re-demo` und `stream-demo` | in Arbeit |
+| `re-platform` | Fenster, Eingabe, Event-Loop, Zeit (winit; headless für Tests) | fertig |
 | `re-agent` | Capability-Registry + Anbindung von KI-Providern (Ollama, llama.cpp, OpenAI-kompatibel, Anthropic) + Welt-Werkzeuge für Agenten | in Arbeit |
-| `re-editor` | Editor-Kern: Szenen-Ansicht, Undo/Redo, Outliner & Inspector über der ECS, glTF-Import, Projekt-Loader — alles als Capabilities | in Arbeit |
+| `re-editor` | Editor: Szenen-Ansicht, Undo/Redo, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines, Projekt-Loader, Capability-Konsole + RPC-Brücke — alles als Capabilities | fertig (M4) |
 
-Geplant: `re-editor` (M4, in Arbeit), natives Backend `re-native` (M6/M7 für
+Geplant: natives Backend `re-native` (M6/M7 für
 Raytracing und DLSS), `re-audio`/`re-vfx`/`re-physics` (M8), Go-Dienste
 unter `services/` (M9).
 
@@ -104,9 +106,9 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 - **M1** — `re-render` + `re-wgpu`: Szenen mit glTF-Texturen rendern (Offscreen) ✅
 - **M2** — `re-platform`: Fenster, Eingabe, Delta-Time, Surface-Rendering ✅
 - **M3** — ECS + Welt-Streaming ✅ (`re-ecs` + `re-world`: Raster, Clipmap, Tiers, asynchrone IO-Pipeline, GPU-Handoff, HLOD, IO-Telemetrie, Ego-Übergabe, Welt-Werkzeuge für Agenten)
-- **Wiki** — Doku in drei Stufen 🟡: Rustdoc auf GitHub Pages ✅, Nutzer-Handbuch EN/DE als mdBook ✅, API-Browser im Editor (M4)
-- **M4** — Editor: Szenen-View, Outliner, Inspector, Import-Pipelines, Undo
-- **M5** — Render-Pipeline V2: Deferred HDR, Schatten 2.0, Upscaling-Adapter (FSR/XeSS/DLSS) ([docs/rendering.de.md](docs/rendering.de.md))
+- **Wiki** — Doku in drei Stufen 🟡: Rustdoc auf GitHub Pages ✅, Nutzer-Handbuch EN/DE als mdBook ✅, API-Browser im Editor (offen)
+- **M4** — Editor ✅: Szenen-View, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines (glTF/OBJ/FBX/USD), Undo/Redo, Projekt-Loader, Capability-Konsole + RPC-Brücke
+- **M5** — Render-Pipeline V2 (aktueller Fokus): Deferred HDR ✅, Schatten 2.0 kaskadiert ✅, Upscaling FSR1 ✅ — offen: gebündelte Punktlicht-Schatten, FSR2/3 · XeSS · DLSS, GPU-getriebene Draws ([docs/rendering.de.md](docs/rendering.de.md))
 - **M6** — Dynamische GI und Reflexionen: Lumen-artiger Software-RT-Pfad, Hardware-RT optional
 - **M7** — Pfad-Verfolgung und Ray-Reconstruction (progressiv, Offline-Modus, Bake-Ausgaben)
 - **M8** — Audio (SFX-Events), VFX (GPU-Partikel, Effekt-Graphen), Physik, Animation

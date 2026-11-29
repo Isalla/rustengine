@@ -20,6 +20,13 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 * cells move into VRAM asynchronously and are released after a grace
   period — the `stream-demo` fly-over exercises the whole chain
   (`re-world::handoff`, `re-wgpu`)
+* deferred render pipeline V2: G-buffer → clustered lighting → HDR +
+  tone map → cascaded shadows → FSR1, driven by a declared render
+  graph, every stage pixel-diff verified against its CPU reference
+  (`re-render`, `re-wgpu/tests/deferred.rs`)
+* editor frontend with dockable panels, live inspector and value
+  scrubbing over the ECS, project load/save, glTF/OBJ/USD import —
+  windowed and as a headless `--ui-png` CPU frame (`re-editor`)
 
 ## M0 — Repo & core data model ✅
 
@@ -73,7 +80,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       scene queries (`re-agent::world` — world/cell/instance tools on the
       shared `WorldPartition`, same registry the editor uses)
 
-## M4 — Editor ⬜ ← current focus
+## M4 — Editor ✅
 
 - [x] Scene view with live camera into the streaming world
       (`re-editor` — free-fly camera, streaming world follows the
@@ -144,7 +151,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       levels (`ruzstd`, pure Rust) already worked — decode-side
       breadth for the streaming pipeline is complete
 
-## M5 — Render pipeline V2 ⬜
+## M5 — Render pipeline V2 ⬜ ← current focus
 
 - [x] Deferred pipeline: MRT G-buffer (`deferred_v1`) + lighting pass over
       the abstract `surface_at` interface — GPU output pixel-diff verified
