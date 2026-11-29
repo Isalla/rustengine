@@ -1,0 +1,11 @@
+# Feste Werkzeugkette — dieselbe Fassung wie die versionierte
+# NAS-Toolchain (.share/toolchain/rust/1.98.1/). Damit formatieren und
+# linten Repo, CI und jeder Rechner mit exakt derselben rustfmt-/
+# clippy-Fassung; rustfmt-Laufen über das ganze Repo ("drift reformat")
+# bleiben aus. Eine Kanaländerung braucht einen eigenen Commit mit
+# Begründung — und die passende eingefrorene Version in der
+# Werkzeugsammlung.
+[toolchain]
+channel = "1.98.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
