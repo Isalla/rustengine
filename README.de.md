@@ -108,7 +108,7 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 - **M2** — `re-platform`: Fenster, Eingabe, Delta-Time, Surface-Rendering ✅
 - **M3** — ECS + Welt-Streaming ✅ (`re-ecs` + `re-world`: Raster, Clipmap, Tiers, asynchrone IO-Pipeline, GPU-Handoff, HLOD, IO-Telemetrie, Ego-Übergabe, Welt-Werkzeuge für Agenten)
 - **Wiki** — Doku in drei Stufen 🟡: Rustdoc auf GitHub Pages ✅, Nutzer-Handbuch EN/DE als mdBook ✅, API-Browser im Editor (offen)
-- **M4** — Editor ✅: Szenen-View, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines (glTF/OBJ/FBX/USD), Undo/Redo, Projekt-Loader, Capability-Konsole + RPC-Brücke
+- **M4** — Editor ✅: Szenen-View, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines (glTF/OBJ/FBX/USD), Undo/Redo, Projekt-Loader, Capability-Konsole + RPC-Brücke, optionales `ue5`-Preset
 - **M5** — Render-Pipeline V2 ✅: Deferred HDR ✅, Schatten 2.0 kaskadiert ✅, Punktlicht-Schatten (geclustert) ✅, Upscaling FSR1 ✅, temporaler Upscaler (eigen, FSR2-Art) ✅, GPU-getriebene Draws ✅ ([docs/rendering.de.md](docs/rendering.de.md))
 - **M6** — Dynamische GI und Reflexionen: Lumen-artiger Software-RT-Pfad, Hardware-RT optional
 - **M7** — Pfad-Verfolgung und Ray-Reconstruction (progressiv, Offline-Modus, Bake-Ausgaben)
