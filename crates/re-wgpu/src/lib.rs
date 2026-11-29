@@ -26,9 +26,11 @@ use re_render::{Camera, DrawBatch, GfxBackend, GfxError};
 
 pub mod deferred;
 pub mod rc;
+pub mod sdf;
 pub mod ui;
 
 pub use rc::RcGpu;
+pub use sdf::SdfGpu;
 
 use deferred::Deferred;
 pub use deferred::{

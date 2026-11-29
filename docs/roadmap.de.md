@@ -238,7 +238,12 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 
 ## M6 — Dynamische GI & Reflexionen ⬜
 
-- [ ] Lumen-artiger Software-Raytracing-Pfad
+- [ ] Lumen-artiger Software-Raytracing-Pfad — *Kern gelandet:*
+      `re_render::sdf` (analytische Distanzprimitive, Sphere-Tracing mit
+      Gradientennormalen, Ein-Streuungs-Hemisphärensammlung) mit dem
+      WGSL-Spiegel `sdf.wgsl` (`re_wgpu::SdfGpu`), Tap für Tap geprüft
+      (`re-wgpu/tests/sdf.rs`); Mesh-DF-Bake, globales Clipmap und
+      Surface-Cache stehen noch aus
 - [ ] Hardware-RT als optionaler Qualitätsschalter
 - [ ] `re-native`-Backend für Hersteller-RT-Stacks
 - [ ] Volumetrischer Nebel & Lichtschächte (Foxel-Raster, pro Cluster per

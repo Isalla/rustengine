@@ -218,7 +218,16 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Felder pro Objekt + globales SDF-Clipmap um die Kamera;
   Surface-Cache (Texel-Bindung) hält beleuchtete Oberflächendaten vor.
   Diffuse GI über Raymarch gegen SDFs, Screenspace-Ergänzung für
-  nahe Details.
+  nahe Details. Der Kern ist zuerst gelandet (M6): `re_render::sdf` —
+  analytische Distanzprimitive (Kugel, achsparalleler Quader, Kapsel,
+  Halbraum-Ebene) mit Hüllkugel-Frühausleitung, Sphere-Tracing mit
+  Gradientennormalen und Ein-Streuungs-Hemisphärensammlung (Radical-
+  Inverse-Richtungen, Selbsttreffer schwarz, Fehlschläge Ambient). Der
+  WGSL-Compute-Spiegel `sdf.wgsl` (`re_wgpu::SdfGpu`) wird Tap für Tap
+  gegen den CPU-Kern geprüft (`re-wgpu/tests/sdf.rs`) — dieselbe
+  Parity-Doktrin wie bei Schatten, FSR1 und Radiance Cascades.
+  Mesh-DF-Bake, Clipmap und Surface-Cache bauen als nächstes auf
+  diesem Kern auf.
 * **Hardware-Ray-Tracing (optional, Desktop+RT):** Ray Queries/
   Raytracing-Pipeline über natives Backend (Vulkan), sobald wgpu-
   Extensions produktionsreif sind, wandert der Treiber dorthin; die

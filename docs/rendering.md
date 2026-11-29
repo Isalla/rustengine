@@ -208,7 +208,15 @@ Two paths sharing one hookup to the surface data:
   fields per object + a global SDF clipmap around the camera; a
   surface cache (texel binding) keeps lit surface data ready.
   Diffuse GI via raymarching against SDFs, screenspace supplement for
-  near details.
+  near details. The core landed first (M6): `re_render::sdf` —
+  analytic distance primitives (sphere, axis-aligned box, capsule,
+  half-space plane) with bounding-sphere early-out, sphere tracing
+  with gradient normals and a one-bounce hemisphere gather (radical-
+  inverse directions, self-hits black, misses ambient). The WGSL
+  compute mirror `sdf.wgsl` (`re_wgpu::SdfGpu`) is checked tap-for-tap
+  against the CPU core (`re-wgpu/tests/sdf.rs`) — the same parity
+  doctrine as shadows, FSR1 and Radiance Cascades. Mesh-DF baking,
+  the clipmap and the surface cache build on this core next.
 * **Hardware ray tracing (optional, desktop+RT):** ray queries /
   raytracing pipeline over the native backend (Vulkan); once wgpu
   extensions are production-ready the driver moves there — the

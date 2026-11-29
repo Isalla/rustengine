@@ -49,6 +49,7 @@ pub mod graph;
 pub mod hdr;
 pub mod jitter;
 pub mod pointshadow;
+pub mod sdf;
 pub mod shadow;
 pub mod temporal;
 pub mod tupscale;
@@ -77,6 +78,10 @@ pub use hdr::{
 };
 pub use jitter::{halton, JitterPattern};
 pub use pointshadow::{face_of, PointShadowFit, FACE_DIR, FACE_UP, PS_MAX_SLOTS};
+pub use sdf::{
+    gather, hemi_dir, radical2, radical3, trace, GatherCfg, GatherPoint, Hit, SdfKind, SdfPrim,
+    SdfRay, SdfScene, TraceCfg, V3,
+};
 pub use shadow::{
     cascade_for_depth, depth_bias, fit_cascade, pcf_box3x3, project_shadow, CascadeFit,
     CascadeSetup,

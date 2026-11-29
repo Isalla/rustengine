@@ -226,7 +226,11 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 
 ## M6 — Dynamic GI & reflections ⬜
 
-- [ ] Lumen-style software ray-tracing path
+- [ ] Lumen-style software ray-tracing path — *core landed:* `re_render::sdf`
+      (analytic distance primitives, sphere tracing with gradient normals,
+      one-bounce hemisphere gather) with the WGSL mirror `sdf.wgsl`
+      (`re_wgpu::SdfGpu`) checked tap-for-tap (`re-wgpu/tests/sdf.rs`); mesh-DF
+      bake, global clipmap and surface cache still pending
 - [ ] Hardware RT as optional quality switch
 - [ ] `re-native` backend for vendor RT stacks
 - [ ] Volumetric fog & light shafts (froxel grid, compute-injected per
