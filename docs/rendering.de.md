@@ -64,8 +64,22 @@ unten immer spielbar — auch im Browser.
   Testtor beweist Map-Tiefen gegen die analytische Projektion und
   jeden Bodenpixel gegen Kern-PCF auf der Readback-Map.
   Schatten-Karten-Atlas und Virtual-Shadow-Map-artige Feinheiten
-  bleiben spätere Stufen (braucht Mesh-Streaming aus M3);
-  Punktlichter bleiben bis dahin unbeschattet.
+  bleiben spätere Stufen (braucht Mesh-Streaming aus M3).
+* **Schatten 2.0 — geclustert (umgesetzt, M5):** schattenwerfende
+  Punktlichter rendern sechs Gesichter in eine `Depth32Float`-
+  2D-Array-Atlas-Map (Schicht = Slot · 6 + Gesicht, bis zu vier
+  Lichter, Ferne = Reichweite des Lichts). Der CPU-Kern
+  `re_render::pointshadow` ist die Zug-fuer-Zug-Referenz:
+  Achsen-Gesichtswahl (x, dann y, dann z — die WGSL spiegelt exakt
+  diese Gleichstands-Kaskade), 90°-Perspektive je Gesicht,
+  Neigungs-Bias gegen die Lichtrichtung, 3x3-Box-PCF durch denselben
+  `LessEqual`-Compare-Sampler wie beim Sonnen-Pass. Der geclusterte
+  Lighting-Pass multipliziert jeden Licht-Beitrag mit dessen
+  Atlas-Sichtbarkeit (`sh = [Slot+1, Welt-xyz]` im GPU-Licht; Slot 0
+  bleibt unbeschattet). Das Testtor beweist Atlas-Tiefen gegen die
+  analytische Gesichts-Projektion und jeden Bodenpixel gegen Kern-PCF
+  auf der Readback-Map — inklusive Kernschatten: die schattierte
+  Region ist nachweislich dunkler als die beleuchtete.
 * **GPU-getriebener Draw-Pfad (nach den Kern-Boxen):** bindless
   Textur-/Material-Arrays (wgpu `TEXTURE_BINDING_ARRAY` + Non-Uniform
   Indexing, wo unterstützt), Compute-Culling (Frustum +

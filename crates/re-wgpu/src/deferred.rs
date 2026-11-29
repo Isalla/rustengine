@@ -17,7 +17,7 @@
 use re_core::mesh::Mesh;
 use re_render::{
     fit_cascade, AccessKind, Camera, CascadeSetup, ClusterGrid, CompiledGraph, GfxError, Layout,
-    RenderGraph, ToneCurve,
+    PointShadowFit, RenderGraph, ToneCurve, PS_MAX_SLOTS,
 };
 
 const DEFERRED_SHADER: &str = include_str!("../deferred.wgsl");
@@ -136,12 +136,16 @@ impl DeferredHdr {
 /// zugleich die Grenze des Distanz-Falloffs (quadratisch, hart bei
 /// `range`). Farbe linear, Intensitaet multipliziert — Werte ueber 1
 /// sind ausdruecklich erlaubt (HDR).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct DeferredLight {
     pub position: [f32; 3],
     pub range: f32,
     pub color: [f32; 3],
     pub intensity: f32,
+    /// Wirft dieses Licht einen Punktlicht-Schatten (Shadow 2.0
+    /// clustered)? Die Slot-Vergabe erfolgt Frame-fuer-Frame in
+    /// Lichtreihenfolge durch `DeferredPointShadow::lights_max`.
+    pub cast_shadow: bool,
 }
 
 /// Kachelgroesse in Pixeln, Tiefenscheiben und Cluster-Kapazitaet —
@@ -173,11 +177,15 @@ struct ClusterUni {
 
 /// WGSL-Seite von `struct LightGpu`: Position im View-Raum (die
 /// CPU rechnet sie um — dieselbe Transformation wie im Culling).
+/// `shadow` = [Slot+1, Welt-x, Welt-y, Welt-z]; Slot 0 (Rohwert 0.0)
+/// bedeutet „unbeschattet“ — die Welt-Position braucht der Shader fuer
+/// die Gesichtswahl, weil die Atlas-Matrizen weltfest hochgeladen sind.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct LightGpu {
     pos_range: [f32; 4],
     color_intensity: [f32; 4],
+    shadow: [f32; 4],
 }
 
 /// Upscale-Stufe hinter dem Tone-Mapping (M5, Box 3 / M13-Pi-Profil):
@@ -226,6 +234,48 @@ impl Default for DeferredShadow {
             bias_slope: 0.006,
         }
     }
+}
+
+/// Punktlicht-Schatten (M5, Shadow 2.0 clustered): der `d-pshadow`-
+/// Pass rendert die Werfer-Meshes je schattendem Punktlicht in sechs
+/// Gesichter einer Depth-Array-Map (Schicht = Slot · 6 + Gesicht),
+/// der Lighting-Pass multipliziert die Cluster-Beitraege mit PCF —
+/// dieselbe Mathematik wie der CPU-Kern `re_render::pointshadow`
+/// (Gesichtswahl, 90°-Perspektive, Neigungs-Bias, 3x3-Box).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DeferredPointShadow {
+    /// Edge-Laenge eines Gesichts in Texel (quadratisch, >= 16).
+    pub face_size: u32,
+    /// Wie viele Lichter mit `cast_shadow` bekommen einen Atlas-Slot
+    /// (1..=4, in Lichtreihenfolge — CPU-seitige Vergabe, deterministisch).
+    pub lights_max: usize,
+    /// Nahegrenze aller Gesichter; die Ferne ist je Licht dessen
+    /// `range` (jenseits der Reichweite attenuiert der Falloff ohnehin).
+    pub near: f32,
+    /// konstanter Tiefen-Bias (Map-Einheiten 0..1).
+    pub bias_constant: f32,
+    /// Neigungsanteil des Bias — streifende Flaechen brauchen mehr.
+    pub bias_slope: f32,
+}
+
+impl Default for DeferredPointShadow {
+    fn default() -> Self {
+        Self {
+            face_size: 256,
+            lights_max: 4,
+            near: 0.25,
+            bias_constant: 0.004,
+            bias_slope: 0.01,
+        }
+    }
+}
+
+/// WGSL-Seite von `struct PointShadowUni` — Zahl der belegten Slots
+/// (0 deaktiviert den Term im Shader) und die beiden Bias-Parameter.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct PointShadowUni {
+    params: [f32; 4],
 }
 
 /// WGSL-Seite von `struct ShadowUni` — je Kaskade die kombinierte
@@ -362,7 +412,7 @@ impl GBufferReadback {
 /// Backends liegen sie im [`CompiledGraph`] bereit. Speicher-Aliasing
 /// folgt mit einem eigenen Target-Pool: die Lebensspannen (`spans`)
 /// sind berechnet, wgpu allokiert die Targets noch selbst.
-fn build_graph(upscale: bool, shadow: bool) -> (RenderGraph, CompiledGraph) {
+fn build_graph(upscale: bool, shadow: bool, pshadow: bool) -> (RenderGraph, CompiledGraph) {
     let mut g = RenderGraph::new();
     let gb0 = g.add_resource("gb0", Layout::Undefined);
     let gb1 = g.add_resource("gb1", Layout::Undefined);
@@ -370,6 +420,7 @@ fn build_graph(upscale: bool, shadow: bool) -> (RenderGraph, CompiledGraph) {
     let depth = g.add_resource("depth", Layout::Undefined);
     let lists = g.add_resource("cluster_lights", Layout::Undefined);
     let shadow_map = g.add_resource("shadow_map", Layout::Undefined);
+    let ps_map = g.add_resource("point_shadow_map", Layout::Undefined);
     let hdr = g.add_resource("hdr", Layout::Undefined);
     let final_img = g.add_resource("final", Layout::Undefined);
     let easu = g.add_resource("easu", Layout::Undefined);
@@ -398,6 +449,14 @@ fn build_graph(upscale: bool, shadow: bool) -> (RenderGraph, CompiledGraph) {
             vec![RenderGraph::access(shadow_map, AccessKind::Write)],
         );
     }
+    if pshadow {
+        // Tiefen-Pass der Punktlicht-Atlas-Gesichter — analog zum
+        // Sonnen-Knoten: eigener Target, nur bei Aktivierung im Plan.
+        g.add_pass(
+            "d-pshadow",
+            vec![RenderGraph::access(ps_map, AccessKind::Write)],
+        );
+    }
     let mut light_access = vec![
         RenderGraph::access(gb0, AccessKind::Read),
         RenderGraph::access(gb1, AccessKind::Read),
@@ -411,6 +470,9 @@ fn build_graph(upscale: bool, shadow: bool) -> (RenderGraph, CompiledGraph) {
         // es ein uninitialisierter Lesefall im Plan (das Uniform zaehlt
         // dann Kaskaden = 0, der Shader frueh aus — kein Datenfluss).
         light_access.push(RenderGraph::access(shadow_map, AccessKind::Read));
+    }
+    if pshadow {
+        light_access.push(RenderGraph::access(ps_map, AccessKind::Read));
     }
     g.add_pass("d-light", light_access);
     g.add_pass(
@@ -515,12 +577,25 @@ pub(crate) struct Deferred {
     /// Schatten-Einstellung, fuer die diese Zustaende gebaut wurden —
     /// `None` laesst den `d-shadow`-Knoten aus dem Plan fallen.
     shadow: Option<DeferredShadow>,
+    /// Shadow 2.0 clustered: Atlas-Textur (naehrt View und Schichten),
+    /// D2Array-View fuer das Lighting, Gesichts-Views fuer den Tiefen-
+    /// Pass, Gesichtsmatrizen, Uniform, CamUni je Gesichts-Schicht —
+    /// plus die Konfiguration, fuer die alles gebaut wurde.
+    #[allow(dead_code)] // ps_tex naehrt ps_view und ps_layers
+    ps_tex: wgpu::Texture,
+    ps_view: wgpu::TextureView,
+    ps_layers: Vec<wgpu::TextureView>,
+    ps_mats_buf: wgpu::Buffer,
+    ps_uni_buf: wgpu::Buffer,
+    ps_cams: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
+    pshadow: Option<DeferredPointShadow>,
     /// Pass-Indizes aus der Graph-Deklaration, per Name aufgeloest —
     /// der Schatten-Knoten existiert nur bei Aktivierung, feste
     /// Konstanten wuerden bei Abschaltung umnummerieren.
     idx_cull: usize,
     idx_geometry: usize,
     idx_shadow: Option<usize>,
+    idx_pshadow: Option<usize>,
     idx_light: usize,
     idx_tone: usize,
     idx_easu: Option<usize>,
@@ -545,11 +620,13 @@ impl Deferred {
         inner: &Inner,
         upscale: Option<DeferredUpscale>,
         shadow: Option<DeferredShadow>,
+        pshadow: Option<DeferredPointShadow>,
     ) -> Self {
         let device = &inner.device;
-        // Der Graph haengt an Upscale- und Schatten-Entscheidung: gleiche
-        // Deklaration => gleicher kompilierter Ablauf (Box 5).
-        let (graph, compiled) = build_graph(upscale.is_some(), shadow.is_some());
+        // Der Graph haengt an Upscale-, Schatten- und Punktlicht-Schatten-
+        // Entscheidung: gleiche Deklaration => gleicher kompilierter
+        // Ablauf (Box 5).
+        let (graph, compiled) = build_graph(upscale.is_some(), shadow.is_some(), pshadow.is_some());
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("re-deferred"),
             source: wgpu::ShaderSource::Wgsl(DEFERRED_SHADER.into()),
@@ -682,6 +759,46 @@ impl Deferred {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 11,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                // Shadow 2.0 clustered: Atlas-Matrizen (storage), Depth-
+                // Array-Map, Compare-Sampler und Punktlicht-Uniform. Wie
+                // bei der Sonne existieren die Eintraege immer — ohne
+                // Konfiguration zaehlt das Uniform Slots = 0.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 12,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 13,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 14,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 15,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
@@ -1097,6 +1214,77 @@ impl Deferred {
             mapped_at_creation: false,
         });
 
+        // Shadow 2.0 clustered: das Punktlicht-Atlas — sechs Gesichter je
+        // Slot in einer Depth-Array-Textur (Schicht = Slot · 6 + Gesicht),
+        // dazu die Gesichtsmatrizen als Storage, ein Uniform und je
+        // Gesichts-Schicht eine CamUni-Kamera (der Tiefen-Pass bleibt
+        // unangetastet — er bekommt nur eine andere view_proj). Ohne
+        // Konfiguration existieren Mini-Dummys; das Lighting-Layout
+        // bindet die Eintraege immer, das Uniform zaehlt dann Slots = 0.
+        let ps_slots = pshadow.map(|p| p.lights_max.clamp(1, 4)).unwrap_or(1);
+        let ps_face = pshadow.map(|p| p.face_size.max(16)).unwrap_or(16);
+        let ps_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d-pshadow-map"),
+            size: wgpu::Extent3d {
+                width: ps_face,
+                height: ps_face,
+                depth_or_array_layers: (ps_slots * 6) as u32,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let ps_view = ps_tex.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let ps_layers: Vec<wgpu::TextureView> = (0..(ps_slots * 6) as u32)
+            .map(|i| {
+                ps_tex.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_array_layer: i,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        let ps_mats_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-pshadow-mats"),
+            size: (ps_slots * 6 * std::mem::size_of::<[[f32; 4]; 4]>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let ps_uni_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-pshadow-uni"),
+            size: std::mem::size_of::<PointShadowUni>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let ps_cams: Vec<(wgpu::Buffer, wgpu::BindGroup)> = (0..ps_slots * 6)
+            .map(|_| {
+                let buf = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-pshadow-cam"),
+                    size: std::mem::size_of::<CamUni>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("d-pshadow-cam-bind"),
+                    layout: &g0,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buf.as_entire_binding(),
+                    }],
+                });
+                (buf, bind)
+            })
+            .collect();
+
         let layout_geo = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("d-layout-geo"),
             bind_group_layouts: &[Some(&g0), Some(&g1_geo)],
@@ -1346,6 +1534,7 @@ impl Deferred {
         let idx_cull = pass_idx("d-cull").expect("d-cull ist deklariert");
         let idx_geometry = pass_idx("d-geometry").expect("d-geometry ist deklariert");
         let idx_shadow = pass_idx("d-shadow");
+        let idx_pshadow = pass_idx("d-pshadow");
         let idx_light = pass_idx("d-light").expect("d-light ist deklariert");
         let idx_tone = pass_idx("d-tonemap").expect("d-tonemap ist deklariert");
         let idx_easu = pass_idx("d-easu");
@@ -1397,9 +1586,17 @@ impl Deferred {
             shadow_uni_buf,
             pipe_shadow,
             shadow,
+            ps_tex,
+            ps_view,
+            ps_layers,
+            ps_mats_buf,
+            ps_uni_buf,
+            ps_cams,
+            pshadow,
             idx_cull,
             idx_geometry,
             idx_shadow,
+            idx_pshadow,
             idx_light,
             idx_tone,
             idx_easu,
@@ -1523,6 +1720,65 @@ impl Deferred {
             .queue
             .write_buffer(&self.shadow_uni_buf, 0, pod_bytes(&suni));
 
+        // ── Shadow 2.0 clustered: Atlas-Slot-Vergabe und Gesichts-Matrizen ──
+        // laufen pro Frame auf der CPU — dieselben Kern-Aufrufe wie im
+        // Test (`PointShadowFit::face_view_proj`). Vergabe in
+        // Lichtreihenfolge: die ersten `lights_max` Lichter mit
+        // `cast_shadow` bekommen Slot 0.., alle anderen bleiben
+        // unbeschattet (Slot-Rohwert 0).
+        let mut ps_slots_used = 0usize;
+        let mut light_shadows: Vec<[f32; 4]> = lights.iter().map(|_| [0.0; 4]).collect();
+        let mut puni = PointShadowUni { params: [0.0; 4] };
+        if let Some(p) = self.pshadow {
+            let max = p.lights_max.clamp(1, PS_MAX_SLOTS);
+            let mut mats: Vec<[[f32; 4]; 4]> = Vec::with_capacity(max * 6);
+            let mut cam_writes: Vec<(usize, CamUni)> = Vec::with_capacity(max * 6);
+            for (i, l) in lights.iter().enumerate() {
+                if !l.cast_shadow || ps_slots_used >= max {
+                    continue;
+                }
+                let pos = glam::Vec3::from_array(l.position);
+                let fit = PointShadowFit::new(pos, p.near, l.range);
+                for f in 0..6 {
+                    // Hochkant gespiegelt hochladen — dieselbe
+                    // Zeilen-Konvention wie im Kaskaden-Pass (flip_y):
+                    // Readback und Compare-Sampler treffen den Texel des
+                    // Kerns, der Shader-UV-Bezug spiegelt zurueck.
+                    let m = flip_y(crate::mat4(fit.face_view_proj(f)));
+                    mats.push(m);
+                    cam_writes.push((
+                        ps_slots_used * 6 + f,
+                        CamUni {
+                            view_proj: m,
+                            light_dir_time: [0.0; 4],
+                            inv_view_proj: [[0.0; 4]; 4],
+                        },
+                    ));
+                }
+                light_shadows[i] = [
+                    ps_slots_used as f32 + 1.0,
+                    l.position[0],
+                    l.position[1],
+                    l.position[2],
+                ];
+                ps_slots_used += 1;
+            }
+            if !mats.is_empty() {
+                inner
+                    .queue
+                    .write_buffer(&self.ps_mats_buf, 0, pod_vec_bytes(&mats));
+            }
+            for (idx, cu) in cam_writes {
+                inner
+                    .queue
+                    .write_buffer(&self.ps_cams[idx].0, 0, pod_bytes(&cu));
+            }
+            puni.params = [ps_slots_used as f32, p.bias_constant, p.bias_slope, 0.0];
+        }
+        inner
+            .queue
+            .write_buffer(&self.ps_uni_buf, 0, pod_bytes(&puni));
+
         // ── Geclusterte Lichter: Das Culling uebernimmt der GPU-Compute-
         // Pass `cs_cull` (gespiegeltes cluster_view_aabb +
         // sphere_intersects_aabb aus re_render::cluster). Der CPU-Kern
@@ -1559,9 +1815,12 @@ impl Deferred {
         };
         // Licht-Daten in den View-Raum — dieselbe Transformation wie im
         // CPU-Referenzculling, die GPU prueft nur noch Kugel gegen Zelle.
+        // Das Schatten-Feld (Welt-Position + Slot) bleibt weltfest —
+        // die Atlas-Matrizen sind es auch.
         let lgs: Vec<LightGpu> = lights
             .iter()
-            .map(|l| {
+            .zip(light_shadows.iter())
+            .map(|(l, sh)| {
                 let vp = camera.view.transform_point3(glam::Vec3::new(
                     l.position[0],
                     l.position[1],
@@ -1570,6 +1829,7 @@ impl Deferred {
                 LightGpu {
                     pos_range: [vp.x, vp.y, vp.z, l.range],
                     color_intensity: [l.color[0], l.color[1], l.color[2], l.intensity],
+                    shadow: *sh,
                 }
             })
             .collect();
@@ -1662,6 +1922,22 @@ impl Deferred {
                 wgpu::BindGroupEntry {
                     binding: 11,
                     resource: self.shadow_uni_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 12,
+                    resource: self.ps_mats_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 13,
+                    resource: wgpu::BindingResource::TextureView(&self.ps_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 14,
+                    resource: wgpu::BindingResource::Sampler(&self.shadow_cmp),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 15,
+                    resource: self.ps_uni_buf.as_entire_binding(),
                 },
             ],
         });
@@ -1823,6 +2099,41 @@ impl Deferred {
                         pass.set_vertex_buffer(0, p.vbuf.slice(..));
                         pass.set_index_buffer(p.ibuf.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..p.n_indices, 0, 0..1);
+                    }
+                }
+            } else if Some(pi) == self.idx_pshadow {
+                // Punktlicht-Werfer: dieselben Meshes, dieselben
+                // Batch-Bindings — je Slot und Gesicht eine eigene
+                // Licht-Matrix. Der Graph sichert, dass `d-light` die
+                // Atlas-Schichten danach liest.
+                let Some(_p) = self.pshadow else {
+                    unreachable!("Punktlicht-Schatten-Knoten im Plan => Konfiguration")
+                };
+                for (si, cams) in self.ps_cams.chunks(6).enumerate().take(ps_slots_used) {
+                    for (fi, (_buf, bind)) in cams.iter().enumerate() {
+                        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("d-pshadow"),
+                            color_attachments: &[],
+                            depth_stencil_attachment: Some(
+                                wgpu::RenderPassDepthStencilAttachment {
+                                    view: &self.ps_layers[si * 6 + fi],
+                                    depth_ops: Some(wgpu::Operations {
+                                        load: wgpu::LoadOp::Clear(1.0),
+                                        store: wgpu::StoreOp::Store,
+                                    }),
+                                    stencil_ops: None,
+                                },
+                            ),
+                            ..Default::default()
+                        });
+                        pass.set_pipeline(&self.pipe_shadow);
+                        pass.set_bind_group(0, bind, &[]);
+                        for p in &prep {
+                            pass.set_bind_group(1, &p.bind, &[]);
+                            pass.set_vertex_buffer(0, p.vbuf.slice(..));
+                            pass.set_index_buffer(p.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                            pass.draw_indexed(0..p.n_indices, 0, 0..1);
+                        }
                     }
                 }
             } else if pi == self.idx_light {
@@ -2028,6 +2339,45 @@ impl Deferred {
         ))
     }
 
+    /// Inhalt einer Atlas-Schicht des Punktlicht-Atlas (Schicht =
+    /// Slot · 6 + Gesicht) als f32-Tiefen (Zeilen-major, Kantenlaenge
+    /// zurueckgegeben) — Beweiskanal fuer den Schatten-Test.
+    pub(crate) fn read_point_shadow_map(
+        &self,
+        inner: &Inner,
+        layer: usize,
+    ) -> Result<(u32, Vec<f32>), GfxError> {
+        let Some(p) = self.pshadow else {
+            return Err(GfxError::Device(
+                "kein Punktlicht-Schatten konfiguriert".into(),
+            ));
+        };
+        let size = p.face_size.max(16);
+        if layer >= self.ps_layers.len() {
+            return Err(GfxError::Device(format!(
+                "Atlas-Schicht {layer} ueber die konfigurierten {} hinaus",
+                self.ps_layers.len()
+            )));
+        }
+        let raw = crate::readback_texture_layer(
+            &inner.device,
+            &inner.queue,
+            &self.ps_tex,
+            size,
+            size,
+            4,
+            layer as u32,
+        )?;
+        Ok((
+            size,
+            raw.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_bits(u32::from_le_bytes([c[0], c[1], c[2], c[3]])))
+                .collect(),
+        ))
+    }
+
     /// G-Buffer-Targets auslesen (für den Pixel-Diff gegen die
     /// CPU-Referenz). Nur headless — dasselbe wie `readback_rgba`.
     pub(crate) fn read_gbuffer(&self, inner: &Inner) -> Result<GBufferReadback, GfxError> {
@@ -2113,7 +2463,8 @@ impl Deferred {
     fn resize(&mut self, inner: &mut Inner) {
         let upscale = self.upscale;
         let shadow = self.shadow;
-        *self = Self::new(inner, upscale, shadow);
+        let pshadow = self.pshadow;
+        *self = Self::new(inner, upscale, shadow, pshadow);
     }
 
     /// Die Upscale-Einstellung, fuer die diese Zustaende gebaut wurden —
@@ -2126,6 +2477,10 @@ impl Deferred {
     /// (dieselbe Vergleichslogik wie bei `upscale`).
     pub(crate) fn shadow(&self) -> Option<DeferredShadow> {
         self.shadow
+    }
+
+    pub(crate) fn pshadow(&self) -> Option<DeferredPointShadow> {
+        self.pshadow
     }
 
     /// Interne Ziel-Groesse (bei Upscale = Display / Skala).

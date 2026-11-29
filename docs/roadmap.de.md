@@ -181,8 +181,13 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       CPU-Kern pro Frame), 3x3-PCF durch Hardware-Compare-Sampler;
       Map-Sonden und jeder Bodenpixel gegen die CPU-Referenz auf der
       Readback-Map verifiziert
-- [ ] Shadow 2.0 geclustert: schattenwerfende Punktlichter über die
-      Cluster-Listen ([rendering.de](rendering.de.md))
+- [x] Shadow 2.0 geclustert: schattenwerfende Punktlichter rendern sechs
+      Gesichter in eine `Depth32Float`-Depth-Array-Atlas-Map (Schicht =
+      Slot · 6 + Gesicht, bis zu vier Lichter); `re-render::pointshadow`
+      spiegelt Gesichtswahl, 90°-Projektion, Neigungs-Bias und 3x3-PCF
+      Zug-fuer-Zug, und der Cluster-Pass multipliziert jeden Licht-
+      Beitrag mit dessen Atlas-Sichtbarkeit — Atlas-Sonden und jeder
+      Bodenpixel gegen die CPU-Referenz auf der Readback-Map verifiziert
 - [x] Upscaling-Adapter FSR1 (EASU + RCAS) hinter dem Tone-Mapping der
       Deferred-Kette — der Pi-Pfad (M13): intern mit 1/Skala rendern,
       aufs Display hochskalieren. Die WGSL spiegelt `re_render::fsr`

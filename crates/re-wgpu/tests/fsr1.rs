@@ -155,12 +155,14 @@ fn fsr1_gpu_kette_matcht_cpu_referenz_und_schlaegt_bilinear() {
             range: 1.0,
             color: [1.0, 0.6, 0.3],
             intensity: 8.0,
+            cast_shadow: false,
         },
         DeferredLight {
             position: [-10.9, 10.9, -19.5],
             range: 1.0,
             color: [0.3, 0.5, 1.0],
             intensity: 8.0,
+            cast_shadow: false,
         },
     ];
     let hdr = DeferredHdr {
@@ -192,7 +194,7 @@ fn fsr1_gpu_kette_matcht_cpu_referenz_und_schlaegt_bilinear() {
             material_id: 173,
         },
     ];
-    be.render_deferred(&cam, &batches_up, hdr, &lights, Some(upscale), None)
+    be.render_deferred(&cam, &batches_up, hdr, &lights, Some(upscale), None, None)
         .expect("render_deferred mit Upscale");
     let (iw, ih, internal) = be.read_deferred_internal().expect("read internal");
     assert_eq!((iw, ih), (32, 32), "interner Frame muss display/scale sein");
@@ -239,7 +241,7 @@ fn fsr1_gpu_kette_matcht_cpu_referenz_und_schlaegt_bilinear() {
             material_id: 173,
         },
     ];
-    nat.render_deferred(&cam, &batches_native, hdr, &lights, None, None)
+    nat.render_deferred(&cam, &batches_native, hdr, &lights, None, None, None)
         .expect("render_deferred nativ");
     let (nw, nh, native) = nat.read_deferred_rgba().expect("read native");
     assert_eq!((nw, nh), (64, 64));

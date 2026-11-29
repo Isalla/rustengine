@@ -141,6 +141,7 @@ const CLUSTER_CAP : u32 = 8u;
 struct LightGpu {
     pos_range : vec4<f32>,        // xyz = Position im View-Raum, w = Reichweite
     color_intensity : vec4<f32>,  // rgb = Farbe, a = Intensitaet
+    sh : vec4<f32>,               // x = Atlas-Slot+1 (0 = unbeschattet), yzw = Welt-Position
 };
 @group(1) @binding(8) var<storage, read> plights : array<LightGpu>;
 
@@ -226,6 +227,71 @@ fn shadow_visibility(world : vec3<f32>, view_d : f32, normal : vec3<f32>) -> f32
     return clamp(sum / 9.0, 0.0, 1.0);
 }
 
+// ── Punktlicht-Schatten (Shadow 2.0, clustered) ───────────────────────
+// Der `d-pshadow`-Pass schreibt je schattierendem Punktlicht sechs
+// Gesichter in eine Depth-Array-Map (Schicht = Slot · 6 + Gesicht).
+// Alles hier ist die Zug-fuer-Zug-Spiegelung von re_render::pointshadow:
+// dieselbe Gesichts-Kaskade (x, dann y, dann z), dieselbe Projektion
+// (y-Zeile der Matrix ist beim Upload gespiegelt — der UV-Bezug
+// spiegelt wie beim Sonnen-Pass zurueck), derselbe 3x3-Box-PCF gegen
+// dieselbe Compare-Richtung.
+struct PointShadowUni {
+    params : vec4<f32>, // x = Slotanzahl, y = Bias konstant, z = Bias Neigung
+};
+@group(1) @binding(12) var<storage, read> ps_mats : array<mat4x4<f32>>;
+@group(1) @binding(13) var ps_map : texture_depth_2d_array;
+@group(1) @binding(14) var ps_cmp : sampler_comparison;
+@group(1) @binding(15) var<uniform> psu : PointShadowUni;
+
+/// Dominantes Gesicht der Lichtrichtung — gespiegeltes `face_of`:
+/// Achsreihenfolge x, y, z und `>=` entscheiden bei Gleichstand.
+fn face_of(rel : vec3<f32>) -> u32 {
+    let ax = abs(rel.x);
+    let ay = abs(rel.y);
+    let az = abs(rel.z);
+    if (ax >= ay && ax >= az) {
+        if (rel.x >= 0.0) { return 0u; } else { return 1u; }
+    }
+    if (ay >= az) {
+        if (rel.y >= 0.0) { return 2u; } else { return 3u; }
+    }
+    if (rel.z >= 0.0) { return 4u; } else { return 5u; }
+}
+
+/// Schattenfaktor des Welt-Punkts gegen das Atlas-Gesicht des Slots:
+/// 0.0 = voll im Schatten, 1.0 = frei. Außerhalb des Gesichts, hinter
+/// dem Licht oder ohne Slot-Eintrag gilt frei — exakt die `None`- und
+/// Randfaelle des CPU-Kerns (PointShadowFit::visibility).
+fn point_visibility(world : vec3<f32>, light_pos : vec3<f32>, slot : u32, normal : vec3<f32>) -> f32 {
+    let rel = world - light_pos;
+    let face = face_of(rel);
+    let layer = slot * 6u + face;
+    let h = ps_mats[layer] * vec4<f32>(world, 1.0);
+    if (h.w <= 1e-7) {
+        return 1.0; // hinter dem Licht — kein Eintrag im Atlas
+    }
+    let ndc = h.xyz / h.w;
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        return 1.0; // außerhalb der Map — wie der Kern: kein Eintrag
+    }
+    // Neigungs-Bias wie beim Sonnen-Pass: Richtung Licht (Subtraktion),
+    // ndotl gegen die Linie zum Licht — nicht zur Fallrichtung.
+    let toward = normalize(light_pos - world);
+    let ndotl = clamp(dot(normal, toward), 0.0, 1.0);
+    let bias = psu.params.y + psu.params.z * (1.0 - ndotl);
+    let reference = ndc.z - bias;
+    let t = 1.0 / f32(textureDimensions(ps_map).x);
+    var sum = 0.0;
+    for (var dy = -1; dy <= 1; dy = dy + 1) {
+        for (var dx = -1; dx <= 1; dx = dx + 1) {
+            let o = vec2<f32>(f32(dx), f32(dy)) * t;
+            sum = sum + textureSampleCompareLevel(ps_map, ps_cmp, uv + o, i32(layer), reference);
+        }
+    }
+    return clamp(sum / 9.0, 0.0, 1.0);
+}
+
 /// Scheibe einer Sichttiefe — gespiegeltes `ClusterGrid::slice_of`:
 /// Grenzen liegen an der *unteren* Scheibe (partition_point), außerhalb
 /// der Spanne kein Cluster (-1).
@@ -244,8 +310,13 @@ fn slice_of(d : f32) -> i32 {
 }
 
 /// Summe aller Punktlicht-Beitraege des Pixels (Lambert + quadrati-
-/// scher Distanz-Falloff innerhalb der Reichweite).
-fn cluster_light_sum(coords : vec2<u32>, normal : vec3<f32>) -> vec3<f32> {
+/// scher Distanz-Falloff innerhalb der Reichweite). Lichter mit
+/// Atlas-Slot multiplizieren zusaetzlich den Punktlicht-Schatten-Term
+/// (Shadow 2.0 clustered) — die Cluster-Entscheidung „welches Licht
+/// trifft die Zelle“ bleibt unangetastet, der Schatten verfeinert nur
+/// den Beitrag je Licht. `world` ist der rekonstruierte Welt-Punkt des
+/// Pixels (aus fs_light — der Loop selbst rechnet im View-Raum).
+fn cluster_light_sum(coords : vec2<u32>, normal : vec3<f32>, world : vec3<f32>) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     if (cinfo.light_count == 0u) {
         return sum;
@@ -280,7 +351,12 @@ fn cluster_light_sum(coords : vec2<u32>, normal : vec3<f32>) -> vec3<f32> {
         if (att > 0.0) {
             let ndl = max(dot(normal, v / max(dist, 1e-7)), 0.0);
             let ci = plights[li].color_intensity;
-            sum = sum + ci.rgb * ci.a * att * ndl;
+            var vis = 1.0;
+            let sh = plights[li].sh;
+            if (psu.params.x > 0.0 && sh.x >= 1.0) {
+                vis = point_visibility(world, sh.yzw, u32(sh.x) - 1u, normal);
+            }
+            sum = sum + ci.rgb * ci.a * att * ndl * vis;
         }
     }
     return sum;
@@ -331,6 +407,7 @@ fn fs_light(@builtin(position) frag : vec4<f32>) -> @location(0) vec4<f32> {
     // eine Luege ueber die Qualitaet.
     let depth = textureLoad(gb_depth, vec2<i32>(coords), 0);
     var vis = 1.0;
+    var world = vec3<f32>(0.0);
     if (depth < 1.0) {
         // Welt-Rekonstruktion aus Clip — dieselbe Kette wie die
         // Sichttiefe des Cluster-Passes: d = n*f / (f - z*(f - n)).
@@ -338,10 +415,11 @@ fn fs_light(@builtin(position) frag : vec4<f32>) -> @location(0) vec4<f32> {
         let ndc_x = 2.0 * (f32(coords.x) + 0.5) / f32(cinfo.width) - 1.0;
         let ndc_y = 1.0 - 2.0 * (f32(coords.y) + 0.5) / f32(cinfo.height);
         let world_h = cam.inv_view_proj * vec4<f32>(ndc_x, ndc_y, depth, 1.0);
-        vis = shadow_visibility(world_h.xyz / world_h.w, d, s.normal);
+        world = world_h.xyz / world_h.w;
+        vis = shadow_visibility(world, d, s.normal);
     }
     let ndl = max(dot(s.normal, normalize(cam.light_dir_time.xyz)), 0.0);
-    let sum = cluster_light_sum(coords, s.normal);
+    let sum = cluster_light_sum(coords, s.normal, world);
     let c = s.albedo * (vec3<f32>(0.1 + 0.9 * ndl * vis) + sum) * post.light_intensity;
     return vec4<f32>(c, 1.0);
 }

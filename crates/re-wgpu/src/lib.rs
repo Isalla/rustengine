@@ -29,8 +29,8 @@ pub mod ui;
 
 use deferred::Deferred;
 pub use deferred::{
-    DeferredBatch, DeferredHdr, DeferredLight, DeferredShadow, DeferredUpscale, GBufferReadback,
-    HdrReadback, CLUSTER_CAP, CLUSTER_SLICES, CLUSTER_TILE,
+    DeferredBatch, DeferredHdr, DeferredLight, DeferredPointShadow, DeferredShadow,
+    DeferredUpscale, GBufferReadback, HdrReadback, CLUSTER_CAP, CLUSTER_SLICES, CLUSTER_TILE,
 };
 
 const SHADER: &str = include_str!("../shader.wgsl");
@@ -743,6 +743,11 @@ impl WgpuBackend {
     /// Knoten darin. Das Ergebnis liegt im Farb-Ziel —
     /// `read_deferred_rgba()` liefert es in Display-Groesse. Nur headless
     /// sinnvoll (Readback-Proof).
+    // Die Signatur ist das Frame-Schaltbrett: ein Argument je Feature-
+    // Gruppe (Upscale, Sonnen-, Punktlicht-Schatten) — ein Params-Struct
+    // ersparte Clippy eine Zeile, kostete aber jede Aufrufstelle zwei
+    // Literal-Blöcke.
+    #[allow(clippy::too_many_arguments)]
     pub fn render_deferred(
         &mut self,
         camera: &Camera,
@@ -751,6 +756,7 @@ impl WgpuBackend {
         lights: &[DeferredLight],
         upscale: Option<DeferredUpscale>,
         shadow: Option<DeferredShadow>,
+        pshadow: Option<DeferredPointShadow>,
     ) -> Result<(), GfxError> {
         let inner = self
             .inner
@@ -759,11 +765,11 @@ impl WgpuBackend {
         // Neue Upscale- oder Schatten-Einstellung => andere Ziele bzw.
         // anderer Graph => neu bauen.
         let stale = match &self.deferred {
-            Some(d) => d.upscale() != upscale || d.shadow() != shadow,
+            Some(d) => d.upscale() != upscale || d.shadow() != shadow || d.pshadow() != pshadow,
             None => true,
         };
         if stale {
-            self.deferred = Some(Deferred::new(inner, upscale, shadow));
+            self.deferred = Some(Deferred::new(inner, upscale, shadow, pshadow));
         }
         self.deferred
             .as_mut()
@@ -858,6 +864,24 @@ impl WgpuBackend {
             .as_ref()
             .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
         d.read_shadow_map(inner, cascade)
+    }
+
+    /// Eine Atlas-Schicht des Punktlicht-Atlas (Schicht = Slot · 6 +
+    /// Gesicht, Shadow 2.0 clustered) als f32-Tiefen — wie
+    /// [`Self::read_deferred_shadow_map`] fur die Sonnen-Kaskaden.
+    pub fn read_deferred_point_shadow_map(
+        &self,
+        layer: usize,
+    ) -> Result<(u32, Vec<f32>), GfxError> {
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("init nicht ausgeführt".into()))?;
+        let d = self
+            .deferred
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
+        d.read_point_shadow_map(inner, layer)
     }
 
     /// Die Pass-Folge des letzten Deferred-Frames — der Beweis, dass

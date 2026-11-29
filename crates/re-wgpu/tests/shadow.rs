@@ -165,7 +165,7 @@ fn gpu_schattenpass_mirrored_den_cpu_kern() {
         curve: ToneCurve::Aces,
     };
 
-    be.render_deferred(&cam, &batches, hdr, &[], None, Some(SHADOW))
+    be.render_deferred(&cam, &batches, hdr, &[], None, Some(SHADOW), None)
         .expect("Deferred-Frame mit Schatten");
 
     // ── Tor 1: der Schatten-Knoten ist Teil des Plans und lief. ────────
@@ -303,7 +303,7 @@ fn gpu_schattenpass_mirrored_den_cpu_kern() {
     );
 
     // ── Tor 4b: Determinismus — zweiter Frame bitidentisch. ────────────
-    be.render_deferred(&cam, &batches, hdr, &[], None, Some(SHADOW))
+    be.render_deferred(&cam, &batches, hdr, &[], None, Some(SHADOW), None)
         .expect("zweiter Schatten-Frame");
     let again = be.read_hdr().expect("read_hdr 2");
     for y in 0..fh {

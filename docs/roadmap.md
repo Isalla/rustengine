@@ -176,8 +176,13 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       CPU core per frame), 3x3 PCF through a hardware comparison
       sampler; map probes and every floor pixel verified against the
       CPU reference on the readback map
-- [ ] Shadow 2.0 clustered: shadow-casting point lights via the
-      cluster lists ([rendering](rendering.md))
+- [x] Shadow 2.0 clustered: shadow-casting point lights render six
+      faces into one `Depth32Float` depth-array atlas (layer = slot · 6
+      + face, up to four lights); `re-render::pointshadow` mirrors face
+      selection, 90° projection, slope bias and 3x3 PCF tap-for-tap,
+      and the clustered pass multiplies each light's contribution by
+      its atlas visibility — atlas probes and every floor pixel
+      verified against the CPU reference on the readback atlas
 - [x] Upscaling adapter FSR1 (EASU + RCAS) behind the deferred chain's
       tone map — the Pi-tier path (M13): render internally at 1/scale,
       upscale to display. The WGSL mirrors `re_render::fsr` (port of

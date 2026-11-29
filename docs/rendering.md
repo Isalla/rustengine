@@ -62,8 +62,21 @@ playable — even in the browser.
   gate proves map depths against the analytic projection and every
   floor pixel against core PCF on the readback map. Screen-space
   shadow-map atlas and virtual-shadow-map-style refinements remain
-  later stages (they need mesh streaming from M3); point lights stay
-  unshadowed until then.
+  later stages (they need mesh streaming from M3).
+* **Shadow 2.0 — clustered (implemented, M5):** shadow-casting point
+  lights render six faces into one `Depth32Float` 2D-array atlas
+  (layer = slot · 6 + face, up to four lights, far plane = the light's
+  range). The CPU core `re_render::pointshadow` is the tap-for-tap
+  reference: dominant-axis face selection (x, then y, then z — the
+  WGSL mirrors the exact tie-break cascade), 90° perspective per face,
+  slope-scaled bias against the light direction, 3x3 box PCF through
+  the same `LessEqual` comparison sampler as the sun pass. The
+  clustered lighting pass multiplies each light's contribution by its
+  atlas visibility (`sh = [slot+1, world xyz]` in the GPU light struct;
+  slot 0 stays unshadowed). The test gate probes atlas depths against
+  the analytic face projection and every floor pixel against core PCF
+  on the readback atlas, umbra included — the shadowed region is
+  provably darker than the lit one.
 * **GPU-driven draw path (after the core boxes):** bindless
   texture/material arrays (wgpu `TEXTURE_BINDING_ARRAY` + non-uniform
   indexing where supported), compute culling (frustum + Hi-Z occlusion

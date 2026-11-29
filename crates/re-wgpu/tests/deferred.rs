@@ -163,12 +163,14 @@ fn gpu_gbuffer_und_lighting_matchen_cpu_referenz() {
             range: 1.0,
             color: [1.0, 0.6, 0.3],
             intensity: 8.0,
+            cast_shadow: false,
         },
         DeferredLight {
             position: [-10.9, 10.9, -19.5],
             range: 1.0,
             color: [0.3, 0.5, 1.0],
             intensity: 8.0,
+            cast_shadow: false,
         },
     ];
 
@@ -177,7 +179,7 @@ fn gpu_gbuffer_und_lighting_matchen_cpu_referenz() {
         light_intensity: 5.0,
         curve: ToneCurve::Aces,
     };
-    be.render_deferred(&cam, &batches, hdr, &lights, None, None)
+    be.render_deferred(&cam, &batches, hdr, &lights, None, None, None)
         .expect("render_deferred");
     let gb = be.read_gbuffer().expect("read_gbuffer");
     let hdr_rb = be.read_hdr().expect("read_hdr");
