@@ -132,12 +132,15 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       (`.uasset`/`.umap`, `.unity`) stay unsupported — parked as an
       idea until the vendors publish open formats; game code never
       migrates anyway
-- [ ] Texture backlog, open remainder: ETC1S inside KTX2 (BasisLZ
-      codebooks) awaits an own decoder — UASTC is done (its blocks are
-      legal ASTC 4×4 and ride the own decoder, the DFD picks the
-      UNORM/SRGB profile) and Zstd-supercompressed levels unpack
-      through the pure-Rust `ruzstd` crate — decode-side breadth for
-      the streaming pipeline
+- [x] Texture backlog, open remainder: ETC1S inside KTX2 now decodes
+      too — the own `etc1s` module unfolds the Huffman tables and the
+      endpoint/selector codebooks, rebuilds the EAC-A8 plus ETC1 block
+      vectors from the slice bit streams, and the fuzz-verified `etc2`
+      path computes the pixels; verified byte-exact against Binomial's
+      reference transcoder on eight sample files (RGBA with an
+      11-level mip chain included). UASTC and Zstd-supercompressed
+      levels (`ruzstd`, pure Rust) already worked — decode-side
+      breadth for the streaming pipeline is complete
 
 ## M5 — Render pipeline V2 ⬜
 

@@ -263,10 +263,67 @@ fn ktx2_r8_wird_grau() {
 }
 
 #[test]
-fn ktx2_etc1s_kündigt_transcoder_an() {
-    let e = tex::decode_bytes(&ktx2(0, 4, 4, 1, &[0u8; 8])).unwrap_err();
+fn ktx2_basislzss_ohne_etc1s_profil_meldet_klar() {
+    // Schema 1 ist die ETC1S-eigene Entropiekodierung — ohne ETC1S-DFD
+    // (hier rohes ETC2_RGBA8) darf sie nicht auftreten.
+    let e = tex::decode_bytes(&ktx2(151, 4, 4, 1, &[0u8; 8])).unwrap_err();
     let t = e.to_string();
     assert!(t.contains("BasisLZSS") && t.contains("ETC1S"), "klare Ansage: {e}");
+}
+
+/// FNV-1a 64 — kompakter, stabiler Fingerabdruck von Pixelketten.
+fn fnv64(data: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for &b in data {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+fn fixture(name: &str) -> Vec<u8> {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/etc1s")
+        .join(name);
+    fs::read(&p).unwrap_or_else(|e| panic!("Fixture {}: {e}", p.display()))
+}
+
+#[test]
+fn ktx2_etc1s_alpha_simple() {
+    // 8×8 RGBA-Einheitsfarbe, echter ETC1S-Bitstrom aus dem
+    // KTX-Software-Testfundus. Die Erwartungswerte stammen aus dem
+    // Referenz-Dump des BasisU-Transcoders: RGB bytegenau, Alpha als
+    // Spec-Dekodierung des (byteidentischen) Referenzblocks.
+    let d = tex::decode_bytes(&fixture("alpha_simple_blze.ktx2")).unwrap();
+    assert_eq!((d.width, d.height), (8, 8));
+    assert!(d.mips.is_empty(), "einstufige Datei ohne Mip-Kette");
+    assert_eq!(&d.rgba[0..4], &[171, 187, 204, 128]);
+    assert_eq!(&d.rgba[d.rgba.len() - 4..], &[171, 187, 204, 128]);
+    assert_eq!(fnv64(&d.rgba), 0xc59c_a2a9_5ab2_d2a5);
+}
+
+#[test]
+fn ktx2_etc1s_srgb_kette() {
+    // 64×64 RGB mit voller Mip-Kette (sieben Stufen) — testet
+    // Stufenadressierung über Bildbeschreibungen und die
+    // Maß-Halbierung bis 1×1. Roh gespeicherte Werte, ohne Linearisierung.
+    let d = tex::decode_bytes(&fixture("r8g8b8a8_srgb_mip_blze.ktx2")).unwrap();
+    assert_eq!((d.width, d.height), (64, 64));
+    assert_eq!(d.mips.len(), 6);
+    assert_eq!(&d.rgba[0..4], &[253, 0, 0, 255]);
+    assert_eq!(fnv64(&d.rgba), 0xfb42_72bb_cba7_2325);
+    let erwartet: [(u32, u64); 6] = [
+        (32, 0x19a7_46a3_4e47_9b25),
+        (16, 0x7230_3b48_5a25_8b25),
+        (8, 0x32b7_b834_c349_2425),
+        (4, 0xed6d_f410_cc59_84a5),
+        (2, 0xfb98_9fe4_eb02_a445),
+        (1, 0x28be_2f53_e4cd_4120),
+    ];
+    for ((seite, hash), mip) in erwartet.iter().zip(&d.mips) {
+        assert_eq!((mip.width, mip.height), (*seite, *seite), "Mip-Maß");
+        assert_eq!(fnv64(&mip.rgba), *hash, "Mip-Pixel {seite}×{seite}");
+    }
+    assert_eq!(&d.mips[5].rgba[..], &[253, 0, 253, 255]);
 }
 
 /// KTX2 mit echtem DFD-Abschnitt und Stufenindex: Index hinter dem
@@ -360,11 +417,39 @@ fn ktx2_uastc_kette_mit_stufen() {
 }
 
 #[test]
-fn ktx2_etc1s_im_dfd_meldet_transcoder() {
-    // Modell 163 ohne BasisLZ-Vorspann: trotzdem ETC1S — klare Ansage.
-    let e = tex::decode_bytes(&ktx2_dfd(0, 4, 4, 0, &dfd_farbe(163, 1), &[(&[0u8; 16], 16)]))
-        .unwrap_err();
+fn ktx2_etc1s_ohne_globaldaten_meldet_klar() {
+    // Modell 163 verspricht ETC1S — fehlt der Global-Daten-Abschnitt
+    // (Codebücher, Tabellen, Bildbeschreibungen), hilft auch Stufe 0
+    // nichts: klare Absage statt Rätselraten.
+    let e = tex::decode_bytes(&ktx2_dfd(
+        0,
+        4,
+        4,
+        0,
+        &dfd_farbe(163, 1),
+        &[(&[0u8; 16], 16)],
+    ))
+    .unwrap_err();
     assert!(e.to_string().contains("ETC1S"), "klare Ansage: {e}");
+}
+
+#[test]
+fn ktx2_etc1s_mit_zstd_meldet_klar() {
+    // Binomial legt ETC1S-Scheiben immer roh ab; Schema 2 würde der
+    // Zstd-Pfad entpacken und Müll liefern — das passt nicht zusammen.
+    let e = tex::decode_bytes(&ktx2_dfd(
+        0,
+        4,
+        4,
+        2,
+        &dfd_farbe(163, 1),
+        &[(&[0u8; 16], 16)],
+    ))
+    .unwrap_err();
+    assert!(
+        e.to_string().contains("vertragen sich nicht"),
+        "klare Ansage: {e}"
+    );
 }
 
 #[test]

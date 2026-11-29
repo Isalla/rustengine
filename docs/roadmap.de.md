@@ -136,12 +136,15 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       (`.uasset`/`.umap`, `.unity`) bleiben unsupported — als Idee
       geparkt, bis die Hersteller offene Formate veröffentlichen;
       Spiel-Code wandert ohnehin nie mit
-- [ ] Textur-Nachzug, offener Rest: ETC1S in KTX2 (BasisLZ-Codebücher)
-      wartet auf einen eigenen Decoder — UASTC ist fertig (seine Blöcke
-      sind zulässiges ASTC 4×4 und laufen über den eigenen Decoder, das
-      DFD liefert das UNORM-/SRGB-Profil) und Zstd-superkomprimierte
-      Stufen packt das reine Rust-Crate `ruzstd` — Breite auf der
-      Decoder-Seite für den Streaming-Pfad
+- [x] Textur-Nachzug, offener Rest: ETC1S in KTX2 decodiert jetzt
+      ebenfalls — das eigene `etc1s`-Modul entfaltet die Huffman-
+      Tabellen und die Endpunkt-/Selektor-Codebücher, baut aus den
+      Scheiben-Bitströmen die EAC-A8- plus ETC1-Blockvektoren, und der
+      fuzz-geprüfte `etc2`-Pfad rechnet die Pixel; gegen Binomials
+      Referenz-Transcoder auf acht Beispieldateien bytegenau verifiziert
+      (darunter RGBA mit einer 11-stufigen Mip-Kette). UASTC und
+      Zstd-superkomprimierte Stufen (`ruzstd`, reines Rust) funktionier-
+      ten schon — die Decoder-Breite für den Streaming-Pfad ist fertig
 
 ## M5 — Render-Pipeline V2 ⬜
 

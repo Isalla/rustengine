@@ -19,8 +19,11 @@
 //! Basis-UASTC ist mitgelesen — seine Blöcke sind zulässige ASTC-4×4-
 //! Blöcke und laufen über denselben Decoder (Profil aus dem DFD).
 //! Zstd-superkomprimizierte Stufen packt das `ruzstd`-Crate (reines
-//! Rust). Nur ETC1S (BasisLZ-Codebücher) meldet noch einen klaren
-//! Fehler — es steht weiter im Textur-Nachzug der Roadmap.
+//! Rust). Auch **ETC1S** decodiert `re-io` selbst: das `etc1s`-Modul
+//! entfaltet Huffman-Tabellen, Codebücher und Scheibenbitströme zu
+//! EAC-A8- plus ETC1-Wortblöcken — bytegenau gegen den
+//! Binomial-Referenztranscoder verifiziert — und schiebt sie in den
+//! `etc2`-Pfad.
 //!
 //! **OpenEXR** dekodiert das `exr`-Crate (reines Rust). EXR ist
 //! linearer Fließkomma; für den RGBA8-Pfad wird klemmt und
@@ -591,12 +594,15 @@ mod ktx2 {
         Ok(out)
     }
 
-    /// Bei `vkFormat = UNDEFINED` entscheidet der DFD (KHR Data Format):
-    /// sein erster Farbdeskriptor trägt im ersten Sample Modell
-    /// (Bits 0–7) und Transferfunktion (Bits 12–15 des hohen Wortes).
-    /// UASTC (166) wird als ASTC 4×4 gelesen — UASTC-Blöcke sind
-    /// zulässige ASTC-Blöcke; alles andere meldet klar zurück.
-    fn basis_uastc_profile(b: &[u8]) -> Result<bool> {
+    /// Was der DFD (KHR Data Format) bei `vkFormat = UNDEFINED` ankündigt.
+    /// Zwei Schreibweisen tauchen in echten Dateien auf: Basis' eigene
+    /// Werkzeuge schreiben das Farbdeskriptor-Wort bei Byte 12 mit der
+    /// Transferfunktion in Bits 16–23; die Musterbeispiele der
+    /// Spezifikation schieben es hinter einen Blockdeskriptor auf Byte
+    /// 20 (Transfer bits 12–15). UASTC (166) wird als ASTC 4×4 gelesen —
+    /// UASTC-Blöcke sind zulässige ASTC-Blöcke; ETC1S (163) läuft über
+    /// den eigenen Transcoder; alles andere meldet klar zurück.
+    fn basis_profile(b: &[u8]) -> Result<BasisKind> {
         let off = u32le(b, 48) as usize;
         let len = u32le(b, 52) as usize;
         let end = off
@@ -605,18 +611,37 @@ mod ktx2 {
             .filter(|_| len >= 24)
             .ok_or_else(|| anyhow::anyhow!("ktx2: vkFormat undefined ohne brauchbaren DFD"))?;
         let d = &b[off..end];
-        if u16le(d, 4) != 0 || u16le(d, 8) != 0 {
-            bail!("ktx2: DFD-Fremdanbieter oder kein Farbdeskriptor — nicht UASTC");
-        }
-        let hi = u32le(d, 20);
-        let model = hi & 0xFF;
-        let transfer = (hi >> 12) & 0xF;
+        let (model, transfer) = if u16le(d, 8) == 2 {
+            // BasisU-Schreiber: Anbieter 2 (Khronos ETC) gleich an
+            // erster Stelle, Farbwort bei 12, Transfer in Bits 16–23.
+            let c = u32le(d, 12);
+            (c & 0xFF, (c >> 16) & 0xFF)
+        } else if u16le(d, 4) == 0 && u16le(d, 8) == 0 {
+            // Musterlayout mit Blockdeskriptor (Anbieter 0) davor.
+            let c = u32le(d, 20);
+            (c & 0xFF, (c >> 12) & 0xF)
+        } else {
+            bail!("ktx2: DFD-Fremdanbieter oder kein Farbdeskriptor — kein Basis-Profil");
+        };
         match model {
-            163 => bail!("ktx2: ETC1S (DFD-Modell 163) — Transcoder steht noch aus"),
+            // 3.10.2: Die Zahl der Samples entscheidet über Alpha —
+            // 60 Byte DFD heißt zwei Sample-Blöcke (RGBA), 44 eines (RGB).
+            163 => Ok(BasisKind::Etc1s {
+                has_alpha: len == 60,
+            }),
             167 => bail!("ktx2: UASTC HDR (DFD-Modell 167) — HDR-Texturen folgen später"),
-            166 => Ok(transfer == 2), // 2 = SRGB, 1 = linear
+            166 => Ok(BasisKind::Uastc {
+                srgb: transfer == 2,
+            }), // 2 = SRGB, 1 = linear
             m => bail!("ktx2: transcodierbares DFD-Modell {m} steht noch aus"),
         }
+    }
+
+    /// Die zwei Basis-Profile, die `vkFormat = UNDEFINED` tragen darf.
+    #[derive(Clone, Copy, Debug)]
+    enum BasisKind {
+        Uastc { srgb: bool },
+        Etc1s { has_alpha: bool },
     }
 
     /// Datenversatz der Grundstufe: aus dem Level-Index (eintrag 0
@@ -739,20 +764,65 @@ mod ktx2 {
         if depth != 0 || faces != 1 || layers > 1 {
             bail!("ktx2: nur 2D-Einzeltexturen (3D/Cube/Array kommen später)");
         }
+        // `vkFormat = UNDEFINED` kündigt ein Basis-Format an: der DFD
+        // entscheidet; UASTC läuft über den ASTC-Pfad, ETC1S über den
+        // eigenen Transcoder.
+        let basis = if vk == 0 {
+            Some(basis_profile(b)?)
+        } else {
+            None
+        };
+        let etc1s = matches!(basis, Some(BasisKind::Etc1s { .. }));
         match supercomp {
             0 => {}
-            1 => bail!("ktx2: BasisLZSS (ETC1S) — Transcoder steht noch aus"),
-            2 => {} // Zstd je Stufe — packt `ruzstd`
+            // Schema 1 ist die ETC1S-eigene Entropiekodierung (BasisLZSS)
+            // — die Scheiben liegen roh im Container und entziffert sie
+            // `etc1s`. Andere Profile kennen dieses Schema nicht.
+            1 => {
+                if !etc1s {
+                    bail!("ktx2: BasisLZSS (Schema 1) erwartet ETC1S-Profil im DFD");
+                }
+            }
+            2 => {
+                // Zstd je Stufe — packt `ruzstd`; zu ETC1S passt es nicht.
+                if etc1s {
+                    bail!("ktx2: ETC1S und Zstd-Vorspannung vertragen sich nicht");
+                }
+            }
             other => bail!("ktx2: Superkompression {other} unbekannt"),
         }
-        // `vkFormat = UNDEFINED` kündigt ein Basis-Format an: der DFD
-        // entscheidet, nur UASTC (ohne Zstd) ist schon machbar.
-        let basis = if vk == 0 { Some(basis_uastc_profile(b)?) } else { None };
 
         // Stufen: mit levelCount >= 1 steht der Index (24 Byte je
         // Eintrag) direkt hinter dem Kopf; bei levelCount 0 fehlt er —
         // dann gibt es genau die eine berechnete Grundstufe.
         let count = if levels >= 1 { levels } else { 1 };
+        // ETC1S: Codebücher, Tabellen und Bildbeschreibungen sitzen im
+        // Global-Daten-Abschnitt des Containers (SGD) — einmal gelesen
+        // gelten sie für alle Stufen. Einträge je Bild: Ebenen × Flächen
+        // × Stufen, hier wegen der 2D-Beschränkung genau die Stufenzahl.
+        let decoder = match &basis {
+            Some(BasisKind::Etc1s { has_alpha }) => {
+                if u64le(b, 72) == 0 {
+                    bail!("ktx2: ETC1S ohne Global-Daten-Abschnitt");
+                }
+                let sgd_off = u64le(b, 64) as usize;
+                let end = sgd_off
+                    .checked_add(u64le(b, 72) as usize)
+                    .filter(|e| *e <= b.len())
+                    .ok_or_else(|| anyhow::anyhow!("ktx2: ETC1S-Global-Daten abgeschnitten"))?;
+                let sgd = &b[sgd_off..end];
+                Some(
+                    crate::etc1s::Etc1s::parse(sgd, count as usize, *has_alpha)
+                        .map_err(|e| e.context("ktx2"))?,
+                )
+            }
+            _ => None,
+        };
+        // Der ASTC-Helper will nur das UASTC-SRGB-Flag sehen.
+        let uastc_srgb = match basis {
+            Some(BasisKind::Uastc { srgb }) => Some(srgb),
+            _ => None,
+        };
         let mut base: Option<Vec<u8>> = None;
         let mut mips: Vec<Mip> = Vec::new();
         let (mut lw, mut lh) = (width, height);
@@ -770,20 +840,34 @@ mod ktx2 {
                 let o = level0_offset(b, 0)?;
                 (o, b.len().saturating_sub(o))
             };
-            // Bei Zstd steht im Index die gepackte Größe — die ist hier
-            // der Maßstab, sonst jede Stufe ihr roher Blockbedarf.
-            let packed = if supercomp == 2 { len } else { vk_bytes(vk, lw, lh) };
+            // Bei Zstd und ETC1S steht im Index die gespeicherte Größe —
+            // die ist hier der Maßstab, sonst jeder Stufe ihr roher
+            // Blockbedarf.
+            let packed = if supercomp == 2 || decoder.is_some() {
+                len
+            } else {
+                vk_bytes(vk, lw, lh)
+            };
             if i > 0 && off + packed > b.len() {
                 break; // abgeschnittene Kette: Rest weglassen, Stufe 0 gilt
             }
-            let px = if supercomp == 2 {
+            let px = if let Some(d) = &decoder {
+                let lvl = b
+                    .get(off..off + len)
+                    .ok_or_else(|| anyhow::anyhow!("ktx2: ETC1S-Stufe abgeschnitten"))?;
+                let desc = d
+                    .desc(i as usize)
+                    .ok_or_else(|| anyhow::anyhow!("ktx2: ETC1S-Bildeintrag fehlt"))?;
+                d.decode_rgba(lvl, desc, lw, lh)
+                    .map_err(|e| e.context("ktx2"))?
+            } else if supercomp == 2 {
                 let blob = b
                     .get(off..off + len)
                     .ok_or_else(|| anyhow::anyhow!("ktx2: Zstd-Stufe abgeschnitten"))?;
                 let raw = zstd_unpack(blob, vk_bytes(vk, lw, lh) + (1 << 16))?;
-                decode_level(vk, basis, &raw, 0, lw, lh)?
+                decode_level(vk, uastc_srgb, &raw, 0, lw, lh)?
             } else {
-                decode_level(vk, basis, b, off, lw, lh)?
+                decode_level(vk, uastc_srgb, b, off, lw, lh)?
             };
             match &base {
                 None => base = Some(px),
@@ -821,29 +905,70 @@ mod ktx2 {
             d
         }
 
+        /// Die Schreibweise von Basis' eigenen Werkzeugen: Anbieter 2
+        /// (Khronos ETC) an erster Stelle, Farbwort bei 12, Transfer
+        /// in Bits 16–23, Blockmaße bei 16. `alpha` verlängert auf das
+        /// Zwei-Sample-DFD (60 Byte), wie es echte RGBA-Dateien tragen.
+        fn dfd_basisu(model: u32, transfer: u32, alpha: bool) -> Vec<u8> {
+            let len = if alpha { 60 } else { 44 };
+            let mut d = vec![0u8; len];
+            d[0..4].copy_from_slice(&(len as u32).to_le_bytes());
+            d[8..10].copy_from_slice(&2u16.to_le_bytes());
+            d[10..12].copy_from_slice(&((len - 4) as u16).to_le_bytes());
+            d[12..16].copy_from_slice(&(model | (transfer << 16)).to_le_bytes());
+            d[16..20].copy_from_slice(&0x0303u32.to_le_bytes()); // 4×4-Block
+            d
+        }
+
         #[test]
         fn uastc_profil_aus_dem_dfd() {
-            assert!(!basis_uastc_profile(&head(&dfd(166, 1))).unwrap()); // linear
-            assert!(basis_uastc_profile(&head(&dfd(166, 2))).unwrap()); // sRGB
+            match basis_profile(&head(&dfd(166, 1))).unwrap() {
+                BasisKind::Uastc { srgb } => assert!(!srgb),
+                BasisKind::Etc1s { .. } => panic!("UASTC-Modell als ETC1S gelesen"),
+            }
+            match basis_profile(&head(&dfd(166, 2))).unwrap() {
+                BasisKind::Uastc { srgb } => assert!(srgb),
+                BasisKind::Etc1s { .. } => panic!("UASTC-Modell als ETC1S gelesen"),
+            }
+        }
+
+        #[test]
+        fn basisu_schreibweise_des_dfd_wird_erkannt() {
+            // Echte Dateien der Basis-Werkzeuge: beide Profile, mit und
+            // ohne Alpha-Scheibe (DFD-Länge entscheidet).
+            match basis_profile(&head(&dfd_basisu(166, 1, false))).unwrap() {
+                BasisKind::Uastc { srgb } => assert!(!srgb),
+                BasisKind::Etc1s { .. } => panic!("UASTC-Modell als ETC1S gelesen"),
+            }
+            match basis_profile(&head(&dfd_basisu(166, 2, false))).unwrap() {
+                BasisKind::Uastc { srgb } => assert!(srgb),
+                BasisKind::Etc1s { .. } => panic!("UASTC-Modell als ETC1S gelesen"),
+            }
+            match basis_profile(&head(&dfd_basisu(163, 1, false))).unwrap() {
+                BasisKind::Etc1s { has_alpha } => assert!(!has_alpha),
+                BasisKind::Uastc { .. } => panic!("ETC1S-Modell als UASTC gelesen"),
+            }
+            match basis_profile(&head(&dfd_basisu(163, 2, true))).unwrap() {
+                BasisKind::Etc1s { has_alpha } => assert!(has_alpha),
+                BasisKind::Uastc { .. } => panic!("ETC1S-Modell als UASTC gelesen"),
+            }
         }
 
         #[test]
         fn fremde_modelle_melden_klar() {
-            let e = format!("{}", basis_uastc_profile(&head(&dfd(163, 1))).unwrap_err());
-            assert!(e.contains("ETC1S"), "klare Ansage: {e}");
-            let e = format!("{}", basis_uastc_profile(&head(&dfd(167, 1))).unwrap_err());
+            let e = format!("{}", basis_profile(&head(&dfd(167, 1))).unwrap_err());
             assert!(e.contains("HDR"), "klare Ansage: {e}");
-            let e = format!("{}", basis_uastc_profile(&head(&dfd(165, 1))).unwrap_err());
+            let e = format!("{}", basis_profile(&head(&dfd(165, 1))).unwrap_err());
             assert!(e.contains("Modell 165"), "klare Ansage: {e}");
         }
 
         #[test]
         fn fehlender_oder_fremder_dfd_meldet_klar() {
-            let e = format!("{}", basis_uastc_profile(&head(&[])).unwrap_err());
+            let e = format!("{}", basis_profile(&head(&[])).unwrap_err());
             assert!(e.contains("DFD"), "klare Ansage: {e}");
             let mut d = dfd(166, 1);
             d[4..6].copy_from_slice(&7u16.to_le_bytes()); // Fremdvendor
-            let e = format!("{}", basis_uastc_profile(&head(&d)).unwrap_err());
+            let e = format!("{}", basis_profile(&head(&d)).unwrap_err());
             assert!(e.contains("Fremdanbieter"), "klare Ansage: {e}");
         }
     }

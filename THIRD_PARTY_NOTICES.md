@@ -63,6 +63,25 @@ cross-validated against three independent open-source decoders:
 AssetStudio (`etc.cpp`, MIT), ANGLE (`loadimage_etc.cpp`,
 BSD-3-Clause) and SwiftShader (`etcdec.cxx`, Apache-2.0).
 
+## ETC1S transcoder (`crates/re-io/src/etc1s.rs`)
+
+Original Rust port of the published ETC1S bit-stream format
+(Binomial LLC, Basis Universal, Apache-2.0), written against the
+reference transcoder. No code was copied; the bit-stream semantics
+(Huffman table initialization, endpoint/selector codebook deltas,
+endpoint prediction, move-to-front history, RLE runs) were derived
+from the reference decoder's behavior and verified byte-exact on
+eight real files — including a full 11-level mip chain — against that
+transcoder's output. The ETC1-to-EAC-A8 conversion table (mirroring
+`s_etc1_g_to_etc2_a8` of the reference transcoder) is transcribed
+value-by-value; these 1024 entries are data of that Apache-2.0
+reference implementation and are credited to Binomial LLC here. No
+reference code is included.
+
+The two `.ktx2` samples in `crates/re-io/tests/data/etc1s/` come from
+the [KTX-Software](https://github.com/KhronosGroup/KTX-Software) test
+suite (The Khronos Group, Apache-2.0); see `ATTRIBUTION.md` there.
+
 ## FBX test fixtures (`crates/re-io/tests/data/fbx/`)
 
 Five binary `.fbx` samples copied from the

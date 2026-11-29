@@ -10,13 +10,15 @@
 //! (`.png`, `.jpg`, `.tga`, `.bmp`, `.qoi`, `.dds`, `.ktx2`, `.exr`)
 //! decode through [`tex`]; DDS and KTX2 are decoded natively
 //! (uncompressed plus BC1–BC5, BC7, ETC2/EAC and ASTC in all fourteen
-//! 2D block sizes; Basis UASTC rides the ASTC 4×4 decoder, Zstd
-//! supercompressed levels unpack through the pure-Rust `ruzstd` crate,
-//! ETC1S answers back until its transcoder arrives), OpenEXR through
+//! 2D block sizes; Basis UASTC rides the ASTC 4×4 decoder, ETC1S runs
+//! through the own `etc1s` transcoder (verified byte-exact against the
+//! Binomial reference), Zstd supercompressed levels unpack through the
+//! pure-Rust `ruzstd` crate), OpenEXR through
 //! the pure-Rust `exr` crate.
 
 pub mod astc;
 mod bc7;
+pub mod etc1s;
 mod etc2;
 mod export;
 mod fbx;

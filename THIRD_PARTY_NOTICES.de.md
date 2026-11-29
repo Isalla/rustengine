@@ -44,6 +44,27 @@ unabhängige Open-Source-Dekoder abgeglichen: AssetStudio (`etc.cpp`,
 MIT), ANGLE (`loadimage_etc.cpp`, BSD-3-Clause) und SwiftShader
 (`etcdec.cxx`, Apache-2.0).
 
+## ETC1S-Transcoder (`crates/re-io/src/etc1s.rs`)
+
+Eigene Rust-Übersetzung des veröffentlichten ETC1S-Bitstromformats
+(Binomial LLC, Basis Universal, Apache-2.0), erarbeitet gegen den
+Referenz-Transcoder. Es wurde kein Code übernommen; die
+Bitstrom-Semantik (Huffman-Tabelleninitialisierung,
+Endpunkt-/Selektor-Codebuch-Deltas, Endpunkt-Prädiktion,
+Move-to-Front-Vorsänger, RLE-Läufe) wurde aus dem Verhalten des
+Referenzdekoders abgeleitet und auf acht echten Dateien bytegenau
+gegen dessen Ausgabe verifiziert — inklusive einer vollständigen
+11-stufigen Mip-Kette. Die Umrechnungstabelle ETC1 → EAC-A8
+(Spiegelung von `s_etc1_g_to_etc2_a8` des Referenz-Transcoders) ist
+Wert für Wert übernommen; diese 1024 Einträge sind Daten jener
+Apache-2.0-Referenzimplementierung und werden hiermit Binomial LLC
+zugeschrieben. Referenz-Code ist nicht enthalten.
+
+Die beiden `.ktx2`-Beispieldateien unter
+`crates/re-io/tests/data/etc1s/` stammen aus der Testsuite von
+[KTX-Software](https://github.com/KhronosGroup/KTX-Software)
+(The Khronos Group, Apache-2.0); siehe dort `ATTRIBUTION.md`.
+
 ## FBX-Test-Fixtures (`crates/re-io/tests/data/fbx/`)
 
 Fünf binäre `.fbx`-Beispiele aus dem Regression-Katalog von
