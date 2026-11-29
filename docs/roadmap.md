@@ -229,8 +229,10 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 - [ ] Lumen-style software ray-tracing path — *core landed:* `re_render::sdf`
       (analytic distance primitives, sphere tracing with gradient normals,
       one-bounce hemisphere gather) with the WGSL mirror `sdf.wgsl`
-      (`re_wgpu::SdfGpu`) checked tap-for-tap (`re-wgpu/tests/sdf.rs`); mesh-DF
-      bake, global clipmap and surface cache still pending
+      (`re_wgpu::SdfGpu`) checked tap-for-tap (`re-wgpu/tests/sdf.rs`); *live
+      in the deferred chain:* the stitched shared kernel (`sdf_common.wgsl`)
+      gathers as pass `d-sdfgi` before `d-light` (`re-wgpu/tests/sdfgi.rs`);
+      mesh-DF bake, global clipmap and surface cache still pending
 - [ ] Hardware RT as optional quality switch
 - [ ] `re-native` backend for vendor RT stacks
 - [ ] Volumetric fog & light shafts (froxel grid, compute-injected per

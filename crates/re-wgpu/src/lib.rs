@@ -34,7 +34,7 @@ pub use sdf::SdfGpu;
 
 use deferred::Deferred;
 pub use deferred::{
-    DeferredBatch, DeferredHdr, DeferredLight, DeferredPointShadow, DeferredShadow,
+    DeferredBatch, DeferredHdr, DeferredLight, DeferredPointShadow, DeferredSdfGi, DeferredShadow,
     DeferredTemporal, DeferredUpscale, GBufferReadback, GdrFrame, GdrInstance, HdrReadback,
     CLUSTER_CAP, CLUSTER_SLICES, CLUSTER_TILE, GDR_MAX_MESHES,
 };
@@ -776,6 +776,7 @@ impl WgpuBackend {
         pshadow: Option<DeferredPointShadow>,
         temporal: Option<DeferredTemporal>,
         gdr: Option<&GdrFrame>,
+        sdfgi: Option<DeferredSdfGi>,
     ) -> Result<(), GfxError> {
         let inner = self
             .inner
@@ -790,6 +791,7 @@ impl WgpuBackend {
                     || d.pshadow() != pshadow
                     || d.temporal() != temporal
                     || d.gdr_enabled() != gdr.is_some()
+                    || d.sdfgi() != sdfgi.map(|g| g.scale.max(1))
             }
             None => true,
         };
@@ -801,12 +803,13 @@ impl WgpuBackend {
                 pshadow,
                 temporal,
                 gdr.is_some(),
+                sdfgi.map(|g| g.scale.max(1)),
             ));
         }
         self.deferred
             .as_mut()
             .expect("gerade erzeugt")
-            .render(inner, camera, batches, hdr, lights, gdr)?;
+            .render(inner, camera, batches, hdr, lights, gdr, sdfgi)?;
         self.frames += 1;
         Ok(())
     }
@@ -864,6 +867,21 @@ impl WgpuBackend {
             .as_ref()
             .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
         d.read_cluster_lights(inner)
+    }
+
+    /// Inhalt des GI-Sammel-Rasters des letzten Deferred-Frames (M6,
+    /// Box 2 Live): (Breite, Hoehe, 4 f32-Words je Texel, Zeilen-major).
+    /// Ohne bestellte Stufe liefert es das Platzhalter-Raster (Schwarz).
+    pub fn read_sdfgi_rgba(&self) -> Result<(u32, u32, Vec<f32>), GfxError> {
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("init nicht ausgeführt".into()))?;
+        let d = self
+            .deferred
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
+        d.read_sdfgi(inner)
     }
 
     /// Das beleuchtete Deferred-Endergebnis als RGBA8 (Zeilen ohne

@@ -168,6 +168,7 @@ fn gpu_punktlicht_schatten_mirrored_den_cpu_kern() {
         Some(PSH),
         None,
         None,
+        None,
     )
     .expect("Deferred-Frame mit Punktlicht-Schatten");
 
@@ -361,6 +362,7 @@ fn gpu_punktlicht_schatten_mirrored_den_cpu_kern() {
         None,
         None,
         Some(PSH),
+        None,
         None,
         None,
     )

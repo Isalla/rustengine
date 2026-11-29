@@ -225,7 +225,18 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Inverse-Richtungen, Selbsttreffer schwarz, Fehlschläge Ambient). Der
   WGSL-Compute-Spiegel `sdf.wgsl` (`re_wgpu::SdfGpu`) wird Tap für Tap
   gegen den CPU-Kern geprüft (`re-wgpu/tests/sdf.rs`) — dieselbe
-  Parity-Doktrin wie bei Schatten, FSR1 und Radiance Cascades.
+  Parity-Doktrin wie bei Schatten, FSR1 und Radiance Cascades. Die
+  Stufe läuft auch live in der Deferred-Kette: der Compute-Pass
+  `d-sdfgi` sammelt pro Rasterzelle eines Niederauflösungs-Gitters
+  ein Einfallstrahlungs-Texel — Welt-Position und Normale aus dem
+  G-Buffer rekonstruiert, exakt wie im Lighting-Pass, der Ursprung
+  entlang der Normalen abgesetzt statt Selbsttreffer je Pixel
+  maskiert — und `d-light` mischt das Raster bilinear als
+  `Albedo · (1 − Metallic) · Stärke` ein. Der Wanderkern ist
+  geteilt: `build.rs` näht `sdf_common.wgsl` in `sdf.wgsl` UND in
+  `deferred.wgsl`, das Parity-Tor beglaubigt also genau die Bytes,
+  die der Frame läuft (`re-wgpu/tests/sdfgi.rs`; ohne bestellte
+  Stufe ist der Term exakt Null und alte Bilder bleiben bitgleich).
   Mesh-DF-Bake, Clipmap und Surface-Cache bauen als nächstes auf
   diesem Kern auf.
 * **Hardware-Ray-Tracing (optional, Desktop+RT):** Ray Queries/

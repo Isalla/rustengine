@@ -15,12 +15,15 @@
 //! liefert das PNG als Sichtbeleg.
 
 use re_core::mesh::Mesh;
+use re_render::sdf::{GatherCfg, SdfScene};
 use re_render::{
     fit_cascade, AccessKind, Camera, CascadeSetup, ClusterGrid, CompiledGraph, GdrArgsRow,
     GfxError, JitterPattern, Layout, PointShadowFit, RenderGraph, ToneCurve, PS_MAX_SLOTS,
 };
 
-const DEFERRED_SHADER: &str = include_str!("../deferred.wgsl");
+// Genaeht aus deferred.wgsl + sdf_common.wgsl (build.rs) — der
+// GI-Sammelkern der Live-Stufe ist derselbe Text wie im Parity-Kernel.
+const DEFERRED_SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/deferred_stitched.wgsl"));
 
 use crate::{pod_bytes, pod_vec_bytes, CamUni, Inner, MeshGpu, Vtx, LIGHT_DIR};
 
@@ -193,6 +196,69 @@ pub struct DeferredLight {
 pub const CLUSTER_TILE: u32 = 16;
 pub const CLUSTER_SLICES: u32 = 4;
 pub const CLUSTER_CAP: u32 = 8;
+
+/// Die GI-Stufe der Deferred-Kette (M6, Box 2, Live): der Compute-Pass
+/// `d-sdfgi` sammelt pro Texel eines Rasters mit 1/`scale` der
+/// internen Auflösung ein Streuungs-Ergebnis aus der analytischen
+/// SDF-Szene und `d-light` mischt es bilinear als diffuses
+/// Zusatzlicht ein. `scene`/`cfg` sind die Kern-Typen — dieselben,
+/// gegen die das Parity-Tor (tests/sdf.rs) den WGSL-Spiegel beweist;
+/// der marchende Code im Frame ist byte-identisch (build.rs-Naht).
+///
+/// Abweichungen vom Punkt-Kernel (bewusst, dokumentiert):
+/// * kein Selbsttreffer-Index pro Pixel — der Ursprung wird um
+///   `origin_offset` entlang der Normalen von der Flaeche abgesetzt;
+/// * die Einfallstrahlung wird diffus weitergereicht als
+///   `albedo · (1 − metallic) · strength · mittlere Einfallstrahlung`
+///   (strength 1/π ≈ 0,3183 entspricht der Lambert-Normierung).
+#[derive(Clone, Copy, Debug)]
+pub struct DeferredSdfGi<'a> {
+    /// Die Distanzszene (Primitive werden pro Frame gepackt und
+    /// hochgeladen — Positionsänderung ist ausdruecklich erlaubt).
+    pub scene: &'a SdfScene,
+    /// Sammel-Parameter aus dem Kern: Suchkonditionen, Richtungen,
+    /// Ambient für Fehlschläge.
+    pub cfg: &'a GatherCfg,
+    /// Raster-Nenner: GI-Texel je internen Pixel (2 = halbe Auflösung).
+    pub scale: u32,
+    /// Ursprungssprung von der Flaeche entlang der Normalen.
+    pub origin_offset: f32,
+    /// Staerke des eingemischten Terms.
+    pub strength: f32,
+}
+
+/// WGSL-Seite von `struct GiParams` (Reihenfolge = Shader): words
+/// 0..3 Raster, 4..7 Suche, 8..11 Richtungen/Vollmaße/Schalter,
+/// 12..14 Ambient (16-Ausrichtung), 15 Staerke, 16 Ursprungssprung.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct GiUniPod {
+    n_prims: u32,
+    gw: u32,
+    gh: u32,
+    scale: u32,
+    eps_hit: f32,
+    eps_step: f32,
+    tmax: f32,
+    max_steps: u32,
+    n_dirs: u32,
+    full_w: u32,
+    full_h: u32,
+    enabled: f32,
+    ambient: [f32; 3],
+    strength: f32,
+    origin_offset: f32,
+    // Auffuellen auf 80: das vec3 zwingt der WGSL-Struktur Ende-
+    // Ausrichtung 16 auf — das Rust-Polster muss dieselbe Groesse
+    // erzeugen, sonst ist das Uniform-Binding zu kurz.
+    _pad0: [f32; 3],
+}
+
+// Spiegel-Pflicht: 80 Bytes, Ambient bei Wort 12, Staerke bei Wort 15.
+const _: () = assert!(std::mem::size_of::<GiUniPod>() == 80);
+const _: () = assert!(std::mem::offset_of!(GiUniPod, ambient) == 48);
+const _: () = assert!(std::mem::offset_of!(GiUniPod, strength) == 60);
+const _: () = assert!(std::mem::offset_of!(GiUniPod, origin_offset) == 64);
 
 /// WGSL-Seite von `struct ClusterInfo` (Reihenfolge = Shader).
 #[repr(C)]
@@ -565,6 +631,7 @@ fn build_graph(
     pshadow: bool,
     temporal: bool,
     gdr: bool,
+    sdfgi: bool,
 ) -> (RenderGraph, CompiledGraph) {
     let mut g = RenderGraph::new();
     let gb0 = g.add_resource("gb0", Layout::Undefined);
@@ -576,6 +643,7 @@ fn build_graph(
     let ps_map = g.add_resource("point_shadow_map", Layout::Undefined);
     let hdr = g.add_resource("hdr", Layout::Undefined);
     let tup = g.add_resource("tup", Layout::Undefined);
+    let gi_r = g.add_resource("gi", Layout::Undefined);
     let final_img = g.add_resource("final", Layout::Undefined);
     let easu = g.add_resource("easu", Layout::Undefined);
     let rcas = g.add_resource("rcas", Layout::Undefined);
@@ -645,6 +713,21 @@ fn build_graph(
             vec![RenderGraph::access(ps_map, AccessKind::Write)],
         );
     }
+    if sdfgi {
+        // GI-Sammlung (M6, Box 2 Live): liest Depth und G-Buffer
+        // (surface_at), schreibt das Niederauflösungs-Strahlungs-Raster,
+        // das `d-light` bilinear einmischt.
+        g.add_pass(
+            "d-sdfgi",
+            vec![
+                RenderGraph::access(depth, AccessKind::Read),
+                RenderGraph::access(gb0, AccessKind::Read),
+                RenderGraph::access(gb1, AccessKind::Read),
+                RenderGraph::access(gb2, AccessKind::Read),
+                RenderGraph::access(gi_r, AccessKind::Write),
+            ],
+        );
+    }
     let mut light_access = vec![
         RenderGraph::access(gb0, AccessKind::Read),
         RenderGraph::access(gb1, AccessKind::Read),
@@ -661,6 +744,9 @@ fn build_graph(
     }
     if pshadow {
         light_access.push(RenderGraph::access(ps_map, AccessKind::Read));
+    }
+    if sdfgi {
+        light_access.push(RenderGraph::access(gi_r, AccessKind::Read));
     }
     g.add_pass("d-light", light_access);
     if temporal {
@@ -750,6 +836,20 @@ pub(crate) struct Deferred {
     lights_buf: wgpu::Buffer,
     /// Kapazitaet von `lights_buf` in Lichtern (wächst bei Bedarf).
     lights_cap: usize,
+    /// GI-Stufe (M6, Box 2 Live): Some(scale) = aktiv; die Buffer und
+    /// das Raster existieren immer — ohne Pass zählt das Uniform
+    /// enabled = 0 und `d-light` früh aus (Layout pro Pipeline, wie bei
+    /// den Schatten).
+    sdfgi: Option<u32>,
+    gi_tex: wgpu::Texture,
+    gi_view: wgpu::TextureView,
+    gi_uni_buf: wgpu::Buffer,
+    gi_prims_buf: wgpu::Buffer,
+    /// Kapazitaet von `gi_prims_buf` in Worten (wächst bei Bedarf).
+    gi_prims_cap: usize,
+    g0_gi: wgpu::BindGroupLayout,
+    g1_gi: wgpu::BindGroupLayout,
+    pipe_sdfgi: wgpu::ComputePipeline,
     g_cull: wgpu::BindGroupLayout,
     pipe_cull: wgpu::ComputePipeline,
     pipe_geometry: wgpu::RenderPipeline,
@@ -876,6 +976,7 @@ pub(crate) struct Deferred {
     idx_hiz: usize,
     idx_light: usize,
     idx_tone: usize,
+    idx_sdfgi: Option<usize>,
     idx_easu: Option<usize>,
     idx_rcas: Option<usize>,
     /// Upscale-Einstellung, fuer die diese Zustaende gebaut wurden.
@@ -901,17 +1002,19 @@ impl Deferred {
         pshadow: Option<DeferredPointShadow>,
         temporal: Option<DeferredTemporal>,
         gdr: bool,
+        sdfgi: Option<u32>,
     ) -> Self {
         let device = &inner.device;
         // Der Graph haengt an Upscale-, Schatten-, Punktlicht-Schatten-,
-        // Temporal- und Getrieben-Entscheidung: gleiche Deklaration =>
-        // gleicher kompilierter Ablauf (Box 5).
+        // Temporal-, Getrieben- und GI-Entscheidung: gleiche Deklaration
+        // => gleicher kompilierter Ablauf (Box 5).
         let (graph, compiled) = build_graph(
             upscale.is_some(),
             shadow.is_some(),
             pshadow.is_some(),
             temporal.is_some(),
             gdr,
+            sdfgi.is_some(),
         );
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("re-deferred"),
@@ -1085,6 +1188,30 @@ impl Deferred {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 15,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                // SDF-GI (M6, Box 2 Live): Sammel-Raster und GI-Uniform.
+                // Die Eintraege existieren immer — ohne GI-Pass steht
+                // enabled = 0 im Uniform und der Shader frueh aus; das
+                // Raster bleibt ein 1×1-Schwarz-Platzhalter.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 16,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 17,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
@@ -2450,6 +2577,122 @@ impl Deferred {
             }));
         }
 
+        // ── SDF-GI-Stufe (M6, Box 2 Live) ──────────────────────────────
+        // Niederauflösungs-Strahlungs-Raster (1/gi_scale der internen
+        // Größe) plus Uniform und Primitive-Storage. Die Pipeline
+        // existiert immer; ohne GI-Konfiguration steht enabled = 0 im
+        // Uniform und `d-light` überspringt den Term — dasselbe Muster
+        // wie bei den Schatten-Layouts.
+        let gi_scale = sdfgi.unwrap_or(1).max(1);
+        let giw = (iw.max(1).div_ceil(gi_scale)).max(1);
+        let gih = (ih.max(1).div_ceil(gi_scale)).max(1);
+        let gi_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d-gi"),
+            size: wgpu::Extent3d {
+                width: giw,
+                height: gih,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let gi_view = gi_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let gi_uni_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-gi-uni"),
+            size: std::mem::size_of::<GiUniPod>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        // Anfangs aus: enabled = 0, Raster schwarz — die Kette verhält
+        // sich wie vor der GI-Stufe, bis ein Frame die Stufe bestellt.
+        inner
+            .queue
+            .write_buffer(&gi_uni_buf, 0, pod_bytes(&GiUniPod::default()));
+        let gi_prims_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-gi-prims"),
+            size: 64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let g_eintrag = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty,
+            count: None,
+        };
+        let g_tex = || wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let g_uni = || wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let g0_gi = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d-g0-gi"),
+            entries: &[g_eintrag(0, g_uni())],
+        });
+        let g1_gi = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d-g1-gi"),
+            entries: &[
+                // dieselben G-Buffer-Reads wie fs_light (surface_at) …
+                g_eintrag(0, g_tex()),
+                g_eintrag(1, g_tex()),
+                g_eintrag(2, g_tex()),
+                g_eintrag(
+                    5,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                // … plus cinfo für die Rekonstruktion, das Sammel-Raster
+                // als Storage-Schreibziel (b19 — b16 waere der Lesetextur
+                // der Light-Pipeline vorbehalten), GI-Uniform und
+                // Primitive.
+                g_eintrag(6, g_uni()),
+                g_eintrag(
+                    19,
+                    wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: wgpu::TextureFormat::Rgba32Float,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                ),
+                g_eintrag(17, g_uni()),
+                g_eintrag(
+                    18,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
+            ],
+        });
+        let layout_gi = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d-layout-gi"),
+            bind_group_layouts: &[Some(&g0_gi), Some(&g1_gi)],
+            immediate_size: 0,
+        });
+        let pipe_sdfgi = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("d-sdfgi"),
+            layout: Some(&layout_gi),
+            module: &module,
+            entry_point: Some("cs_sdfgi"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+
         // Pass-Indizes aus der Deklaration, per Name aufgeloest — mit
         // Schatten-Knoten verschieben sich die Indizes der Folge-Pässe,
         // feste Konstanten haetten dafuer umnummerieren muessen.
@@ -2463,6 +2706,7 @@ impl Deferred {
         let idx_tone = pass_idx("d-tonemap").expect("d-tonemap ist deklariert");
         let idx_easu = pass_idx("d-easu");
         let idx_rcas = pass_idx("d-rcas");
+        let idx_sdfgi = pass_idx("d-sdfgi");
         let idx_gdr = pass_idx("d-gdr").unwrap_or(usize::MAX);
         let idx_hiz = pass_idx("d-hiz").unwrap_or(usize::MAX);
 
@@ -2490,6 +2734,15 @@ impl Deferred {
             cluster_lights_buf,
             lights_buf,
             lights_cap: 1,
+            sdfgi: sdfgi.map(|s| s.max(1)),
+            gi_tex,
+            gi_view,
+            gi_uni_buf,
+            gi_prims_buf,
+            gi_prims_cap: 16,
+            g0_gi,
+            g1_gi,
+            pipe_sdfgi,
             g_cull,
             pipe_cull,
             pipe_geometry,
@@ -2560,6 +2813,7 @@ impl Deferred {
             idx_hiz,
             idx_light,
             idx_tone,
+            idx_sdfgi,
             idx_easu,
             idx_rcas,
             upscale,
@@ -2617,6 +2871,7 @@ impl Deferred {
         hdr: DeferredHdr,
         lights: &[DeferredLight],
         gdr: Option<&GdrFrame>,
+        sdfgi: Option<DeferredSdfGi<'_>>,
     ) -> Result<(), GfxError> {
         if self.display != inner.size {
             self.resize(inner);
@@ -2851,6 +3106,111 @@ impl Deferred {
                 .queue
                 .write_buffer(&self.lights_buf, 0, pod_vec_bytes(&lgs));
         }
+
+        // ── SDF-GI (M6, Box 2 Live): Uniform und Primitive pro Frame ────────
+        // Dieselben Kern-Typen wie im Parity-Tor (tests/sdf.rs) — der
+        // marchende Code im Frame ist der genaehte sdf_common.wgsl,
+        // keine zweite Implementierung. Ohne bestellte Stufe zaehlt das
+        // Uniform enabled = 0 und `d-light` laesst den Term weg.
+        let gi_scale_u = self.sdfgi.unwrap_or(1).max(1);
+        let giw = (w.div_ceil(gi_scale_u)).max(1);
+        let gih = (h.div_ceil(gi_scale_u)).max(1);
+        let guni = match sdfgi {
+            Some(g) => {
+                let t = g.cfg.trace;
+                GiUniPod {
+                    n_prims: g.scene.prims.len() as u32,
+                    gw: giw,
+                    gh: gih,
+                    scale: gi_scale_u,
+                    eps_hit: t.eps_hit,
+                    eps_step: t.eps_step,
+                    tmax: t.tmax,
+                    max_steps: t.max_steps,
+                    n_dirs: g.cfg.n_dirs,
+                    full_w: w,
+                    full_h: h,
+                    enabled: 1.0,
+                    ambient: g.cfg.ambient,
+                    strength: g.strength,
+                    origin_offset: g.origin_offset,
+                    _pad0: [0.0; 3],
+                }
+            }
+            None => GiUniPod {
+                gw: giw,
+                gh: gih,
+                scale: gi_scale_u,
+                full_w: w,
+                full_h: h,
+                ..Default::default()
+            },
+        };
+        if let Some(g) = sdfgi {
+            let words = crate::sdf::pack_prims(g.scene);
+            if words.len() > self.gi_prims_cap {
+                let cap = words.len().max(16);
+                self.gi_prims_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-gi-prims"),
+                    size: (cap * 4) as u64,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.gi_prims_cap = cap;
+            }
+            inner
+                .queue
+                .write_buffer(&self.gi_prims_buf, 0, pod_vec_bytes(&words));
+        }
+        inner
+            .queue
+            .write_buffer(&self.gi_uni_buf, 0, pod_bytes(&guni));
+        let gi_bind0 = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d-sdfgi-cam"),
+            layout: &self.g0_gi,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: self.cam_buf.as_entire_binding(),
+            }],
+        });
+        let gi_bind = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d-sdfgi-bind"),
+            layout: &self.g1_gi,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&self.gb0_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.gb1_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&self.gb2_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&self.depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: self.cluster_uni_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 19,
+                    resource: wgpu::BindingResource::TextureView(&self.gi_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 17,
+                    resource: self.gi_uni_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 18,
+                    resource: self.gi_prims_buf.as_entire_binding(),
+                },
+            ],
+        });
         let cull_bind = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("d-cull-bind"),
             layout: &self.g_cull,
@@ -2939,6 +3299,14 @@ impl Deferred {
                 wgpu::BindGroupEntry {
                     binding: 15,
                     resource: self.ps_uni_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 16,
+                    resource: wgpu::BindingResource::TextureView(&self.gi_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 17,
+                    resource: self.gi_uni_buf.as_entire_binding(),
                 },
             ],
         });
@@ -3436,6 +3804,18 @@ impl Deferred {
                         }
                     }
                 }
+            } else if Some(pi) == self.idx_sdfgi {
+                // GI-Sammlung: je Texel des Niederauflösungs-Rasters
+                // eine Hemisphäre gegen die SDF-Szene. Der Graph stellt
+                // sicher, dass `d-light` das Raster danach liest.
+                let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("d-sdfgi"),
+                    timestamp_writes: None,
+                });
+                pass.set_pipeline(&self.pipe_sdfgi);
+                pass.set_bind_group(0, &gi_bind0, &[]);
+                pass.set_bind_group(1, &gi_bind, &[]);
+                pass.dispatch_workgroups(giw.div_ceil(8), gih.div_ceil(8), 1);
             } else if pi == self.idx_light {
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("d-light"),
@@ -3627,6 +4007,25 @@ impl Deferred {
             .collect())
     }
 
+    /// Inhalt des GI-Sammel-Rasters (M6, Box 2 Live) als RGBA-f32 —
+    /// (Breite, Hoehe, 4 Words je Texel, Zeilen-major). Der Beweiskanal
+    /// des GI-Tests: CPU-seitig stellt der Kern `re_render::sdf::gather`
+    /// dieselbe Einfallstrahlung an rekonstruierten Punkten bereit.
+    pub(crate) fn read_sdfgi(&self, inner: &Inner) -> Result<(u32, u32, Vec<f32>), GfxError> {
+        let gw = self.gi_tex.width();
+        let gh = self.gi_tex.height();
+        let raw = crate::readback_texture(&inner.device, &inner.queue, &self.gi_tex, gw, gh, 16)?;
+        Ok((
+            gw,
+            gh,
+            raw.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_le_bytes(*c))
+                .collect(),
+        ))
+    }
+
     /// Die Licht-Listen des Compute-Cullings, roh (CLUSTER_CAP Eintraege
     /// je Cluster: Slot 0 = Anzahl, Slot 1.. = Indizes) — fuer den
     /// Listen-Vergleich gegen die CPU-Referenz.
@@ -3811,7 +4210,8 @@ impl Deferred {
         let pshadow = self.pshadow;
         let temporal = self.temporal;
         let gdr = self.gdr_enabled;
-        *self = Self::new(inner, upscale, shadow, pshadow, temporal, gdr);
+        let sdfgi = self.sdfgi;
+        *self = Self::new(inner, upscale, shadow, pshadow, temporal, gdr, sdfgi);
     }
 
     /// Die Upscale-Einstellung, fuer die diese Zustaende gebaut wurden —
@@ -3838,6 +4238,12 @@ impl Deferred {
     /// dieselbe Vergleichslogik wie bei `upscale`.
     pub(crate) fn gdr_enabled(&self) -> bool {
         self.gdr_enabled
+    }
+
+    /// Die bestellte GI-Stufen-Aufloesung (M6, Box 2 Live) — der
+    /// Schluessel fuer die Neubau-Entscheidung des Backends.
+    pub(crate) fn sdfgi(&self) -> Option<u32> {
+        self.sdfgi
     }
 
     /// Die aktuelle Akkumulations-History (Display-Groesse, RGBA-Float,

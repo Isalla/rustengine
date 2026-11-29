@@ -61,7 +61,7 @@ question to ask of the code, not a vibe.
 
 | ID | Date | Area | Severity | Symptom | Root cause | Status |
 |----|------|------|----------|---------|------------|--------|
-| — | — | — | — | no findings recorded yet | — | — |
+| BUG-001 | 2026-11-29 | re-wgpu deferred (`d-hiz`) | crash | Deferred init fails on non-power-of-two sizes: `create_texture 'd-hiz': mip level count 11 is invalid` (640×360 on llvmpipe); at 512×288 the hiz sentinel upload runs over the mip edge (`write_texture` Y 0..5 vs height 4) | The hiz level chain and its init copies halve by ceil; wgpu sizes mips by floor halving (max `floor(log2(max(w,h)))+1`) — sizes like 360/288 end up one level/one row too big | open |
 
 *The log stays honest: `fixed` rows keep their root cause — the next
 milestone's hunt pass reads them as candidate patterns.*

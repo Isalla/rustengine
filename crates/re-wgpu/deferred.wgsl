@@ -21,9 +21,9 @@ struct Batch {
 
 // ── Oktaeder-Kodierung: gespiegelte re-render::gbuffer-Mathe ─────────
 fn oct_encode(n : vec3<f32>) -> vec2<f32> {
-    let p = n / max(abs(n.x) + abs(n.y) + abs(n.z), 1e-7);
-    var e = p.xy;
-    if (p.z < 0.0) {
+    let pn = n / max(abs(n.x) + abs(n.y) + abs(n.z), 1e-7);
+    var e = pn.xy;
+    if (pn.z < 0.0) {
         let sx = select(-1.0, 1.0, e.x >= 0.0);
         let sy = select(-1.0, 1.0, e.y >= 0.0);
         e = vec2<f32>((1.0 - abs(e.y)) * sx, (1.0 - abs(e.x)) * sy);
@@ -330,7 +330,7 @@ fn cluster_light_sum(coords : vec2<u32>, normal : vec3<f32>, world : vec3<f32>) 
     let d = cinfo.near * cinfo.far / (cinfo.far - depth * (cinfo.far - cinfo.near));
     let ndc_x = 2.0 * (f32(coords.x) + 0.5) / f32(cinfo.width) - 1.0;
     let ndc_y = 1.0 - 2.0 * (f32(coords.y) + 0.5) / f32(cinfo.height);
-    let p = vec3<f32>(ndc_x * d / cinfo.proj_a, ndc_y * d / cinfo.proj_b, -d);
+    let pv = vec3<f32>(ndc_x * d / cinfo.proj_a, ndc_y * d / cinfo.proj_b, -d);
     let z = slice_of(d);
     if (z < 0) {
         return sum;
@@ -344,7 +344,7 @@ fn cluster_light_sum(coords : vec2<u32>, normal : vec3<f32>, world : vec3<f32>) 
     for (var k = 1u; k <= n; k = k + 1u) {
         let li = cluster_lights[base + k];
         let L = plights[li].pos_range;
-        let v = L.xyz - p;
+        let v = L.xyz - pv;
         let dist = length(v);
         let t = clamp(1.0 - dist / L.w, 0.0, 1.0);
         let att = t * t;
@@ -365,8 +365,8 @@ fn cluster_light_sum(coords : vec2<u32>, normal : vec3<f32>, world : vec3<f32>) 
 @vertex
 fn vs_fullscreen(@builtin(vertex_index) vi : u32) -> @builtin(position) vec4<f32> {
     // Spannt das Viewport-Rechteck in einem Dreieck auf (Standard-Trick).
-    let p = vec2<f32>(f32(i32(vi & 1u) * 4 - 1), f32(i32(vi >> 1u) * 4 - 1));
-    return vec4<f32>(p, 0.0, 1.0);
+    let pp = vec2<f32>(f32(i32(vi & 1u) * 4 - 1), f32(i32(vi >> 1u) * 4 - 1));
+    return vec4<f32>(pp, 0.0, 1.0);
 }
 
 /// Die abstrakte surface_at()-Schnittstelle aus ADR-0003: der Lighting-
@@ -392,6 +392,77 @@ fn surface_at(coords : vec2<u32>) -> SurfaceGpu {
     s.roughness = t1.z;
     s.velocity = t2.xy;
     return s;
+}
+
+// ── Software-GI auf SDF-Basis (M6, Box 2, Live-Stufe) ────────────────
+// Der wandernde Kern (Typen vor den Bindings, Code nach ihnen — WGSL
+// verlangt Deklaration vor Verwendung):
+//@sdf_types
+
+// Der Compute-Pass `cs_sdfgi` sammelt pro Texel eines Niederauflösungs-
+// Rasters ein Streuungs-Ergebnis: Welt-Position und Normale rekonstruiert
+// er aus G-Buffer-Tiefe und G-Buffer-Normale (dieselbe Kette wie
+// fs_light), die Hemisphäre wandert gegen die analytischen
+// Distanzprimitive. Der Such- und Sammelkern ist der genaehte
+// sdf_common.wgsl — byte-identisch zum Parity-Kernel von sdf.wgsl,
+// dessen Tor (tests/sdf.rs) damit auch DIESEN Code gegen die CPU
+// beglaubigt. Abweichung zum Punkt-Kernel: kein Selbsttreffer-Index
+// (der Ursprung sitzt um origin_offset von der Flaeche abgesetzt),
+// dafuer Maskierung ueber die Distanz nicht noetig ist.
+// Das Ergebnis ist ein Strahlungs-Raster (RGBA32F, nicht sampelfilterbar
+// nach downlevel-Regeln) — fs_light mischt es manuell bilinear ein.
+//
+// Uniform-Layout (64+16 Bytes, Wortweise):
+//   w0 n_prims  w1 gw      w2 gh       w3 scale
+//   w4 eps_hit  w5 eps_step w6 tmax    w7 max_steps
+//   w8 n_dirs   w9 full_w   w10 full_h w11 enabled (0/1)
+//   w12..14 ambient (vec3, 16-Ausrichtung)  w15 strength  w16 origin_offset
+struct GiParams {
+    n_prims : u32,
+    gw : u32,
+    gh : u32,
+    scale : u32,
+    eps_hit : f32,
+    eps_step : f32,
+    tmax : f32,
+    max_steps : u32,
+    n_dirs : u32,
+    full_w : u32,
+    full_h : u32,
+    enabled : f32,
+    ambient : vec3<f32>,
+    strength : f32,
+    origin_offset : f32,
+}
+
+// fs_light liest das Sammel-Raster als texture_2d auf b16; cs_sdfgi
+// schreibt es als Storage-Textur auf b19 — eigene Nummern, weil ein
+// WGSL-Modul keinen Binding-Punkt doppelt belegen darf. Keine Pipeline
+// sieht beide Variablen. b17/b18 braucht nur der Compute-Pass.
+@group(1) @binding(16) var gi_tex : texture_2d<f32>;
+@group(1) @binding(17) var<uniform> p : GiParams;
+@group(1) @binding(18) var<storage, read> prims : array<SdfPrimG>;
+@group(1) @binding(19) var gi_out : texture_storage_2d<rgba32float, write>;
+
+//@sdf_common
+
+/// Bilinear-Mischung des Sammel-Rasters auf Vollaufloesungs-Koordinaten
+/// (4 textureLoads — Raster und Gewichte folgen dem Texelzentrum-
+/// Bezug wie der Rest der Kette).
+fn gi_at(coords : vec2<u32>) -> vec3<f32> {
+    let gd = vec2<f32>(f32(textureDimensions(gi_tex).x), f32(textureDimensions(gi_tex).y));
+    let gmax = vec2<i32>(textureDimensions(gi_tex)) - vec2<i32>(1, 1);
+    let u = (f32(coords.x) + 0.5) / f32(p.full_w) * gd.x - 0.5;
+    let v = (f32(coords.y) + 0.5) / f32(p.full_h) * gd.y - 0.5;
+    let x0 = i32(floor(u));
+    let y0 = i32(floor(v));
+    let fx = u - f32(x0);
+    let fy = v - f32(y0);
+    let c00 = textureLoad(gi_tex, vec2<i32>(clamp(x0, 0, gmax.x), clamp(y0, 0, gmax.y)), 0).rgb;
+    let c10 = textureLoad(gi_tex, vec2<i32>(clamp(x0 + 1, 0, gmax.x), clamp(y0, 0, gmax.y)), 0).rgb;
+    let c01 = textureLoad(gi_tex, vec2<i32>(clamp(x0, 0, gmax.x), clamp(y0 + 1, 0, gmax.y)), 0).rgb;
+    let c11 = textureLoad(gi_tex, vec2<i32>(clamp(x0 + 1, 0, gmax.x), clamp(y0 + 1, 0, gmax.y)), 0).rgb;
+    return mix(mix(c00, c10, fx), mix(c01, c11, fx), fy);
 }
 
 @fragment
@@ -420,8 +491,52 @@ fn fs_light(@builtin(position) frag : vec4<f32>) -> @location(0) vec4<f32> {
     }
     let ndl = max(dot(s.normal, normalize(cam.light_dir_time.xyz)), 0.0);
     let sum = cluster_light_sum(coords, s.normal, world);
-    let c = s.albedo * (vec3<f32>(0.1 + 0.9 * ndl * vis) + sum) * post.light_intensity;
+    // Indirektes Licht der SDF-GI-Stufe (M6, Box 2): mittlere
+    // Einfallstrahlung mal Albedo, Metalle bleiben aussen vor — der
+    // diffuse Austausch ist ihre Domäne nicht. Ohne aktiven GI-Pass
+    // (enabled = 0) bleibt der Term exakt Null: alte Bilder, neue Kette.
+    var ind = vec3<f32>(0.0);
+    if (p.enabled > 0.5 && depth < 1.0) {
+        ind = gi_at(coords) * (p.strength * (1.0 - s.metallic));
+    }
+    let c = s.albedo * (vec3<f32>(0.1 + 0.9 * ndl * vis) + sum + ind) * post.light_intensity;
     return vec4<f32>(c, 1.0);
+}
+
+// ── GI-Sammel-Pass (M6, Box 2, Live-Stufe) ───────────────────────────
+// Je Texel des Niederauflösungs-Rasters: mittlere Fullres-Pixelachse
+// des Rasters nehmen, Welt-Punkt und Normale exakt so rekonstruieren
+// wie fs_light (Sichttiefe aus Depth, NDC aus cinfo-Vollmaßen,
+// inv_view_proj — inklusive desselben Kamera-Jitters, falls temporal
+// gejittert wird), Ursprung an der Normalen absetzen und die
+// Hemisphäre mit dem genaehten Sammel-Kern abfragen. Hintergrund-Texel
+// (Depth = 1) schreiben Schwarz — unsichtbar, weil fs_light dort ohne
+// Geometrie ohnehin nichts beleuchtet.
+@compute @workgroup_size(8, 8)
+fn cs_sdfgi(@builtin(global_invocation_id) gid : vec3<u32>) {
+    let gx = gid.x;
+    let gy = gid.y;
+    if (gx >= p.gw || gy >= p.gh) {
+        return;
+    }
+    var col = vec4<f32>(0.0);
+    if (p.enabled > 0.5) {
+        let sc = p.scale;
+        let fx = min(gx * sc + sc / 2u, p.full_w - 1u);
+        let fy = min(gy * sc + sc / 2u, p.full_h - 1u);
+        let coords = vec2<u32>(fx, fy);
+        let depth = textureLoad(gb_depth, vec2<i32>(coords), 0);
+        if (depth < 1.0) {
+            let s = surface_at(coords);
+            let ndc_x = 2.0 * (f32(fx) + 0.5) / f32(cinfo.width) - 1.0;
+            let ndc_y = 1.0 - 2.0 * (f32(fy) + 0.5) / f32(cinfo.height);
+            let world_h = cam.inv_view_proj * vec4<f32>(ndc_x, ndc_y, depth, 1.0);
+            let world = world_h.xyz / world_h.w;
+            let pos = world + s.normal * p.origin_offset;
+            col = vec4<f32>(sdf_gather_body(pos, 0.0, s.normal), 0.0);
+        }
+        textureStore(gi_out, vec2<i32>(i32(gid.x), i32(gid.y)), col);
+    }
 }
 
 // ── Tone-Mapping-Pass (HDR-float → Display-linear → sRGB-Target) ────
@@ -595,9 +710,9 @@ fn fs_tup(@builtin(position) frag : vec4<f32>) -> @location(0) vec4<f32> {
         // komponentenweise dieselben drei Rechenstufen wie die Kern-
         // Schleife ueber die Kanale.
         let ctr = (bmin + bmax) * 0.5;
-        let p = ctr + (h_y - ctr) * tup.filt.z;
-        bmin = min(bmin, p);
-        bmax = max(bmax, p);
+        let pq = ctr + (h_y - ctr) * tup.filt.z;
+        bmin = min(bmin, pq);
+        bmax = max(bmax, pq);
     }
     let clipped = ycocg_to_rgb(clamp(h_y, bmin, bmax));
     // Mischung: ungültige History (erster Frame, Reset) geht hart durch.
@@ -1136,8 +1251,8 @@ fn cs_hiz(@builtin(global_invocation_id) gid : vec3<u32>) {
         if (gid.x >= w0 || gid.y >= h0) {
             return;
         }
-        let p = vec2<i32>(i32(gid.x), i32(gid.y));
-        textureStore(hz_out, p, vec4<f32>(textureLoad(d_src, p, 0)));
+        let pq = vec2<i32>(i32(gid.x), i32(gid.y));
+        textureStore(hz_out, pq, vec4<f32>(textureLoad(d_src, pq, 0)));
         return;
     }
     if (gid.x >= hiz_level_dim(w0, l) || gid.y >= hiz_level_dim(h0, l)) {

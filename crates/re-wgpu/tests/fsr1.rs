@@ -204,6 +204,7 @@ fn fsr1_gpu_kette_matcht_cpu_referenz_und_schlaegt_bilinear() {
         None,
         None,
         None,
+        None,
     )
     .expect("render_deferred mit Upscale");
     let (iw, ih, internal) = be.read_deferred_internal().expect("read internal");
@@ -256,6 +257,7 @@ fn fsr1_gpu_kette_matcht_cpu_referenz_und_schlaegt_bilinear() {
         &batches_native,
         hdr,
         &lights,
+        None,
         None,
         None,
         None,

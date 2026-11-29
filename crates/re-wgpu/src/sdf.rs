@@ -14,7 +14,9 @@ use re_render::GfxError;
 
 use crate::{block_on, pod_bytes, pod_vec_bytes, readback_buffer};
 
-const SDF_SHADER: &str = include_str!("../sdf.wgsl");
+// Genaeht aus sdf.wgsl + sdf_common.wgsl (build.rs) — der Kernel-Text
+// ist identisch mit dem, was der Live-Pfad der Deferred-Kette nutzt.
+const SDF_SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/sdf_stitched.wgsl"));
 
 /// Arbeitsgruppen-Größe beider Kernel — muss zu `@workgroup_size` in
 /// `sdf.wgsl` passen.
@@ -45,8 +47,9 @@ const _: () = assert!(std::mem::size_of::<SdfUni>() == 48);
 const _: () = assert!(std::mem::offset_of!(SdfUni, ambient) == 32);
 
 /// Primitive → Speichervertrag mit `sdf.wgsl`: je vier vec4
-/// (pos/art, ext/radius, hülle/hülle_r, emis/0).
-fn pack_prims(scene: &SdfScene) -> Vec<f32> {
+/// (pos/art, ext/radius, hülle/hülle_r, emis/0). Dieselbe Codierung
+/// nutzt die Live-GI-Stufe der Deferred-Kette (`d-sdfgi`).
+pub(crate) fn pack_prims(scene: &SdfScene) -> Vec<f32> {
     let mut v = Vec::with_capacity(scene.prims.len() * 16);
     for pr in &scene.prims {
         v.extend_from_slice(&[pr.pos[0], pr.pos[1], pr.pos[2], pr.kind.bits()]);

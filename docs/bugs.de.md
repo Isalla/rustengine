@@ -63,7 +63,7 @@ Jede Zeile ist eine Frage an den Code, kein Bauchgefühl.
 
 | ID | Datum | Bereich | Schwere | Symptom | Ursache | Status |
 |----|-------|---------|---------|---------|---------|--------|
-| — | — | — | — | noch keine Befunde erfasst | — | — |
+| BUG-001 | 2026-11-29 | re-wgpu Deferred (`d-hiz`) | crash | Deferred-Init schlägt bei nicht-zweierpotenten Größen fehl: `create_texture 'd-hiz': mip level count 11 is invalid` (640×360 auf llvmpipe); bei 512×288 läuft der Hiz-Sentinel-Upload über die Mip-Kante (`write_texture` Y 0..5 gegen Höhe 4) | Die Hiz-Levelkette und ihre Init-Kopien halbieren per Ceil; wgpu bemisst Mips nach Floor-Halbierung (Maximum `floor(log2(max(w,h)))+1`) — Achsen wie 360/288 ergeben eine Stufe/eine Zeile zu viel | offen |
 
 *Das Log bleibt ehrlich: `fixed`-Zeilen behalten ihre Ursache — der
 Jagd-Gang des nächsten Meilensteins liest sie als Muster-Kandidaten.*

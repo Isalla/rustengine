@@ -242,8 +242,10 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       `re_render::sdf` (analytische Distanzprimitive, Sphere-Tracing mit
       Gradientennormalen, Ein-Streuungs-Hemisphärensammlung) mit dem
       WGSL-Spiegel `sdf.wgsl` (`re_wgpu::SdfGpu`), Tap für Tap geprüft
-      (`re-wgpu/tests/sdf.rs`); Mesh-DF-Bake, globales Clipmap und
-      Surface-Cache stehen noch aus
+      (`re-wgpu/tests/sdf.rs`); *live in der Deferred-Kette:* der
+      genähte gemeinsame Kern (`sdf_common.wgsl`) sammelt als Pass
+      `d-sdfgi` vor `d-light` (`re-wgpu/tests/sdfgi.rs`); Mesh-DF-Bake,
+      globales Clipmap und Surface-Cache stehen noch aus
 - [ ] Hardware-RT als optionaler Qualitätsschalter
 - [ ] `re-native`-Backend für Hersteller-RT-Stacks
 - [ ] Volumetrischer Nebel & Lichtschächte (Foxel-Raster, pro Cluster per

@@ -226,8 +226,19 @@ fn getriebener_pfad_cullt_auf_der_gpu_und_malt_kanalgleich() {
     // ── Tor 1: Der Plan führt den Getrieben-Pfad vor die Geometrie und
     // die Pyramide hinter sie; Frame 1 cullt gegen die initial
     // durchlässige Pyramide (alle Frustum-Treffer sichtbar).
-    be.render_deferred(&cam, &[], h, &li, None, None, None, None, Some(&frame))
-        .expect("Getrieben-Frame 1");
+    be.render_deferred(
+        &cam,
+        &[],
+        h,
+        &li,
+        None,
+        None,
+        None,
+        None,
+        Some(&frame),
+        None,
+    )
+    .expect("Getrieben-Frame 1");
     assert_eq!(
         be.deferred_pass_order().expect("Pass-Folge"),
         [
@@ -269,8 +280,19 @@ fn getriebener_pfad_cullt_auf_der_gpu_und_malt_kanalgleich() {
 
     // ── Tor 2: Frame 2 cullt gegen die Pyramide aus Frame 1 — der
     // Würfel hinter der Wand fällt weg, die Nachbarn bleiben.
-    be.render_deferred(&cam, &[], h, &li, None, None, None, None, Some(&frame))
-        .expect("Getrieben-Frame 2");
+    be.render_deferred(
+        &cam,
+        &[],
+        h,
+        &li,
+        None,
+        None,
+        None,
+        None,
+        Some(&frame),
+        None,
+    )
+    .expect("Getrieben-Frame 2");
     let args2 = be.read_deferred_gdr_args().expect("args 2");
     assert_eq!(args2[0].1, 2, "Frame 2: nur vorn + frei");
     assert_eq!(
@@ -344,7 +366,7 @@ fn getriebener_pfad_cullt_auf_der_gpu_und_malt_kanalgleich() {
     nat.init().expect("Adapter auch für nativ");
     nat.resize(W, H);
     let bs = classic_batches(&cb, &wl);
-    nat.render_deferred(&cam, &bs, h, &li, None, None, None, None, None)
+    nat.render_deferred(&cam, &bs, h, &li, None, None, None, None, None, None)
         .expect("klassischer Vergleichsframe");
     let (_, _, native) = nat.read_deferred_rgba().expect("read nativ");
     let (_, _, driven) = be.read_deferred_rgba().expect("read getrieben");

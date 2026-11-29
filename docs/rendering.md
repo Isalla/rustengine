@@ -215,8 +215,18 @@ Two paths sharing one hookup to the surface data:
   inverse directions, self-hits black, misses ambient). The WGSL
   compute mirror `sdf.wgsl` (`re_wgpu::SdfGpu`) is checked tap-for-tap
   against the CPU core (`re-wgpu/tests/sdf.rs`) — the same parity
-  doctrine as shadows, FSR1 and Radiance Cascades. Mesh-DF baking,
-  the clipmap and the surface cache build on this core next.
+  doctrine as shadows, FSR1 and Radiance Cascades. The stage is also
+  live in the deferred chain: the `d-sdfgi` compute pass gathers one
+  irradiance texel per low-resolution grid cell — world position and
+  normal reconstructed from the G-buffer exactly as the lighting pass
+  does, origins offset along the normal instead of per-pixel self-hit
+  masking — and `d-light` mixes the grid in bilinearly as
+  `albedo · (1 − metallic) · strength`. The marching kernel is shared:
+  `sdf_common.wgsl` is stitched by `build.rs` into both `sdf.wgsl` and
+  `deferred.wgsl`, so the parity gate certifies the very bytes the
+  frame runs (`re-wgpu/tests/sdfgi.rs`; without a requested stage the
+  term is exactly zero and old frames stay bit-identical). Mesh-DF
+  baking, the clipmap and the surface cache build on this core next.
 * **Hardware ray tracing (optional, desktop+RT):** ray queries /
   raytracing pipeline over the native backend (Vulkan); once wgpu
   extensions are production-ready the driver moves there — the
