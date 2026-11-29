@@ -9,6 +9,12 @@ struct Camera {
     // Rueckwaertstransformation fuer die Schatten-Rekonstruktion:
     // Clip -> Welt. Der Geometrie-Pass benutzt sie nicht.
     inv_view_proj : mat4x4<f32>,
+    // Augenpunkt der Kamera in Weltkoordinaten (Foxel-Nebel braucht
+    // die Streuecke — eine Rekonstruktion aus inv_view_proj ginge nur
+    // mit perspektivischer Division, der direkte Weg ist billiger).
+    // Der Forward-Shader ignoriert das Feld: ein grosses Uniform an
+    // einer kleinen Struktur ist erlaubt.
+    eye : vec4<f32>,            // xyz = Position, w = 1 (unbenutzt)
 };
 @group(0) @binding(0) var<uniform> cam : Camera;
 
@@ -465,6 +471,198 @@ fn gi_at(coords : vec2<u32>) -> vec3<f32> {
     return mix(mix(c00, c10, fx), mix(c01, c11, fx), fy);
 }
 
+// ── Foxel-Nebel (M6, Box 3) ──────────────────────────────────────────
+// Zug-fuer-Zug-Spiegelung von re-render/src/froxel.rs (CPU-Referenz,
+// Tap-fuer-Tap-Tor in tests/froxel.rs). Das Raster ist eine 2D-Array-
+// Textur (eine Schicht je Tiefenlage — Kopien und Readback laufen über
+// den bewaehrten Schicht-Kanal), Zelleninhalt RGBA: rgb = In-Streuung,
+// a = Extinktion. Schichtgrenzen quadratisch in der Sichttiefe:
+// bound(i) = far·(i/fz)^2 — keine Transzendenten auf der Grenzspur,
+// CPU und GPU rechnen bitgleich. Der Injektions-Pass `d-froxel` fuellt
+// die Zellen (Hoehen-Dichte, Sonne und Welt-Punktlichter mit HG-Phase
+// entlang der Kamerastrahl-Richtung); `fs_light` marschiert vorn nach
+// hinten durch die geschnittenen Schichten.
+struct FogUni {
+    enabled : f32,        // 0
+    fx : u32,             // 1  Raster-Achsen
+    fy : u32,             // 2
+    fz : u32,             // 3
+    near : f32,           // 4  lineare Sichttiefe der Kamera
+    far : f32,            // 5  (Raster-Reichweite = cinfo.far)
+    plane_y : f32,        // 6
+    base_density : f32,   // 7
+    falloff : f32,        // 8
+    extinction : f32,     // 9
+    phase_g : f32,        // 10
+    sun_intensity : f32,  // 11
+    albedo : vec4<f32>,   // 12..15 rgb, a unbenutzt
+    ambient : vec4<f32>,  // 16..19 rgb, a unbenutzt
+    light_count : u32,    // 20
+    fog_start : f32,      // 21
+    fog_end : f32,        // 22
+    pad23 : f32,          // 23
+}
+
+@group(1) @binding(20) var<uniform> fu : FogUni;
+
+struct FogLightGpu {
+    pos_range : vec4<f32>,        // xyz = Welt-Position, w = Reichweite
+    color_intensity : vec4<f32>,  // rgb = Farbe, a = Intensitaet
+};
+@group(1) @binding(21) var<storage, read> fog_lights : array<FogLightGpu>;
+@group(1) @binding(22) var fog_out : texture_storage_2d_array<rgba32float, write>;
+@group(1) @binding(23) var fog_tex : texture_2d_array<f32>;
+
+const FOG_PI : f32 = 3.141592653589793;
+
+/// Dichte-Hoehe: exponentieller Falloff ueber `plane_y` mal
+/// Naehe-Aufblende — gespiegeltes `fog_density` des Kerns (Klemmen
+/// statt Ausloeschung bei entarteter Spanne).
+fn fog_density(world : vec3<f32>, d : f32) -> f32 {
+    let span = fu.fog_end - fu.fog_start;
+    var u : f32 = 1.0;
+    if (span > 1e-6) {
+        u = clamp((d - fu.fog_start) / span, 0.0, 1.0);
+    }
+    let e = -fu.falloff * max(world.y - fu.plane_y, 0.0);
+    let h = exp(clamp(e, -20.0, 20.0));
+    return fu.base_density * (h * u);
+}
+
+/// Henyey-Greenstein, normiert — gespiegeltes `fog_hg`.
+fn fog_hg(cos_v : f32, g : f32) -> f32 {
+    let a = 1.0 - g * g;
+    let b = 1.0 + 2.0 * g * cos_v + g * g;
+    return a / max(4.0 * FOG_PI * (b * sqrt(b)), 1e-6);
+}
+
+/// Schichtgrenze `i` — gespiegeltes `bound` des Kerns.
+fn fog_bound(i : u32) -> f32 {
+    let r = f32(i) / f32(fu.fz);
+    return fu.far * (r * r);
+}
+
+/// Schicht, die `d` enthaelt (Grenzen selbst gehoeren eine Schicht
+/// tiefer) — geschlossene Form des Kern-`slice_of`, beide mit
+/// korrekt gerundeter sqrt.
+fn fog_slice(d : f32) -> u32 {
+    let q = sqrt(clamp(d, 0.0, fu.far) / fu.far) * f32(fu.fz);
+    let z = i32(ceil(q)) - 1;
+    return u32(clamp(z, 0, i32(fu.fz) - 1));
+}
+
+/// Trilineare Abtastung in Raster-Texelkoordinaten (Zellmitten bei
+/// +0.5, Rand klemmend) — gespiegeltes `sample` des Kerns.
+fn fog_sample(gx : f32, gy : f32, gz : f32) -> vec4<f32> {
+    let fxf = f32(fu.fx);
+    let fyf = f32(fu.fy);
+    let fzf = f32(fu.fz);
+    let px = clamp(gx - 0.5, 0.0, fxf - 1.0);
+    let py = clamp(gy - 0.5, 0.0, fyf - 1.0);
+    let pz = clamp(gz - 0.5, 0.0, fzf - 1.0);
+    let i0 = u32(floor(px));
+    let j0 = u32(floor(py));
+    let k0 = u32(floor(pz));
+    let i1 = min(i0 + 1u, fu.fx - 1u);
+    let j1 = min(j0 + 1u, fu.fy - 1u);
+    let k1 = min(k0 + 1u, fu.fz - 1u);
+    let tx = px - f32(i0);
+    let ty = py - f32(j0);
+    let tz = pz - f32(k0);
+    var out = vec4<f32>(0.0);
+    for (var kk = 0u; kk < 2u; kk = kk + 1u) {
+        let k = select(k0, k1, kk == 1u);
+        let wz = select(1.0 - tz, tz, kk == 1u);
+        for (var jj = 0u; jj < 2u; jj = jj + 1u) {
+            let j = select(j0, j1, jj == 1u);
+            let wy = select(1.0 - ty, ty, jj == 1u);
+            for (var ii = 0u; ii < 2u; ii = ii + 1u) {
+                let i = select(i0, i1, ii == 1u);
+                let wx = select(1.0 - tx, tx, ii == 1u);
+                let w = wz * (wy * wx);
+                out = out + w * textureLoad(fog_tex, vec2<i32>(i32(i), i32(j)), i32(k), 0);
+            }
+        }
+    }
+    return out;
+}
+
+/// Marsch durch das Raster bis Sichttiefe `dist` entlang des
+/// Pixelstrahls (`ndc` = NDC des Pixels — die Rasterachsen-X/Y sind
+/// entlang eines Strahls konstant, nur W steigt). Gibt vec4 zurueck:
+/// xyz = In-Streuung, w = Transmittanz. Gespiegeltes `march` des
+/// Kerns: Mittig-Punkt je Segment, `T ← T·exp(−σ·Δ)`, Abbruch unter
+/// 1/255 Restlicht.
+fn march_fog(ndc : vec2<f32>, dist : f32) -> vec4<f32> {
+    let gx = (ndc.x * 0.5 + 0.5) * f32(fu.fx);
+    let gy = (0.5 - ndc.y * 0.5) * f32(fu.fy);
+    let zs = fog_slice(dist);
+    var sum = vec3<f32>(0.0);
+    var t = 1.0;
+    for (var z = 0u; z <= zs; z = z + 1u) {
+        let d0 = fog_bound(z);
+        let d1 = min(fog_bound(z + 1u), dist);
+        if (d1 <= d0) {
+            continue;
+        }
+        let dm = 0.5 * (d0 + d1);
+        let w = f32(z) + (dm - d0) / (d1 - d0);
+        let c = fog_sample(gx, gy, w);
+        sum = sum + c.rgb * ((d1 - d0) * t);
+        t = t * exp(-(c.a * (d1 - d0)));
+        if (t < 1.0 / 255.0) {
+            break;
+        }
+    }
+    return vec4<f32>(sum, t);
+}
+
+/// Injektion je Zelle: Dichte, Sonne + Lichter mit HG-Phase entlang
+/// der Kamerastrahl-Richtung, Extinktion. Zell-Mittelpunkt-Welt wie in
+/// `cs_sdfgi` rekonstruiert — linear bound(z)-bis-bound(z+1)-Mitte in
+/// nicht-lineares Depth gewandelt (perspective_rh, 0..1).
+@compute @workgroup_size(4, 4, 1)
+fn cs_froxel(@builtin(global_invocation_id) gid : vec3<u32>) {
+    let gx = gid.x;
+    let gy = gid.y;
+    let gz = gid.z;
+    if (gx >= fu.fx || gy >= fu.fy || gz >= fu.fz || fu.enabled <= 0.5) {
+        return;
+    }
+    let ndc_x = (f32(gx) + 0.5) * 2.0 / f32(fu.fx) - 1.0;
+    let ndc_y = 1.0 - (f32(gy) + 0.5) * 2.0 / f32(fu.fy);
+    let d0 = fog_bound(gz);
+    let d1 = fog_bound(gz + 1u);
+    let dm = 0.5 * (d0 + d1);
+    let zn = fu.far * (dm - fu.near) / (dm * (fu.far - fu.near));
+    let wh = cam.inv_view_proj * vec4<f32>(ndc_x, ndc_y, zn, 1.0);
+    let world = wh.xyz / wh.w;
+    let dens = fog_density(world, dm);
+    let eye = cam.eye.xyz;
+    let ry = world - eye;
+    let rl = length(ry);
+    let omega = ry / max(rl, 1e-7);
+    let sun = normalize(cam.light_dir_time.xyz);
+    let ph = fog_hg(dot(omega, sun), fu.phase_g);
+    var sc = fu.ambient.rgb * dens
+        + fu.albedo.rgb * (dens * (fu.sun_intensity * ph));
+    for (var li = 0u; li < fu.light_count; li = li + 1u) {
+        let L = fog_lights[li].pos_range;
+        let lv = L.xyz - world;
+        let dist = length(lv);
+        let tt = clamp(1.0 - dist / L.w, 0.0, 1.0);
+        let att = tt * tt;
+        if (att > 0.0) {
+            let c = fog_hg(dot(omega, lv / max(dist, 1e-7)), fu.phase_g);
+            let ci = fog_lights[li].color_intensity;
+            let k = dens * (att * c);
+            sc = sc + fu.albedo.rgb * (ci.rgb * (ci.a * k));
+        }
+    }
+    textureStore(fog_out, vec2<i32>(i32(gx), i32(gy)), i32(gz),
+        vec4<f32>(sc, dens * fu.extinction));
+}
+
 @fragment
 fn fs_light(@builtin(position) frag : vec4<f32>) -> @location(0) vec4<f32> {
     let coords = vec2<u32>(u32(frag.x), u32(frag.y));
@@ -479,6 +677,7 @@ fn fs_light(@builtin(position) frag : vec4<f32>) -> @location(0) vec4<f32> {
     let depth = textureLoad(gb_depth, vec2<i32>(coords), 0);
     var vis = 1.0;
     var world = vec3<f32>(0.0);
+    var view_d = 0.0;
     if (depth < 1.0) {
         // Welt-Rekonstruktion aus Clip — dieselbe Kette wie die
         // Sichttiefe des Cluster-Passes: d = n*f / (f - z*(f - n)).
@@ -488,6 +687,7 @@ fn fs_light(@builtin(position) frag : vec4<f32>) -> @location(0) vec4<f32> {
         let world_h = cam.inv_view_proj * vec4<f32>(ndc_x, ndc_y, depth, 1.0);
         world = world_h.xyz / world_h.w;
         vis = shadow_visibility(world, d, s.normal);
+        view_d = d;
     }
     let ndl = max(dot(s.normal, normalize(cam.light_dir_time.xyz)), 0.0);
     let sum = cluster_light_sum(coords, s.normal, world);
@@ -500,7 +700,20 @@ fn fs_light(@builtin(position) frag : vec4<f32>) -> @location(0) vec4<f32> {
         ind = gi_at(coords) * (p.strength * (1.0 - s.metallic));
     }
     let c = s.albedo * (vec3<f32>(0.1 + 0.9 * ndl * vis) + sum + ind) * post.light_intensity;
-    return vec4<f32>(c, 1.0);
+    // Foxel-Nebel (M6, Box 3): Der Marsch durch das Injektions-Raster
+    // dimmt das Surface-Bild um die Transmittanz und addiert die
+    // In-Streuung. Hintergrund-Pixel (Depth = 1) marschen bis `far` —
+    // Atmosphäre wirkt auch ohne Geometrie. Ohne bestellte Stufe
+    // (enabled = 0) bleibt der Zweig unbetreten: alte Bilder.
+    var fogged = c;
+    if (fu.enabled > 0.5) {
+        let surf = select(view_d, cinfo.far, depth >= 1.0);
+        let ndc_x = 2.0 * (f32(coords.x) + 0.5) / f32(cinfo.width) - 1.0;
+        let ndc_y = 1.0 - 2.0 * (f32(coords.y) + 0.5) / f32(cinfo.height);
+        let m = march_fog(vec2<f32>(ndc_x, ndc_y), surf);
+        fogged = c * m.w + m.xyz;
+    }
+    return vec4<f32>(fogged, 1.0);
 }
 
 // ── GI-Sammel-Pass (M6, Box 2, Live-Stufe) ───────────────────────────

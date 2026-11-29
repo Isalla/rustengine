@@ -260,6 +260,70 @@ const _: () = assert!(std::mem::offset_of!(GiUniPod, ambient) == 48);
 const _: () = assert!(std::mem::offset_of!(GiUniPod, strength) == 60);
 const _: () = assert!(std::mem::offset_of!(GiUniPod, origin_offset) == 64);
 
+/// Bestellung des Foxel-Nebels (M6, Box 3): Nebelfeld, Welt-Punktlichter
+/// fuer die Injektion und die Raster-Achsen. Der Compute-Pass `d-froxel`
+/// fuellt das Raster pro Frame, `d-light` marschiert hindurch — die
+/// Mathematik ist die Zug-fuer-Zug-Spiegelung des CPU-Kerns
+/// `re_render::froxel` (Tap-fuer-Tap-Tor in tests/froxel.rs).
+///
+/// Die Lichter sind die NEBEL-Lichter (Welt-Position, gleiche
+/// Abklingformel `t = 1 − d/r, att = t²` wie die geclusterten
+/// Ketten-Lichter, aber weltraumfest — die Ketten-Liste lebt im
+/// View-Raum und darf hier nicht wiederverwertet werden).
+#[derive(Clone, Copy, Debug)]
+pub struct DeferredFroxel<'a> {
+    /// Das Nebelfeld (Dichte, Falloff, Albedo, Ambient, Sonne, Phase).
+    pub fog: &'a re_render::froxel::FogField,
+    /// Punktlichter der Injektion (Welt-Position, Reichweite, Farbe,
+    /// Intensitaet) — identisch zum Input des CPU-Kerns.
+    pub lights: &'a [re_render::froxel::FogLight],
+    /// Raster-Achsen (X, Y, Z-Schichten); Z bestimmt die Marsch-Schritte.
+    pub grid: [u32; 3],
+}
+
+/// WGSL-Seite von `struct FogUni` (Reihenfolge = Shader, alles
+/// Skalarfelder — keine vec3-Ausrichtungsüberraschung).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct FogUniPod {
+    enabled: f32,
+    fx: u32,
+    fy: u32,
+    fz: u32,
+    near: f32,
+    far: f32,
+    plane_y: f32,
+    base_density: f32,
+    falloff: f32,
+    extinction: f32,
+    phase_g: f32,
+    sun_intensity: f32,
+    albedo: [f32; 4],
+    ambient: [f32; 4],
+    light_count: u32,
+    fog_start: f32,
+    fog_end: f32,
+    pad23: f32,
+}
+
+// Spiegel-Pflicht: 24 Woerter = 96 Bytes, Albedo bei Wort 12,
+// Ambient bei Wort 16, Zaehler bei Wort 20.
+const _: () = assert!(std::mem::size_of::<FogUniPod>() == 96);
+const _: () = assert!(std::mem::offset_of!(FogUniPod, albedo) == 48);
+const _: () = assert!(std::mem::offset_of!(FogUniPod, ambient) == 64);
+const _: () = assert!(std::mem::offset_of!(FogUniPod, light_count) == 80);
+
+/// WGSL-Seite von `struct FogLightGpu` — Welt-Position + Reichweite,
+/// Farbe + Intensitaet (32 Bytes, zwei vec4).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct FogLightPod {
+    pos_range: [f32; 4],
+    color_intensity: [f32; 4],
+}
+
+const _: () = assert!(std::mem::size_of::<FogLightPod>() == 32);
+
 /// WGSL-Seite von `struct ClusterInfo` (Reihenfolge = Shader).
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -632,6 +696,7 @@ fn build_graph(
     temporal: bool,
     gdr: bool,
     sdfgi: bool,
+    froxel: bool,
 ) -> (RenderGraph, CompiledGraph) {
     let mut g = RenderGraph::new();
     let gb0 = g.add_resource("gb0", Layout::Undefined);
@@ -644,6 +709,7 @@ fn build_graph(
     let hdr = g.add_resource("hdr", Layout::Undefined);
     let tup = g.add_resource("tup", Layout::Undefined);
     let gi_r = g.add_resource("gi", Layout::Undefined);
+    let fog_r = g.add_resource("fog_grid", Layout::Undefined);
     let final_img = g.add_resource("final", Layout::Undefined);
     let easu = g.add_resource("easu", Layout::Undefined);
     let rcas = g.add_resource("rcas", Layout::Undefined);
@@ -728,6 +794,15 @@ fn build_graph(
             ],
         );
     }
+    if froxel {
+        // Foxel-Injektion (M6, Box 3): reine Uniform-/Storage-Arbeit —
+        // der Raster hangt nur an Kamera und Lichtern, nicht am Depth.
+        // schreibt das 3D-Raster, das `d-light` durchmarschiert.
+        g.add_pass(
+            "d-froxel",
+            vec![RenderGraph::access(fog_r, AccessKind::Write)],
+        );
+    }
     let mut light_access = vec![
         RenderGraph::access(gb0, AccessKind::Read),
         RenderGraph::access(gb1, AccessKind::Read),
@@ -747,6 +822,9 @@ fn build_graph(
     }
     if sdfgi {
         light_access.push(RenderGraph::access(gi_r, AccessKind::Read));
+    }
+    if froxel {
+        light_access.push(RenderGraph::access(fog_r, AccessKind::Read));
     }
     g.add_pass("d-light", light_access);
     if temporal {
@@ -850,6 +928,21 @@ pub(crate) struct Deferred {
     g0_gi: wgpu::BindGroupLayout,
     g1_gi: wgpu::BindGroupLayout,
     pipe_sdfgi: wgpu::ComputePipeline,
+    /// Foxel-Nebel (M6, Box 3): Some(achsen) = im Plan gebaut; Raster
+    /// (2D-Array, eine Schicht je Tiefenlage), Uniform und Licht-Buffer
+    /// existieren immer — ohne Bestellung zählt enabled = 0 und
+    /// `d-light` lässt den Marsch weg (dasselbe Muster wie bei GI).
+    froxel: Option<[u32; 3]>,
+    #[allow(dead_code)] // fog_tex naehrt fog_view und das Readback
+    fog_tex: wgpu::Texture,
+    fog_view: wgpu::TextureView,
+    fog_uni_buf: wgpu::Buffer,
+    fog_lights_buf: wgpu::Buffer,
+    /// Kapazitaet von `fog_lights_buf` in Lichtern (wächst bei Bedarf).
+    fog_lights_cap: usize,
+    g0_froxel: wgpu::BindGroupLayout,
+    g1_froxel: wgpu::BindGroupLayout,
+    pipe_froxel: wgpu::ComputePipeline,
     g_cull: wgpu::BindGroupLayout,
     pipe_cull: wgpu::ComputePipeline,
     pipe_geometry: wgpu::RenderPipeline,
@@ -977,6 +1070,7 @@ pub(crate) struct Deferred {
     idx_light: usize,
     idx_tone: usize,
     idx_sdfgi: Option<usize>,
+    idx_froxel: Option<usize>,
     idx_easu: Option<usize>,
     idx_rcas: Option<usize>,
     /// Upscale-Einstellung, fuer die diese Zustaende gebaut wurden.
@@ -995,6 +1089,10 @@ pub(crate) struct Deferred {
 }
 
 impl Deferred {
+    // Das Konfigurations-Schaltbrett der Kette: ein Argument je
+    // Feature-Stufe — ein Params-Struct ersparte Clippy eine Zeile,
+    // kostete aber jede Neubau-Stelle einen Literal-Block.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         inner: &Inner,
         upscale: Option<DeferredUpscale>,
@@ -1003,11 +1101,12 @@ impl Deferred {
         temporal: Option<DeferredTemporal>,
         gdr: bool,
         sdfgi: Option<u32>,
+        froxel: Option<[u32; 3]>,
     ) -> Self {
         let device = &inner.device;
         // Der Graph haengt an Upscale-, Schatten-, Punktlicht-Schatten-,
-        // Temporal-, Getrieben- und GI-Entscheidung: gleiche Deklaration
-        // => gleicher kompilierter Ablauf (Box 5).
+        // Temporal-, Getrieben-, GI- und Nebel-Entscheidung: gleiche
+        // Deklaration => gleicher kompilierter Ablauf (Box 5).
         let (graph, compiled) = build_graph(
             upscale.is_some(),
             shadow.is_some(),
@@ -1015,6 +1114,7 @@ impl Deferred {
             temporal.is_some(),
             gdr,
             sdfgi.is_some(),
+            froxel.is_some(),
         );
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("re-deferred"),
@@ -1217,6 +1317,30 @@ impl Deferred {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
                         min_binding_size: None,
+                    },
+                    count: None,
+                },
+                // Foxel-Nebel (M6, Box 3): Nebel-Uniform und das
+                // Injektions-Raster als Array-Textur. Wie bei GI und
+                // Schatten: Eintraege existieren immer — ohne Bestellung
+                // steht enabled = 0 im Uniform und der Marsch frueh aus.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 20,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 23,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
                     },
                     count: None,
                 },
@@ -2693,6 +2817,108 @@ impl Deferred {
             cache: None,
         });
 
+        // ── Foxel-Nebel-Stufe (M6, Box 3) ──────────────────────────────
+        // 2D-Array-Raster (X·Y je Schicht, eine Schicht je Tiefenlage —
+        // Kopien und Readback laufen über den bewährten Schicht-Kanal),
+        // Uniform und Licht-Storage. Die Pipeline existiert immer; ohne
+        // Bestellung steht enabled = 0 im Uniform und `d-light`
+        // überspringt den Marsch — dasselbe Muster wie bei der GI-Stufe.
+        let [gfx, gfy, gfz] = froxel.unwrap_or([1, 1, 2]);
+        let [gfx, gfy, gfz] = [gfx.max(1), gfy.max(1), gfz.max(2)];
+        let fog_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d-froxel"),
+            size: wgpu::Extent3d {
+                width: gfx,
+                height: gfy,
+                depth_or_array_layers: gfz,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        // Der Default-View einer D2-Textur wäre 2D — der Shader (b23)
+        // und das schichtweise Readback brauchen die Array-Ansicht.
+        let fog_view = fog_tex.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("d-froxel-view"),
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let fog_uni_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-fog-uni"),
+            size: std::mem::size_of::<FogUniPod>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let fog_lights_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-fog-lights"),
+            size: (std::mem::size_of::<FogLightPod>() * 16) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        // Anfangs aus: enabled = 0, Raster schwarz — die Kette verhält
+        // sich wie vor der Nebelstufe, bis ein Frame die Stufe bestellt.
+        inner
+            .queue
+            .write_buffer(&fog_uni_buf, 0, pod_bytes(&FogUniPod::default()));
+        let g0_froxel = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d-g0-froxel"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let g1_froxel = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d-g1-froxel"),
+            entries: &[
+                // die Nebel-Lichter wohnen auf b21 (Welt-Raum — die
+                // Ketten-Lichter auf b8 leben im View-Raum und dürfen
+                // hier nicht wiederverwendet werden), das
+                // Foxel-Uniform auf b20 (trägt auch near/far — cinfo
+                // wird im Injektions-Kernel nicht gebraucht).
+                g_eintrag(20, g_uni()),
+                g_eintrag(
+                    21,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
+                g_eintrag(
+                    22,
+                    wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: wgpu::TextureFormat::Rgba32Float,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                    },
+                ),
+            ],
+        });
+        let layout_froxel = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d-layout-froxel"),
+            bind_group_layouts: &[Some(&g0_froxel), Some(&g1_froxel)],
+            immediate_size: 0,
+        });
+        let pipe_froxel = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("d-froxel"),
+            layout: Some(&layout_froxel),
+            module: &module,
+            entry_point: Some("cs_froxel"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+
         // Pass-Indizes aus der Deklaration, per Name aufgeloest — mit
         // Schatten-Knoten verschieben sich die Indizes der Folge-Pässe,
         // feste Konstanten haetten dafuer umnummerieren muessen.
@@ -2707,6 +2933,7 @@ impl Deferred {
         let idx_easu = pass_idx("d-easu");
         let idx_rcas = pass_idx("d-rcas");
         let idx_sdfgi = pass_idx("d-sdfgi");
+        let idx_froxel = pass_idx("d-froxel");
         let idx_gdr = pass_idx("d-gdr").unwrap_or(usize::MAX);
         let idx_hiz = pass_idx("d-hiz").unwrap_or(usize::MAX);
 
@@ -2743,6 +2970,15 @@ impl Deferred {
             g0_gi,
             g1_gi,
             pipe_sdfgi,
+            froxel: froxel.map(|g| [g[0].max(1), g[1].max(1), g[2].max(2)]),
+            fog_tex,
+            fog_view,
+            fog_uni_buf,
+            fog_lights_buf,
+            fog_lights_cap: 16,
+            g0_froxel,
+            g1_froxel,
+            pipe_froxel,
             g_cull,
             pipe_cull,
             pipe_geometry,
@@ -2814,6 +3050,7 @@ impl Deferred {
             idx_light,
             idx_tone,
             idx_sdfgi,
+            idx_froxel,
             idx_easu,
             idx_rcas,
             upscale,
@@ -2872,6 +3109,7 @@ impl Deferred {
         lights: &[DeferredLight],
         gdr: Option<&GdrFrame>,
         sdfgi: Option<DeferredSdfGi<'_>>,
+        froxel: Option<DeferredFroxel<'_>>,
     ) -> Result<(), GfxError> {
         if self.display != inner.size {
             self.resize(inner);
@@ -2882,6 +3120,7 @@ impl Deferred {
             view_proj: crate::mat4(vp),
             light_dir_time: [LIGHT_DIR[0], LIGHT_DIR[1], LIGHT_DIR[2], 0.0],
             inv_view_proj: crate::mat4(vp.inverse()),
+            eye: CamUni::eye_of(camera),
         };
         // ── Temporaler Upscaler: Jitter in die Kamera, Uniform in den ──
         // Pass. Der Subpixel-Versatz des Halton-Musters (Kern
@@ -2965,6 +3204,7 @@ impl Deferred {
                     view_proj: lvp,
                     light_dir_time: [0.0; 4],
                     inv_view_proj: [[0.0; 4]; 4],
+                    eye: [0.0; 4],
                 };
                 inner
                     .queue
@@ -3008,6 +3248,7 @@ impl Deferred {
                             view_proj: m,
                             light_dir_time: [0.0; 4],
                             inv_view_proj: [[0.0; 4]; 4],
+                            eye: [0.0; 4],
                         },
                     ));
                 }
@@ -3211,6 +3452,99 @@ impl Deferred {
                 },
             ],
         });
+
+        // ── Foxel-Nebel (M6, Box 3): Uniform und Nebel-Lichter pro Frame ───
+        // Dieselben Typen wie im Kern (re_render::froxel) — der
+        // Injektions-Kernel im Frame ist die Zug-fuer-Zug-Spiegelung,
+        // das Parity-Tor (tests/froxel.rs) beweist sie an denselben
+        // Werten. Ohne bestellte Stufe zaehlt das Uniform enabled = 0
+        // und `d-light` laesst den Marsch weg.
+        let [ffx, ffy, ffz] = self.froxel.unwrap_or([1, 1, 2]);
+        let funi = match froxel {
+            Some(f) => FogUniPod {
+                enabled: 1.0,
+                fx: f.grid[0].max(1),
+                fy: f.grid[1].max(1),
+                fz: f.grid[2].max(2),
+                near,
+                far,
+                plane_y: f.fog.plane_y,
+                base_density: f.fog.base_density,
+                falloff: f.fog.falloff,
+                extinction: f.fog.extinction,
+                phase_g: f.fog.phase_g,
+                sun_intensity: f.fog.sun_intensity,
+                albedo: [f.fog.albedo[0], f.fog.albedo[1], f.fog.albedo[2], 0.0],
+                ambient: [f.fog.ambient[0], f.fog.ambient[1], f.fog.ambient[2], 0.0],
+                light_count: f.lights.len() as u32,
+                fog_start: f.fog.fog_start,
+                fog_end: f.fog.fog_end,
+                pad23: 0.0,
+            },
+            None => FogUniPod {
+                fx: ffx,
+                fy: ffy,
+                fz: ffz,
+                near,
+                far,
+                ..Default::default()
+            },
+        };
+        let fps: Vec<FogLightPod> = match froxel {
+            Some(f) => f
+                .lights
+                .iter()
+                .map(|l| FogLightPod {
+                    pos_range: [l.pos[0], l.pos[1], l.pos[2], l.range],
+                    color_intensity: [l.color[0], l.color[1], l.color[2], l.intensity],
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        if fps.len() > self.fog_lights_cap {
+            let cap = fps.len().max(16);
+            self.fog_lights_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("d-fog-lights"),
+                size: (cap * std::mem::size_of::<FogLightPod>()) as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.fog_lights_cap = cap;
+        }
+        if !fps.is_empty() {
+            inner
+                .queue
+                .write_buffer(&self.fog_lights_buf, 0, pod_vec_bytes(&fps));
+        }
+        inner
+            .queue
+            .write_buffer(&self.fog_uni_buf, 0, pod_bytes(&funi));
+        let fog_bind0 = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d-froxel-cam"),
+            layout: &self.g0_froxel,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: self.cam_buf.as_entire_binding(),
+            }],
+        });
+        let fog_bind = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d-froxel-bind"),
+            layout: &self.g1_froxel,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 20,
+                    resource: self.fog_uni_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 21,
+                    resource: self.fog_lights_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 22,
+                    resource: wgpu::BindingResource::TextureView(&self.fog_view),
+                },
+            ],
+        });
         let cull_bind = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("d-cull-bind"),
             layout: &self.g_cull,
@@ -3307,6 +3641,14 @@ impl Deferred {
                 wgpu::BindGroupEntry {
                     binding: 17,
                     resource: self.gi_uni_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 20,
+                    resource: self.fog_uni_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 23,
+                    resource: wgpu::BindingResource::TextureView(&self.fog_view),
                 },
             ],
         });
@@ -3816,6 +4158,18 @@ impl Deferred {
                 pass.set_bind_group(0, &gi_bind0, &[]);
                 pass.set_bind_group(1, &gi_bind, &[]);
                 pass.dispatch_workgroups(giw.div_ceil(8), gih.div_ceil(8), 1);
+            } else if Some(pi) == self.idx_froxel {
+                // Foxel-Injektion: je Zelle eine Sonne-Licht-Dichte-
+                // Abfrage. Der Graph stellt sicher, dass `d-light` das
+                // Raster danach durchmarschiert.
+                let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("d-froxel"),
+                    timestamp_writes: None,
+                });
+                pass.set_pipeline(&self.pipe_froxel);
+                pass.set_bind_group(0, &fog_bind0, &[]);
+                pass.set_bind_group(1, &fog_bind, &[]);
+                pass.dispatch_workgroups(funi.fx.div_ceil(4), funi.fy.div_ceil(4), funi.fz);
             } else if pi == self.idx_light {
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("d-light"),
@@ -4026,6 +4380,41 @@ impl Deferred {
         ))
     }
 
+    /// Inhalt des Foxel-Nebel-Rasters (M6, Box 3) als RGBA-f32 —
+    /// (X, Y, Z, 4 Words je Zelle; Schicht-major: z aussen, dann y,
+    /// dann x). Der Beweiskanal des Nebel-Tests: CPU-seitig stellt
+    /// der Kern `re_render::froxel::FroxelGrid::inject` dieselben
+    /// Zellwerte bereit.
+    pub(crate) fn read_froxel_grid(
+        &self,
+        inner: &Inner,
+    ) -> Result<(u32, u32, u32, Vec<f32>), GfxError> {
+        let (fx, fy, fz) = (
+            self.fog_tex.width(),
+            self.fog_tex.height(),
+            self.fog_tex.depth_or_array_layers(),
+        );
+        let mut out: Vec<f32> = Vec::with_capacity((fx * fy * fz * 4) as usize);
+        for layer in 0..fz {
+            let raw = crate::readback_texture_layer(
+                &inner.device,
+                &inner.queue,
+                &self.fog_tex,
+                fx,
+                fy,
+                16,
+                layer,
+            )?;
+            out.extend(
+                raw.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|c| f32::from_le_bytes(*c)),
+            );
+        }
+        Ok((fx, fy, fz, out))
+    }
+
     /// Die Licht-Listen des Compute-Cullings, roh (CLUSTER_CAP Eintraege
     /// je Cluster: Slot 0 = Anzahl, Slot 1.. = Indizes) — fuer den
     /// Listen-Vergleich gegen die CPU-Referenz.
@@ -4211,7 +4600,10 @@ impl Deferred {
         let temporal = self.temporal;
         let gdr = self.gdr_enabled;
         let sdfgi = self.sdfgi;
-        *self = Self::new(inner, upscale, shadow, pshadow, temporal, gdr, sdfgi);
+        let froxel = self.froxel;
+        *self = Self::new(
+            inner, upscale, shadow, pshadow, temporal, gdr, sdfgi, froxel,
+        );
     }
 
     /// Die Upscale-Einstellung, fuer die diese Zustaende gebaut wurden —
@@ -4244,6 +4636,12 @@ impl Deferred {
     /// Schluessel fuer die Neubau-Entscheidung des Backends.
     pub(crate) fn sdfgi(&self) -> Option<u32> {
         self.sdfgi
+    }
+
+    /// Die bestellten Foxel-Raster-Achsen (M6, Box 3) — der Schluessel
+    /// fuer die Neubau-Entscheidung des Backends.
+    pub(crate) fn froxel(&self) -> Option<[u32; 3]> {
+        self.froxel
     }
 
     /// Die aktuelle Akkumulations-History (Display-Groesse, RGBA-Float,

@@ -246,9 +246,25 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
 * Reflexionen: Kette aus Screenspace → SDF/RT-Strahlen →
   Light-Probe-Anteil; jeder Treffer endet im Surface-Cache, damit GI
   und Reflexion dieselbe Energie teilen.
-* Volumetrischer Nebel & Lichtschächte: ein Foxel-Raster (3D-Textur),
-  pro Cluster per Compute injiziert — Atmosphäre auf jeder Stufe, auf
-  WebGPU in niedriger Auflösung. Nebel und Wolken teilen sich einen
+* Volumetrischer Nebel & Lichtschächte: ein Foxel-Raster (eine
+  2D-Array-Textur, eine Schicht je Tiefenscheibe), pro Cluster per
+  Compute injiziert — Atmosphäre auf jeder Stufe, auf WebGPU in
+  niedriger Auflösung. Kern und Live-Stufe sind gelandet:
+  `re_render::froxel` spannt quadratische Tiefenscheiben
+  (`bound(i) = far·(i/fz)²`, keine Transzendenten auf der Grenzspur),
+  dichte exponentielle Höhen-Abnahme, und sammelt pro Zelle Sonne,
+  Punktlichter und Ambient mit Henyey-Greenstein-Phase entlang der
+  Kamerastrahl-Richtung (die übliche Ein-Richtungs-Näherung der
+  Foxel-Verfahren). Der Compute-Pass `d-froxel` spiegelt das Zug für
+  Zug (`cs_froxel`), und `d-light` marschiert das Raster pixelweise
+  vorn nach hinten (`march_fog`): eine Mitten-Abtastung je geschnittener
+  Schicht, `T ← T·exp(−σ·Δ)`, gemischt als `c·T + In-Streuung`;
+  Hintergrund-Pixel marschen bis `far`, damit wirkt Atmosphäre auch ohne
+  Geometrie, und die optische Dicke (T < 1/255) beendet den Marsch —
+  nicht die Pixelzahl. Ohne bestellte Stufe bleibt der Zweig unbetreten
+  und alte Bilder bleiben Bit für Bit gleich (`re-wgpu/tests/froxel.rs`).
+  Der Kegel-Produzent für Lichtschächte und der temporale Accumulator
+  bauen hier auf. Nebel und Wolken teilen sich einen
   Volumetrics-Kern (Dichte-Injektion, ein Ray-Integrator, der temporale
   Accumulator — dieselbe Doktrin wie beim Upscaler: Viertelauflösung,
   die optische Dicke bestimmt die Schritte, nicht die Pixel); die

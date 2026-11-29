@@ -250,6 +250,12 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 - [ ] `re-native`-Backend für Hersteller-RT-Stacks
 - [ ] Volumetrischer Nebel & Lichtschächte (Foxel-Raster, pro Cluster per
       Compute injiziert; Niedrigauflösungs-Stufe läuft auf WebGPU) —
+      *live in der Deferred-Kette:* der CPU-Kern `re_render::froxel`
+      (quadratische Tiefenscheiben, Höhen-Falloff-Dichte, HG-Phase
+      entlang der Kamerastrahl-Richtung) wird vom Pass `d-froxel`
+      injiziert und von `d-light` Zug für Zug durchmarschiert
+      (`re-wgpu/tests/froxel.rs`); der Kegel-Produzent für Lichtschächte
+      und der temporale Accumulator stehen noch aus —
       Nebel und Wolken teilen sich einen Volumetrics-Kern
       (Dichte-Injektion, ein Ray-Integrator, der temporale Accumulator),
       die Produzenten unterscheiden sich je Merkmal

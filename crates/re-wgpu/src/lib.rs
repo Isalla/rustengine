@@ -34,9 +34,9 @@ pub use sdf::SdfGpu;
 
 use deferred::Deferred;
 pub use deferred::{
-    DeferredBatch, DeferredHdr, DeferredLight, DeferredPointShadow, DeferredSdfGi, DeferredShadow,
-    DeferredTemporal, DeferredUpscale, GBufferReadback, GdrFrame, GdrInstance, HdrReadback,
-    CLUSTER_CAP, CLUSTER_SLICES, CLUSTER_TILE, GDR_MAX_MESHES,
+    DeferredBatch, DeferredFroxel, DeferredHdr, DeferredLight, DeferredPointShadow, DeferredSdfGi,
+    DeferredShadow, DeferredTemporal, DeferredUpscale, GBufferReadback, GdrFrame, GdrInstance,
+    HdrReadback, CLUSTER_CAP, CLUSTER_SLICES, CLUSTER_TILE, GDR_MAX_MESHES,
 };
 // Typ-alias aus dem Kern (Zeilenformat des Indirect-Readbacks) — hier
 // mitgenommen, damit Test-Aufrfrufer nicht zwei Crate-Pfade brauchen.
@@ -60,6 +60,20 @@ struct CamUni {
     /// Deferred-Lightings (Clip → Welt). Der Forward-Shader nutzt sie
     /// nicht — das Uniform ist geteilt und darf groesser sein.
     inv_view_proj: [[f32; 4]; 4],
+    /// Augenpunkt in Weltkoordinaten (Foxel-Nebel): xyz = Position,
+    /// w = 1. Nur der Deferred-Shader liest ihn; der Forward-Shader
+    /// laesst das Ende des Uniforms liegen.
+    eye: [f32; 4],
+}
+
+impl CamUni {
+    /// Augenpunkt aus der View-Matrix zurueckgeholt (Inverse am
+    /// Nullpunkt) — dieselbe Rechnung, die der CPU-Kern
+    /// `re_render::froxel` fuer die Streuecke nutzt.
+    fn eye_of(camera: &re_render::Camera) -> [f32; 4] {
+        let e = camera.view.inverse().transform_point3(glam::Vec3::ZERO);
+        [e.x, e.y, e.z, 1.0]
+    }
 }
 
 #[repr(C)]
@@ -777,6 +791,7 @@ impl WgpuBackend {
         temporal: Option<DeferredTemporal>,
         gdr: Option<&GdrFrame>,
         sdfgi: Option<DeferredSdfGi>,
+        froxel: Option<DeferredFroxel>,
     ) -> Result<(), GfxError> {
         let inner = self
             .inner
@@ -792,6 +807,8 @@ impl WgpuBackend {
                     || d.temporal() != temporal
                     || d.gdr_enabled() != gdr.is_some()
                     || d.sdfgi() != sdfgi.map(|g| g.scale.max(1))
+                    || d.froxel()
+                        != froxel.map(|f| [f.grid[0].max(1), f.grid[1].max(1), f.grid[2].max(2)])
             }
             None => true,
         };
@@ -804,12 +821,13 @@ impl WgpuBackend {
                 temporal,
                 gdr.is_some(),
                 sdfgi.map(|g| g.scale.max(1)),
+                froxel.map(|f| [f.grid[0].max(1), f.grid[1].max(1), f.grid[2].max(2)]),
             ));
         }
         self.deferred
             .as_mut()
             .expect("gerade erzeugt")
-            .render(inner, camera, batches, hdr, lights, gdr, sdfgi)?;
+            .render(inner, camera, batches, hdr, lights, gdr, sdfgi, froxel)?;
         self.frames += 1;
         Ok(())
     }
@@ -882,6 +900,22 @@ impl WgpuBackend {
             .as_ref()
             .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
         d.read_sdfgi(inner)
+    }
+
+    /// Inhalt des Foxel-Nebel-Rasters des letzten Deferred-Frames (M6,
+    /// Box 3): (X, Y, Z, 4 f32-Words je Zelle; Schicht-major — z
+    /// aussen, dann y, dann x). rgb = In-Streuung, a = Extinktion.
+    /// Ohne bestellte Stufe liefert es das Platzhalter-Raster (Schwarz).
+    pub fn read_froxel_grid(&self) -> Result<(u32, u32, u32, Vec<f32>), GfxError> {
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("init nicht ausgeführt".into()))?;
+        let d = self
+            .deferred
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
+        d.read_froxel_grid(inner)
     }
 
     /// Das beleuchtete Deferred-Endergebnis als RGBA8 (Zeilen ohne
@@ -1424,6 +1458,7 @@ impl WgpuBackend {
             view_proj: mat4(camera.view_proj()),
             light_dir_time: [LIGHT_DIR[0], LIGHT_DIR[1], LIGHT_DIR[2], 0.0],
             inv_view_proj: mat4(camera.view_proj().inverse()),
+            eye: CamUni::eye_of(camera),
         };
         inner.queue.write_buffer(&inner.cam_buf, 0, pod_bytes(&cam));
 

@@ -237,6 +237,7 @@ fn getriebener_pfad_cullt_auf_der_gpu_und_malt_kanalgleich() {
         None,
         Some(&frame),
         None,
+        None,
     )
     .expect("Getrieben-Frame 1");
     assert_eq!(
@@ -290,6 +291,7 @@ fn getriebener_pfad_cullt_auf_der_gpu_und_malt_kanalgleich() {
         None,
         None,
         Some(&frame),
+        None,
         None,
     )
     .expect("Getrieben-Frame 2");
@@ -366,7 +368,7 @@ fn getriebener_pfad_cullt_auf_der_gpu_und_malt_kanalgleich() {
     nat.init().expect("Adapter auch für nativ");
     nat.resize(W, H);
     let bs = classic_batches(&cb, &wl);
-    nat.render_deferred(&cam, &bs, h, &li, None, None, None, None, None, None)
+    nat.render_deferred(&cam, &bs, h, &li, None, None, None, None, None, None, None)
         .expect("klassischer Vergleichsframe");
     let (_, _, native) = nat.read_deferred_rgba().expect("read nativ");
     let (_, _, driven) = be.read_deferred_rgba().expect("read getrieben");

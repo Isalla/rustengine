@@ -180,7 +180,7 @@ fn gpu_gbuffer_und_lighting_matchen_cpu_referenz() {
         curve: ToneCurve::Aces,
     };
     be.render_deferred(
-        &cam, &batches, hdr, &lights, None, None, None, None, None, None,
+        &cam, &batches, hdr, &lights, None, None, None, None, None, None, None,
     )
     .expect("render_deferred");
     let gb = be.read_gbuffer().expect("read_gbuffer");

@@ -176,6 +176,7 @@ fn gpu_schattenpass_mirrored_den_cpu_kern() {
         None,
         None,
         None,
+        None,
     )
     .expect("Deferred-Frame mit Schatten");
 
@@ -321,6 +322,7 @@ fn gpu_schattenpass_mirrored_den_cpu_kern() {
         &[],
         None,
         Some(SHADOW),
+        None,
         None,
         None,
         None,

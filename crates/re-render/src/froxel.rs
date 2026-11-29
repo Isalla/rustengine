@@ -1,0 +1,504 @@
+//! Foxel-Nebel (M6, Box 3): Sichtfrm-Foxel-Raster als CPU-Referenz —
+//! der Kern, gegen den der WGSL-Spiegel in `deferred.wgsl`
+//! (`cs_froxel` + `march_fog` in `fs_light`) Tap für Tap geprüft wird
+//! (dieselbe Doktrin wie bei den Radiance Cascades, Schatten, FSR1 und
+//! dem SDF-GI-Kern).
+//!
+//! Das Raster spannt die Sicht-Pyramide auf: `x` und `y` teilen die
+//! Frustum-Scheibe gleichmäßig, die `z`-Schichten quadratisch in der
+//! Sichttiefe — `bound(i) = far · (i/fz)²` endet exakt bei `far` und
+//! beginnt bei 0 (kein `pow`/`exp` auf der Gleitspur, damit CPU und GPU
+//! bitgenau dieselben Grenzen rechnen; die Feinheit vorne ist für
+//! Höhennebel gut genug). Die Dichte kommt aus einem exponentiellen
+//! Höhenfeld, eingesammelt wird pro Foxel: Sonne und Punktlichter über
+//! eine Henyey-Greenstein-Phasenfunktion entlang der Kamerastrahl-
+//! Richtung (die übliche Ein-Richtungs-Näherung der Foxel-Verfahren),
+//! Ambient wirkt skalar. Integriert wird von vorn nach hinten über
+//! jede geschnittene Schicht: Streuung mal Transmittanz, dann
+//! optische Tiefe — `T ← T · exp(−σ·Δ)`; abbrochen wird, wenn die
+//! Transmittanz unter 1/255 fällt (optische Tiefe entscheidet, nicht
+//! Pixelzahl — dieselbe Doktrin wie im Roadmap-Kasten).
+//!
+//! Alle Rechnung läuft in `f32` mit festgelegter Auswertungs-
+//! Reihenfolge (Klammerung wie in WGSL gespiegelt), damit der
+//! GPU-Zweig Zug für Zug dieselbe Spur laufen kann — dieselbe Regel
+//! wie in [`crate::sdf`] und [`crate::gi`].
+
+use crate::camera::Camera;
+use crate::sdf::V3;
+
+/// Konstante π für die Phasenfunktion — derselbe f32-Wert, den die
+/// WGSL-Literall `3.141592653589793` ergibt.
+const PI: f32 = std::f32::consts::PI;
+
+/// Ein Nebel-Lichtfeld: exponentielle Höhe, Albedo, Ambient, Sonne.
+/// Die Felder sind 1:1 das Uniform der Live-Stufe (`FogUni` in
+/// `deferred.wgsl`) — deshalb hier flache `f32`-Felder.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FogField {
+    /// Höhe der Nebel-Ebene: darunter volle Dichte, darüber Falloff.
+    pub plane_y: f32,
+    /// Dichte auf der Ebene (vor dem Nähe-Aufblenden).
+    pub base_density: f32,
+    /// Exponentieller Höhen-Falloff pro Meter über `plane_y`.
+    pub falloff: f32,
+    /// Extinktion pro Dichte-Einheit (optische Tiefe = Dichte·σ·Δ).
+    pub extinction: f32,
+    /// Streualbedo (RGB) für Sonne und Punktlichter.
+    pub albedo: V3,
+    /// Skalarer Ambient-Streuanteil pro Dichte-Einheit (RGB).
+    pub ambient: V3,
+    /// Vorwärts-Streue-Asymmetrie der HG-Phasenfunktion (|g| < 1).
+    pub phase_g: f32,
+    /// Intensität der Sonnenrichtung (Welt, zum Licht hin, aus dem
+    /// Frame — identisch zu `cam.light_dir_time.xyz` der Kette).
+    pub sun_intensity: f32,
+    /// Entfernung, ab der der Nebel bei 0 anfängt aufzublenden.
+    pub fog_start: f32,
+    /// Entfernung, ab der die volle Dichte greift (`> fog_start`).
+    pub fog_end: f32,
+}
+
+/// Ein Punktlicht für die Injektion — dieselben Felder wie
+/// `LightGpu.pos_range/color_intensity` der Kette (Welt-Position).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FogLight {
+    pub pos: V3,
+    pub range: f32,
+    pub color: V3,
+    pub intensity: f32,
+}
+
+/// Das Foxel-Raster: Schichtgrenzen, Zell-Inhalte und die zwei
+/// Operatoren Injektion und Marsch. Zellen-layout: `x` am schnellsten,
+/// dann `y`, dann Schicht — identisch zur 2D-Array-Textur der GPU.
+#[derive(Clone, Debug)]
+pub struct FroxelGrid {
+    pub fx: u32,
+    pub fy: u32,
+    pub fz: u32,
+    /// Linearer Sichttiefe-Radius der Scheibe — Schicht `i` läuft von
+    /// `bound(i)` bis `bound(i+1)`; die Grenze ist Teil des Kerns,
+    /// nicht der Aufrufer, damit GPU und CPU dieselbe rechnen.
+    pub far: f32,
+    /// Je Zelle RGBA: rgb = Streuung (In-Scatter), a = Extinktion σ.
+    pub cells: Vec<[f32; 4]>,
+}
+
+impl FroxelGrid {
+    /// Raster mit `fx·fy` Zellen und `fz` quadratischen Schichten bis
+    /// `far`; alle Zellen beginnen leer (σ = 0, Streuung schwarz).
+    pub fn new(fx: u32, fy: u32, fz: u32, far: f32) -> Self {
+        Self {
+            fx,
+            fy,
+            fz,
+            far,
+            cells: vec![[0.0; 4]; (fx * fy * fz) as usize],
+        }
+    }
+
+    /// Schichtgrenze `i` (für `i` in `0..=fz`): `far · (i/fz)²` —
+    /// dieselbe Klammer wie `fog_bound` in `deferred.wgsl`.
+    pub fn bound(&self, i: u32) -> f32 {
+        let r = (i as f32) / (self.fz as f32);
+        self.far * (r * r)
+    }
+
+    /// Zelle bei `(x, y, Schicht)` — `x` am schnellsten, dann `y`.
+    pub fn cell(&self, x: u32, y: u32, z: u32) -> [f32; 4] {
+        self.cells[((z * self.fy + y) * self.fx + x) as usize]
+    }
+
+    fn set_cell(&mut self, x: u32, y: u32, z: u32, v: [f32; 4]) {
+        self.cells[((z * self.fy + y) * self.fx + x) as usize] = v;
+    }
+
+    /// Lineares `t` (0..1) der Sichttiefe `d` in der quadratischen
+    /// Schichtteilung: `sqrt(d/far)` — Umkehrung von `bound`, beide
+    /// Seiten korrekt gerundete `sqrt`, dieselbe Spur.
+    fn t_of(&self, d: f32) -> f32 {
+        (d / self.far).sqrt()
+    }
+
+    /// Schichtindex, der `d` enthält: die größte Schicht `z` mit
+    /// `bound(z) < d` (Grenzen selbst gehören eine Schicht tiefer —
+    /// dieselbe Konvention wie [`crate::cluster::ClusterGrid::slice_of`]).
+    pub fn slice_of(&self, d: f32) -> u32 {
+        let q = self.t_of(d.clamp(0.0, self.far)) * (self.fz as f32);
+        ((q.ceil() as i32) - 1).clamp(0, self.fz as i32 - 1) as u32
+    }
+
+    /// Trilineare Abtastung in Raster-Texelkoordinaten (Zellmittelpunkte
+    /// bei `+0.5`), Rand klemmend — gespiegeltes `fog_sample` der GPU.
+    pub fn sample(&self, gx: f32, gy: f32, gz: f32) -> [f32; 4] {
+        let (fx, fy, fz) = (self.fx as f32, self.fy as f32, self.fz as f32);
+        let px = (gx - 0.5).clamp(0.0, fx - 1.0);
+        let py = (gy - 0.5).clamp(0.0, fy - 1.0);
+        let pz = (gz - 0.5).clamp(0.0, fz - 1.0);
+        let i0 = px as u32;
+        let j0 = py as u32;
+        let k0 = pz as u32;
+        let i1 = (i0 + 1).min(self.fx - 1);
+        let j1 = (j0 + 1).min(self.fy - 1);
+        let k1 = (k0 + 1).min(self.fz - 1);
+        let tx = px - i0 as f32;
+        let ty = py - j0 as f32;
+        let tz = pz - k0 as f32;
+        let mut out = [0.0f32; 4];
+        for (k, wz) in [(k0, 1.0 - tz), (k1, tz)] {
+            for (j, wy) in [(j0, 1.0 - ty), (j1, ty)] {
+                for (i, wx) in [(i0, 1.0 - tx), (i1, tx)] {
+                    let w = wz * (wy * wx);
+                    let v = self.cell(i, j, k);
+                    for ch in 0..4 {
+                        out[ch] += w * v[ch];
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Welt-Mittelpunkt einer Zelle — dieselbe Kette wie `cs_froxel`:
+    /// NDC der Zelle, lineare Tiefe der Schichtmitte in nicht-lineares
+    /// Depth gewandelt, rekonstruiert über `inv_view_proj`.
+    fn cell_world(&self, x: u32, y: u32, z: u32, cam: &Camera) -> V3 {
+        let (near, far) = cam.depth_range().expect("Perspektiv-Kamera nötig");
+        let ndc_x = ((x as f32) + 0.5) * 2.0 / (self.fx as f32) - 1.0;
+        let ndc_y = 1.0 - ((y as f32) + 0.5) * 2.0 / (self.fy as f32);
+        let dm = 0.5 * (self.bound(z) + self.bound(z + 1));
+        let zn = far * (dm - near) / (dm * (far - near));
+        let wh = cam.view_proj().inverse() * glam::Vec4::new(ndc_x, ndc_y, zn, 1.0);
+        let w3 = glam::Vec3::new(wh.x, wh.y, wh.z) / wh.w;
+        [w3.x, w3.y, w3.z]
+    }
+
+    /// Füllt alle Zellen: Dichte aus dem Höhenfeld, Streuung aus
+    /// Ambient + Sonne + Lichtern (HG-Phase entlang der Kamerastrahl-
+    /// Richtung), Extinktion `σ = dichte · extinction`.
+    pub fn inject(&mut self, fog: &FogField, lights: &[FogLight], cam: &Camera, sun_dir: V3) {
+        let eye_v = cam.view.inverse();
+        let eye = eye_v.transform_point3(glam::Vec3::ZERO);
+        let sun = {
+            let l = (sun_dir[0] * sun_dir[0] + sun_dir[1] * sun_dir[1] + sun_dir[2] * sun_dir[2])
+                .sqrt();
+            [sun_dir[0] / l, sun_dir[1] / l, sun_dir[2] / l]
+        };
+        for z in 0..self.fz {
+            for y in 0..self.fy {
+                for x in 0..self.fx {
+                    let w = self.cell_world(x, y, z, cam);
+                    let d0 = self.bound(z);
+                    let d1 = self.bound(z + 1);
+                    let dm = 0.5 * (d0 + d1);
+                    let dens = fog_density(fog, w, dm);
+                    let rx = w[0] - eye.x;
+                    let ry = w[1] - eye.y;
+                    let rz = w[2] - eye.z;
+                    let rl = (rx * rx + ry * ry + rz * rz).sqrt().max(1e-7);
+                    let ox = rx / rl;
+                    let oy = ry / rl;
+                    let oz = rz / rl;
+                    // Ambient skalar, Sonne über die Phasenfunktion.
+                    let ph = fog_hg(ox * sun[0] + oy * sun[1] + oz * sun[2], fog.phase_g);
+                    let sunc = dens * (fog.sun_intensity * ph);
+                    let mut sc = [
+                        fog.ambient[0] * dens + fog.albedo[0] * sunc,
+                        fog.ambient[1] * dens + fog.albedo[1] * sunc,
+                        fog.ambient[2] * dens + fog.albedo[2] * sunc,
+                    ];
+                    for li in lights {
+                        let lx = li.pos[0] - w[0];
+                        let ly = li.pos[1] - w[1];
+                        let lz = li.pos[2] - w[2];
+                        let dist = (lx * lx + ly * ly + lz * lz).sqrt();
+                        // Abklingen wie die Kette: t = 1 − d/r, att = t².
+                        let t = (1.0 - dist / li.range).clamp(0.0, 1.0);
+                        let att = t * t;
+                        if att > 0.0 {
+                            let dl = dist.max(1e-7);
+                            let c = ox * (lx / dl) + oy * (ly / dl) + oz * (lz / dl);
+                            let p = fog_hg(c, fog.phase_g);
+                            let k = dens * (att * p);
+                            sc[0] += fog.albedo[0] * (li.color[0] * (li.intensity * k));
+                            sc[1] += fog.albedo[1] * (li.color[1] * (li.intensity * k));
+                            sc[2] += fog.albedo[2] * (li.color[2] * (li.intensity * k));
+                        }
+                    }
+                    self.set_cell(x, y, z, [sc[0], sc[1], sc[2], dens * fog.extinction]);
+                }
+            }
+        }
+    }
+
+    /// Marsch von der Kamera zur Sichttiefe `dist` entlang des
+    /// Pixelstrahls (`ndc` = NDC des Pixels): vorn nach hinten über
+    /// die geschnittenen Schichten, Zellwert trilinear an der
+    /// Segmentmitte. Liefert (In-Streuung, Transmittanz) — gespiegeltes
+    /// `march_fog` in `fs_light`. Die Raster-Geometrie steckt komplett
+    /// in Schichtgrenzen und NDC, die Kamera ist nicht nötig.
+    pub fn march(&self, ndc: (f32, f32), dist: f32) -> (V3, f32) {
+        let gx = (ndc.0 * 0.5 + 0.5) * (self.fx as f32);
+        let gy = (0.5 - ndc.1 * 0.5) * (self.fy as f32);
+        let zs = self.slice_of(dist);
+        let mut sum = [0.0f32; 3];
+        let mut t = 1.0f32;
+        for z in 0..=zs {
+            let d0 = self.bound(z);
+            let d1 = self.bound(z + 1).min(dist);
+            if d1 <= d0 {
+                continue;
+            }
+            let dm = 0.5 * (d0 + d1);
+            let w = z as f32 + (dm - d0) / (d1 - d0);
+            let c = self.sample(gx, gy, w);
+            for ch in 0..3 {
+                sum[ch] += c[ch] * ((d1 - d0) * t);
+            }
+            t *= (-c[3] * (d1 - d0)).exp();
+            if t < 1.0 / 255.0 {
+                break;
+            }
+        }
+        (sum, t)
+    }
+}
+
+/// Dichte des Höhennebelfelds im Welt-Punkt bei linearer Sichttiefe
+/// `d` — Zug für Zug `fog_density` in `deferred.wgsl`: exponentieller
+/// Falloff über `plane_y` mal Nähe-Aufblende; der Exponent wird
+/// geklemmt, damit eine dichte Ebene unter der Kamera nicht explodiert.
+fn fog_density(fog: &FogField, world: V3, d: f32) -> f32 {
+    let span = fog.fog_end - fog.fog_start;
+    let u = if span > 1e-6 {
+        ((d - fog.fog_start) / span).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let e = -fog.falloff * (world[1] - fog.plane_y).max(0.0);
+    let h = e.clamp(-20.0, 20.0).exp();
+    fog.base_density * (h * u)
+}
+
+/// Henyey-Greenstein, normiert — Zug für Zug `fog_hg` in
+/// `deferred.wgsl`. Beide Ausdrücke bleiben endlich, solange
+/// `|g| < 1` ist; die Nenner-Klemme fängt degenerative Anfragen ab.
+fn fog_hg(cos: f32, g: f32) -> f32 {
+    let a = 1.0 - g * g;
+    let b = 1.0 + 2.0 * g * cos + g * g;
+    a / (4.0 * PI * (b * b.sqrt())).max(1e-6)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nebelfeld ohne Sonne/Ambient-Licht (nur Dichte-Spur im
+    /// Alpha-Kanal), naeheunabhaengig (u = 1), auf Hoehe 0.
+    fn density_only(plane_y: f32) -> FogField {
+        FogField {
+            plane_y,
+            base_density: 0.4,
+            falloff: 0.5,
+            extinction: 1.5,
+            albedo: [0.8, 0.85, 0.9],
+            ambient: [0.0, 0.0, 0.0],
+            phase_g: 0.3,
+            sun_intensity: 0.0,
+            fog_start: 0.0,
+            fog_end: 1e-9, // Spanne unter der Klemme — u ist immer 1
+        }
+    }
+
+    fn camera() -> Camera {
+        Camera::perspective(
+            glam::Vec3::new(0.0, 2.0, 10.0),
+            glam::Vec3::new(0.0, 2.0, -2.0),
+            glam::Vec3::Y,
+            1.0,
+            16.0 / 9.0,
+        )
+    }
+
+    #[test]
+    fn bound_endet_exakt_und_waechst_monoton() {
+        // far = 100 bei fz = 8: jede Grenze ist i²·25/16 — in binärer
+        // Gleitkommadarstellung exakt, Endpunkte eingeschlossen.
+        let g = FroxelGrid::new(2, 2, 8, 100.0);
+        assert_eq!(g.bound(0), 0.0);
+        assert_eq!(g.bound(8), 100.0);
+        for i in 0..8 {
+            assert!(
+                g.bound(i) < g.bound(i + 1),
+                "Schicht {i} nicht streng steiler"
+            );
+        }
+        assert_eq!(g.bound(4), 25.0);
+        assert_eq!(g.bound(7), 76.5625);
+    }
+
+    #[test]
+    fn slice_of_schaetzt_grenzen_eine_schicht_tiefer() {
+        // Dieselbe Konvention wie ClusterGrid::slice_of: der Wert einer
+        // Grenze gehört in die Schicht darunter. Bei far = 100/fz = 8
+        // sind alle Grenzen und ihre Wurzeln binär exakt — die
+        // geschlossene Form muss bitfest urteilen.
+        let g = FroxelGrid::new(2, 2, 8, 100.0);
+        assert_eq!(g.slice_of(0.0), 0, "Start liegt in der ersten Schicht");
+        assert_eq!(g.slice_of(100.0), 7, "ferne Scheibe klemmt auf die letzte");
+        for i in 1..8 {
+            assert_eq!(g.slice_of(g.bound(i)), i - 1, "Grenze {i} rutscht");
+        }
+        // Schichtmitten liegen mitten drin.
+        for z in 0..8 {
+            let mid = 0.5 * (g.bound(z) + g.bound(z + 1));
+            assert_eq!(g.slice_of(mid), z, "Mitte von Schicht {z} fehlt");
+        }
+    }
+
+    #[test]
+    fn march_auf_konstantem_raster_passt_der_analytik() {
+        // Alle Zellen gleich (scat, σ): trilineare Abtastung ist
+        // konstant, der Marsch wird die Reihenfolge einer
+        // Exponentialdämpfung. Mit feinen Schichten und kleiner
+        // Extinktion ist die Mittelpunkt-Summe nah am exakten
+        // Integral scat/σ·(1 − e^{−σD}), T = e^{−σD}.
+        let mut g = FroxelGrid::new(4, 4, 64, 100.0);
+        let scat = [0.04, 0.05, 0.06];
+        let sigma = 0.02;
+        for c in g.cells.iter_mut() {
+            *c = [scat[0], scat[1], scat[2], sigma];
+        }
+        let dist = 60.0;
+        let (sum, t) = g.march((0.13, -0.27), dist);
+        let exact = (-(sigma * dist)).exp();
+        assert!(within_f(t, exact), "Transmittanz {t} vs {exact}");
+        // Linkssumme der Marsch-Variante: je Schicht `scat·Δ·T` mit T
+        // beim Schichtbeginn. Referenz in f64, unabhängig nachgerechnet.
+        let zs = g.slice_of(dist);
+        let mut expected = [0.0f64; 3];
+        let mut t64 = 1.0f64;
+        for z in 0..=zs {
+            let d0 = g.bound(z) as f64;
+            let d1 = (g.bound(z + 1) as f64).min(dist as f64);
+            if d1 <= d0 {
+                continue;
+            }
+            for ch in 0..3 {
+                expected[ch] += scat[ch] as f64 * (d1 - d0) * t64;
+            }
+            t64 *= (-(sigma as f64) * (d1 - d0)).exp();
+        }
+        for ch in 0..3 {
+            assert!(
+                (sum[ch] as f64 - expected[ch]).abs() <= 1e-5 * expected[ch],
+                "Summe {ch}: {} vs Referenz {}",
+                sum[ch],
+                expected[ch]
+            );
+        }
+        // Bis far dieselbe Spur — Abbruch greift bei τ = 1.2 nicht.
+        let (_, t_far) = g.march((0.0, 0.0), 100.0);
+        assert!(within_f(t_far, (-(sigma * 100.0f32)).exp()));
+    }
+
+    fn within_f(a: f32, b: f32) -> bool {
+        (a - b).abs() <= 1e-5 + 1e-5 * b.abs()
+    }
+
+    #[test]
+    fn leeres_raster_laesst_licht_ohne_streuung_durch() {
+        let g = FroxelGrid::new(4, 4, 16, 250.0);
+        let (sum, t) = g.march((-0.4, 0.9), 250.0);
+        assert_eq!(sum, [0.0, 0.0, 0.0]);
+        assert_eq!(t, 1.0, "ohne Extinktion bleibt T exakt 1");
+    }
+
+    #[test]
+    fn inject_dichte_faellt_mit_der_hoehe() {
+        // Gleiches Feld, einmal mit Nebel-Ebene auf 0 (oberer
+        // Strahlenraum: Falloff), einmal auf 1000 (weit ueber allem —
+        // volle Dichte). In der oberen Bildhaelfe muss die Dichte des
+        // ersten Rasters klar kleiner sein; ohne Sonne und Ambient ist
+        // die Streuung ueberall exakt Null.
+        let cam = camera();
+        let mut tief = FroxelGrid::new(6, 6, 12, cam.depth_range().unwrap().1);
+        let mut flach = FroxelGrid::new(6, 6, 12, cam.depth_range().unwrap().1);
+        tief.inject(&density_only(0.0), &[], &cam, [0.0, 1.0, 0.0]);
+        flach.inject(&density_only(1e6), &[], &cam, [0.0, 1.0, 0.0]);
+        let mut gesehen = 0;
+        for z in 0..12 {
+            for x in 0..6 {
+                // Zeile 0 = oberster Rand (NDC y = +1): Die Zeile 5
+                // zeigt nach UNTEN (y-Raster läuft von oben), dort
+                // liegt der Vergleich brach.
+                let a = tief.cell(x, 0, z);
+                let b = flach.cell(x, 0, z);
+                assert_eq!([a[0], a[1], a[2]], [0.0, 0.0, 0.0]);
+                assert_eq!([b[0], b[1], b[2]], [0.0, 0.0, 0.0]);
+                // Flach über allem: sigma = base·extinction, exakt.
+                assert!(
+                    (b[3] - 0.4 * 1.5).abs() < 1e-5,
+                    "Flachfeld ohne Dichte: {}",
+                    b[3]
+                );
+                if a[3] < 0.5 * b[3] {
+                    gesehen += 1;
+                }
+            }
+        }
+        assert!(
+            gesehen > 30,
+            "Höhenfalloff trifft die obere Zeile kaum: {gesehen}"
+        );
+    }
+
+    #[test]
+    fn inject_lichter_leuchten_nur_innerhalb_der_reichweite() {
+        let cam = camera();
+        let far = cam.depth_range().unwrap().1;
+        // Volle Dichte im ganzen Volumen, Sonne und Ambient aus — jede
+        // Streuung im Raster muss von den injizierten Lichtern kommen.
+        let fog = FogField {
+            sun_intensity: 0.0,
+            ambient: [0.0, 0.0, 0.0],
+            ..density_only(1e6) // volle Dichte im ganzen Volumen
+        };
+        let max = |g: &FroxelGrid| {
+            g.cells
+                .iter()
+                .map(|c| c[0].max(c[1]).max(c[2]))
+                .fold(0.0f32, f32::max)
+        };
+        let mut ohne = FroxelGrid::new(6, 6, 12, far);
+        ohne.inject(&fog, &[], &cam, [0.4, 0.8, 0.3]);
+        assert_eq!(max(&ohne), 0.0, "ohne Lichter darf nichts streuen");
+        let mut mit = FroxelGrid::new(6, 6, 12, far);
+        mit.inject(
+            &fog,
+            &[FogLight {
+                pos: [0.0, 2.0, 2.0], // auf der Blickachse, 8 m vor der Kamera
+                range: 40.0,
+                color: [1.0, 0.5, 0.2],
+                intensity: 50.0,
+            }],
+            &cam,
+            [0.4, 0.8, 0.3],
+        );
+        assert!(max(&mit) > 0.5, "Achsenlicht streut nicht: {}", max(&mit));
+        let mut aussen = FroxelGrid::new(6, 6, 12, far);
+        aussen.inject(
+            &fog,
+            &[FogLight {
+                pos: [0.0, 2.0, 1200.0], // hinter der Kamera, außer Reichweite
+                range: 60.0,
+                color: [1.0, 1.0, 1.0],
+                intensity: 100.0,
+            }],
+            &cam,
+            [0.4, 0.8, 0.3],
+        );
+        assert_eq!(max(&aussen), 0.0, "Licht außer Reichweite streut doch");
+    }
+}

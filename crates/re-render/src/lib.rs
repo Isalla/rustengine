@@ -41,6 +41,7 @@ pub mod billboard;
 pub mod camera;
 pub mod cluster;
 pub mod cull;
+pub mod froxel;
 pub mod fsr;
 pub mod gbuffer;
 pub mod gdr;

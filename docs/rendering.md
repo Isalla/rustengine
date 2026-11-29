@@ -234,9 +234,23 @@ Two paths sharing one hookup to the surface data:
 * Reflections: chain of screenspace → SDF/RT rays → light-probe share;
   every hit lands in the surface cache so GI and reflection share the
   same energy.
-* Volumetric fog & light shafts: a froxel grid (3D texture) injected per
-  cluster by compute — atmosphere on every tier, low-resolution on
-  WebGPU. Fog and clouds share one volumetrics core (density
+* Volumetric fog & light shafts: a froxel grid (a 2D array texture, one
+  layer per depth slice) injected per cluster by compute — atmosphere on
+  every tier, low-resolution on WebGPU. The core and its live stage
+  landed: `re_render::froxel` spans quadratic depth slices
+  (`bound(i) = far·(i/fz)²`, no transcendentals on the boundary track),
+  exponential height-falloff density, and gathers sun, point lights and
+  ambient per cell with a Henyey-Greenstein phase along the camera ray
+  (the usual single-direction froxel approximation). The compute pass
+  `d-froxel` mirrors it tap-for-tap (`cs_froxel`), and `d-light` marches
+  the grid front-to-back per pixel (`march_fog`): one midpoint sample
+  per intersected slice, `T ← T·exp(−σ·Δ)`, blending `c·T + in-scatter`;
+  background pixels march to `far`, so atmosphere works without
+  geometry, and optical depth (T < 1/255) ends the march — not pixels.
+  Without an ordered stage the branch stays untaken and old frames stay
+  bit-identical (`re-wgpu/tests/froxel.rs`). The cone producer for
+  light shafts and the temporal accumulator build on this next.
+  Fog and clouds share one volumetrics core (density
   injection, a single ray integrator, the temporal accumulator —
   same doctrine as the upscaler: quarter resolution, optical depth
   decides the steps, not pixels); producers differ per feature.

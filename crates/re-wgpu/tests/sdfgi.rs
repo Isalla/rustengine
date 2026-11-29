@@ -212,8 +212,10 @@ fn sdfgi_live_stufe_sammelt_wie_der_kern_und_macht_einen_efekt() {
     let lights: Vec<DeferredLight> = Vec::new();
 
     // ── Frame A: GI aus ──
-    be.render_deferred(&cam, &bs, hdr, &lights, None, None, None, None, None, None)
-        .expect("Frame A (GI aus)");
+    be.render_deferred(
+        &cam, &bs, hdr, &lights, None, None, None, None, None, None, None,
+    )
+    .expect("Frame A (GI aus)");
     let order_off = be.deferred_pass_order().expect("Pass-Folge A");
     assert!(
         !order_off.iter().any(|p| *p == "d-sdfgi"),
@@ -246,6 +248,7 @@ fn sdfgi_live_stufe_sammelt_wie_der_kern_und_macht_einen_efekt() {
         None,
         None,
         Some(gi),
+        None,
     )
     .expect("Frame B (GI an)");
     let order = be.deferred_pass_order().expect("Pass-Folge B");
@@ -345,8 +348,10 @@ fn sdfgi_live_stufe_sammelt_wie_der_kern_und_macht_einen_efekt() {
     let sref = SdfGpu::new().expect("SdfGpu nach der Naht");
     let _ = sref;
     // ── Zurückschalten: altes Bild bleibt Bit für Bit das alte ──
-    be.render_deferred(&cam, &bs, hdr, &lights, None, None, None, None, None, None)
-        .expect("Frame C (GI wieder aus)");
+    be.render_deferred(
+        &cam, &bs, hdr, &lights, None, None, None, None, None, None, None,
+    )
+    .expect("Frame C (GI wieder aus)");
     let c_rgba = be.read_deferred_rgba().expect("readback C");
     assert_eq!(c_rgba, a_rgba, "ohne Stufe darf die Kette nichts aendern");
 
