@@ -230,7 +230,13 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 - [ ] Hardware RT as optional quality switch
 - [ ] `re-native` backend for vendor RT stacks
 - [ ] Volumetric fog & light shafts (froxel grid, compute-injected per
-      cluster; low-res tier runs on WebGPU)
+      cluster; low-res tier runs on WebGPU) — fog and clouds share one
+      volumetrics core (density injection, one ray integrator, the
+      temporal accumulator), producers differ per feature
+- [ ] Clouds as a traversable volume on the shared core (global shell,
+      sampled base + fractal detail, forward scattering, streamed via
+      `re-world` cells) — no skybox painting, the perspective switch
+      demands clouds you can fly into
 - [ ] Radiance Cascades as a cheap GI tier (compute-only soft GI/shadows,
       no hardware RT, browser-capable)
 

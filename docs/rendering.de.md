@@ -228,7 +228,16 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   und Reflexion dieselbe Energie teilen.
 * Volumetrischer Nebel & Lichtschächte: ein Foxel-Raster (3D-Textur),
   pro Cluster per Compute injiziert — Atmosphäre auf jeder Stufe, auf
-  WebGPU in niedriger Auflösung.
+  WebGPU in niedriger Auflösung. Nebel und Wolken teilen sich einen
+  Volumetrics-Kern (Dichte-Injektion, ein Ray-Integrator, der temporale
+  Accumulator — dieselbe Doktrin wie beim Upscaler: Viertelauflösung,
+  die optische Dicke bestimmt die Schritte, nicht die Pixel); die
+  Produzenten unterscheiden sich je Merkmal.
+* Wolken als begehbares Volumen (Produzent auf dem geteilten Kern):
+  eine globale Hülle mit getasteter Basis-Dichte plus Fractal-Detail,
+  Vorwärtsstreuung und Mehrtstreuungs-Approximation, gestreamt über
+  `re-world`-Zellen. Bewusst keine Skybox-Bemalung — der nahtlose
+  Perspektivenwechsel verlangt Wolken, in die man einfliegen kann.
 * Radiance Cascades: weiche GI und Schatten rein per Compute als günstige
   Stufe neben dem SDF-Pfad — ohne Ray-Tracing, browserfähig.
 * WebGPU-Stufe: Probes + SSAO/SSR, keine Strahlen; identische

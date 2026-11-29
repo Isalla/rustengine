@@ -218,7 +218,15 @@ Two paths sharing one hookup to the surface data:
   same energy.
 * Volumetric fog & light shafts: a froxel grid (3D texture) injected per
   cluster by compute — atmosphere on every tier, low-resolution on
-  WebGPU.
+  WebGPU. Fog and clouds share one volumetrics core (density
+  injection, a single ray integrator, the temporal accumulator —
+  same doctrine as the upscaler: quarter resolution, optical depth
+  decides the steps, not pixels); producers differ per feature.
+* Clouds as a traversable volume (producer on the shared core): a
+  global shell with a sampled base density plus fractal detail, a
+  forward-scattering phase and a multi-scatter approximation, streamed
+  through `re-world` cells. Deliberately not a skybox painting — the
+  seamless perspective switch demands clouds you can fly into.
 * Radiance Cascades: compute-only soft GI and shadows as a cheap tier
   beside the SDF path — no ray tracing, browser-capable.
 * WebGPU tier: probes + SSAO/SSR, no rays; identical materials, lower

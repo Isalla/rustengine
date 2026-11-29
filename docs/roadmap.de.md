@@ -242,7 +242,14 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 - [ ] Hardware-RT als optionaler Qualitätsschalter
 - [ ] `re-native`-Backend für Hersteller-RT-Stacks
 - [ ] Volumetrischer Nebel & Lichtschächte (Foxel-Raster, pro Cluster per
-      Compute injiziert; Niedrigauflösungs-Stufe läuft auf WebGPU)
+      Compute injiziert; Niedrigauflösungs-Stufe läuft auf WebGPU) —
+      Nebel und Wolken teilen sich einen Volumetrics-Kern
+      (Dichte-Injektion, ein Ray-Integrator, der temporale Accumulator),
+      die Produzenten unterscheiden sich je Merkmal
+- [ ] Wolken als begehbares Volumen auf dem geteilten Kern (globale
+      Hülle, getastete Basis + Fractal-Detail, Vorwärtsstreuung,
+      Stream über `re-world`-Zellen) — keine Skybox-Bemalung, der
+      Perspektivenwechsel verlangt Wolken, in die man einfliegen kann
 - [ ] Radiance Cascades als günstige GI-Stufe (Compute-only, weiche
       GI/Schatten ohne Hardware-RT, browserfähig)
 
