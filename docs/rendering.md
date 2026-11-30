@@ -261,11 +261,20 @@ Two paths sharing one hookup to the surface data:
   injection, a single ray integrator, the temporal accumulator —
   same doctrine as the upscaler: quarter resolution, optical depth
   decides the steps, not pixels); producers differ per feature.
-* Clouds as a traversable volume (producer on the shared core): a
-  global shell with a sampled base density plus fractal detail, a
-  forward-scattering phase and a multi-scatter approximation, streamed
-  through `re-world` cells. Deliberately not a skybox painting — the
-  seamless perspective switch demands clouds you can fly into.
+* Clouds as a traversable volume (producer on the shared core) —
+  *live in the deferred chain:* the CPU core `re_render::clouds`
+  provides a global shell (`CloudLayer`) between `base_y` and `top_y`
+  with soft band edges; its density is a bilinear value-noise FBM over
+  a bit-exact integer lattice hash (three octaves, identical u32 op
+  chain in Rust and WGSL) blended through a coverage aperture, with a
+  forward-scattering HG phase and a multi-scatter add term.
+  `FroxelGrid::inject_with_clouds` folds fog, spots and the cloud into
+  one injection — `cs_froxel` mirrors it tap-for-tap, and
+  `re-wgpu/tests/clouds.rs` proves grid parity, march parity and the
+  brightened sky (frame B), plus a dormant branch without a producer
+  (frame C). No skybox painting: the shell is real volume you can fly
+  into; layer parameters arrive as plain frame inputs, so `re-world`
+  cells stream them.
 * Radiance Cascades (shipped, 2D): compute-only soft GI and shadows as a
   cheap tier beside the SDF path — no ray tracing, browser-capable. The
   reference kernel `re_render::gi` (Li & Eisemann 2023) traces each

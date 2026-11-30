@@ -276,11 +276,21 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Accumulator — dieselbe Doktrin wie beim Upscaler: Viertelauflösung,
   die optische Dicke bestimmt die Schritte, nicht die Pixel); die
   Produzenten unterscheiden sich je Merkmal.
-* Wolken als begehbares Volumen (Produzent auf dem geteilten Kern):
-  eine globale Hülle mit getasteter Basis-Dichte plus Fractal-Detail,
-  Vorwärtsstreuung und Mehrtstreuungs-Approximation, gestreamt über
-  `re-world`-Zellen. Bewusst keine Skybox-Bemalung — der nahtlose
-  Perspektivenwechsel verlangt Wolken, in die man einfliegen kann.
+* Wolken als begehbares Volumen (Produzent auf dem geteilten Kern) —
+  *live in der Deferred-Kette:* der CPU-Kern `re_render::clouds`
+  liefert eine globale Hülle (`CloudLayer`) zwischen `base_y` und
+  `top_y` mit weichen Bandrändern; ihre Dichte ist ein bilineares
+  Value-Noise-FBM über einem bitgenauen Integer-Gitterhash (drei
+  Oktaven, identische u32-Op-Kette in Rust und WGSL), geblendet von
+  einer Bewölkungsblende, mit HG-Vorwärtsstreuung und
+  Multi-Scatter-Zusatzterm.
+  `FroxelGrid::inject_with_clouds` faltet Nebel, Kegel und Wolke in
+  eine Injektion — `cs_froxel` spiegelt sie Zug für Zug, und
+  `re-wgpu/tests/clouds.rs` beweist Raster-Parity, Marsch-Parity und
+  den aufgehellten Himmel (Frame B) sowie den ruhenden Zweig ohne
+  Produzent (Frame C). Keine Skybox-Bemalung: die Hülle ist echtes
+  Volumen, in das man einfliegen kann; die Schichtparameter kommen als
+  reine Frame-Eingaben, also streamt `re-world` sie über Zellen.
 * Radiance Cascades (geliefert, 2D): weiche GI und Schatten rein per
   Compute als günstige Stufe neben dem SDF-Pfad — ohne Ray-Tracing,
   browserfähig. Der Referenzkern `re_render::gi` (Li & Eisemann 2023)

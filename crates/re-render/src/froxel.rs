@@ -208,7 +208,7 @@ impl FroxelGrid {
     /// Welt-Mittelpunkt einer Zelle — dieselbe Kette wie `cs_froxel`:
     /// NDC der Zelle, lineare Tiefe der Schichtmitte in nicht-lineares
     /// Depth gewandelt, rekonstruiert über `inv_view_proj`.
-    fn cell_world(&self, x: u32, y: u32, z: u32, cam: &Camera) -> V3 {
+    pub(crate) fn cell_world(&self, x: u32, y: u32, z: u32, cam: &Camera) -> V3 {
         let (near, far) = cam.depth_range().expect("Perspektiv-Kamera nötig");
         let ndc_x = ((x as f32) + 0.5) * 2.0 / (self.fx as f32) - 1.0;
         let ndc_y = 1.0 - ((y as f32) + 0.5) * 2.0 / (self.fy as f32);
@@ -230,12 +230,32 @@ impl FroxelGrid {
     /// Wie [`Self::inject`], sammelt aber zusätzlich Kegel-Produzenten
     /// (Lichtschächte) ein: Reichweiten-Abklingen wie die Lichter, mal
     /// einer glatten Kegel-Blende um die Achse, mal HG-Phase — dieselbe
-    /// Zug-für-Zug-Spiegelung wie `cs_froxel` in `deferred.wgsl`.
+    /// Spur wie [`Self::inject_with_clouds`] mit leerer Spot-Liste und
+    /// ohne Wolke.
     pub fn inject_with_spots(
         &mut self,
         fog: &FogField,
         lights: &[FogLight],
         spots: &[FogSpot],
+        cam: &Camera,
+        sun_dir: V3,
+    ) {
+        self.inject_with_clouds(fog, lights, spots, None, cam, sun_dir);
+    }
+
+    /// Vollspur der Injektion: Nebelfeld, Punktlichter, Kegel-Produzenten
+    /// und optional ein Wolken-Produzent (`crate::clouds::CloudLayer`).
+    /// Die Wolke ergänzt pro Zelle eine eigene Dichte mit eigener
+    /// Vorwärtsphase und Multi-Scatter-Verstärkung; die Extinktion der
+    /// Zelle trägt beide Dichten — Marsch, Accumulator und `march_fog`
+    /// bleiben unverändert. Zug-für-Zug-Spiegelung: `cs_froxel` in
+    /// `deferred.wgsl`.
+    pub fn inject_with_clouds(
+        &mut self,
+        fog: &FogField,
+        lights: &[FogLight],
+        spots: &[FogSpot],
+        cloud: Option<&crate::clouds::CloudLayer>,
         cam: &Camera,
         sun_dir: V3,
     ) {
@@ -326,7 +346,21 @@ impl FroxelGrid {
                             sc[2] += fog.albedo[2] * (sp.color[2] * (sp.intensity * k));
                         }
                     }
-                    self.set_cell(x, y, z, [sc[0], sc[1], sc[2], dens * fog.extinction]);
+                    // Wolken-Produzent: eigene Dichte, eigene Phase
+                    // (Vorwaertsstreuung), Multi-Scatter als Zusatzterm
+                    // zur Sonne — die Extinktion traegt beide Dichten.
+                    let mut cd = 0.0f32;
+                    if let Some(l) = cloud {
+                        cd = crate::clouds::cloud_density(l, w);
+                        if cd > 0.0 {
+                            let pc = fog_hg(ox * sun[0] + oy * sun[1] + oz * sun[2], l.g);
+                            let k = cd * ((fog.sun_intensity * pc) + l.ms);
+                            sc[0] += l.albedo[0] * k;
+                            sc[1] += l.albedo[1] * k;
+                            sc[2] += l.albedo[2] * k;
+                        }
+                    }
+                    self.set_cell(x, y, z, [sc[0], sc[1], sc[2], (dens + cd) * fog.extinction]);
                 }
             }
         }
@@ -369,7 +403,7 @@ impl FroxelGrid {
 /// `d` — Zug für Zug `fog_density` in `deferred.wgsl`: exponentieller
 /// Falloff über `plane_y` mal Nähe-Aufblende; der Exponent wird
 /// geklemmt, damit eine dichte Ebene unter der Kamera nicht explodiert.
-fn fog_density(fog: &FogField, world: V3, d: f32) -> f32 {
+pub(crate) fn fog_density(fog: &FogField, world: V3, d: f32) -> f32 {
     let span = fog.fog_end - fog.fog_start;
     let u = if span > 1e-6 {
         ((d - fog.fog_start) / span).clamp(0.0, 1.0)
@@ -384,7 +418,7 @@ fn fog_density(fog: &FogField, world: V3, d: f32) -> f32 {
 /// Henyey-Greenstein, normiert — Zug für Zug `fog_hg` in
 /// `deferred.wgsl`. Beide Ausdrücke bleiben endlich, solange
 /// `|g| < 1` ist; die Nenner-Klemme fängt degenerative Anfragen ab.
-fn fog_hg(cos: f32, g: f32) -> f32 {
+pub(crate) fn fog_hg(cos: f32, g: f32) -> f32 {
     let a = 1.0 - g * g;
     let b = 1.0 + 2.0 * g * cos + g * g;
     a / (4.0 * PI * (b * b.sqrt())).max(1e-6)

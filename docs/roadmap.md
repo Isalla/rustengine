@@ -248,10 +248,14 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       fog and clouds share one
       volumetrics core (density injection, one ray integrator, the
       temporal accumulator), producers differ per feature
-- [ ] Clouds as a traversable volume on the shared core (global shell,
+- [x] Clouds as a traversable volume on the shared core (global shell,
       sampled base + fractal detail, forward scattering, streamed via
       `re-world` cells) — no skybox painting, the perspective switch
-      demands clouds you can fly into
+      demands clouds you can fly into — *live:* `re_render::clouds`
+      (`CloudLayer`, bit-exact lattice hash, value-noise FBM, coverage
+      aperture) injects through `FroxelGrid::inject_with_clouds`,
+      `cs_froxel` mirrors tap-for-tap, gate `re-wgpu/tests/clouds.rs`
+      (grid, march, sky brightening, dormant branch)
 - [x] Radiance Cascades as a cheap GI tier (compute-only soft GI/shadows,
       no hardware RT, browser-capable) — 2D reference core `re_render::gi`
       (Li & Eisemann 2023): level grids with doubling steps, rays terminated

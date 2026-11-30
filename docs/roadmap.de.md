@@ -263,10 +263,15 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Nebel und Wolken teilen sich einen Volumetrics-Kern
       (Dichte-Injektion, ein Ray-Integrator, der temporale Accumulator),
       die Produzenten unterscheiden sich je Merkmal
-- [ ] Wolken als begehbares Volumen auf dem geteilten Kern (globale
+- [x] Wolken als begehbares Volumen auf dem geteilten Kern (globale
       Hülle, getastete Basis + Fractal-Detail, Vorwärtsstreuung,
       Stream über `re-world`-Zellen) — keine Skybox-Bemalung, der
-      Perspektivenwechsel verlangt Wolken, in die man einfliegen kann
+      Perspektivenwechsel verlangt Wolken, in die man einfliegen kann —
+      *live:* `re_render::clouds` (`CloudLayer`, bitgenauer
+      Gitter-Hash, Value-Noise-FBM, Bewölkungsblende) injiziert über
+      `FroxelGrid::inject_with_clouds`, `cs_froxel` spiegelt Zug für
+      Zug, Tor `re-wgpu/tests/clouds.rs` (Raster, Marsch,
+      Himmelsaufhellung, ruhender Zweig)
 - [x] Radiance Cascades als günstige GI-Stufe (Compute-only, weiche
       GI/Schatten ohne Hardware-RT, browserfähig) — 2D-Referenzkern
       `re_render::gi` (Li & Eisemann 2023): Level-Raster mit verdoppelter

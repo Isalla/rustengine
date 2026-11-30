@@ -39,6 +39,7 @@
 pub mod backend;
 pub mod billboard;
 pub mod camera;
+pub mod clouds;
 pub mod cluster;
 pub mod cull;
 pub mod froxel;

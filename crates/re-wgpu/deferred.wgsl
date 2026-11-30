@@ -505,6 +505,23 @@ struct FogUni {
     acc_on : f32,         // 25 temporaler Accumulator an?
     acc_reset : f32,      // 26 keine gültige Vergangenheit → hart übernehmen
     pad27 : f32,          // 27
+    cloud_on : f32,       // 28 Wolken-Produzent aktiv?
+    cloud_base : f32,     // 29 Untergrenze der Hülle
+    cloud_top : f32,      // 30 Obergrenze der Hülle
+    cloud_band : f32,     // 31 Dicke der weichen Ränder
+    cloud_cover : f32,    // 32 Bewölkungsgrad 0..1
+    cloud_dens : f32,     // 33 Maximaldichte
+    cloud_scale : f32,    // 34 Rastermaß des Basisfeldes
+    cloud_g : f32,        // 35 Vorwärts-Asymmetrie der Phase
+    cloud_ms : f32,       // 36 Multi-Scatter-Verstärkung
+    pad37 : f32,          // 37
+    pad38 : f32,          // 38
+    pad39 : f32,          // 39 — Albedo auf 16 Bytes ausgerückt
+    cloud_albedo : vec4<f32>, // 40..43 rgb, a unbenutzt
+    cloud_seed : u32,     // 44 Seed des Noise-Feldes
+    pad45 : f32,          // 45
+    pad46 : f32,          // 46
+    pad47 : f32,          // 47 — Struct-Größe 48 Wörter = 192 Bytes
 }
 
 @group(1) @binding(20) var<uniform> fu : FogUni;
@@ -565,6 +582,78 @@ fn fog_cone(cos_v : f32, cos_inner : f32, cos_outer : f32) -> f32 {
         t = 1.0;
     }
     return t * t * (3.0 - 2.0 * t);
+}
+
+/// Bitgenauer Gitter-Hash (Murmur-artige Mischkette) — Zug fuer Zug
+/// `cloud_hash` des Kerns: dieselben u32-Operationen in derselben
+/// Reihenfolge (u32 rechnet modulo, wie die Rust-`wrapping`-Kette).
+fn cloud_hash(ix : i32, iz : i32, seed : u32) -> u32 {
+    var n = ((bitcast<u32>(ix) * 0x27d4eb2du) ^ (bitcast<u32>(iz) * 0x165667b1u)) ^ seed;
+    n = n ^ (n >> 15u);
+    n = n * 0x2c1b3c6du;
+    n = n ^ (n >> 12u);
+    n = n * 0x297a2d39u;
+    n = n ^ (n >> 15u);
+    return n;
+}
+
+/// Hash-Zellwert 0..1 — die Halfte von `cloud_noise`s Gitterabfrage;
+/// gespiegeltes `h` des Kerns (Eingaenge sind immer Ganzzahlen).
+fn cloud_hash01(a : f32, b : f32, seed : u32) -> f32 {
+    return f32(cloud_hash(i32(a), i32(b), seed) >> 8u) * (1.0 / 16777216.0);
+}
+
+/// Wert-Rauschen 0..1: bilinear ueber Smoothstep-Gewichten —
+/// gespiegeltes `cloud_noise` des Kerns.
+fn cloud_noise(x : f32, z : f32, seed : u32) -> f32 {
+    let bx = floor(x);
+    let bz = floor(z);
+    let fx = x - bx;
+    let fz = z - bz;
+    let ux = fx * fx * (3.0 - 2.0 * fx);
+    let uz = fz * fz * (3.0 - 2.0 * fz);
+    let a00 = cloud_hash01(bx, bz, seed);
+    let a10 = cloud_hash01(bx + 1.0, bz, seed);
+    let a01 = cloud_hash01(bx, bz + 1.0, seed);
+    let a11 = cloud_hash01(bx + 1.0, bz + 1.0, seed);
+    let s0 = a00 + (a10 - a00) * ux;
+    let s1 = a01 + (a11 - a01) * ux;
+    return s0 + (s1 - s0) * uz;
+}
+
+/// Fractal-Feld 0..1: drei Oktaven — gespiegeltes `cloud_fbm` des
+/// Kerns (`seed + k` rechnet u32-modulo wie `wrapping_add`).
+fn cloud_fbm(x : f32, z : f32, seed : u32) -> f32 {
+    var amp = 0.5;
+    var freq = 1.0;
+    var sum = 0.0;
+    var norm = 0.0;
+    for (var k = 0u; k < 3u; k = k + 1u) {
+        sum = sum + (amp * cloud_noise(x * freq, z * freq, seed + k));
+        norm = norm + amp;
+        amp = amp * 0.5;
+        freq = freq * 2.0;
+    }
+    return sum / norm;
+}
+
+/// Smoothstep mit eigener Klammer — gespiegeltes `cloud_ss` des Kerns.
+fn cloud_ss(e0 : f32, e1 : f32, x : f32) -> f32 {
+    let t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+/// Dichte der globalen Wolkentoelle in einem Weltpunkt: weiche
+/// Schichtmaske mal Bewoelkungsblende des Fractal-Feldes —
+/// gespiegeltes `cloud_density` des Kerns (Parameter aus `fu`).
+fn cloud_density(w : vec3<f32>) -> f32 {
+    let e = max(fu.cloud_band, 1e-3);
+    let lower = cloud_ss(fu.cloud_base, fu.cloud_base + e, w.y);
+    let upper = 1.0 - cloud_ss(fu.cloud_top - e, fu.cloud_top, w.y);
+    let shell = lower * upper;
+    let fbm = cloud_fbm(w.x / fu.cloud_scale, w.z / fu.cloud_scale, fu.cloud_seed);
+    let cover = clamp((fbm - (1.0 - fu.cloud_cover)) / max(fu.cloud_cover, 0.02), 0.0, 1.0);
+    return fu.cloud_dens * (shell * cover);
 }
 
 /// Schichtgrenze `i` — gespiegeltes `bound` des Kerns.
@@ -709,7 +798,20 @@ fn cs_froxel(@builtin(global_invocation_id) gid : vec3<u32>) {
             sc = sc + fu.albedo.rgb * (ci.rgb * (ci.a * k));
         }
     }
-    var fresh = vec4<f32>(sc, dens * fu.extinction);
+    // Wolken-Produzent: eigene Dichte, eigene Phase (Vorwaerts-
+    // streuung), Multi-Scatter als Zusatzterm zur Sonne; die
+    // Extinktion traegt beide Dichten — Zug fuer Zug der Wolkenblock
+    // von `inject_with_clouds`.
+    var cd = 0.0;
+    if (fu.cloud_on > 0.5) {
+        cd = cloud_density(world);
+        if (cd > 0.0) {
+            let pc = fog_hg(dot(omega, sun), fu.cloud_g);
+            let k = cd * ((fu.sun_intensity * pc) + fu.cloud_ms);
+            sc = sc + fu.cloud_albedo.rgb * k;
+        }
+    }
+    var fresh = vec4<f32>(sc, (dens + cd) * fu.extinction);
     // Temporaler Accumulator: die Zelle mischt sich in die
     // Vergangenheit — dieselbe Klammer wie `FroxelGrid::accumulate`.
     // Ohne gültige Vergangenheit (Reset) wird hart übernommen.

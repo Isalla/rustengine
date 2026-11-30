@@ -280,6 +280,10 @@ pub struct DeferredFroxel<'a> {
     /// Kegel-Produzenten der Injektion (Lichtschaechte) — identisch zum
     /// Input von `inject_with_spots` des CPU-Kerns.
     pub spots: &'a [re_render::froxel::FogSpot],
+    /// Wolken-Produzent (globale Hülle) — identisch zum Input von
+    /// `inject_with_clouds` des CPU-Kerns; `None` laesst den
+    /// Wolkenzweig ruhen.
+    pub cloud: Option<&'a re_render::clouds::CloudLayer>,
     /// Temporaler Accumulator: frische Zellen mischen sich mit Gewicht
     /// `alpha` in das Raster des Vorframes (`FroxelGrid::accumulate`).
     pub temporal: bool,
@@ -320,11 +324,31 @@ struct FogUniPod {
     /// 1 = keine gueltige Vergangenheit — hart uebernehmen.
     acc_reset: f32,
     pad27: f32,
+    /// 1 = Wolken-Produzent an, 0 = Wolkenzweig ruht.
+    cloud_on: f32,
+    cloud_base: f32,
+    cloud_top: f32,
+    cloud_band: f32,
+    cloud_cover: f32,
+    cloud_dens: f32,
+    cloud_scale: f32,
+    cloud_g: f32,
+    cloud_ms: f32,
+    pad37: f32,
+    pad38: f32,
+    pad39: f32,
+    cloud_albedo: [f32; 4],
+    cloud_seed: u32,
+    pad45: f32,
+    pad46: f32,
+    pad47: f32,
 }
 
-// Spiegel-Pflicht: 28 Woerter = 112 Bytes, Albedo bei Wort 12,
-// Ambient bei Wort 16, Zaehler bei Wort 20, Accumulator bei Wort 24.
-const _: () = assert!(std::mem::size_of::<FogUniPod>() == 112);
+// Spiegel-Pflicht: 48 Woerter = 192 Bytes, Albedo bei Wort 12,
+// Ambient bei Wort 16, Zaehler bei Wort 20, Accumulator bei Wort 24,
+// Wolke bei Wort 28, Wolken-Albedo bei Wort 40.
+const _: () = assert!(std::mem::size_of::<FogUniPod>() == 192);
+const _: () = assert!(std::mem::offset_of!(FogUniPod, cloud_albedo) == 160);
 const _: () = assert!(std::mem::offset_of!(FogUniPod, albedo) == 48);
 const _: () = assert!(std::mem::offset_of!(FogUniPod, ambient) == 64);
 const _: () = assert!(std::mem::offset_of!(FogUniPod, light_count) == 80);
@@ -3598,6 +3622,29 @@ impl Deferred {
                 acc_on: if f.temporal { 1.0 } else { 0.0 },
                 acc_reset,
                 pad27: 0.0,
+                // Wolken-Produzent: Parameterwort fuer Wort — die
+                // Spiegelung des Kernblocks in `cs_froxel` liest genau
+                // diese Werte (bei `None` ruht der Zweig).
+                cloud_on: if f.cloud.is_some() { 1.0 } else { 0.0 },
+                cloud_base: f.cloud.map_or(0.0, |c| c.base_y),
+                cloud_top: f.cloud.map_or(0.0, |c| c.top_y),
+                cloud_band: f.cloud.map_or(1.0, |c| c.band),
+                cloud_cover: f.cloud.map_or(0.0, |c| c.coverage),
+                cloud_dens: f.cloud.map_or(0.0, |c| c.density),
+                cloud_scale: f.cloud.map_or(1.0, |c| c.scale),
+                cloud_g: f.cloud.map_or(0.0, |c| c.g),
+                cloud_ms: f.cloud.map_or(0.0, |c| c.ms),
+                pad37: 0.0,
+                pad38: 0.0,
+                pad39: 0.0,
+                cloud_albedo: f
+                    .cloud
+                    .map(|c| [c.albedo[0], c.albedo[1], c.albedo[2], 0.0])
+                    .unwrap_or([0.0; 4]),
+                cloud_seed: f.cloud.map_or(0, |c| c.seed),
+                pad45: 0.0,
+                pad46: 0.0,
+                pad47: 0.0,
             },
             None => FogUniPod {
                 fx: ffx,
