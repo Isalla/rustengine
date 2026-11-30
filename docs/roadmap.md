@@ -235,14 +235,16 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       mesh-DF bake, global clipmap and surface cache still pending
 - [ ] Hardware RT as optional quality switch
 - [ ] `re-native` backend for vendor RT stacks
-- [ ] Volumetric fog & light shafts (froxel grid, compute-injected per
+- [x] Volumetric fog & light shafts (froxel grid, compute-injected per
       cluster; low-res tier runs on WebGPU) — *live in the deferred
       chain:* the CPU core `re_render::froxel` (quadratic depth slices,
       height-falloff density, HG phase along the camera ray) is injected
       by pass `d-froxel` and marched by `d-light` tap-for-tap
       (`re-wgpu/tests/froxel.rs`); cone producers for light shafts
       inject on the same pass (`FogSpot`, smoothstep aperture, frame D
-      of the gate) — only the temporal accumulator is still pending;
+      of the gate), and a temporal accumulator blends each frame into
+      the previous one on a ping-pong grid (`accumulate`, frames E–G —
+      hard takeover on reset, shaft ghost while fading out);
       fog and clouds share one
       volumetrics core (density injection, one ray integrator, the
       temporal accumulator), producers differ per feature

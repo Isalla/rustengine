@@ -267,8 +267,11 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   und zwei Rand-Cosinus, seine Blende ist ein Smoothstep um die Achse
   (`fog_cone`), und `cs_froxel` sammelt ihn wie ein Punktlicht mal Blende
   — Frame D des Tors beweist Raster und Marsch mit Kegel Zug für Zug und
-  den Schacht, der die Bildmitte aufhellt. Der temporale Accumulator
-  baut hier weiter auf. Nebel und Wolken teilen sich einen
+  den Schacht, der die Bildmitte aufhellt. Ein temporaler Accumulator
+  mischt jede Injektion in den Vorframe auf einem Ping-Pong-Raster
+  (`FroxelGrid::accumulate` — hartes Übernehmen beim Reset, Schächte
+  geistern beim Ausklingen; Frames E–G des Tors beweisen auch das Zug
+  für Zug). Nebel und Wolken teilen sich einen
   Volumetrics-Kern (Dichte-Injektion, ein Ray-Integrator, der temporale
   Accumulator — dieselbe Doktrin wie beim Upscaler: Viertelauflösung,
   die optische Dicke bestimmt die Schritte, nicht die Pixel); die

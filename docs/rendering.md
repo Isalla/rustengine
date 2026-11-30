@@ -253,8 +253,10 @@ Two paths sharing one hookup to the surface data:
   aperture cosines, its aperture is a smoothstep off the axis
   (`fog_cone`), and `cs_froxel` gathers it like a point light times
   aperture — test frame D proves grid and march with cones tap-for-tap
-  and the shaft brightening the frame centre. The temporal accumulator
-  builds on this next.
+  and the shaft brightening the frame centre. A temporal accumulator
+  blends each injection into the previous frame on a ping-pong grid
+  (`FroxelGrid::accumulate` — hard takeover on reset, shafts ghost as
+  they fade; test frames E–G prove that tap-for-tap too).
   Fog and clouds share one volumetrics core (density
   injection, a single ray integrator, the temporal accumulator —
   same doctrine as the upscaler: quarter resolution, optical depth

@@ -280,6 +280,11 @@ pub struct DeferredFroxel<'a> {
     /// Kegel-Produzenten der Injektion (Lichtschaechte) — identisch zum
     /// Input von `inject_with_spots` des CPU-Kerns.
     pub spots: &'a [re_render::froxel::FogSpot],
+    /// Temporaler Accumulator: frische Zellen mischen sich mit Gewicht
+    /// `alpha` in das Raster des Vorframes (`FroxelGrid::accumulate`).
+    pub temporal: bool,
+    /// Mischungsgewicht der neuen Injektion (0..1, wird geklemmt).
+    pub alpha: f32,
     /// Raster-Achsen (X, Y, Z-Schichten); Z bestimmt die Marsch-Schritte.
     pub grid: [u32; 3],
 }
@@ -308,14 +313,22 @@ struct FogUniPod {
     fog_end: f32,
     /// Anzahl der Kegel-Produzenten (Lichtschaechte) im Spot-Storage.
     spot_count: u32,
+    /// Mischung des temporalen Accumulators in die Vergangenheit (0..1).
+    acc_alpha: f32,
+    /// 1 = temporaler Accumulator an, 0 = hart schreiben.
+    acc_on: f32,
+    /// 1 = keine gueltige Vergangenheit — hart uebernehmen.
+    acc_reset: f32,
+    pad27: f32,
 }
 
-// Spiegel-Pflicht: 24 Woerter = 96 Bytes, Albedo bei Wort 12,
-// Ambient bei Wort 16, Zaehler bei Wort 20.
-const _: () = assert!(std::mem::size_of::<FogUniPod>() == 96);
+// Spiegel-Pflicht: 28 Woerter = 112 Bytes, Albedo bei Wort 12,
+// Ambient bei Wort 16, Zaehler bei Wort 20, Accumulator bei Wort 24.
+const _: () = assert!(std::mem::size_of::<FogUniPod>() == 112);
 const _: () = assert!(std::mem::offset_of!(FogUniPod, albedo) == 48);
 const _: () = assert!(std::mem::offset_of!(FogUniPod, ambient) == 64);
 const _: () = assert!(std::mem::offset_of!(FogUniPod, light_count) == 80);
+const _: () = assert!(std::mem::offset_of!(FogUniPod, acc_alpha) == 96);
 
 /// WGSL-Seite von `struct FogLightGpu` — Welt-Position + Reichweite,
 /// Farbe + Intensitaet (32 Bytes, zwei vec4).
@@ -954,6 +967,18 @@ pub(crate) struct Deferred {
     #[allow(dead_code)] // fog_tex naehrt fog_view und das Readback
     fog_tex: wgpu::Texture,
     fog_view: wgpu::TextureView,
+    /// Ping-Pong-Haelfte B des temporalen Accumulators (Injektion
+    /// schreibt abwechselnd in A/B und mischt die jeweils andere
+    /// Haelfte hinein — ein zweiter Pass waere dafuer nicht noetig).
+    #[allow(dead_code)] // fog_tex_b naehrt fog_view_b
+    fog_tex_b: wgpu::Texture,
+    fog_view_b: wgpu::TextureView,
+    /// Ping-Pong-Zaehler (0 = A, 1 = B) und ob der Vorframe zaehlt.
+    fog_par: usize,
+    fog_hist: bool,
+    /// Haelfte des letzten Schreibs — Readback und Groessenfragen
+    /// beziehen sich immer auf diese.
+    fog_slot: usize,
     fog_uni_buf: wgpu::Buffer,
     fog_lights_buf: wgpu::Buffer,
     /// Kapazitaet von `fog_lights_buf` in Lichtern (wächst bei Bedarf).
@@ -2870,6 +2895,28 @@ impl Deferred {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
+        // Haelfte B des Ping-Pongs — dieselbe Groesse, dieselbe Nutzung.
+        let fog_tex_b = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d-froxel-tex-b"),
+            size: wgpu::Extent3d {
+                width: gfx,
+                height: gfy,
+                depth_or_array_layers: gfz,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let fog_view_b = fog_tex_b.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("d-froxel-view-b"),
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
         let fog_uni_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("d-fog-uni"),
             size: std::mem::size_of::<FogUniPod>() as u64,
@@ -2940,6 +2987,18 @@ impl Deferred {
                         min_binding_size: None,
                     },
                 ),
+                // Vergangenheit des temporalen Accumulators auf b25 —
+                // die Injektion laedt sie und mischt in b22 hinein.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 25,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let layout_froxel = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -3010,6 +3069,11 @@ impl Deferred {
             froxel: froxel.map(|g| [g[0].max(1), g[1].max(1), g[2].max(2)]),
             fog_tex,
             fog_view,
+            fog_tex_b,
+            fog_view_b,
+            fog_par: 0,
+            fog_hist: false,
+            fog_slot: 0,
             fog_uni_buf,
             fog_lights_buf,
             fog_lights_cap: 16,
@@ -3499,6 +3563,17 @@ impl Deferred {
         // Werten. Ohne bestellte Stufe zaehlt das Uniform enabled = 0
         // und `d-light` laesst den Marsch weg.
         let [ffx, ffy, ffz] = self.froxel.unwrap_or([1, 1, 2]);
+        // Temporaler Accumulator: Ping-Pong-Slot dieses Frames; ohne
+        // gueltige Vergangenheit (erster Frame oder Pause) wird hart
+        // uebernommen — dieselbe Regel wie `acc_reset` im Shader.
+        let temporal = froxel.map(|f| f.temporal).unwrap_or(false);
+        let acc_reset = if temporal && !self.fog_hist { 1.0 } else { 0.0 };
+        let cur_b = temporal && self.fog_par == 1;
+        let (fog_cur, fog_prev) = if cur_b {
+            (&self.fog_view_b, &self.fog_view)
+        } else {
+            (&self.fog_view, &self.fog_view_b)
+        };
         let funi = match froxel {
             Some(f) => FogUniPod {
                 enabled: 1.0,
@@ -3519,6 +3594,10 @@ impl Deferred {
                 fog_start: f.fog.fog_start,
                 fog_end: f.fog.fog_end,
                 spot_count: f.spots.len() as u32,
+                acc_alpha: f.alpha.clamp(0.0, 1.0),
+                acc_on: if f.temporal { 1.0 } else { 0.0 },
+                acc_reset,
+                pad27: 0.0,
             },
             None => FogUniPod {
                 fx: ffx,
@@ -3611,11 +3690,15 @@ impl Deferred {
                 },
                 wgpu::BindGroupEntry {
                     binding: 22,
-                    resource: wgpu::BindingResource::TextureView(&self.fog_view),
+                    resource: wgpu::BindingResource::TextureView(fog_cur),
                 },
                 wgpu::BindGroupEntry {
                     binding: 24,
                     resource: self.fog_spots_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 25,
+                    resource: wgpu::BindingResource::TextureView(fog_prev),
                 },
             ],
         });
@@ -3722,10 +3805,21 @@ impl Deferred {
                 },
                 wgpu::BindGroupEntry {
                     binding: 23,
-                    resource: wgpu::BindingResource::TextureView(&self.fog_view),
+                    resource: wgpu::BindingResource::TextureView(fog_cur),
                 },
             ],
         });
+        // Ping-Pong fortschreiben — nach dem letzten Lesen der Ansichten:
+        // der naechste Frame mischt in die andere Haelfte und liest
+        // diese hier als Vergangenheit. Ohne Accumulator gilt Slot 0.
+        if temporal {
+            self.fog_slot = self.fog_par;
+            self.fog_par ^= 1;
+            self.fog_hist = true;
+        } else {
+            self.fog_hist = false;
+            self.fog_slot = 0;
+        }
 
         // ── GPU-getriebener Draw-Pfad: Mesh-Packung, Instanz-Tabelle, ──
         // Indirect-Argumente und Culling-Uniform. Die Entscheidungen
@@ -4456,29 +4550,25 @@ impl Deferred {
 
     /// Inhalt des Foxel-Nebel-Rasters (M6, Box 3) als RGBA-f32 —
     /// (X, Y, Z, 4 Words je Zelle; Schicht-major: z aussen, dann y,
-    /// dann x). Der Beweiskanal des Nebel-Tests: CPU-seitig stellt
-    /// der Kern `re_render::froxel::FroxelGrid::inject` dieselben
+    /// dann x). Gelesen wird der Slot des letzten Schreibs — bei
+    /// temporaler Accumulation also das gemischte Endergebnis, das
+    /// auch `d-light` abtastet. CPU-seitig stellt der Kern
+    /// `re_render::froxel::FroxelGrid` (inject/accumulate) dieselben
     /// Zellwerte bereit.
     pub(crate) fn read_froxel_grid(
         &self,
         inner: &Inner,
     ) -> Result<(u32, u32, u32, Vec<f32>), GfxError> {
-        let (fx, fy, fz) = (
-            self.fog_tex.width(),
-            self.fog_tex.height(),
-            self.fog_tex.depth_or_array_layers(),
-        );
+        let tex = if self.fog_slot == 1 {
+            &self.fog_tex_b
+        } else {
+            &self.fog_tex
+        };
+        let (fx, fy, fz) = (tex.width(), tex.height(), tex.depth_or_array_layers());
         let mut out: Vec<f32> = Vec::with_capacity((fx * fy * fz * 4) as usize);
         for layer in 0..fz {
-            let raw = crate::readback_texture_layer(
-                &inner.device,
-                &inner.queue,
-                &self.fog_tex,
-                fx,
-                fy,
-                16,
-                layer,
-            )?;
+            let raw =
+                crate::readback_texture_layer(&inner.device, &inner.queue, tex, fx, fy, 16, layer)?;
             out.extend(
                 raw.as_chunks::<4>()
                     .0

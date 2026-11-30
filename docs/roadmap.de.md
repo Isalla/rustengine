@@ -248,7 +248,7 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       globales Clipmap und Surface-Cache stehen noch aus
 - [ ] Hardware-RT als optionaler Qualitätsschalter
 - [ ] `re-native`-Backend für Hersteller-RT-Stacks
-- [ ] Volumetrischer Nebel & Lichtschächte (Foxel-Raster, pro Cluster per
+- [x] Volumetrischer Nebel & Lichtschächte (Foxel-Raster, pro Cluster per
       Compute injiziert; Niedrigauflösungs-Stufe läuft auf WebGPU) —
       *live in der Deferred-Kette:* der CPU-Kern `re_render::froxel`
       (quadratische Tiefenscheiben, Höhen-Falloff-Dichte, HG-Phase
@@ -256,7 +256,10 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       injiziert und von `d-light` Zug für Zug durchmarschiert
       (`re-wgpu/tests/froxel.rs`); Kegel-Produzenten für Lichtschächte
       injizieren auf demselben Pass (`FogSpot`, Smoothstep-Blende,
-      Frame D des Tors) — nur der temporale Accumulator steht noch aus;
+      Frame D des Tors), und ein temporaler Accumulator mischt jeden
+      Frame in den Vorframe auf einem Ping-Pong-Raster
+      (`accumulate`, Frames E–G — hartes Übernehmen beim Reset,
+      Schacht-Geist beim Ausklingen);
       Nebel und Wolken teilen sich einen Volumetrics-Kern
       (Dichte-Injektion, ein Ray-Integrator, der temporale Accumulator),
       die Produzenten unterscheiden sich je Merkmal

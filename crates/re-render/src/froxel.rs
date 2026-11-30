@@ -134,6 +134,31 @@ impl FroxelGrid {
         self.cells[((z * self.fy + y) * self.fx + x) as usize] = v;
     }
 
+    /// Temporaler Accumulator: faltet `incoming` mit Gewicht `alpha` in
+    /// sich (das bisherige Raster = Vergangenheit) hinein —
+    /// `zelle ← zelle + (neu − zelle)·alpha`, Zug für Zug die
+    /// Blend-Endung von `cs_froxel` in `deferred.wgsl`. `alpha = 1`
+    /// übernimmt hart (Reset), `alpha = 0` hält das Alte. Gleiche
+    /// Achsen voraus.
+    pub fn accumulate(&mut self, incoming: &FroxelGrid, alpha: f32) {
+        for (me, ne) in self.cells.iter_mut().zip(incoming.cells.iter()) {
+            *me = [
+                me[0] + (ne[0] - me[0]) * alpha,
+                me[1] + (ne[1] - me[1]) * alpha,
+                me[2] + (ne[2] - me[2]) * alpha,
+                me[3] + (ne[3] - me[3]) * alpha,
+            ];
+        }
+    }
+
+    /// Reine Variante von [`Self::accumulate`]: die Mischung aus
+    /// `prev` und `fresh` als neues Raster (für Tore und Tests).
+    pub fn accumulated(prev: &FroxelGrid, fresh: &FroxelGrid, alpha: f32) -> FroxelGrid {
+        let mut out = prev.clone();
+        out.accumulate(fresh, alpha);
+        out
+    }
+
     /// Lineares `t` (0..1) der Sichttiefe `d` in der quadratischen
     /// Schichtteilung: `sqrt(d/far)` — Umkehrung von `bound`, beide
     /// Seiten korrekt gerundete `sqrt`, dieselbe Spur.
@@ -652,5 +677,40 @@ mod tests {
         let mut aus = FroxelGrid::new(6, 6, 12, far);
         aus.inject_with_spots(&fog, &[], &[weg], &cam, [0.4, 0.8, 0.3]);
         assert_eq!(max(&aus), 0.0, "Kegel neben der Achse streut doch");
+    }
+
+    #[test]
+    fn accumulator_mischt_die_vergangenheit_mit_dem_neuen_wert() {
+        let mut prev = FroxelGrid::new(2, 2, 2, 100.0);
+        for c in prev.cells.iter_mut() {
+            *c = [1.0, 2.0, 3.0, 4.0];
+        }
+        let mut fresh = FroxelGrid::new(2, 2, 2, 100.0);
+        for c in fresh.cells.iter_mut() {
+            *c = [0.0, 0.0, 0.0, 0.0];
+        }
+        // alpha = 0 haelt, alpha = 1 uebernimmt, dazwischen linear.
+        let halte = FroxelGrid::accumulated(&prev, &fresh, 0.0);
+        assert_eq!(
+            halte.cell(0, 0, 0),
+            [1.0, 2.0, 3.0, 4.0],
+            "alpha 0 verwischt"
+        );
+        let nimm = FroxelGrid::accumulated(&prev, &fresh, 1.0);
+        assert_eq!(
+            nimm.cell(1, 1, 1),
+            [0.0, 0.0, 0.0, 0.0],
+            "alpha 1 uebernimmt nicht"
+        );
+        let halb = FroxelGrid::accumulated(&prev, &fresh, 0.5);
+        assert_eq!(
+            halb.cell(0, 0, 0),
+            [0.5, 1.0, 1.5, 2.0],
+            "alpha 50 % mischt falsch"
+        );
+        // In-place entspricht der reinen Variante.
+        let mut inplace = prev.clone();
+        inplace.accumulate(&fresh, 0.5);
+        assert_eq!(inplace.cells, halb.cells, "in-place != rein");
     }
 }

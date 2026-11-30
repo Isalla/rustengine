@@ -501,6 +501,10 @@ struct FogUni {
     fog_start : f32,      // 21
     fog_end : f32,        // 22
     spot_count : u32,     // 23 Kegel-Produzenten (Lichtschächte)
+    acc_alpha : f32,      // 24 Mischung in die Vergangenheit (0..1)
+    acc_on : f32,         // 25 temporaler Accumulator an?
+    acc_reset : f32,      // 26 keine gültige Vergangenheit → hart übernehmen
+    pad27 : f32,          // 27
 }
 
 @group(1) @binding(20) var<uniform> fu : FogUni;
@@ -520,6 +524,9 @@ struct FogSpotGpu {
     outer_pad : vec4<f32>,        // x = cos_outer
 };
 @group(1) @binding(24) var<storage, read> fog_spots : array<FogSpotGpu>;
+/// Vergangenheit des Ping-Pong-Rasters (temporaler Accumulator) — wird
+/// je Frame gegen `fog_out` getauscht.
+@group(1) @binding(25) var fog_prev : texture_2d_array<f32>;
 @group(1) @binding(22) var fog_out : texture_storage_2d_array<rgba32float, write>;
 @group(1) @binding(23) var fog_tex : texture_2d_array<f32>;
 
@@ -702,8 +709,16 @@ fn cs_froxel(@builtin(global_invocation_id) gid : vec3<u32>) {
             sc = sc + fu.albedo.rgb * (ci.rgb * (ci.a * k));
         }
     }
-    textureStore(fog_out, vec2<i32>(i32(gx), i32(gy)), i32(gz),
-        vec4<f32>(sc, dens * fu.extinction));
+    var fresh = vec4<f32>(sc, dens * fu.extinction);
+    // Temporaler Accumulator: die Zelle mischt sich in die
+    // Vergangenheit — dieselbe Klammer wie `FroxelGrid::accumulate`.
+    // Ohne gültige Vergangenheit (Reset) wird hart übernommen.
+    if (fu.acc_on > 0.5) {
+        let prevv = textureLoad(fog_prev, vec2<i32>(i32(gx), i32(gy)), i32(gz), 0);
+        let blended = prevv + (fresh - prevv) * fu.acc_alpha;
+        fresh = select(fresh, blended, fu.acc_reset < 0.5);
+    }
+    textureStore(fog_out, vec2<i32>(i32(gx), i32(gy)), i32(gz), fresh);
 }
 
 @fragment

@@ -7,8 +7,10 @@
 //! ferner Bodenpunkt dunkler, und ohne bestellte Stufe bleibt das Bild
 //! Bit für Bit das alte. Frame D legt Kegel-Produzenten (Lichtschaechte)
 //! auf dasselbe Raster — wieder Parity Zug für Zug, plus der sichtbare
-//! Schacht in der Bildmitte. Läuft headless auf dem Pi und in der CI
-//! (Software-Adapter llvmpipe).
+//! Schacht in der Bildmitte. Frames E–G schalten den temporalen
+//! Accumulator: Reset übernimmt hart, Mischung hält den Kegel als Geist
+//! zurück, und der Marsch läuft durch das gemischte Raster. Läuft
+//! headless auf dem Pi und in der CI (Software-Adapter llvmpipe).
 //!
 //! Opt-in Sichtbeleg: `RE_FROXEL_PNG=/pfad/bild.png` schreibt ein
 //! Nebeneinander Nebel aus | Nebel an | Lichtschacht.
@@ -201,6 +203,8 @@ fn foxel_nebel_injiziert_und_marschiert_wie_der_kern_und_macht_einen_efekt() {
         fog: &fog,
         lights: &fog_lights,
         spots: &[],
+        temporal: false,
+        alpha: 0.0,
         grid: [GX, GY, GZ],
     };
     be.render_deferred(
@@ -377,6 +381,8 @@ fn foxel_nebel_injiziert_und_marschiert_wie_der_kern_und_macht_einen_efekt() {
         fog: &fog,
         lights: &fog_lights,
         spots: &spots,
+        temporal: false,
+        alpha: 0.0,
         grid: [GX, GY, GZ],
     };
     be.render_deferred(
@@ -467,6 +473,159 @@ fn foxel_nebel_injiziert_und_marschiert_wie_der_kern_und_macht_einen_efekt() {
             within(d_ecke[ch], b_ecke[ch]),
             "Kegel streut außerhalb seiner Blende: B {b_ecke:?} D {d_ecke:?}"
         );
+    }
+
+    // ── Frame E: temporaler Accumulator — der erste Frame übernimmt hart ──
+    // Ohne gültige Vergangenheit (zuletzt ohne Accumulator gerendert)
+    // muss das Raster exakt der frischen Injektion entsprechen: Reset
+    // heißt harter Tausch, nicht Mischung gegen Müll.
+    let mut frox_e = frox_d;
+    frox_e.temporal = true;
+    frox_e.alpha = 0.6;
+    be.render_deferred(
+        &cam,
+        &bs,
+        hdr,
+        &chain,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(frox_e),
+    )
+    .expect("Frame E (Akku-Reset)");
+    let (_, _, _, gpu_e) = be.read_froxel_grid().expect("readback Foxel-Raster E");
+    for z in 0..GZ {
+        for y in 0..GY {
+            for x in 0..GX {
+                let c = cpu_d.cell(x, y, z);
+                let o = (((z * GY + y) * GX + x) as usize) * 4;
+                for ch in 0..4 {
+                    assert!(
+                        within(gpu_e[o + ch], c[ch]),
+                        "Foxel E ({x},{y},{z}) Kanal {ch}: gpu {} cpu {} — Reset mischt statt zu übernehmen",
+                        gpu_e[o + ch],
+                        c[ch]
+                    );
+                }
+            }
+        }
+    }
+
+    // ── Frame F: Kegel aus, Akku an — der Schacht geistert nach ──
+    // Die frische Injektion ist Frame B ohne Kegel; erwartet wird die
+    // Mischung aus E (Kegel drin) und frisch mit alpha = 0.6 — der
+    // Kegel bleibt als Rest zu 40 % stehen, Zug für Zug.
+    let mut frox_f = frox_d;
+    frox_f.spots = &[];
+    frox_f.temporal = true;
+    frox_f.alpha = 0.6;
+    be.render_deferred(
+        &cam,
+        &bs,
+        hdr,
+        &chain,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(frox_f),
+    )
+    .expect("Frame F (Akku mischt)");
+    let expected_f = FroxelGrid::accumulated(&cpu_d, &cpu, 0.6);
+    let (_, _, _, gpu_f) = be.read_froxel_grid().expect("readback Foxel-Raster F");
+    for z in 0..GZ {
+        for y in 0..GY {
+            for x in 0..GX {
+                let c = expected_f.cell(x, y, z);
+                let o = (((z * GY + y) * GX + x) as usize) * 4;
+                for ch in 0..4 {
+                    assert!(
+                        within(gpu_f[o + ch], c[ch]),
+                        "Foxel F ({x},{y},{z}) Kanal {ch}: gpu {} cpu {} (prev {} fresh {})",
+                        gpu_f[o + ch],
+                        c[ch],
+                        cpu_d.cell(x, y, z)[ch],
+                        cpu.cell(x, y, z)[ch]
+                    );
+                }
+            }
+        }
+    }
+    // Der Geist muss real sein: ohne Accumulator wäre das Raster gleich
+    // Frame B — die Differenz ist die nachgewogene Kegel-Energie.
+    let mut ghost = 0.0f32;
+    for z in 0..GZ {
+        for y in 0..GY {
+            for x in 0..GX {
+                ghost = ghost.max(expected_f.cell(x, y, z)[0] - cpu.cell(x, y, z)[0]);
+            }
+        }
+    }
+    assert!(
+        ghost > 0.05,
+        "Accumulator hält keinen Kegel zurück: {ghost}"
+    );
+
+    // Tap-für-Tap: der Marsch läuft durch das gemischte Raster.
+    let hdr_f = be.read_hdr().expect("read_hdr F");
+    for &(x, y) in &probe {
+        let z = depth[(y * W + x) as usize];
+        let surf = if z >= 1.0 {
+            far
+        } else {
+            linear_depth(z, near, far)
+        };
+        let (sum, t) = expected_f.march(pixel_ndc(x, y), surf);
+        let a = hdr_a.pixel(x, y);
+        let p = hdr_f.pixel(x, y);
+        for ch in 0..3 {
+            let expected = a[ch] * t + sum[ch];
+            assert!(
+                within(p[ch], expected),
+                "Marsch-Pixel F ({x},{y}) Kanal {ch}: gpu {} erwartet {expected} (T {t})",
+                p[ch]
+            );
+        }
+    }
+
+    // ── Frame G: Accumulator aus — frische Injektion, kein Geist ──
+    let mut frox_g = frox_f;
+    frox_g.temporal = false;
+    be.render_deferred(
+        &cam,
+        &bs,
+        hdr,
+        &chain,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(frox_g),
+    )
+    .expect("Frame G (Akku aus)");
+    let (_, _, _, gpu_g) = be.read_froxel_grid().expect("readback Foxel-Raster G");
+    for z in 0..GZ {
+        for y in 0..GY {
+            for x in 0..GX {
+                let c = cpu.cell(x, y, z);
+                let o = (((z * GY + y) * GX + x) as usize) * 4;
+                for ch in 0..4 {
+                    assert!(
+                        within(gpu_g[o + ch], c[ch]),
+                        "Foxel G ({x},{y},{z}) Kanal {ch}: Accumulator aus, aber gpu {} cpu {}",
+                        gpu_g[o + ch],
+                        c[ch]
+                    );
+                }
+            }
+        }
     }
 
     // Opt-in Sichtbeleg: A | B | D nebeneinander (Nebel aus | an | Schacht).
