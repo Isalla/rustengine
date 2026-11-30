@@ -277,6 +277,9 @@ pub struct DeferredFroxel<'a> {
     /// Punktlichter der Injektion (Welt-Position, Reichweite, Farbe,
     /// Intensitaet) — identisch zum Input des CPU-Kerns.
     pub lights: &'a [re_render::froxel::FogLight],
+    /// Kegel-Produzenten der Injektion (Lichtschaechte) — identisch zum
+    /// Input von `inject_with_spots` des CPU-Kerns.
+    pub spots: &'a [re_render::froxel::FogSpot],
     /// Raster-Achsen (X, Y, Z-Schichten); Z bestimmt die Marsch-Schritte.
     pub grid: [u32; 3],
 }
@@ -303,7 +306,8 @@ struct FogUniPod {
     light_count: u32,
     fog_start: f32,
     fog_end: f32,
-    pad23: f32,
+    /// Anzahl der Kegel-Produzenten (Lichtschaechte) im Spot-Storage.
+    spot_count: u32,
 }
 
 // Spiegel-Pflicht: 24 Woerter = 96 Bytes, Albedo bei Wort 12,
@@ -323,6 +327,20 @@ struct FogLightPod {
 }
 
 const _: () = assert!(std::mem::size_of::<FogLightPod>() == 32);
+
+/// WGSL-Seite von `struct FogSpotGpu` — Kegel-Produzent eines
+/// Lichtschachts: Position + Reichweite, Achse + Innenrand-Cosinus,
+/// Farbe + Intensitaet, Außenrand-Cosinus (64 Bytes, vier vec4).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct FogSpotPod {
+    pos_range: [f32; 4],
+    dir_inner: [f32; 4],
+    color_intensity: [f32; 4],
+    outer_pad: [f32; 4],
+}
+
+const _: () = assert!(std::mem::size_of::<FogSpotPod>() == 64);
 
 /// WGSL-Seite von `struct ClusterInfo` (Reihenfolge = Shader).
 #[repr(C)]
@@ -940,6 +958,10 @@ pub(crate) struct Deferred {
     fog_lights_buf: wgpu::Buffer,
     /// Kapazitaet von `fog_lights_buf` in Lichtern (wächst bei Bedarf).
     fog_lights_cap: usize,
+    /// Kegel-Produzenten (Lichtschaechte) der Injektion.
+    fog_spots_buf: wgpu::Buffer,
+    /// Kapazitaet von `fog_spots_buf` in Kegeln (wächst bei Bedarf).
+    fog_spots_cap: usize,
     g0_froxel: wgpu::BindGroupLayout,
     g1_froxel: wgpu::BindGroupLayout,
     pipe_froxel: wgpu::ComputePipeline,
@@ -2860,6 +2882,12 @@ impl Deferred {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let fog_spots_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-fog-spots"),
+            size: (std::mem::size_of::<FogSpotPod>() * 8) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         // Anfangs aus: enabled = 0, Raster schwarz — die Kette verhält
         // sich wie vor der Nebelstufe, bis ein Frame die Stufe bestellt.
         inner
@@ -2901,6 +2929,15 @@ impl Deferred {
                         access: wgpu::StorageTextureAccess::WriteOnly,
                         format: wgpu::TextureFormat::Rgba32Float,
                         view_dimension: wgpu::TextureViewDimension::D2Array,
+                    },
+                ),
+                // Kegel-Produzenten (Lichtschaechte) wohnen auf b24.
+                g_eintrag(
+                    24,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
                     },
                 ),
             ],
@@ -2976,6 +3013,8 @@ impl Deferred {
             fog_uni_buf,
             fog_lights_buf,
             fog_lights_cap: 16,
+            fog_spots_buf,
+            fog_spots_cap: 8,
             g0_froxel,
             g1_froxel,
             pipe_froxel,
@@ -3479,7 +3518,7 @@ impl Deferred {
                 light_count: f.lights.len() as u32,
                 fog_start: f.fog.fog_start,
                 fog_end: f.fog.fog_end,
-                pad23: 0.0,
+                spot_count: f.spots.len() as u32,
             },
             None => FogUniPod {
                 fx: ffx,
@@ -3516,6 +3555,37 @@ impl Deferred {
                 .queue
                 .write_buffer(&self.fog_lights_buf, 0, pod_vec_bytes(&fps));
         }
+        // Kegel-Produzenten (Lichtschaechte): dieselbe Wachstums- und
+        // Upload-Spur wie die Lichter; die Achse normiert die Shader-
+        // Seite mit demselben `normalize` wie der Kern.
+        let fspots: Vec<FogSpotPod> = match froxel {
+            Some(f) => f
+                .spots
+                .iter()
+                .map(|s| FogSpotPod {
+                    pos_range: [s.pos[0], s.pos[1], s.pos[2], s.range],
+                    dir_inner: [s.dir[0], s.dir[1], s.dir[2], s.cos_inner],
+                    color_intensity: [s.color[0], s.color[1], s.color[2], s.intensity],
+                    outer_pad: [s.cos_outer, 0.0, 0.0, 0.0],
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        if fspots.len() > self.fog_spots_cap {
+            let cap = fspots.len().max(8);
+            self.fog_spots_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("d-fog-spots"),
+                size: (cap * std::mem::size_of::<FogSpotPod>()) as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.fog_spots_cap = cap;
+        }
+        if !fspots.is_empty() {
+            inner
+                .queue
+                .write_buffer(&self.fog_spots_buf, 0, pod_vec_bytes(&fspots));
+        }
         inner
             .queue
             .write_buffer(&self.fog_uni_buf, 0, pod_bytes(&funi));
@@ -3542,6 +3612,10 @@ impl Deferred {
                 wgpu::BindGroupEntry {
                     binding: 22,
                     resource: wgpu::BindingResource::TextureView(&self.fog_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 24,
+                    resource: self.fog_spots_buf.as_entire_binding(),
                 },
             ],
         });

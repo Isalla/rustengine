@@ -240,8 +240,10 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       chain:* the CPU core `re_render::froxel` (quadratic depth slices,
       height-falloff density, HG phase along the camera ray) is injected
       by pass `d-froxel` and marched by `d-light` tap-for-tap
-      (`re-wgpu/tests/froxel.rs`); the light-shaft cone producer and the
-      temporal accumulator are still pending — fog and clouds share one
+      (`re-wgpu/tests/froxel.rs`); cone producers for light shafts
+      inject on the same pass (`FogSpot`, smoothstep aperture, frame D
+      of the gate) — only the temporal accumulator is still pending;
+      fog and clouds share one
       volumetrics core (density injection, one ray integrator, the
       temporal accumulator), producers differ per feature
 - [ ] Clouds as a traversable volume on the shared core (global shell,

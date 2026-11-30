@@ -5,14 +5,16 @@
 //! `march` — Tap-für-Tap an rekonstruierten Pixelstrahlen. Dazu kommt
 //! der Effekt: Hintergrund-Pixel ohne Geometrie werden dunstig, ein
 //! ferner Bodenpunkt dunkler, und ohne bestellte Stufe bleibt das Bild
-//! Bit für Bit das alte. Läuft headless auf dem Pi und in der CI
+//! Bit für Bit das alte. Frame D legt Kegel-Produzenten (Lichtschaechte)
+//! auf dasselbe Raster — wieder Parity Zug für Zug, plus der sichtbare
+//! Schacht in der Bildmitte. Läuft headless auf dem Pi und in der CI
 //! (Software-Adapter llvmpipe).
 //!
 //! Opt-in Sichtbeleg: `RE_FROXEL_PNG=/pfad/bild.png` schreibt ein
-//! Nebeneinander Nebel aus | Nebel an.
+//! Nebeneinander Nebel aus | Nebel an | Lichtschacht.
 
 use re_core::mesh::Mesh;
-use re_render::froxel::{FogField, FogLight, FroxelGrid};
+use re_render::froxel::{FogField, FogLight, FogSpot, FroxelGrid};
 use re_render::{Camera, GfxBackend, ToneCurve};
 use re_wgpu::{DeferredBatch, DeferredFroxel, DeferredHdr, DeferredLight, WgpuBackend, LIGHT_DIR};
 
@@ -198,6 +200,7 @@ fn foxel_nebel_injiziert_und_marschiert_wie_der_kern_und_macht_einen_efekt() {
     let frox = DeferredFroxel {
         fog: &fog,
         lights: &fog_lights,
+        spots: &[],
         grid: [GX, GY, GZ],
     };
     be.render_deferred(
@@ -289,7 +292,7 @@ fn foxel_nebel_injiziert_und_marschiert_wie_der_kern_und_macht_einen_efekt() {
     let boden = boden.expect("Ferner Boden-Punkt");
     probe.push(bg);
     probe.push(boden);
-    for (x, y) in probe {
+    for &(x, y) in &probe {
         let z = depth[(y * W + x) as usize];
         let surf = if z >= 1.0 {
             far
@@ -357,19 +360,135 @@ fn foxel_nebel_injiziert_und_marschiert_wie_der_kern_und_macht_einen_efekt() {
         "Platzhalter muss schwarz sein"
     );
 
-    // Opt-in Sichtbeleg: A | B nebeneinander.
+    // ── Frame D: Lichtschacht — Kegel-Produzenten auf demselben Raster ──
+    // Der Kegel sitzt einen Meter vor der Kamera auf der Blickachse und
+    // öffnet sich mit ihr: Der Mittelpixel liegt Zug für Zug in der
+    // Blende, die diagonalen Eckstrahlen (≈52° Abweichung) bleiben außen.
+    let spots = [FogSpot {
+        pos: [0.0, 2.8, 11.0],
+        dir: [0.0, -0.0995, -0.995],
+        cos_inner: 0.995,
+        cos_outer: 0.90,
+        range: 30.0,
+        color: [1.0, 0.85, 0.6],
+        intensity: 250.0,
+    }];
+    let frox_d = DeferredFroxel {
+        fog: &fog,
+        lights: &fog_lights,
+        spots: &spots,
+        grid: [GX, GY, GZ],
+    };
+    be.render_deferred(
+        &cam,
+        &bs,
+        hdr,
+        &chain,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(frox_d),
+    )
+    .expect("Frame D (Lichtschacht)");
+    let (dx, dy, dz, gpu_d) = be.read_froxel_grid().expect("readback Foxel-Raster D");
+    assert_eq!((dx, dy, dz), (GX, GY, GZ), "Rasterachsen wie bestellt");
+    let mut cpu_d = FroxelGrid::new(GX, GY, GZ, far);
+    cpu_d.inject_with_spots(&fog, &fog_lights, &spots, &cam, LIGHT_DIR);
+    for z in 0..GZ {
+        for y in 0..GY {
+            for x in 0..GX {
+                let c = cpu_d.cell(x, y, z);
+                let o = (((z * GY + y) * GX + x) as usize) * 4;
+                for ch in 0..4 {
+                    assert!(
+                        within(gpu_d[o + ch], c[ch]),
+                        "Foxel D ({x},{y},{z}) Kanal {ch}: gpu {} cpu {}",
+                        gpu_d[o + ch],
+                        c[ch]
+                    );
+                }
+            }
+        }
+    }
+    // Der Kegel muss das Raster tatsächlich verändert haben — sonst
+    // wäre die Parity oben eine Aussage über nichts.
+    let mut max_diff = 0.0f32;
+    for z in 0..GZ {
+        for y in 0..GY {
+            for x in 0..GX {
+                max_diff = max_diff.max((cpu_d.cell(x, y, z)[0] - cpu.cell(x, y, z)[0]).abs());
+            }
+        }
+    }
+    assert!(
+        max_diff > 1e-2,
+        "Kegel-Produzent verändert kein einziges Foxel"
+    );
+
+    // Tap-für-Tap: auch der Marsch läuft durch das neue Raster — wieder
+    // Basis aus Frame A · T + In-Streuung des Kernels mit Kegel.
+    let hdr_d = be.read_hdr().expect("read_hdr D");
+    for &(x, y) in &probe {
+        let z = depth[(y * W + x) as usize];
+        let surf = if z >= 1.0 {
+            far
+        } else {
+            linear_depth(z, near, far)
+        };
+        let (sum, t) = cpu_d.march(pixel_ndc(x, y), surf);
+        let a = hdr_a.pixel(x, y);
+        let d = hdr_d.pixel(x, y);
+        for ch in 0..3 {
+            let expected = a[ch] * t + sum[ch];
+            assert!(
+                within(d[ch], expected),
+                "Marsch-Pixel D ({x},{y}) Kanal {ch}: gpu {} erwartet {expected} (T {t})",
+                d[ch]
+            );
+        }
+    }
+    // Effekt: Bildmitte liegt im Schacht und muss deutlich heller
+    // streuen als Frame B; die linke obere Ecke liegt außerhalb des
+    // Kegels und bleibt beim alten Nebelwert.
+    let mid = (W / 2, H / 2);
+    let b_mid = hdr_b.pixel(mid.0, mid.1);
+    let d_mid = hdr_d.pixel(mid.0, mid.1);
+    assert!(
+        d_mid[0] > b_mid[0] + 0.05,
+        "Lichtschacht hellt die Bildmitte nicht auf: B {b_mid:?} D {d_mid:?}"
+    );
+    let b_ecke = hdr_b.pixel(0, 0);
+    let d_ecke = hdr_d.pixel(0, 0);
+    for ch in 0..3 {
+        assert!(
+            within(d_ecke[ch], b_ecke[ch]),
+            "Kegel streut außerhalb seiner Blende: B {b_ecke:?} D {d_ecke:?}"
+        );
+    }
+
+    // Opt-in Sichtbeleg: A | B | D nebeneinander (Nebel aus | an | Schacht).
     if let Ok(path) = std::env::var("RE_FROXEL_PNG") {
         let (aw, ah, a) = &a_rgba;
         let (_, _, b) = &b_rgba;
-        let mut combo = image::RgbaImage::new(aw * 2 + 4, *ah);
+        let d_rgba = be.read_deferred_rgba().expect("readback D");
+        let (_, _, d) = &d_rgba;
+        let mut combo = image::RgbaImage::new(aw * 3 + 8, *ah);
         for y in 0..*ah {
             for x in 0..*aw {
                 let i = ((y * aw + x) as usize) * 4;
                 combo.put_pixel(x, y, image::Rgba([a[i], a[i + 1], a[i + 2], 255]));
                 combo.put_pixel(x + aw + 4, y, image::Rgba([b[i], b[i + 1], b[i + 2], 255]));
+                combo.put_pixel(
+                    x + 2 * (aw + 4),
+                    y,
+                    image::Rgba([d[i], d[i + 1], d[i + 2], 255]),
+                );
             }
         }
         combo.save(&path).expect("png");
-        eprintln!("Sichtbeleg Nebel aus|an -> {path}");
+        eprintln!("Sichtbeleg Nebel aus|an|Schacht -> {path}");
     }
 }

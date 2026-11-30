@@ -69,6 +69,26 @@ pub struct FogLight {
     pub intensity: f32,
 }
 
+/// Ein Kegel-Produzent für Lichtschächte (Roadmap: „die Produzenten
+/// unterscheiden sich je Merkmal") — Weltposition, Achsenrichtung und
+/// zwei Rand-Winkel als Cosinus (`cos_outer < cos_inner`, beide in
+/// `−1..1`), Reichweite, Farbe, Intensität. Die Blende ist ein
+/// Smoothstep über den Cosinus-Abstand von der Achse: voller Wert
+/// innerhalb `cos_inner`, null außerhalb `cos_outer`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FogSpot {
+    pub pos: V3,
+    /// Achsenrichtung des Kegels (Welt) — wird vor Gebrauch normiert.
+    pub dir: V3,
+    /// Cosinus des inneren, scharfen Randwinkels.
+    pub cos_inner: f32,
+    /// Cosinus des äußeren, weichen Randwinkels (`< cos_inner`).
+    pub cos_outer: f32,
+    pub range: f32,
+    pub color: V3,
+    pub intensity: f32,
+}
+
 /// Das Foxel-Raster: Schichtgrenzen, Zell-Inhalte und die zwei
 /// Operatoren Injektion und Marsch. Zellen-layout: `x` am schnellsten,
 /// dann `y`, dann Schicht — identisch zur 2D-Array-Textur der GPU.
@@ -176,8 +196,24 @@ impl FroxelGrid {
 
     /// Füllt alle Zellen: Dichte aus dem Höhenfeld, Streuung aus
     /// Ambient + Sonne + Lichtern (HG-Phase entlang der Kamerastrahl-
-    /// Richtung), Extinktion `σ = dichte · extinction`.
+    /// Richtung), Extinktion `σ = dichte · extinction`. Ohne Kegel —
+    /// dieselbe Spur wie `inject_with_spots` mit leerer Spot-Liste.
     pub fn inject(&mut self, fog: &FogField, lights: &[FogLight], cam: &Camera, sun_dir: V3) {
+        self.inject_with_spots(fog, lights, &[], cam, sun_dir);
+    }
+
+    /// Wie [`Self::inject`], sammelt aber zusätzlich Kegel-Produzenten
+    /// (Lichtschächte) ein: Reichweiten-Abklingen wie die Lichter, mal
+    /// einer glatten Kegel-Blende um die Achse, mal HG-Phase — dieselbe
+    /// Zug-für-Zug-Spiegelung wie `cs_froxel` in `deferred.wgsl`.
+    pub fn inject_with_spots(
+        &mut self,
+        fog: &FogField,
+        lights: &[FogLight],
+        spots: &[FogSpot],
+        cam: &Camera,
+        sun_dir: V3,
+    ) {
         let eye_v = cam.view.inverse();
         let eye = eye_v.transform_point3(glam::Vec3::ZERO);
         let sun = {
@@ -185,6 +221,15 @@ impl FroxelGrid {
                 .sqrt();
             [sun_dir[0] / l, sun_dir[1] / l, sun_dir[2] / l]
         };
+        // Achsen einmal normieren — die GPU-Seite liest normierte
+        // Richtungen aus dem Storage (derselbe Wert, dieselbe Spur).
+        let dirs: Vec<V3> = spots
+            .iter()
+            .map(|s| {
+                let l = (s.dir[0] * s.dir[0] + s.dir[1] * s.dir[1] + s.dir[2] * s.dir[2]).sqrt();
+                [s.dir[0] / l, s.dir[1] / l, s.dir[2] / l]
+            })
+            .collect();
         for z in 0..self.fz {
             for y in 0..self.fy {
                 for x in 0..self.fx {
@@ -224,6 +269,36 @@ impl FroxelGrid {
                             sc[0] += fog.albedo[0] * (li.color[0] * (li.intensity * k));
                             sc[1] += fog.albedo[1] * (li.color[1] * (li.intensity * k));
                             sc[2] += fog.albedo[2] * (li.color[2] * (li.intensity * k));
+                        }
+                    }
+                    // Kegel-Produzenten (Lichtschächte): dieselbe
+                    // Reichweiten-Spur wie die Lichter, zusätzlich um
+                    // eine glatte Kegel-Blende geblendet.
+                    for (si, sp) in spots.iter().enumerate() {
+                        let lx = sp.pos[0] - w[0];
+                        let ly = sp.pos[1] - w[1];
+                        let lz = sp.pos[2] - w[2];
+                        let dist = (lx * lx + ly * ly + lz * lz).sqrt();
+                        let t = (1.0 - dist / sp.range).clamp(0.0, 1.0);
+                        let att = t * t;
+                        if att > 0.0 {
+                            let dl = dist.max(1e-7);
+                            let d = dirs[si];
+                            // Cosinus des Winkels zur Kegelachse — die
+                            // Richtung VOM Licht zur Zelle, auf die
+                            // Achse geworfen (der Kegel öffnet sich
+                            // entlang der Achse, nicht gegen sie).
+                            let cv = ((w[0] - sp.pos[0]) * d[0]
+                                + (w[1] - sp.pos[1]) * d[1]
+                                + (w[2] - sp.pos[2]) * d[2])
+                                / dl;
+                            let cone = fog_cone(cv, sp.cos_inner, sp.cos_outer);
+                            let c = ox * (lx / dl) + oy * (ly / dl) + oz * (lz / dl);
+                            let p = fog_hg(c, fog.phase_g);
+                            let k = dens * (att * (cone * p));
+                            sc[0] += fog.albedo[0] * (sp.color[0] * (sp.intensity * k));
+                            sc[1] += fog.albedo[1] * (sp.color[1] * (sp.intensity * k));
+                            sc[2] += fog.albedo[2] * (sp.color[2] * (sp.intensity * k));
                         }
                     }
                     self.set_cell(x, y, z, [sc[0], sc[1], sc[2], dens * fog.extinction]);
@@ -288,6 +363,22 @@ fn fog_hg(cos: f32, g: f32) -> f32 {
     let a = 1.0 - g * g;
     let b = 1.0 + 2.0 * g * cos + g * g;
     a / (4.0 * PI * (b * b.sqrt())).max(1e-6)
+}
+
+/// Kegel-Blende eines Lichtschacht-Produzenten: Smoothstep des
+/// Achsen-Cosinus zwischen `cos_outer` (null) und `cos_inner` (eins);
+/// entartete Spanne wird zum harten Sprung — Zug für Zug
+/// `fog_cone` in `deferred.wgsl`.
+fn fog_cone(cos_v: f32, cos_inner: f32, cos_outer: f32) -> f32 {
+    let span = cos_inner - cos_outer;
+    let t = if span > 1e-6 {
+        ((cos_v - cos_outer) / span).clamp(0.0, 1.0)
+    } else if cos_v >= cos_inner {
+        1.0
+    } else {
+        0.0
+    };
+    t * t * (3.0 - 2.0 * t)
 }
 
 #[cfg(test)]
@@ -500,5 +591,66 @@ mod tests {
             [0.4, 0.8, 0.3],
         );
         assert_eq!(max(&aussen), 0.0, "Licht außer Reichweite streut doch");
+    }
+
+    #[test]
+    fn kegel_blende_weicht_am_rand_und_haelt_die_achse() {
+        assert_eq!(fog_cone(0.80, 0.95, 0.85), 0.0, "außerhalb des Außenrandes");
+        assert_eq!(fog_cone(0.85, 0.95, 0.85), 0.0, "auf dem Außenrand");
+        assert_eq!(fog_cone(0.95, 0.95, 0.85), 1.0, "auf dem Innenrand");
+        assert_eq!(fog_cone(1.00, 0.95, 0.85), 1.0, "auf der Achse");
+        assert!((fog_cone(0.90, 0.95, 0.85) - 0.5).abs() < 1e-6, "Randmitte");
+        let mut prev = -1.0;
+        for i in 0..=10 {
+            let c = 0.85 + 0.01 * (i as f32);
+            let v = fog_cone(c, 0.95, 0.85);
+            assert!(v > prev, "Kegel nicht streng monoton bei {c}");
+            prev = v;
+        }
+        // Entartete Spanne: harter Sprung statt Division durch null.
+        assert_eq!(fog_cone(0.5, 0.5, 0.5), 1.0);
+        assert_eq!(fog_cone(0.4999, 0.5, 0.5), 0.0);
+    }
+
+    #[test]
+    fn kegel_produzenten_streuen_nur_im_kegel() {
+        let cam = camera();
+        let far = cam.depth_range().unwrap().1;
+        let fog = FogField {
+            sun_intensity: 0.0,
+            ambient: [0.0, 0.0, 0.0],
+            ..density_only(1e6)
+        };
+        let max = |g: &FroxelGrid| {
+            g.cells
+                .iter()
+                .map(|c| c[0].max(c[1]).max(c[2]))
+                .fold(0.0f32, f32::max)
+        };
+        // Kegel auf der Blickachse: Kamera bei (0,2,10) schaut nach
+        // (0,2,−2), der Spot sitzt bei (0,2,8) mit offener Blende nach
+        // vorn — Zellen im Kegel streuen, dieselben Zellen mit seitlich
+        // gedrehter Achse bleiben dunkel.
+        let an = FogSpot {
+            pos: [0.0, 2.0, 8.0],
+            dir: [0.0, 0.0, -1.0],
+            cos_inner: 0.99,
+            cos_outer: 0.90,
+            range: 40.0,
+            color: [1.0, 0.8, 0.5],
+            intensity: 60.0,
+        };
+        let mut weg = an;
+        weg.dir = [1.0, 0.0, 0.0];
+        let mut ein = FroxelGrid::new(6, 6, 12, far);
+        ein.inject_with_spots(&fog, &[], &[an], &cam, [0.4, 0.8, 0.3]);
+        assert!(
+            max(&ein) > 0.5,
+            "Kegel auf der Achse streut nicht: {}",
+            max(&ein)
+        );
+        let mut aus = FroxelGrid::new(6, 6, 12, far);
+        aus.inject_with_spots(&fog, &[], &[weg], &cam, [0.4, 0.8, 0.3]);
+        assert_eq!(max(&aus), 0.0, "Kegel neben der Achse streut doch");
     }
 }

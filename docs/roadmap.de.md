@@ -254,8 +254,9 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       (quadratische Tiefenscheiben, Höhen-Falloff-Dichte, HG-Phase
       entlang der Kamerastrahl-Richtung) wird vom Pass `d-froxel`
       injiziert und von `d-light` Zug für Zug durchmarschiert
-      (`re-wgpu/tests/froxel.rs`); der Kegel-Produzent für Lichtschächte
-      und der temporale Accumulator stehen noch aus —
+      (`re-wgpu/tests/froxel.rs`); Kegel-Produzenten für Lichtschächte
+      injizieren auf demselben Pass (`FogSpot`, Smoothstep-Blende,
+      Frame D des Tors) — nur der temporale Accumulator steht noch aus;
       Nebel und Wolken teilen sich einen Volumetrics-Kern
       (Dichte-Injektion, ein Ray-Integrator, der temporale Accumulator),
       die Produzenten unterscheiden sich je Merkmal

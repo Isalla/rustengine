@@ -500,7 +500,7 @@ struct FogUni {
     light_count : u32,    // 20
     fog_start : f32,      // 21
     fog_end : f32,        // 22
-    pad23 : f32,          // 23
+    spot_count : u32,     // 23 Kegel-Produzenten (Lichtschächte)
 }
 
 @group(1) @binding(20) var<uniform> fu : FogUni;
@@ -510,6 +510,16 @@ struct FogLightGpu {
     color_intensity : vec4<f32>,  // rgb = Farbe, a = Intensitaet
 };
 @group(1) @binding(21) var<storage, read> fog_lights : array<FogLightGpu>;
+
+/// Kegel-Produzent eines Lichtschachts — Welt-Position + Reichweite,
+/// normierte Achse + Innenrand-Cosinus, Farbe + Intensität, Außenrand.
+struct FogSpotGpu {
+    pos_range : vec4<f32>,        // xyz = Welt-Position, w = Reichweite
+    dir_inner : vec4<f32>,        // xyz = Achse (normiert), w = cos_inner
+    color_intensity : vec4<f32>,  // rgb = Farbe, a = Intensität
+    outer_pad : vec4<f32>,        // x = cos_outer
+};
+@group(1) @binding(24) var<storage, read> fog_spots : array<FogSpotGpu>;
 @group(1) @binding(22) var fog_out : texture_storage_2d_array<rgba32float, write>;
 @group(1) @binding(23) var fog_tex : texture_2d_array<f32>;
 
@@ -534,6 +544,20 @@ fn fog_hg(cos_v : f32, g : f32) -> f32 {
     let a = 1.0 - g * g;
     let b = 1.0 + 2.0 * g * cos_v + g * g;
     return a / max(4.0 * FOG_PI * (b * sqrt(b)), 1e-6);
+}
+
+/// Kegel-Blende (Lichtschacht): Smoothstep des Achsen-Cosinus zwischen
+/// Außen- und Innenrand; entartete Spanne wird zum harten Sprung —
+/// gespiegeltes `fog_cone` des Kerns.
+fn fog_cone(cos_v : f32, cos_inner : f32, cos_outer : f32) -> f32 {
+    let span = cos_inner - cos_outer;
+    var t : f32 = 0.0;
+    if (span > 1e-6) {
+        t = clamp((cos_v - cos_outer) / span, 0.0, 1.0);
+    } else if (cos_v >= cos_inner) {
+        t = 1.0;
+    }
+    return t * t * (3.0 - 2.0 * t);
 }
 
 /// Schichtgrenze `i` — gespiegeltes `bound` des Kerns.
@@ -656,6 +680,25 @@ fn cs_froxel(@builtin(global_invocation_id) gid : vec3<u32>) {
             let c = fog_hg(dot(omega, lv / max(dist, 1e-7)), fu.phase_g);
             let ci = fog_lights[li].color_intensity;
             let k = dens * (att * c);
+            sc = sc + fu.albedo.rgb * (ci.rgb * (ci.a * k));
+        }
+    }
+    // Kegel-Produzenten (Lichtschächte): dieselbe Reichweiten-Spur wie
+    // die Lichter, zusätzlich um eine glatte Kegel-Blende geblendet.
+    for (var si = 0u; si < fu.spot_count; si = si + 1u) {
+        let S = fog_spots[si].pos_range;
+        let D = fog_spots[si].dir_inner;
+        let lv = S.xyz - world;
+        let dist = length(lv);
+        let tt = clamp(1.0 - dist / S.w, 0.0, 1.0);
+        let att = tt * tt;
+        if (att > 0.0) {
+            let dl = max(dist, 1e-7);
+            let cv = dot(world - S.xyz, normalize(D.xyz)) / dl;
+            let cone = fog_cone(cv, D.w, fog_spots[si].outer_pad.x);
+            let c = fog_hg(dot(omega, lv / dl), fu.phase_g);
+            let ci = fog_spots[si].color_intensity;
+            let k = dens * (att * (cone * c));
             sc = sc + fu.albedo.rgb * (ci.rgb * (ci.a * k));
         }
     }

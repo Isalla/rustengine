@@ -263,8 +263,12 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Geometrie, und die optische Dicke (T < 1/255) beendet den Marsch —
   nicht die Pixelzahl. Ohne bestellte Stufe bleibt der Zweig unbetreten
   und alte Bilder bleiben Bit für Bit gleich (`re-wgpu/tests/froxel.rs`).
-  Der Kegel-Produzent für Lichtschächte und der temporale Accumulator
-  bauen hier auf. Nebel und Wolken teilen sich einen
+  Der Kegel-Produzent für Lichtschächte ist drauf: `FogSpot` trägt Achse
+  und zwei Rand-Cosinus, seine Blende ist ein Smoothstep um die Achse
+  (`fog_cone`), und `cs_froxel` sammelt ihn wie ein Punktlicht mal Blende
+  — Frame D des Tors beweist Raster und Marsch mit Kegel Zug für Zug und
+  den Schacht, der die Bildmitte aufhellt. Der temporale Accumulator
+  baut hier weiter auf. Nebel und Wolken teilen sich einen
   Volumetrics-Kern (Dichte-Injektion, ein Ray-Integrator, der temporale
   Accumulator — dieselbe Doktrin wie beim Upscaler: Viertelauflösung,
   die optische Dicke bestimmt die Schritte, nicht die Pixel); die

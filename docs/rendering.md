@@ -249,7 +249,12 @@ Two paths sharing one hookup to the surface data:
   geometry, and optical depth (T < 1/255) ends the march — not pixels.
   Without an ordered stage the branch stays untaken and old frames stay
   bit-identical (`re-wgpu/tests/froxel.rs`). The cone producer for
-  light shafts and the temporal accumulator build on this next.
+  light shafts landed on top: `FogSpot` carries an axis and two
+  aperture cosines, its aperture is a smoothstep off the axis
+  (`fog_cone`), and `cs_froxel` gathers it like a point light times
+  aperture — test frame D proves grid and march with cones tap-for-tap
+  and the shaft brightening the frame centre. The temporal accumulator
+  builds on this next.
   Fog and clouds share one volumetrics core (density
   injection, a single ray integrator, the temporal accumulator —
   same doctrine as the upscaler: quarter resolution, optical depth
