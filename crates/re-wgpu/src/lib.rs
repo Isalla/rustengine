@@ -24,12 +24,14 @@ use std::task::{Context, Poll, Waker};
 use re_core::mesh::Mesh;
 use re_render::{Camera, DrawBatch, GfxBackend, GfxError};
 
+pub mod clipmap;
 pub mod deferred;
 pub mod meshdf;
 pub mod rc;
 pub mod sdf;
 pub mod ui;
 
+pub use clipmap::ClipGpu;
 pub use meshdf::MeshDfGpu;
 pub use rc::RcGpu;
 pub use sdf::SdfGpu;

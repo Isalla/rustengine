@@ -13,7 +13,9 @@ use re_render::GfxError;
 
 use crate::{block_on, readback_buffer};
 
-const MDF_SHADER: &str = include_str!("../meshdf.wgsl");
+// Genaeht aus meshdf.wgsl + meshdf_common.wgsl (build.rs) — die Suche
+// ist einzige Quelle mit dem Clipmap-Spiegel.
+const MDF_SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/meshdf_stitched.wgsl"));
 
 /// Arbeitsgruppen-Größe beider Kernel — muss zu `@workgroup_size`
 /// passen.
@@ -39,7 +41,8 @@ const _: () = assert!(std::mem::size_of::<MdfUni>() == 32);
 /// Das Feld als EIN u32-Wortpuffer: `[Knoten | Pool | Dreiecke]` —
 /// Floats bitgecastet, Wortlagen nach `MdfNode::pack` und der
 /// 16-Wort-Dreieckszeile. Hält den Storage-Budget der Downlevel-Limits.
-fn pack_field(f: &MeshDF) -> (Vec<u32>, u32, u32) {
+/// Der Clipmap-Treiber verkettet mehrere so gepackte Felder.
+pub(crate) fn pack_field(f: &MeshDF) -> (Vec<u32>, u32, u32) {
     let pool_base = (f.nodes.len() * 24) as u32;
     let tri_base = pool_base + f.pool.len() as u32;
     let mut v = Vec::with_capacity((tri_base as usize) + f.tris.len() * 16);

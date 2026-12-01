@@ -18,36 +18,58 @@
 //! Treiber per `include_str!(concat!(env!("OUT_DIR"), ...))` einbinden.
 //! Fehlt ein Marker, bricht der Build — ein stummer Wegfall des Kerns
 //! waere ein Parity-Verlust, kein Detail.
+//!
+//! Die Mesh-DF-Naht (M6, Box 3) teilt ebenso die konservative Suche aus
+//! `meshdf_common.wgsl` zwischen `meshdf.wgsl` (Parity-Pfad) und
+//! `clipmap.wgsl` (Weltfeld-Komposition der Clipmap).
 
 use std::path::Path;
 
-/// Markerzeile für den Typ-Teil (struct + Konstanten).
-const SDF_TYPES: &str = "//@sdf_types";
-/// Markerzeile für den Code-Teil (Funktionen).
-const SDF_BODY: &str = "//@sdf_common";
-/// Trennzeile im gemeinsamen Kern zwischen Typ- und Code-Teil.
-const SDF_SPLIT: &str = "//@sdf_body";
+/// Marker der SDF-Naht.
+const SDF_SEAM: Seam = Seam {
+    types: "//@sdf_types",
+    body: "//@sdf_common",
+    split: "//@sdf_body",
+};
+/// Marker der Mesh-DF-Naht (M6, Box 3: Clipmap wiederverwendet die
+/// konservative Suche).
+const MDF_SEAM: Seam = Seam {
+    types: "//@mdf_types",
+    body: "//@mdf_common",
+    split: "//@mdf_body",
+};
+
+/// Markerzeilen eines geteilten Kerns: Typ- und Code-Naht im Wirt,
+/// Trennzeile im gemeinsamen Kern.
+struct Seam {
+    types: &'static str,
+    body: &'static str,
+    split: &'static str,
+}
 
 /// Naht den geteilten Kern in `host` ein und schreibt das Ergebnis in
 /// den OUT_DIR. Panikt bei fehlendem oder mehrfachem Marker, bei
 /// fehlender Trennzeile oder bei Lesefehler.
-fn stitch(manifest: &Path, out_dir: &Path, host: &str, stitched: &str, common: &str) {
+fn stitch(manifest: &Path, out_dir: &Path, host: &str, stitched: &str, common: &str, seam: &Seam) {
     let src = std::fs::read_to_string(manifest.join(host))
         .unwrap_or_else(|e| panic!("{host} lesbar? {e}"));
-    for marker in [SDF_TYPES, SDF_BODY] {
+    for marker in [seam.types, seam.body] {
         let n = src.matches(marker).count();
         assert_eq!(
             n, 1,
             "{host}: Marker {marker} steht {n}-mal, erwartet genau einmal"
         );
     }
-    let parts: Vec<&str> = common.split(SDF_SPLIT).collect();
+    let parts: Vec<&str> = common.split(seam.split).collect();
     assert_eq!(
         parts.len(),
         2,
-        "Kern: Trennzeile {SDF_SPLIT} genau einmal erwartet"
+        "Kern: Trennzeile {} genau einmal erwartet",
+        seam.split
     );
-    let text = src.replace(SDF_TYPES, parts[0]).replace(SDF_BODY, parts[1]);
+    let text = src
+        .replace(seam.types, parts[0])
+        .replace(seam.body, parts[1]);
     std::fs::write(out_dir.join(stitched), text)
         .unwrap_or_else(|e| panic!("OUT_DIR-Schreib({stitched}): {e}"));
     println!("cargo:rerun-if-changed={host}");
@@ -69,6 +91,7 @@ fn main() {
         "sdf.wgsl",
         "sdf_stitched.wgsl",
         &common,
+        &SDF_SEAM,
     );
     stitch(
         &manifest,
@@ -76,6 +99,28 @@ fn main() {
         "deferred.wgsl",
         "deferred_stitched.wgsl",
         &common,
+        &SDF_SEAM,
+    );
+
+    // ── Mesh-DF-Suchnaht (M6, Box 2/3) ──
+    let mdf = std::fs::read_to_string(manifest.join("meshdf_common.wgsl"))
+        .unwrap_or_else(|e| panic!("meshdf_common.wgsl lesbar? {e}"));
+    println!("cargo:rerun-if-changed=meshdf_common.wgsl");
+    stitch(
+        &manifest,
+        &out_dir,
+        "meshdf.wgsl",
+        "meshdf_stitched.wgsl",
+        &mdf,
+        &MDF_SEAM,
+    );
+    stitch(
+        &manifest,
+        &out_dir,
+        "clipmap.wgsl",
+        "clipmap_stitched.wgsl",
+        &mdf,
+        &MDF_SEAM,
     );
 
     // ── Windows-Icon ──
