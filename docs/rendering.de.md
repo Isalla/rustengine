@@ -3,7 +3,7 @@
 [English](rendering.md) | Deutsch
 
 Plan der visuellen Engine: von der aktuellen Rasterisierung (M1) über
-moderne Pipelines bis Ray-/Pfad-Verfolgung. Alles unter einem Dach:
+moderne Pipelines bis Raytracing und Path-Tracing. Alles unter einem Dach:
 HDR-Pipeline durchgängig, jede Stufe austauschbar, Fallback-Kette nach
 unten immer spielbar — auch im Browser. Qualitätsentscheidungen werden
 für das primäre Ziel gedacht — aktuelle Desktop-PCs mit 8–16 GB VRAM
@@ -382,9 +382,9 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Paper-Wissen (The Order: Real-time Global Illumination) fließt als
   Verfahren ein.
 
-## 4. Pfad-Verfolgung und Rekonstruktion (M7)
+## 4. Path-Tracing und Ray-Reconstruction (M7)
 
-* **Progressiver Pfad-Tracer** als eigener Renderer-Modus (PC/
+* **Progressiver Path-Tracer** als eigener Renderer-Modus (PC/
   Konsolen-Backends): dieselbe Szene, BVH aus dem Streaming-System,
   viele Samples über Frames; Ziel ist „Offline-Qualität“ im Editor für
   Bakes und Standbilder — im Spiel läuft weiter der M6-Pfad.
@@ -441,7 +441,7 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
 |---|---|---|
 | M5 | Deferred HDR, Schatten 2.0, `re-upscale` (NIS + FSR2/3-Port), Motion/Depth, Render-Graph, GPU-getriebener Draw-Pfad | identische Szene spieltbar auf Deck und Desktop |
 | M6 | GI/Reflexionen (SDF+Surface-Cache, HW-RT-Option), volumetrischer Nebel, Licht-Editor | innere Szene ohne Bakes korrekt ausgeleuchtet |
-| M7 | Pfad-Tracer + Rekonstruktion, Bake-Ausgaben | Standbild in Offline-Qualität aus Spiel-Szene |
+| M7 | Path-Tracer + Rekonstruktion, Bake-Ausgaben | Standbild in Offline-Qualität aus Spiel-Szene |
 | M8 | GPU-Partikel + Effekt-Graphen, Audio-Mixer + SFX-Events | Testszene: Beschuss mit Licht, Rauch, Sound |
 | M9 | WebGPU-Build des Leitfeatures | Kameraflug Strategie→Ego im Browser |
 

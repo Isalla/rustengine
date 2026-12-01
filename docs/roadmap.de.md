@@ -311,9 +311,9 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Level, Richtungen und Kanäle (`re-wgpu/tests/gi.rs`). 3D-Welt-GI
       deckt der Lumen-Pfad oben ab
 
-## M7 — Pfad-Tracing ⬜
+## M7 — Path-Tracing ⬜
 
-- [ ] Progressiver Pfad-Tracer
+- [ ] Progressiver Path-Tracer
 - [ ] Ray-Reconstruction / Entrauschen
 - [ ] Offline- und Bake-Modi
 

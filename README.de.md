@@ -34,8 +34,12 @@ mitten im Flug, demonstriert vom `stream-demo`-Rundflug. Der Editor
 (M4) ist fertig: dockbare Panels, Live-Inspektor, Import-Pipelines und
 eine Capability-Konsole, headless bis aufs Pixel testbar. Die
 Render-Pipeline V2 (M5) ist komplett: Deferred HDR, Schatten 2.0,
-Upscaling bis zum temporalen Pfad und GPU-getriebene Draws. Audio/
-Physik folgen Meilenstein für Meilenstein (siehe unten).
+Upscaling bis zum temporalen Pfad und GPU-getriebene Draws. Dynamische
+GI und Reflexionen (M6) sind komplett: ein Lumen-artiger
+Software-Raytracing-Pfad mit Welt-Distanzfeld und Surface-Cache, plus
+Hardware-Raytracing als optionaler Qualitätsschalter. Path-Tracing
+(M7) ist der aktuelle Meilenstein; Audio/Physik folgen Meilenstein für
+Meilenstein (siehe unten).
 
 **Privatsphäre:** keine Telemetrie, kein Phone-Home, keine
 Update-Checks. Engine-Binaries kontaktieren ausschließlich Endpunkte,
@@ -51,15 +55,15 @@ steht, sind lokale Leistungszähler gemeint
 | `re-io` | Import/Export: glTF 2.0, OBJ/MTL, FBX, USD (ASCII); Texturen PNG/JPEG/TGA/BMP/QOI/DDS/KTX2/EXR | fertig |
 | `re-ecs` | Entity-Component-System: Welt, Sparse-Set-Speicher, Schedule | fertig |
 | `re-world` | World-Partition: Rasterzellen, Clipmap-Streaming, Quality-Tiers T0..T4, Streaming-Budget, HLOD, IO-Telemetrie, Ego-Übergabe | fertig |
-| `re-render` | Backend-neutrale Render-Schicht (`GfxBackend`): Kamera, Billboards + CPU-Referenz der Deferred-Pipeline (G-Buffer, gebündelte Beleuchtung, Kaskaden-Schatten, HDR, FSR1), Render-Graph, UI-Toolkit | in Arbeit |
+| `re-render` | Backend-neutrale Render-Schicht (`GfxBackend`): Kamera, Billboards + CPU-Referenz der Deferred-Pipeline (G-Buffer, gebündelte Beleuchtung, Kaskaden-Schatten, HDR, FSR1), Render-Graph, UI-Toolkit, GI-Kerne (Radiance-Cascades, SDF, Mesh-DF, Clipmap + Surface-Cache) | in Arbeit |
 | `re-wgpu` | wgpu-Backend: Vulkan/Metal/WebGPU (DirectX über wgpu); führt die Deferred-Kette auf der GPU aus, pixelgleich gegen die CPU-Referenz verifiziert; liefert `re-demo` und `stream-demo` | in Arbeit |
+| `re-native` | Natives Vulkan-Backend (ash, Laufzeit-Laden von `libvulkan`): Hardware-Raytracing als optionaler Qualitätsschalter — `VK_KHR_ray_query`-Compute-Kernel, BLAS/TLAS, Tore gegen `re_render::meshdf` (Feature `rt`, default aus) | in Arbeit (RT-Schalter gelandet, M6) |
 | `re-platform` | Fenster, Eingabe, Event-Loop, Zeit (winit; headless für Tests) | fertig |
 | `re-agent` | Capability-Registry + Anbindung von KI-Providern (Ollama, llama.cpp, OpenAI-kompatibel, Anthropic) + Welt-Werkzeuge für Agenten | in Arbeit |
 | `re-editor` | Editor: Szenen-Ansicht, Undo/Redo, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines, Projekt-Loader, Capability-Konsole + RPC-Brücke — alles als Capabilities | fertig (M4) |
 
-Geplant: natives Backend `re-native` (M6/M7 für
-Raytracing und DLSS), `re-audio`/`re-vfx`/`re-physics` (M8), Go-Dienste
-unter `services/` (M9).
+Geplant: DLSS-Upscaler in `re-native` (M7), `re-audio`/`re-vfx`/
+`re-physics` (M8), Go-Dienste unter `services/` (M9).
 
 ## Schnellstart
 
@@ -110,8 +114,8 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 - **Wiki** — Doku in drei Stufen 🟡: Rustdoc auf GitHub Pages ✅, Nutzer-Handbuch EN/DE als mdBook ✅, API-Browser im Editor (offen)
 - **M4** — Editor ✅: Szenen-View, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines (glTF/OBJ/FBX/USD), Undo/Redo, Projekt-Loader, Capability-Konsole + RPC-Brücke, optionales `ue5`-Preset
 - **M5** — Render-Pipeline V2 ✅: Deferred HDR ✅, Schatten 2.0 kaskadiert ✅, Punktlicht-Schatten (geclustert) ✅, Upscaling FSR1 ✅, temporaler Upscaler (eigen, FSR2-Art) ✅, GPU-getriebene Draws ✅ ([docs/rendering.de.md](docs/rendering.de.md))
-- **M6** — Dynamische GI und Reflexionen: Lumen-artiger Software-RT-Pfad, Hardware-RT optional
-- **M7** — Pfad-Verfolgung und Ray-Reconstruction (progressiv, Offline-Modus, Bake-Ausgaben)
+- **M6** — Dynamische GI und Reflexionen ✅: Lumen-artiger Software-Raytracing-Pfad (analytische SDFs, gebackene Mesh-Distanzfelder, Radiance-Cascades, Welt-Clipmap + Surface-Cache), Hardware-RT als optionaler Qualitätsschalter
+- **M7** — Path-Tracing und Ray-Reconstruction (progressiv, Offline-Modus, Bake-Ausgaben)
 - **M8** — Audio (SFX-Events), VFX (GPU-Partikel, Effekt-Graphen), Physik, Animation
 - **M9** — Go-Dienste (Netcode, dedizierter Server, Buildfarm) + WebGPU-Build
 - **M10** — Konsolen-Backends (private SDK-Module), Publishing

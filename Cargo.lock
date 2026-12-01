@@ -1707,7 +1707,7 @@ dependencies = [
 
 [[package]]
 name = "re-agent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "re-core",
@@ -1720,7 +1720,7 @@ dependencies = [
 
 [[package]]
 name = "re-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -1731,11 +1731,11 @@ dependencies = [
 
 [[package]]
 name = "re-ecs"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "re-editor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -1754,7 +1754,7 @@ dependencies = [
 
 [[package]]
 name = "re-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "exr",
@@ -1769,7 +1769,7 @@ dependencies = [
 
 [[package]]
 name = "re-native"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ash",
  "re-render",
@@ -1777,7 +1777,7 @@ dependencies = [
 
 [[package]]
 name = "re-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "raw-window-handle",
  "winit",
@@ -1785,7 +1785,7 @@ dependencies = [
 
 [[package]]
 name = "re-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "glam",
@@ -1799,7 +1799,7 @@ dependencies = [
 
 [[package]]
 name = "re-wgpu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -1816,7 +1816,7 @@ dependencies = [
 
 [[package]]
 name = "re-world"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "re-ecs",

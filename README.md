@@ -34,8 +34,11 @@ demonstrated end-to-end by the `stream-demo` fly-over. The editor (M4)
 is complete: dockable panels, live inspector, import pipelines and a
 capability console, headless-testable to the pixel. The render pipeline
 V2 (M5) is complete: deferred HDR, shadows 2.0, upscaling through the
-temporal path, and GPU-driven draws; audio/physics follow milestone by
-milestone (see below).
+temporal path, and GPU-driven draws. Dynamic GI and reflections (M6)
+are complete: a Lumen-style software ray-tracing path with a world
+distance field and surface cache, plus hardware ray tracing as an
+optional quality switch. Path tracing (M7) is the current milestone;
+audio/physics follow milestone by milestone (see below).
 
 **Privacy:** no telemetry, no phone-home, no update checks. Engine
 binaries only ever contact endpoints a human explicitly supplied, and
@@ -50,9 +53,9 @@ the word "telemetry" inside this repo means local performance counters
 | `re-io` | Import/export: glTF 2.0, OBJ/MTL, FBX, USD (ASCII); textures PNG/JPEG/TGA/BMP/QOI/DDS/KTX2/EXR | done |
 | `re-ecs` | Entity-component-system: world, sparse-set storage, schedule | done |
 | `re-world` | World partition: grid cells, clipmap streaming, quality tiers T0..T4, streaming budget, HLOD, IO telemetry, ego handoff | done |
-| `re-render` | Backend-neutral render layer (`GfxBackend`): camera, billboards + the deferred pipeline's CPU reference (G-buffer, clustered lighting, cascaded shadows, HDR, FSR1), render graph, UI toolkit | in progress |
+| `re-render` | Backend-neutral render layer (`GfxBackend`): camera, billboards + the deferred pipeline's CPU reference (G-buffer, clustered lighting, cascaded shadows, HDR, FSR1), render graph, UI toolkit, GI cores (radiance cascades, SDF, mesh-DF, clipmap + surface cache) | in progress |
 | `re-wgpu` | wgpu backend: Vulkan/Metal/WebGPU (DirectX via wgpu); runs the deferred chain on the GPU, pixel-verified against the CPU reference; ships `re-demo` and `stream-demo` | in progress |
-| `re-native` | Native Vulkan path (ash, runtime-loaded `libvulkan`): hardware ray tracing as an optional quality switch — `VK_KHR_ray_query` compute kernels, BLAS/TLAS, gates vs `re_render::meshdf` (feature `rt`, default off) | in progress (M6) |
+| `re-native` | Native Vulkan path (ash, runtime-loaded `libvulkan`): hardware ray tracing as an optional quality switch — `VK_KHR_ray_query` compute kernels, BLAS/TLAS, gates vs `re_render::meshdf` (feature `rt`, default off) | in progress (RT switch landed, M6) |
 | `re-platform` | Windows, input, event loop, time (winit; headless for tests) | done |
 | `re-agent` | Capability registry + AI provider bindings (Ollama, llama.cpp, OpenAI-compatible, Anthropic) + agent-facing world tools | in progress |
 | `re-editor` | Editor: scene view, undo/redo, outliner & live inspector, docking UI, import pipelines, project loader, capability console + RPC bridge — all as capabilities | done (M4) |
@@ -110,7 +113,7 @@ log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 - **Wiki** — documentation in three layers 🟡: rustdoc on GitHub Pages ✅, user handbook EN/DE as mdBook ✅, API browser inside the editor (open)
 - **M4** — editor ✅: scene view, outliner & live inspector, docking UI, import pipelines (glTF/OBJ/FBX/USD), undo/redo, project loader, capability console + RPC bridge, optional `ue5` preset
 - **M5** — render pipeline V2 ✅: deferred HDR ✅, shadows 2.0 cascaded ✅, clustered point-light shadows ✅, upscaling adapters FSR1 ✅, temporal upscaler (in-house, FSR2-style) ✅, GPU-driven draws ✅ ([docs/rendering.md](docs/rendering.md))
-- **M6** — dynamic GI and reflections: Lumen-style software ray-tracing path, hardware RT optional
+- **M6** — dynamic GI and reflections ✅: Lumen-style software ray-tracing path (analytic SDF, baked mesh distance fields, radiance cascades, world clipmap + surface cache), hardware RT as an optional quality switch
 - **M7** — path tracing and ray reconstruction (progressive, offline mode, baked outputs)
 - **M8** — audio (SFX events), VFX (GPU particles, effect graphs), physics, animation
 - **M9** — Go services (netcode, dedicated server, build farm) + WebGPU build
