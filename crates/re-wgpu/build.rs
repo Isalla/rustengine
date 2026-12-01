@@ -111,6 +111,17 @@ fn main() {
         &common,
         &SDF_SEAM,
     );
+    // M7 Box 2: der Rekonstruktor näht denselben SDF-Kern an — seine
+    // Führung fällt auf demselben Ersttreffer wie der GI- und der
+    // Tracer-Pfad.
+    stitch(
+        &manifest,
+        &out_dir,
+        "rr.wgsl",
+        "rr_stitched.wgsl",
+        &common,
+        &SDF_SEAM,
+    );
 
     // ── Mesh-DF-Suchnaht (M6, Box 2/3) ──
     let mdf = std::fs::read_to_string(manifest.join("meshdf_common.wgsl"))

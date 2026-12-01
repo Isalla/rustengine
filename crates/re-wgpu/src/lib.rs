@@ -29,6 +29,7 @@ pub mod deferred;
 pub mod meshdf;
 pub mod pt;
 pub mod rc;
+pub mod rr;
 pub mod sdf;
 pub mod ui;
 
@@ -36,6 +37,7 @@ pub use clipmap::ClipGpu;
 pub use meshdf::MeshDfGpu;
 pub use pt::PtGpu;
 pub use rc::RcGpu;
+pub use rr::RrGpu;
 pub use sdf::SdfGpu;
 
 use deferred::Deferred;
