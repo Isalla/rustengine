@@ -232,9 +232,28 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       (`re_wgpu::SdfGpu`) checked tap-for-tap (`re-wgpu/tests/sdf.rs`); *live
       in the deferred chain:* the stitched shared kernel (`sdf_common.wgsl`)
       gathers as pass `d-sdfgi` before `d-light` (`re-wgpu/tests/sdfgi.rs`);
-      mesh-DF bake, global clipmap and surface cache still pending
-- [ ] Hardware RT as optional quality switch
-- [ ] `re-native` backend for vendor RT stacks
+      *bake landed:* `re_render::meshdf` bakes a triangle soup into a KD
+      brick with conservative per-node lower bounds (sub-hull distance +
+      center-distance bound), exact point–triangle (Ericsson) and
+      two-sided Möller–Trumbore hits on top — the WGSL mirror
+      `meshdf.wgsl` (`re_wgpu::MeshDfGpu`, one packed field buffer to
+      stay inside the downlevel storage budget) is checked tap-for-tap
+      (`re-wgpu/tests/meshdf.rs`) and is also the CPU reference the
+      hardware-RT branch parities against; global clipmap and surface
+      cache still pending
+- [x] Hardware RT as optional quality switch — *landed (M6):* the
+      `re-native` crate runs `VK_KHR_ray_query` in compute over ash
+      (runtime-loaded `libvulkan`), with precompiled SPIR-V kernels,
+      BLAS/TLAS from triangle soups and CPU-staged grid upload into the
+      deferred chain (`d-rthw`, feature `rthw`, opt-in gates on RT
+      adapters, `skip` everywhere else); without an RT adapter or an
+      ordered stage old frames stay bit-identical. See
+      `docs/rendering.md` §3.
+- [x] `re-native` backend for vendor RT stacks — *landed (M6):* ash +
+      `VK_KHR_acceleration_structure`/`VK_KHR_ray_query` behind feature
+      `rt` (default off — CI/Pi build without any Vulkan dependency);
+      probes, mirror render and the GI gather kernel live there and
+      carry their own gates (spike + parity vs `re_render::meshdf`).
 - [x] Volumetric fog & light shafts (froxel grid, compute-injected per
       cluster; low-res tier runs on WebGPU) — *live in the deferred
       chain:* the CPU core `re_render::froxel` (quadratic depth slices,
@@ -383,13 +402,16 @@ way around. No seed lottery.*
 
 ## M13 — Device profiles & auto-downgrade ⬜
 
-*The product owner's test case: an MMO client that must also run on
+*Primary target is the modern desktop PC with 8–16 GB VRAM
+([ADR-0005](adr/0005-primary-target-desktop.md)). The Pi test case
+remains as the downscale proof: an MMO client that still runs on
 Raspberry Pi hardware. The engine rule is the inverse of the usual
 one: do not build the game small for the weakest device — build it
-right and let the engine scale it down. Honest boundary: a fully
-automatic "runs anywhere" is not promised; what ships is detect +
-propose + one-click apply, because every step is a registry tool
-(double addressability, M11) that human and agent invoke alike.*
+right for the primary tier and let the engine scale it down. Honest
+boundary: a fully automatic "runs anywhere" is not promised; what
+ships is detect + propose + one-click apply, because every step is a
+registry tool (double addressability, M11) that human and agent invoke
+alike.*
 
 - [ ] Device profiles as data: capability manifests (RAM cap, GPU tier,
       target fps, feature flags) — Pi 3/4/5 (V3D), WebGPU, mobile,

@@ -244,10 +244,30 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       WGSL-Spiegel `sdf.wgsl` (`re_wgpu::SdfGpu`), Tap für Tap geprüft
       (`re-wgpu/tests/sdf.rs`); *live in der Deferred-Kette:* der
       genähte gemeinsame Kern (`sdf_common.wgsl`) sammelt als Pass
-      `d-sdfgi` vor `d-light` (`re-wgpu/tests/sdfgi.rs`); Mesh-DF-Bake,
-      globales Clipmap und Surface-Cache stehen noch aus
-- [ ] Hardware-RT als optionaler Qualitätsschalter
-- [ ] `re-native`-Backend für Hersteller-RT-Stacks
+      `d-sdfgi` vor `d-light` (`re-wgpu/tests/sdfgi.rs`); *Backen
+      gelandet:* `re_render::meshdf` backt eine Dreieckssuppe in einen
+      KD-Ziegel mit konservativen Knoten-Untergrenzen (Hüllen- und
+      Mittenbandschranke), darauf exakte Punkt-Dreiecks-Distanz
+      (Ericsson) und beidseitige Möller–Trumbore-Treffer — der
+      WGSL-Spiegel `meshdf.wgsl` (`re_wgpu::MeshDfGpu`, ein gepackter
+      Feldpuffer im Downlevel-Storage-Budget) wird Tap für Tap geprüft
+      (`re-wgpu/tests/meshdf.rs`) und ist auch die CPU-Referenz, gegen
+      die der Hardware-RT-Zweig parität; globales Clipmap und
+      Surface-Cache stehen noch aus
+- [x] Hardware-RT als optionaler Qualitätsschalter — *gelandet (M6):*
+      die Crate `re-native` sammelt per `VK_KHR_ray_query` im
+      Compute-Shader über ash (libvulkan zur Laufzeit geladen), mit
+      vorgebauten SPIR-V-Kernen, BLAS/TLAS aus Dreieckssuppen und
+      Raster-Upload per CPU-Staging in die Deferred-Kette (`d-rthw`,
+      Feature `rthw`, opt-in-Tore auf RT-Adaptern, sonst *skip*); ohne
+      RT-Adapter oder ohne bestellte Stufe bleiben alte Bilder bitgenau
+      identisch. Siehe `docs/rendering.de.md` §3.
+- [x] `re-native`-Backend für Hersteller-RT-Stacks — *gelandet (M6):*
+      ash + `VK_KHR_acceleration_structure`/`VK_KHR_ray_query` hinter
+      Feature `rt` (Standard aus — CI und Pi bauen ganz ohne
+      Vulkan-Abhängigkeit); Sonden-, Spiegel- und Sammel-Kern leben
+      dort und tragen eigene Tore (Spike + Parität gegen
+      `re_render::meshdf`).
 - [x] Volumetrischer Nebel & Lichtschächte (Foxel-Raster, pro Cluster per
       Compute injiziert; Niedrigauflösungs-Stufe läuft auf WebGPU) —
       *live in der Deferred-Kette:* der CPU-Kern `re_render::froxel`
@@ -406,10 +426,12 @@ Kein Seed-Glücksspiel.*
 
 ## M13 — Geräte-Profile & Auto-Downgrade ⬜
 
-*Produkt-Testfall des Eigentümers: ein MMO-Client, der auch auf
-Raspberry-Pi-Hardware laufen muss. Die Engine-Regel kehrt die
-übliche um: das Spiel wird nicht klein für das schwächste Gerät
-gebaut, sondern richtig — und die Engine skaliert es herunter.
+*Primäres Ziel ist der aktuelle Desktop-PC mit 8–16 GB VRAM
+([ADR-0005](adr/0005-primary-target-desktop.de.md)). Der Pi-Testfall
+bleibt als Herunterskalierungs-Beweis: ein MMO-Client, der auch auf
+Raspberry-Pi-Hardware läuft. Die Engine-Regel kehrt die übliche um:
+das Spiel wird nicht klein für das schwächste Gerät gebaut, sondern
+richtig für das Primär-Tier — und die Engine skaliert es herunter.
 Ehrliche Grenze: kein vollautomatisches „läuft überall“ wird
 versprochen; geliefert wird erkennen + vorschlagen + ein Klick
 ausführen, denn jeder Schritt ist ein Registry-Tool (doppelte

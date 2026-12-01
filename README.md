@@ -52,13 +52,13 @@ the word "telemetry" inside this repo means local performance counters
 | `re-world` | World partition: grid cells, clipmap streaming, quality tiers T0..T4, streaming budget, HLOD, IO telemetry, ego handoff | done |
 | `re-render` | Backend-neutral render layer (`GfxBackend`): camera, billboards + the deferred pipeline's CPU reference (G-buffer, clustered lighting, cascaded shadows, HDR, FSR1), render graph, UI toolkit | in progress |
 | `re-wgpu` | wgpu backend: Vulkan/Metal/WebGPU (DirectX via wgpu); runs the deferred chain on the GPU, pixel-verified against the CPU reference; ships `re-demo` and `stream-demo` | in progress |
+| `re-native` | Native Vulkan path (ash, runtime-loaded `libvulkan`): hardware ray tracing as an optional quality switch — `VK_KHR_ray_query` compute kernels, BLAS/TLAS, gates vs `re_render::meshdf` (feature `rt`, default off) | in progress (M6) |
 | `re-platform` | Windows, input, event loop, time (winit; headless for tests) | done |
 | `re-agent` | Capability registry + AI provider bindings (Ollama, llama.cpp, OpenAI-compatible, Anthropic) + agent-facing world tools | in progress |
 | `re-editor` | Editor: scene view, undo/redo, outliner & live inspector, docking UI, import pipelines, project loader, capability console + RPC bridge — all as capabilities | done (M4) |
 
-Planned: native backend `re-native` (M6/M7 for ray
-tracing and DLSS), `re-audio`/`re-vfx`/`re-physics` (M8), Go services
-under `services/` (M9).
+Planned: DLSS upscalers in `re-native` (M7), `re-audio`/`re-vfx`/
+`re-physics` (M8), Go services under `services/` (M9).
 
 ## Quick start
 

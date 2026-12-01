@@ -5,7 +5,10 @@ English | [Deutsch](rendering.de.md)
 Plan of the visual engine: from the current rasterization (M1) through
 modern pipelines to ray/path tracing. All under one roof: HDR pipeline
 throughout, every stage swappable, the fallback chain downward always
-playable — even in the browser.
+playable — even in the browser. Quality decisions are designed for the
+primary target — current desktop PCs with 8–16 GB VRAM
+([ADR-0005](adr/0005-primary-target-desktop.md)) — and scaled down
+from there, never up from a weak device.
 
 ## 0. Foundations carried by every stage
 
@@ -226,11 +229,50 @@ Two paths sharing one hookup to the surface data:
   `deferred.wgsl`, so the parity gate certifies the very bytes the
   frame runs (`re-wgpu/tests/sdfgi.rs`; without a requested stage the
   term is exactly zero and old frames stay bit-identical). Mesh-DF
-  baking, the clipmap and the surface cache build on this core next.
-* **Hardware ray tracing (optional, desktop+RT):** ray queries /
-  raytracing pipeline over the native backend (Vulkan); once wgpu
-  extensions are production-ready the driver moves there — the
-  algorithms stay identical.
+  baking landed on this core: `re_render::meshdf` bakes a triangle soup
+  into a KD brick whose nodes carry a conservative lower bound — the
+  hull of all triangles below plus the min exact distance from the cell
+  center (`max(dist(p, hull), center_d − |p − c|)` prunes by the
+  triangle inequality, so traversal can only discard losers and the
+  field distance is the brute-force minimum bit-for-bit) — with exact
+  Ericsson point–triangle distance and two-sided Möller–Trumbore hits
+  on the leaves. The WGSL mirror `meshdf.wgsl` (`re_wgpu::MeshDfGpu`)
+  packs nodes, leaf pool and triangles into ONE u32 word buffer to stay
+  inside the downlevel storage budget, and the gate
+  (`re-wgpu/tests/meshdf.rs`) checks distance and rays tap-for-tap; this
+  core is also the CPU reference the hardware-RT branch will parity
+  against. The clipmap and the surface cache build on this next.
+  For the branch's gather stage the core also carries
+  `MeshDF::gather` — one hemisphere of `sdf::hemi_dir` rays per point,
+  hit triangles' emission averaged over the direction count — the CPU
+  twin of `re_native::rt::Scene::gather`, so the gate compares two ray
+  backends over one kernel.
+* **Hardware ray tracing (optional quality switch, desktop+RT):** the
+  native branch lives in its own crate `re-native`: ash over
+  `libvulkan` (loaded at runtime like libGL — no linked SDK, ADR-0004
+  clean), a private `VkDevice` on the best RT-capable adapter,
+  `VK_KHR_acceleration_structure` + `VK_KHR_ray_query` in compute
+  shaders. Triangle soups build one BLAS/TLAS pair; the kernels
+  (`shaders/rt_cast.glsl`, `shaders/rt_render.glsl`) are precompiled to
+  checked-in SPIR-V (Naga cannot express ray queries — the build never
+  needs a shader compiler). Ray semantics follow the spec: candidate
+  triangle hits must be confirmed (`rayQueryConfirmIntersectionEXT`)
+  or every query misses. Exchange with wgpu is honest CPU staging over
+  host-coherent memory (the collect grid is low-resolution by design;
+  zero-copy interop is the Phase-3 option). In the deferred chain the
+  switch is `d-rthw`: the ordered stage keeps `d-sdfgi`'s grid, the RT
+  branch gathers it on its own device (direction kernel shared with the
+  CPU cores via `re_render::sdf::hemi_dir`), `render_deferred_rthw`
+  uploads the RGBA32F grid and `cs_sdfgi` steps aside (`rt_on`).
+  Without a requested stage — or where `re_native::rt::available()`
+  says false (Pi, CI, any non-RT adapter) — old frames stay
+  bit-identical. Gates: `re-native/tests/rt_spike.rs` (BLAS/TLAS,
+  mirror bounce, probes), `re-native/tests/rt_parity.rs` (`RE_RTHW=1`:
+  RT hits against `re_render::meshdf::MeshDF::ray_hit`, ray-for-ray,
+  `1e-3 + 1e-5·max`), `re-wgpu/tests/rthw.rs` (`RE_RTHW=1`, feature
+  `rthw`: grid tap-for-tap against `MeshDF::gather`, upload reaches the
+  chain, software frames stay reproducible). All report `skip` with a
+  reason where no RT adapter exists — never a false green.
 * Reflections: chain of screenspace → SDF/RT rays → light-probe share;
   every hit lands in the surface cache so GI and reflection share the
   same energy.

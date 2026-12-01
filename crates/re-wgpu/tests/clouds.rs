@@ -109,8 +109,9 @@ fn fog_field() -> FogField {
 /// Dezimeter genau — die Tiefen-Rekonstruktion schneidet dort bei
 /// zn ≈ 1 — und das Rauschfeld wuerde an echten Zentimeterdifferenzen
 /// Prozentabweichungen zeigen. Nahe der Kamera ist die Rekonstruktion
-/// millimetergenau und die Parity Zug-fuer-Zug hart beweisbar; ferne
-/// Schichten bleiben beidseitig leer.
+/// millimetergenau und die Parity Zug-fuer-Zug hart beweisbar; in der fernen
+/// Band (Zellmittelpunkt nur dezmetergenau, s. o.) gilt deshalb eine
+/// 5-%-Kappe statt der engen Tap-Toleranz.
 fn cloud_layer() -> CloudLayer {
     CloudLayer {
         base_y: 12.0,
@@ -241,17 +242,27 @@ fn wolken_injizieren_wie_der_kern_und_marschieren_mit_dem_nebel() {
     let mut cpu = FroxelGrid::new(GX, GY, GZ, far);
     cpu.inject_with_clouds(&fog, &fog_lights, &[], Some(&cloud), &cam, LIGHT_DIR);
     for z in 0..GZ {
+        // Bandgrenze nach Kopf-Kommentar: jenseits ~150 m trägt die
+        // Tiefen-Kancellation (zn ≈ 1) einige Zentimeter in den
+        // Zellmittelpunkt — welche das exakt sind, entscheidet die
+        // Compiler-Kette (llvmpipe rechnet Zug um Zug wie die CPU,
+        // NVIDIA treibt FMA-Kontraktion bis ~0,5 m in dieser Band).
+        // Ein stetiges Rauschfeld macht daraus Prozentabweichungen,
+        // die dort nicht beweisbar sind: near eng, ferne 5 % Kappe.
+        let dm = 0.5 * (cpu.bound(z) + cpu.bound(z + 1));
+        let ferne_band = dm > 150.0;
         for y in 0..GY {
             for x in 0..GX {
                 let c = cpu.cell(x, y, z);
                 let o = (((z * GY + y) * GX + x) as usize) * 4;
                 for ch in 0..4 {
-                    assert!(
-                        within(gpu[o + ch], c[ch]),
-                        "Wolken-Foxel ({x},{y},{z}) Kanal {ch}: gpu {} cpu {}",
-                        gpu[o + ch],
-                        c[ch]
-                    );
+                    let (a, b) = (gpu[o + ch], c[ch]);
+                    let ok = if ferne_band {
+                        (a - b).abs() <= 5e-2 * a.abs().max(b.abs())
+                    } else {
+                        within(a, b)
+                    };
+                    assert!(ok, "Wolken-Foxel ({x},{y},{z}) Kanal {ch}: gpu {a} cpu {b}");
                 }
             }
         }

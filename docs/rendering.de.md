@@ -5,7 +5,10 @@
 Plan der visuellen Engine: von der aktuellen Rasterisierung (M1) über
 moderne Pipelines bis Ray-/Pfad-Verfolgung. Alles unter einem Dach:
 HDR-Pipeline durchgängig, jede Stufe austauschbar, Fallback-Kette nach
-unten immer spielbar — auch im Browser.
+unten immer spielbar — auch im Browser. Qualitätsentscheidungen werden
+für das primäre Ziel gedacht — aktuelle Desktop-PCs mit 8–16 GB VRAM
+([ADR-0005](adr/0005-primary-target-desktop.de.md)) — und von dort
+herunterskaliert, nie vom schwächsten Gerät hinauf.
 
 ## 0. Grundlagen, die alle Stufen tragen
 
@@ -237,12 +240,54 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   `deferred.wgsl`, das Parity-Tor beglaubigt also genau die Bytes,
   die der Frame läuft (`re-wgpu/tests/sdfgi.rs`; ohne bestellte
   Stufe ist der Term exakt Null und alte Bilder bleiben bitgleich).
-  Mesh-DF-Bake, Clipmap und Surface-Cache bauen als nächstes auf
-  diesem Kern auf.
-* **Hardware-Ray-Tracing (optional, Desktop+RT):** Ray Queries/
-  Raytracing-Pipeline über natives Backend (Vulkan), sobald wgpu-
-  Extensions produktionsreif sind, wandert der Treiber dorthin; die
-  Algorithmen bleiben identisch.
+  Das Mesh-DF-Backen baut auf diesem Kern: `re_render::meshdf` backt
+  eine Dreieckssuppe in einen KD-Ziegel, dessen Knoten eine konservative
+  Untergrenze tragen — Hülle aller Dreiecke darunter plus die kleinste
+  exakte Distanz vom Zellenmittelpunkt (`max(Distanz(p, Hülle),
+  center_d − |p − c|)` verwirft per Dreiecksungleichung, die Suche kann
+  also nur Verlierer werfen, und die Feld-Distanz ist das brutale
+  Minimum bitgenau) — mit exakter Ericsson-Punkt-Dreiecks-Distanz und
+  beidseitigen Möller–Trumbore-Treffern auf den Blättern. Der
+  WGSL-Spiegel `meshdf.wgsl` (`re_wgpu::MeshDfGpu`) packt Knoten,
+  Blatt-Pool und Dreiecke in EINEN u32-Wortpuffer, um im
+  Downlevel-Storage-Budget zu bleiben; das Tor (`re-wgpu/tests/meshdf.rs`)
+  prüft Distanz und Strahl Tap für Tap. Clipmap und Surface-Cache bauen
+  als nächstes auf diesem Kern auf. Für die Sammel-Stufe des
+  Hardware-Zweigs trägt der Kern zusätzlich `MeshDF::gather` — pro Punkt
+  eine Hemisphäre aus `sdf::hemi_dir`-Strahlen, gemittelt über die
+  Emissionen der Trefferdreiecke — das CPU-Gegenstück zu
+  `re_native::rt::Scene::gather`, damit das Tor zwei Strahl-Rücken auf
+  einem Kern vergleicht.
+* **Hardware-Strahlverfolgung (optionaler Qualitätsschalter,
+  Desktop+RT):** der native Zweig lebt in der eigenen Crate
+  `re-native`: ash auf `libvulkan` (zur Laufzeit geladen wie libGL —
+  keinSdk-Link, ADR-0004-clean), ein eigenes `VkDevice` auf dem besten
+  RT-fähigen Adapter, `VK_KHR_acceleration_structure` +
+  `VK_KHR_ray_query` im Compute-Shader. Dreieckssuppen bauen ein
+  BLAS/TLAS-Paar; die Kernel (`shaders/rt_cast.glsl`,
+  `shaders/rt_render.glsl`) werden vorgebaut als eingechecktes SPIR-V
+  (Naga kann keine Ray-Queries — der Build braucht nie einen
+  Shader-Compiler). Die Strahl-Semantik folgt der Spec:
+  Kandidaten-Treffer müssen committet werden
+  (`rayQueryConfirmIntersectionEXT`), sonst fehlt jeder Treffer.
+  Austausch mit wgpu über ehrliches CPU-Staging im wirtskoherenten
+  Speicher (das Einsammel-Raster ist bewusst niedrigauflösend;
+  Zero-Copy-Interop ist Phase-3-Option). In der Deferred-Kette ist der
+  Schalter `d-rthw`: die bestellte Stufe reitet auf dem Rastermaß von
+  `d-sdfgi`, der Hardware-Zweig sammelt das Raster auf dem eigenen
+  Gerät (Richtungs-Kern über `re_render::sdf::hemi_dir` mit den CPU-
+  Kernen geteilt), `render_deferred_rthw` lädt das RGBA32F-Raster hoch
+  und `cs_sdfgi` tritt zurück (`rt_on`). Ohne bestellte Stufe — oder wo
+  `re_native::rt::available()` false meldet (Pi, CI, jeder Adapter ohne
+  RT) — bleiben alte Bilder bitgenau identisch. Tore:
+  `re-native/tests/rt_spike.rs` (BLAS/TLAS, Reflexion, Sonden),
+  `re-native/tests/rt_parity.rs` (`RE_RTHW=1`: RT-Treffer Zug für Zug
+  gegen `re_render::meshdf::MeshDF::ray_hit`, Toleranz
+  `1e-3 + 1e-5·max`), `re-wgpu/tests/rthw.rs` (`RE_RTHW=1`, Feature
+  `rthw`: Raster Tap für Tap gegen `MeshDF::gather`, Upload erreicht
+  die Kette, Software-Frames bleiben wiederholbar). Wo kein RT-Adapter
+  am Bus hängt, melden alle *skip* mit Begründung — nie ein falsches
+  Grün.
 * Reflexionen: Kette aus Screenspace → SDF/RT-Strahlen →
   Light-Probe-Anteil; jeder Treffer endet im Surface-Cache, damit GI
   und Reflexion dieselbe Energie teilen.

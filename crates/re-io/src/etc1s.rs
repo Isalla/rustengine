@@ -7,7 +7,7 @@
 //! zusammen mit den Bildbeschreibungen im *Supercompression Group
 //! Data*-Block des Containers liegen. Dieser Baustein rekonstruiert aus
 //! den Bitströmen die ETC2-Blöcke (EAC-A8-Wort + ETC1-Wort je
-//! 4×4-Block); die Pixel rechnet dann der fuzz-geprüfte [`crate::etc2`]
+//! 4×4-Block); die Pixel rechnet dann der fuzz-geprüfte `etc2`
 //! -Pfad.
 //!
 //! Formatgrundlage ist das veröffentlichte ETC1S-Bitstromformat
