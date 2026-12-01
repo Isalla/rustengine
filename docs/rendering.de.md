@@ -346,6 +346,12 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   grob→fein. Der WGSL-Compute-Spiegel `rc.wgsl` (`re_wgpu::RcGpu`) wird
   Tap für Tap gegen den CPU-Kern verifiziert — gleiche Doktrin wie bei
   Schatten, FSR1 und dem GPU-getriebenen Draw-Pfad (`re-wgpu/tests/gi.rs`).
+  Herstellerneutral by construction: Der Shader wertet keine eigenen
+  Transzendenten aus (Richtungsvektoren kommen als CPU-berechnete
+  Tabelle herein), und die Index-Quantisierung nutzt den geteilten
+  Rand-Nudge als Zweierpotenz (`qidx`) — weder eine Vendor-`cos`-
+  Näherung noch FMA-Kontraktion kann einen Tap damit auf die
+  Nachbarzelle kippen (BUG-002).
   Eine geplante Abweichung: Die GPU hält ein gemeinsames flaches
   Kaskadenfeld mit Basis-Offsets je Level, der CPU-Kern je Level einen
   eigenen Vektor. 3D-Welt-GI bleibt in der Lumen-Box.

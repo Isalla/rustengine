@@ -326,7 +326,12 @@ Two paths sharing one hookup to the surface data:
   mixes linearly between neighbours, updates run coarse→fine. The WGSL
   compute mirror `rc.wgsl` (`re_wgpu::RcGpu`) is verified tap-for-tap
   against the CPU core — the same doctrine as shadows, FSR1 and the
-  GPU-driven draw path (`re-wgpu/tests/gi.rs`). One shared deviation by
+  GPU-driven draw path (`re-wgpu/tests/gi.rs`). Vendor-neutral by
+  construction: the shader never evaluates its own transcendentals
+  (direction vectors arrive as a CPU-computed table) and index
+  quantization uses a shared power-of-two boundary nudge (`qidx`), so
+  neither a vendor `cos` approximation nor FMA contraction can flip a
+  tap onto the neighbouring cell (BUG-002). One shared deviation by
   design: the GPU keeps one flat cascade buffer with per-level base
   offsets while the CPU core holds a vector per level. 3D world GI
   stays in the Lumen box.
