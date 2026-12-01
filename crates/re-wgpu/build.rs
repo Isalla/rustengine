@@ -122,6 +122,17 @@ fn main() {
         &common,
         &SDF_SEAM,
     );
+    // M7 Box 3: der Bake-Kern näht denselben SDF-Kern an — der
+    // Backofen sieht dieselben Ersttreffer und Emittenten wie der
+    // Tracer.
+    stitch(
+        &manifest,
+        &out_dir,
+        "bake.wgsl",
+        "bake_stitched.wgsl",
+        &common,
+        &SDF_SEAM,
+    );
 
     // ── Mesh-DF-Suchnaht (M6, Box 2/3) ──
     let mdf = std::fs::read_to_string(manifest.join("meshdf_common.wgsl"))

@@ -37,6 +37,7 @@
 //!   NDA-frei.
 
 pub mod backend;
+pub mod bake;
 pub mod billboard;
 pub mod camera;
 pub mod clipmap;
@@ -52,6 +53,7 @@ pub mod graph;
 pub mod hdr;
 pub mod jitter;
 pub mod meshdf;
+pub mod offline;
 pub mod pointshadow;
 pub mod pt;
 pub mod rr;

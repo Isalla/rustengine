@@ -24,17 +24,21 @@ use std::task::{Context, Poll, Waker};
 use re_core::mesh::Mesh;
 use re_render::{Camera, DrawBatch, GfxBackend, GfxError};
 
+pub mod bake;
 pub mod clipmap;
 pub mod deferred;
 pub mod meshdf;
+pub mod offline;
 pub mod pt;
 pub mod rc;
 pub mod rr;
 pub mod sdf;
 pub mod ui;
 
+pub use bake::BakeGpu;
 pub use clipmap::ClipGpu;
 pub use meshdf::MeshDfGpu;
+pub use offline::OfflineGpu;
 pub use pt::PtGpu;
 pub use rc::RcGpu;
 pub use rr::RrGpu;

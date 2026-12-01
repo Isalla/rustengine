@@ -30,5 +30,9 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 name = "re-editor"
 path = "src/bin/editor.rs"
 
+[[bin]]
+name = "re-offline"
+path = "src/bin/offline.rs"
+
 [lints]
 workspace = true
