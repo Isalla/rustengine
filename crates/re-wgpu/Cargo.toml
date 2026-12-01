@@ -10,12 +10,19 @@ license.workspace = true
 # damit Pi und CI ohne Display/X11-Bibliotheken bauen koennen.
 default = ["window"]
 window = ["dep:winit", "dep:re-platform"]
+# Hardware-RT-Qualitaetsschalter (M6, hw-RT-Auftrag, Phase 2): erlaubt
+# `render_deferred_rthw` und baut den nativen Zweig (`re-native` mit
+# `rt`) als Werkzeug fuer die Sammel-Kerne ein. Standard aus — die
+# Kette selbst bleibt frei von Vulkan; ohne Adapter aendert sich am
+# Bild bitgenau nichts.
+rthw = ["dep:re-native"]
 
 [dependencies]
 re-core.workspace = true
 re-io.workspace = true
 re-render.workspace = true
 re-world.workspace = true
+re-native = { workspace = true, optional = true, features = ["rt"] }
 anyhow.workspace = true
 glam.workspace = true
 wgpu = "30"

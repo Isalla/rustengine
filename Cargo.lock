@@ -1768,6 +1768,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "re-native"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "re-render",
+]
+
+[[package]]
 name = "re-platform"
 version = "0.1.0"
 dependencies = [
@@ -1798,6 +1806,7 @@ dependencies = [
  "image",
  "re-core",
  "re-io",
+ "re-native",
  "re-platform",
  "re-render",
  "re-world",

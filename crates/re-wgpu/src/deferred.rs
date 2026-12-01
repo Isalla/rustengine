@@ -227,6 +227,25 @@ pub struct DeferredSdfGi<'a> {
     pub strength: f32,
 }
 
+/// Bestellung des Hardware-RT-Zweigs (M6, hw-RT-Auftrag, Phase 2): das
+/// Strahlungs-Raster, das der native Zweig (`re_native::rt`) per
+/// Ray-Query gesammelt hat, als Reinkopie in die Deferred-Kette. Die
+/// Kette selbst bleibt frei von Vulkan: sie sieht nur RGBA32F-Werte.
+///
+/// Ehrlichkeit wie bei den Vendor-Upscalern: ohne diese Bestellung
+/// sammelt `d-sdfgi` unveraendert selbst (Bit für Bit wie zuvor); mit
+/// Bestellung uebernimmt der Upload das Raster und der Compute-Pass
+/// bleibt ohne Store (`rt_on`). Die Stufe reitet auf der bestellten
+/// `d-sdfgi`-Geometrie (gleiches Rastermaß) — die Szene des
+/// Hardware-Zweigs lebt in dessen eigenen Beschleunigungsstrukturen.
+#[derive(Clone, Copy)]
+pub struct DeferredRtGi<'a> {
+    /// RGBA32F-Werte des Rasters (Zeile 0 oben, 4 Kanal je Texel).
+    pub rgba: &'a [f32],
+    pub gw: u32,
+    pub gh: u32,
+}
+
 /// WGSL-Seite von `struct GiParams` (Reihenfolge = Shader): words
 /// 0..3 Raster, 4..7 Suche, 8..11 Richtungen/Vollmaße/Schalter,
 /// 12..14 Ambient (16-Ausrichtung), 15 Staerke, 16 Ursprungssprung.
@@ -248,16 +267,21 @@ struct GiUniPod {
     ambient: [f32; 3],
     strength: f32,
     origin_offset: f32,
+    /// d-rthw-Schalter (Wort 17): 1 = das Strahlungs-Raster kommt als
+    /// Upload vom Hardware-Zweig, `cs_sdfgi` bleibt ohne Store.
+    rt_on: f32,
     // Auffuellen auf 80: das vec3 zwingt der WGSL-Struktur Ende-
     // Ausrichtung 16 auf — das Rust-Polster muss dieselbe Groesse
     // erzeugen, sonst ist das Uniform-Binding zu kurz.
-    _pad0: [f32; 3],
+    _pad0: [f32; 2],
 }
 
-// Spiegel-Pflicht: 80 Bytes, Ambient bei Wort 12, Staerke bei Wort 15.
+// Spiegel-Pflicht: 80 Bytes, Ambient bei Wort 12, Staerke bei Wort 15,
+// rt_on bei Wort 17.
 const _: () = assert!(std::mem::size_of::<GiUniPod>() == 80);
 const _: () = assert!(std::mem::offset_of!(GiUniPod, ambient) == 48);
 const _: () = assert!(std::mem::offset_of!(GiUniPod, strength) == 60);
+const _: () = assert!(std::mem::offset_of!(GiUniPod, rt_on) == 68);
 const _: () = assert!(std::mem::offset_of!(GiUniPod, origin_offset) == 64);
 
 /// Bestellung des Foxel-Nebels (M6, Box 3): Nebelfeld, Welt-Punktlichter
@@ -2794,7 +2818,10 @@ impl Deferred {
             format: wgpu::TextureFormat::Rgba32Float,
             usage: wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::STORAGE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
+                | wgpu::TextureUsages::COPY_SRC
+                // d-rthw: der Hardware-Zweig liefert das Raster per
+                // Queue-Upload (Aenderung nur an der Usage, nie am Bild).
+                | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let gi_view = gi_tex.create_view(&wgpu::TextureViewDescriptor::default());
@@ -3237,6 +3264,7 @@ impl Deferred {
         gdr: Option<&GdrFrame>,
         sdfgi: Option<DeferredSdfGi<'_>>,
         froxel: Option<DeferredFroxel<'_>>,
+        rthw: Option<DeferredRtGi<'_>>,
     ) -> Result<(), GfxError> {
         if self.display != inner.size {
             self.resize(inner);
@@ -3502,7 +3530,10 @@ impl Deferred {
                     ambient: g.cfg.ambient,
                     strength: g.strength,
                     origin_offset: g.origin_offset,
-                    _pad0: [0.0; 3],
+                    // Hardware-Bestellung: cs_sdfgi tritt zurueck, das
+                    // Raster kommt als Upload (weiter unten im Encoder).
+                    rt_on: if rthw.is_some() { 1.0 } else { 0.0 },
+                    _pad0: [0.0; 2],
                 }
             }
             None => GiUniPod {
@@ -4157,6 +4188,74 @@ impl Deferred {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("d-frame"),
         });
+        // ── d-rthw: Strahlungs-Raster des Hardware-Zweigs hochladen ───────
+        // Ehrliche Stufe des Qualitätsschalters (Arbeitsauftrag M6,
+        // Phase 2): der native Zweig sammelt auf seinem eigenen Gerät
+        // und liefert RGBA32F über CPU-Staging — hier wandert es ins
+        // d-gi-Raster, das `cs_sdfgi` bei rt_on = 1 unangetastet lässt.
+        // Ohne Bestellung (rthw = None) geschieht nichts: die Kette
+        // läuft bitgenau wie vorher.
+        if let Some(r) = rthw {
+            if sdfgi.is_none() {
+                return Err(GfxError::Device(
+                    "d-rthw braucht die bestellte d-sdfgi-Stufe (Rastermaß)".into(),
+                ));
+            }
+            if r.gw != giw || r.gh != gih || r.rgba.len() != (r.gw * r.gh * 4) as usize {
+                return Err(GfxError::Device(format!(
+                    "d-rthw-Raster {}x{} ({} Werte) passt nicht zur Kette {}x{}",
+                    r.gw,
+                    r.gh,
+                    r.rgba.len(),
+                    giw,
+                    gih
+                )));
+            }
+            // RGBA32F-Zeilen brauchen 256-Byte-Schrittweite im Staging.
+            let bpr = (r.gw * 16).next_multiple_of(256);
+            let mut padded = vec![0u8; (bpr * r.gh) as usize];
+            let src = unsafe {
+                std::slice::from_raw_parts(r.rgba.as_ptr().cast::<u8>(), r.rgba.len() * 4)
+            };
+            for (y, row) in src.chunks_exact(r.gw as usize * 16).enumerate() {
+                padded[y * bpr as usize..y * bpr as usize + row.len()].copy_from_slice(row);
+            }
+            let stage = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("d-rthw-stage"),
+                size: padded.len() as u64,
+                usage: wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: true,
+            });
+            {
+                let mut view = stage
+                    .slice(..)
+                    .get_mapped_range_mut()
+                    .map_err(|e| GfxError::Device(format!("d-rthw staging: {e}")))?;
+                view.copy_from_slice(&padded);
+            }
+            stage.unmap();
+            enc.copy_buffer_to_texture(
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &stage,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(bpr),
+                        rows_per_image: Some(r.gh),
+                    },
+                },
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.gi_tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: r.gw,
+                    height: r.gh,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         // Der Graph plant, der Executor baut (Box 5): jeder kompilierte
         // Pass bekommt seinen Befehl auf dem Encoder — die Reihenfolge
         // kommt aus dem CompiledGraph, nicht aus dem Code. Dass `d-cull`

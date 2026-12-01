@@ -423,6 +423,9 @@ fn surface_at(coords : vec2<u32>) -> SurfaceGpu {
 //   w4 eps_hit  w5 eps_step w6 tmax    w7 max_steps
 //   w8 n_dirs   w9 full_w   w10 full_h w11 enabled (0/1)
 //   w12..14 ambient (vec3, 16-Ausrichtung)  w15 strength  w16 origin_offset
+//   w17 rt_on (d-rthw: 1 = Sammlung kam vom Hardware-Zweig, dieser
+//       Compute-Pass bleibt ohne Store — das Strahlungs-Raster gehört
+//       dann dem Upload; 0 = bitgleicher Software-Pfad)
 struct GiParams {
     n_prims : u32,
     gw : u32,
@@ -439,6 +442,7 @@ struct GiParams {
     ambient : vec3<f32>,
     strength : f32,
     origin_offset : f32,
+    rt_on : f32,
 }
 
 // fs_light liest das Sammel-Raster als texture_2d auf b16; cs_sdfgi
@@ -893,7 +897,10 @@ fn cs_sdfgi(@builtin(global_invocation_id) gid : vec3<u32>) {
         return;
     }
     var col = vec4<f32>(0.0);
-    if (p.enabled > 0.5) {
+    // d-rthw (rt_on = 1): die Sammlung kam als Upload herein — dieser
+    // Pass darf das Raster nicht überschreiben. Mit rt_on = 0 (alle
+    // bestellten Pfade) gilt unverändert die Software-Spur.
+    if (p.enabled > 0.5 && p.rt_on < 0.5) {
         let sc = p.scale;
         let fx = min(gx * sc + sc / 2u, p.full_w - 1u);
         let fy = min(gy * sc + sc / 2u, p.full_h - 1u);

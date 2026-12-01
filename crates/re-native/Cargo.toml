@@ -1,0 +1,25 @@
+[package]
+name = "re-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native Vulkan path: hardware ray tracing as an optional quality switch"
+
+[features]
+default = []
+# Hardware-RT über ash/Vulkan (VK_KHR_ray_query im Compute-Shader).
+# Standard aus: CI und Pi bauen das Crate dann völlig ohne
+# Vulkan-Abhängigkeit; die Tore melden dort `skip`, nie Fälschung.
+# `re-render` liefert die Richtung-Kerne (hemi_dir) — dieselben wie im
+# CPU-Sammeln, damit RT und Referenz Zug um Zug vergleichen.
+rt = ["dep:ash", "dep:re-render"]
+
+[dependencies]
+ash = { workspace = true, optional = true }
+re-render = { workspace = true, optional = true }
+
+[dev-dependencies]
+re-render.workspace = true
+
+[lints]
+workspace = true

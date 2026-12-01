@@ -25,18 +25,20 @@ use re_core::mesh::Mesh;
 use re_render::{Camera, DrawBatch, GfxBackend, GfxError};
 
 pub mod deferred;
+pub mod meshdf;
 pub mod rc;
 pub mod sdf;
 pub mod ui;
 
+pub use meshdf::MeshDfGpu;
 pub use rc::RcGpu;
 pub use sdf::SdfGpu;
 
 use deferred::Deferred;
 pub use deferred::{
-    DeferredBatch, DeferredFroxel, DeferredHdr, DeferredLight, DeferredPointShadow, DeferredSdfGi,
-    DeferredShadow, DeferredTemporal, DeferredUpscale, GBufferReadback, GdrFrame, GdrInstance,
-    HdrReadback, CLUSTER_CAP, CLUSTER_SLICES, CLUSTER_TILE, GDR_MAX_MESHES,
+    DeferredBatch, DeferredFroxel, DeferredHdr, DeferredLight, DeferredPointShadow, DeferredRtGi,
+    DeferredSdfGi, DeferredShadow, DeferredTemporal, DeferredUpscale, GBufferReadback, GdrFrame,
+    GdrInstance, HdrReadback, CLUSTER_CAP, CLUSTER_SLICES, CLUSTER_TILE, GDR_MAX_MESHES,
 };
 // Typ-alias aus dem Kern (Zeilenformat des Indirect-Readbacks) — hier
 // mitgenommen, damit Test-Aufrfrufer nicht zwei Crate-Pfade brauchen.
@@ -793,12 +795,40 @@ impl WgpuBackend {
         sdfgi: Option<DeferredSdfGi>,
         froxel: Option<DeferredFroxel>,
     ) -> Result<(), GfxError> {
+        // Die Ordinaryr-Methode ist der Spezialfall ohne
+        // Hardware-Bestellung — eine Implementation, kein Abgleich.
+        self.render_deferred_rthw(
+            camera, batches, hdr, lights, upscale, shadow, pshadow, temporal, gdr, sdfgi, froxel,
+            None,
+        )
+    }
+
+    /// Deferred-Frame mit beigestelltem Strahlungs-Raster des
+    /// Hardware-RT-Zweigs (M6, hw-RT-Auftrag, Phase 2): identisch zu
+    /// [`Self::render_deferred`], nur darf `d-sdfgi` das Raster diesmal
+    /// nicht selbst sammeln — es kommt fertig in `rthw` herein. Ohne
+    /// Bestellung (`rthw = None`) ist das Bild bitgenau das der
+    /// Grundmethode; die Kette prüft nur das Rastermaß.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_deferred_rthw(
+        &mut self,
+        camera: &Camera,
+        batches: &[DeferredBatch],
+        hdr: DeferredHdr,
+        lights: &[DeferredLight],
+        upscale: Option<DeferredUpscale>,
+        shadow: Option<DeferredShadow>,
+        pshadow: Option<DeferredPointShadow>,
+        temporal: Option<DeferredTemporal>,
+        gdr: Option<&GdrFrame>,
+        sdfgi: Option<DeferredSdfGi>,
+        froxel: Option<DeferredFroxel>,
+        rthw: Option<DeferredRtGi<'_>>,
+    ) -> Result<(), GfxError> {
         let inner = self
             .inner
             .as_mut()
             .ok_or_else(|| GfxError::Device("init nicht ausgeführt".into()))?;
-        // Neue Upscale- oder Schatten-Einstellung => andere Ziele bzw.
-        // anderer Graph => neu bauen.
         let stale = match &self.deferred {
             Some(d) => {
                 d.upscale() != upscale
@@ -824,10 +854,9 @@ impl WgpuBackend {
                 froxel.map(|f| [f.grid[0].max(1), f.grid[1].max(1), f.grid[2].max(2)]),
             ));
         }
-        self.deferred
-            .as_mut()
-            .expect("gerade erzeugt")
-            .render(inner, camera, batches, hdr, lights, gdr, sdfgi, froxel)?;
+        self.deferred.as_mut().expect("gerade erzeugt").render(
+            inner, camera, batches, hdr, lights, gdr, sdfgi, froxel, rthw,
+        )?;
         self.frames += 1;
         Ok(())
     }
