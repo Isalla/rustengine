@@ -586,11 +586,33 @@ fn put_rec(node: &mut DockNode, panel: &str, target: &str, edge: DockEdge) -> bo
 
 /// Ein UI-Eckpunkt: Position, Atlas-UV (0 für untexturierte Farbe),
 /// Farbe linear RGBA. Identisches Layout für den GPU-Pass.
+///
+/// `rect` und `span` tragen die Geometrie des ganzen Quads (nicht nur
+/// der Ecke): Der GPU-Pass rechnet die Atlas-koordinate analytisch aus
+/// der exakten Pixelposition (`@builtin(position)`) und diesen
+/// Werten, weil Hardware-Rasterizer interpolierte Varyings
+/// quantisieren können — das machte Glyphenreihen auf NVIDIA dunkler
+/// als die CPU-Referenz (BUG-003). `rasterize` leitet dieselben
+/// Größen aus den Eckpunkten ab; die Felder müssen konsistent sein
+/// (Debug-Assert dort). Konvention wie dort: w/h ≥ 0, Eckpunkt 0
+/// liegt bei (rx0, ry0) mit UV (u0, v0).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UiVertex {
     pub pos: [f32; 2],
     pub uv: [f32; 2],
     pub color: Rgba,
+    /// Screenrechteck des Quads: (rx0, ry0, rx1, ry1).
+    pub rect: [f32; 4],
+    /// Atlas-Span vom Eckpunkt (rx0, ry0) aus: (u0, v0, du, dv).
+    pub span: [f32; 4],
+}
+
+/// Span-Feld für `UiVertex::span`: die Differenzen genau so
+/// ausgerechnet, wie `rasterize` sie aus den Eckpunkten holt
+/// (`uv.right() - uv.x`), damit CPU und GPU bitidentische Operanden
+/// in die Bilinear-Formel `u0 + du·tu` geben — kein ulp-Spielraum.
+fn uv_span(uv: Rect) -> [f32; 4] {
+    [uv.x, uv.y, uv.right() - uv.x, uv.bottom() - uv.y]
 }
 
 /// Ein Batch: zusammenhängende Dreiecke (je 6 Vertices) unter einem
@@ -653,10 +675,14 @@ impl DrawList {
     }
 
     fn quad(&mut self, r: Rect, uv: Rect, color: Rgba, textured: bool) {
+        let rect = [r.x, r.y, r.right(), r.bottom()];
+        let span = uv_span(uv);
         let v = |x: f32, y: f32, u: f32, vv: f32| UiVertex {
             pos: [x, y],
             uv: [u, vv],
             color,
+            rect,
+            span,
         };
         let a = v(r.x, r.y, uv.x, uv.y);
         let b = v(r.right(), r.y, uv.right(), uv.y);
@@ -775,6 +801,13 @@ pub fn rasterize(dl: &DrawList, atlas: Option<&FontAtlas>, w: u32, h: u32, clear
             let (u0, v0) = (quad[0].uv[0], quad[0].uv[1]);
             let (u1, v1) = (quad[2].uv[0], quad[2].uv[1]);
             let color = quad[0].color;
+            // Die GPU liest rect/span als @flat-Attribute statt neu zu
+            // interpolieren — sie müssen bitgleich zu dieser Ableitung
+            // sein (Operanden der Bilinear-Formel, BUG-003-Doktrin).
+            debug_assert!(
+                quad[0].rect == [rx0, ry0, rx1, ry1] && quad[0].span == [u0, v0, u1 - u0, v1 - v0],
+                "rect/span-Felder weichen von der Eckpunkt-Ableitung ab"
+            );
             let px0 = (rx0.floor().max(sx as f32)) as u32;
             let py0 = (ry0.floor().max(sy as f32)) as u32;
             let px1 = (rx1.ceil().min((sx + sw) as f32).min(w as f32) as u32).max(px0);
@@ -1063,10 +1096,14 @@ impl FontAtlas {
                 // UV = exakt die Texel der Glyphenfläche; der 1px-Rand
                 // im Atlas schützt beim linearen Filtern vor Bluten.
                 let uv = g.uv;
+                let rect = [r.x, r.y, r.right(), r.bottom()];
+                let span = uv_span(uv);
                 let v = |px: f32, py: f32, u: f32, vv: f32| UiVertex {
                     pos: [px, py],
                     uv: [u, vv],
                     color,
+                    rect,
+                    span,
                 };
                 verts.extend_from_slice(&[
                     v(r.x, r.y, uv.x, uv.y),

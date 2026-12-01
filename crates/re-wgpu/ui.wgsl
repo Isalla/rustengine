@@ -12,19 +12,25 @@ struct In {
     @location(0) pos: vec2f,
     @location(1) uv: vec2f,
     @location(2) color: vec4f,
+    @location(3) rect: vec4f,
+    @location(4) span: vec4f,
 };
 
 struct Out {
     @builtin(position) clip: vec4f,
-    @location(0) uv: vec2f,
-    @location(1) color: vec4f,
+    @location(0) color: vec4f,
+    // Interpolation flat: kein Rasterizer-Filter, bitgenaue
+    // Weitergabe einer Ecke — alle sechs Vertices eines Quads tragen
+    // dieselben Werte.
+    @location(1) @interpolate(flat) rect: vec4f,
+    @location(2) @interpolate(flat) span: vec4f,
 };
 
 @group(0) @binding(0) var atlas: texture_2d<f32>;
 
 // Zielgröße in Pixeln — setzt die Pixelkoordinaten der Draw-List (y nach
 // unten) in Clip-Raum (y nach oben) um. Der Viewport deckt das Ziel
-// vollständig ab; affine Abbildung, die UV-Interpolation bleibt
+// vollständig ab; affine Abbildung, die Pixelzuordnung bleibt
 // pixel-zentrisch identisch zur CPU-Referenz.
 @group(1) @binding(0) var<uniform> view_size: vec2f;
 
@@ -38,8 +44,9 @@ fn vs_ui(i: In) -> Out {
         1.0 - i.pos.y / view_size.y * 2.0,
     );
     o.clip = vec4f(ndc, 0.0, 1.0);
-    o.uv = i.uv;
     o.color = i.color;
+    o.rect = i.rect;
+    o.span = i.span;
     return o;
 }
 
@@ -58,11 +65,26 @@ fn tex_at(x: i32, y: i32) -> f32 {
 @fragment
 fn fs_ui_textured(i: Out) -> @location(0) vec4f {
     let size = vec2f(textureDimensions(atlas));
+    // Vendor-neutrale Atlas-koordinate (BUG-003): interpolierte
+    // Varyings quantisieren auf manchen Hardware-Rasterizern so grob,
+    // dass der bilineare Glyphen-Tap auf das Nachbar-Texel springt
+    // (Reihen renderten dunkler als die CPU-Referenz).
+    // `@builtin(position)` liefert den Pixelmittelpunkt garantiert
+    // exakt (px + 0.5, py + 0.5, y nach unten — dieselbe Zählung wie
+    // in der Draw-List), und `@flat` kommt bitgenau durch. Formel und
+    // Operanden folgen exakt `re_render::ui::rasterize`:
+    //   tu = (pcx - rx0) / (rx1 - rx0);  u = u0 + du * tu,
+    // mit rect = (rx0, ry0, rx1, ry1) und span = (u0, v0, du, dv).
+    let pc = i.clip.xy;
+    let tu = (pc.x - i.rect.x) / (i.rect.z - i.rect.x);
+    let tv = (pc.y - i.rect.y) / (i.rect.w - i.rect.y);
+    let u = i.span.x + i.span.z * tu;
+    let v = i.span.y + i.span.w * tv;
     // Dasselbe Bilinear wie FontAtlas::sample: Koordinate ins Texel-
     // Raster rechnen, auf den Texelzentrums-Bereich [0, size-1] klemmen,
     // vier Texel gewichten. R8Unorm liefert .r bereits als Wert/255.
-    let fx = clamp(i.uv.x * size.x - 0.5, 0.0, size.x - 1.0);
-    let fy = clamp(i.uv.y * size.y - 0.5, 0.0, size.y - 1.0);
+    let fx = clamp(u * size.x - 0.5, 0.0, size.x - 1.0);
+    let fy = clamp(v * size.y - 0.5, 0.0, size.y - 1.0);
     let x0 = i32(floor(fx));
     let y0 = i32(floor(fy));
     let x1 = min(x0 + 1i, i32(size.x) - 1i);

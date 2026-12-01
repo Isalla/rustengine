@@ -13,8 +13,9 @@ use re_render::ui::{scissor_rect, DrawList, FontAtlas, Rgba, UiVertex};
 
 const UI_SHADER: &str = include_str!("../ui.wgsl");
 
-/// Byte-Größe eines UI-Eckpunkts (pos vec2 + uv vec2 + color vec4).
-const UI_VERTEX_SIZE: u64 = 32;
+/// Byte-Größe eines UI-Eckpunkts (pos vec2 + uv vec2 + color vec4 +
+/// rect vec4 + span vec4).
+const UI_VERTEX_SIZE: u64 = 64;
 
 /// Hochgeladener Font-Atlas: R8-Textur + Bind-Group (Gruppe 0, Binding 0).
 pub struct UiAtlasGpu {
@@ -24,9 +25,18 @@ pub struct UiAtlasGpu {
 
 /// Ein UI-Eckpunkt als Bytes — manuell serialisiert, weil
 /// `UiVertex` kein `#[repr(C)]` trägt; Reihenfolge muss zu `ui.wgsl`
-/// passen: pos, uv, color (je f32, little endian).
+/// passen: pos, uv, color, rect, span (je f32, little endian).
+/// `rect`/`span` bespielt der Fragment-Shader des Texturpasses aus
+/// — UV-Rekonstruktion aus der exakten Pixelposition (BUG-003).
 fn push_vertex(buf: &mut Vec<u8>, v: &UiVertex) {
-    for f in v.pos.iter().chain(v.uv.iter()).chain(v.color.iter()) {
+    for f in v
+        .pos
+        .iter()
+        .chain(v.uv.iter())
+        .chain(v.color.iter())
+        .chain(v.rect.iter())
+        .chain(v.span.iter())
+    {
         buf.extend_from_slice(&f.to_le_bytes());
     }
 }
@@ -167,6 +177,16 @@ impl UiGpu {
                     format: wgpu::VertexFormat::Float32x4,
                     offset: 16,
                     shader_location: 2,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 32,
+                    shader_location: 3,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 48,
+                    shader_location: 4,
                 },
             ],
         };
