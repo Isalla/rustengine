@@ -8,11 +8,18 @@
 // Konventionen (mit gi.rs geteilt — Änderung nur beidseitig!):
 // * Level 0 ist die feinste Kaskade; der letzte Level endet in
 //   Emission + Ambient.
-// * Richtung z von n zeigt auf θ = 2π·z/n mit Vektor (cos θ, sin θ).
+// * Richtung z von n zeigt auf θ = 2π·z/n mit Vektor (cos θ, sin θ) —
+//   die Vektoren kommen aus der CPU-Tabelle (Binding 3, Werte aus
+//   `gi::direction`), NIE aus Shader-eigenem cos/sin: Vendor-
+//   Approximationen divergieren um ulps und kippen die
+//   Index-Quantisierung (BUG-002).
 // * Layout je Level: Floats bei offs + ((y·g + x)·n + z)·3 + k —
 //   dasselbe zeilenmajor-flache Feld wie der CPU-Vektor.
 // * Extinktion erster Ordnung T = 1 − α·sl; Schritt ≥ 1 Texel und
 //   Midpoint-Deckung ≥ 0.5 tilgen T komplett; Guard clamp(0, 2·max_dim).
+// * Index-Quantisierung stets über `qidx` (Rand-Nudge 2^-18,
+//   identisch zum Kern) — rohes u32() entscheidet an
+//   Ganzzahlgrenzen nach Vendor-FMA-Laune.
 
 struct RcParams {
     width: u32,     // Szenenbreite in Texel
@@ -28,7 +35,7 @@ struct RcParams {
     offs1: u32,     // Anfangs-Float-Index des groberen Levels
     is_last: u32,   // 1 = Endlevel: endet in Emission + Ambient
     s: f32,         // Pixelgröße dieses Levels in Normiert-Koordinaten
-    _pad0: f32,
+    doffs: u32,     // Anfangs-Float-Index dieses Levels in der Richtungstabelle
     _pad1: f32,
     _pad2: f32,
     ambient: vec3<f32>, // bei Wort 64: vec3-Ausrichtung 16 erfüllt
@@ -38,16 +45,23 @@ struct RcParams {
 @group(0) @binding(0) var<uniform> p: RcParams;
 @group(0) @binding(1) var<storage, read> scene: array<u32>; // RGBA gepackt
 @group(0) @binding(2) var<storage, read_write> cas: array<f32>;
+@group(0) @binding(3) var<storage, read> dirs: array<f32>; // (cos,sin) je Richtung
 
-// f32-Bits von 2π — gleiches Literal wie std::f32::consts::TAU.
-const TAU: f32 = 6.283185482025146484375;
+// Rand-Nudge für Index-Quantisierung — derselbe Vertrag wie
+// `re_render::gi::qidx`: Nudge = 2^-18 · max(|v|, 1), Zweierpotenz,
+// darum Multiplikation exakt und FMA-unknipibel; beide Seiten
+// quantisieren bitgleich.
+fn qidx(v: f32) -> u32 {
+    let nudged = v + max(abs(v), 1.0) * 0.000003814697265625; // 2^-18
+    return u32(max(nudged, 0.0));
+}
 
 fn texel_opacity(u: f32, v: f32) -> f32 {
     if (u < 0.0 || u >= 1.0 || v < 0.0 || v >= 1.0) {
         return 0.0; // die Welt endet an der Bildkante, kein Himmel
     }
-    let x = min(u32(u * f32(p.width)), p.width - 1u);
-    let y = min(u32(v * f32(p.height)), p.height - 1u);
+    let x = min(qidx(u * f32(p.width)), p.width - 1u);
+    let y = min(qidx(v * f32(p.height)), p.height - 1u);
     return f32(scene[y * p.width + x] >> 24u) / 255.0;
 }
 
@@ -55,8 +69,8 @@ fn texel_emission(u: f32, v: f32) -> vec3<f32> {
     if (u < 0.0 || u >= 1.0 || v < 0.0 || v >= 1.0) {
         return vec3<f32>(0.0);
     }
-    let x = min(u32(u * f32(p.width)), p.width - 1u);
-    let y = min(u32(v * f32(p.height)), p.height - 1u);
+    let x = min(qidx(u * f32(p.width)), p.width - 1u);
+    let y = min(qidx(v * f32(p.height)), p.height - 1u);
     let pk = scene[y * p.width + x];
     return vec3<f32>(
         f32(pk & 255u),
@@ -82,9 +96,10 @@ fn cs_rc_update(@builtin(global_invocation_id) gid: vec3<u32>) {
     let s = p.s;
     let gx = (f32(x) + 0.5) * s;
     let gy = (f32(y) + 0.5) * s;
-    let ang = TAU * f32(z) / f32(n);
-    let dx = cos(ang);
-    let dy = sin(ang);
+    // Richtungsvektor aus der CPU-Tabelle (Werte aus `gi::direction`)
+    // — nie aus cos/sin dieses Shaders (BUG-002, siehe Kopf).
+    let dx = dirs[p.doffs + z * 2u];
+    let dy = dirs[p.doffs + z * 2u + 1u];
     let e0 = texel_emission(gx, gy);
     let ib = p.offs + gid.x * 3u;
     if (p.is_last != 0u) {
@@ -115,8 +130,8 @@ fn cs_rc_update(@builtin(global_invocation_id) gid: vec3<u32>) {
     let n1 = p.n1;
     let nx = gx + s * dx;
     let ny = gy + s * dy;
-    let fx = min(u32(max(nx * f32(g1), 0.0)), g1 - 1u);
-    let fy = min(u32(max(ny * f32(g1), 0.0)), g1 - 1u);
+    let fx = min(qidx(nx * f32(g1)), g1 - 1u);
+    let fy = min(qidx(ny * f32(g1)), g1 - 1u);
     var bf = f32(z) * f32(n1) / f32(n);
     bf = max(min(bf, f32(n1) - 0.001), 0.0);
     let a0 = u32(bf) % n1;

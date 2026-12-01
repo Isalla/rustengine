@@ -15,10 +15,14 @@
 //!   Emission + Ambient statt im Himmel — konstant und deterministisch.
 //! * Richtung `z` von `n` zeigt auf `θ = 2π·z/n` mit Vektor
 //!   `(cos θ, sin θ)` in Normalisiert-Koordinaten: bei 8 Winkeln ist
-//!   Index 0 = rechts, 2 = oben (+y), 4 = links, 6 = unten.
+//!   Index 0 = rechts, 2 = oben (+y), 4 = links, 6 = unten. Die
+//!   Vektoren liefert ausschließlich [`direction`] — der GPU-Spiegel
+//!   bezieht sie als Tabelle und rechnet nie eigenes cos/sin
+//!   (Vendor-Approximationen kippen die Quantisierung, BUG-002).
 //! * Der Gitterpunkt `(x, y)` liegt bei `((x+0.5)/g, (y+0.5)/g)`,
-//!   Abtastung des groben Levels am Flugziel per `floor(ziel·g₁)`
-//!   (Klemmung). Winkelzuordnung `bf = z·n₁/n` mit linearer Mischung
+//!   Abtastung des groben Levels am Flugziel per [`qidx`] (Rand-Nudge
+//!   statt rohem `floor`, Klemmung). Winkelzuordnung `bf = z·n₁/n`
+//!   mit linearer Mischung
 //!   der zwei Nachbarwinkel des groben Levels — bei Doppelzählung
 //!   (der Paper-Fall) trifft der feine Winkel den gleichwinkligen
 //!   groben exakt (bf = 2z, Mischungsgewicht 0); bei gleicher Zahl
@@ -82,8 +86,8 @@ impl RcScene {
         if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
             return 0.0;
         }
-        let x = ((u * self.width as f32) as usize).min(self.width - 1);
-        let y = ((v * self.height as f32) as usize).min(self.height - 1);
+        let x = qidx(u * self.width as f32).min(self.width - 1);
+        let y = qidx(v * self.height as f32).min(self.height - 1);
         self.at(x, y)[3] as f32 / U8_MAX
     }
 
@@ -93,8 +97,8 @@ impl RcScene {
         if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
             return [0.0; 3];
         }
-        let x = ((u * self.width as f32) as usize).min(self.width - 1);
-        let y = ((v * self.height as f32) as usize).min(self.height - 1);
+        let x = qidx(u * self.width as f32).min(self.width - 1);
+        let y = qidx(v * self.height as f32).min(self.height - 1);
         let p = self.at(x, y);
         [
             p[0] as f32 / U8_MAX,
@@ -145,6 +149,34 @@ pub fn grid_dim(cfg: &RcConfig, max_dim: usize, l: usize) -> usize {
     let step = step_texels(cfg, l).max(1);
     let g = max_dim.div_ceil(step);
     g.max(1).min(max_dim.max(1))
+}
+
+/// Strahlvektor `(cos, sin)` der Richtung `z` bei `n` Richtungen —
+/// einzige Quelle für den CPU-Kern und den GPU-Spiegel: der Treiber
+/// spielt die Werte als Tabelle ein, damit der Shader keine eigenen
+/// Transzendenten berechnet. Vendor-eigene `cos`/`sin` (BUG-002)
+/// runden um einige ulp anders als Rust — genug, damit eine
+/// Index-Quantisierung an einer exakten Ganzzahlgrenze auf die
+/// Nachbarzelle springt.
+pub fn direction(n: usize, z: usize) -> (f32, f32) {
+    let t = std::f32::consts::TAU * z as f32 / n as f32;
+    (t.cos(), t.sin())
+}
+
+/// Index-Quantisierung mit Rand-Nudge — Paritätsvertrag mit `rc.wgsl`
+/// (dort dieselbe Formel). Halbiert man Strahlkoordinaten in
+/// Gitter/Texel-Indizes, entscheidet bei exakten Ganzzahlgrenzen
+/// sonst ein einzelnes ulp über die Nachbarzelle: GPUs dürfen
+/// `mul + add` zu FMAs verschmelzen, und Vendor-Rundung weicht
+/// ab (BUG-002). Der Nudge hebt den Wert um 2^-18 seiner
+/// Betragsobergrenze — Zweierpotenz, also exakt darstellbar, weder
+/// FMA-Kontraktion noch Additions-Rundung können ihn kippen — und
+/// grenzt Randfälle eindeutig nach oben ein. Konventionsbruch ist
+/// kleiner als 0,004 % einer Zelle; negative Werte saturieren wie
+/// bisher auf 0.
+pub fn qidx(v: f32) -> usize {
+    let nudged = v + v.abs().max(1.0) * (1.0 / 262_144.0); // 2^-18
+    nudged.max(0.0) as usize
 }
 
 /// Anzahl Kaskaden-Level: so viele, bis der Schritt die längere
@@ -235,9 +267,7 @@ impl RcCascades {
         // guard: Obergrenze gegen Ausreißer, keine Physik — der
         // längste Weg durchs Bild ist die Diagonale < 2·max_dim.
         for z in 0..n {
-            let t = std::f32::consts::TAU * z as f32 / n as f32;
-            let dx = t.cos();
-            let dy = t.sin();
+            let (dx, dy) = direction(n, z);
             for y in 0..g {
                 let gy = (y as f32 + 0.5) * s;
                 for x in 0..g {
@@ -266,8 +296,8 @@ impl RcCascades {
                         let n1 = self.cfg.angles[l + 1].max(1);
                         let nx = gx + s * dx;
                         let ny = gy + s * dy;
-                        let fx = ((nx * g1 as f32) as usize).min(g1 - 1);
-                        let fy = ((ny * g1 as f32) as usize).min(g1 - 1);
+                        let fx = qidx(nx * g1 as f32).min(g1 - 1);
+                        let fy = qidx(ny * g1 as f32).min(g1 - 1);
                         // bf < n1 immer (z < n); die Klemmung ist
                         // nur Schutz gegen Rundung.
                         let bf =

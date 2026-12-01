@@ -40,7 +40,7 @@ struct RcUni {
     offs1: u32,
     is_last: u32,
     s: f32,
-    _pad0: f32,
+    doffs: u32,
     _pad1: f32,
     _pad2: f32,
     ambient: [f32; 3],
@@ -159,6 +159,16 @@ impl RcGpu {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -224,6 +234,30 @@ impl RcGpu {
         self.queue.write_buffer(&cas_buf, 0, &zeros);
         drop(zeros);
 
+        // Richtungstabelle aus dem Kern — der Shader darf kein eigenes
+        // cos/sin berechnen: Vendor-Approximationen (BUG-002) weichen
+        // um ulps ab und kippen die Gitterindex-Quantisierung auf die
+        // Nachbarzelle. Bitgenau dieselben Werte wie `update_level`.
+        let mut dir_floats: Vec<f32> = Vec::new();
+        let mut doffs: Vec<u32> = Vec::with_capacity(lc);
+        for l in 0..lc {
+            doffs.push(dir_floats.len() as u32);
+            let n = cfg.angles[l].max(1);
+            for z in 0..n {
+                let (dx, dy) = re_render::gi::direction(n, z);
+                dir_floats.push(dx);
+                dir_floats.push(dy);
+            }
+        }
+        let dirs_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("rc-dirs"),
+            size: (dir_floats.len() * 4).max(4) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.queue
+            .write_buffer(&dirs_buf, 0, pod_vec_bytes(&dir_floats));
+
         // Uniform + Bindungsgruppe je Level (die Level unterscheiden
         // sich nur im Uniform — Szene und Feld sind gemeinsam).
         let mut unis = Vec::with_capacity(lc);
@@ -252,7 +286,7 @@ impl RcGpu {
                 offs1: if last { 0 } else { spans[l + 1].offs_floats },
                 is_last: last as u32,
                 s: pixel_size(cfg, l, max_dim),
-                _pad0: 0.0,
+                doffs: doffs[l],
                 _pad1: 0.0,
                 _pad2: 0.0,
                 ambient: cfg.ambient,
@@ -280,6 +314,10 @@ impl RcGpu {
                     wgpu::BindGroupEntry {
                         binding: 2,
                         resource: cas_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: dirs_buf.as_entire_binding(),
                     },
                 ],
             });
