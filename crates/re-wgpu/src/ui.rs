@@ -112,6 +112,16 @@ pub struct UiGpu {
     pipe_solid: wgpu::RenderPipeline,
     bgl_atlas: wgpu::BindGroupLayout,
     bgl_size: wgpu::BindGroupLayout,
+    /// Dummy-Atlas (1×1 R8) + Bind-Group für Gruppe 0 im Solid-Pass.
+    /// Beide Pipelines teilen dieselbe Layout-Signatur (Slot 0 =
+    /// Atlas-BGL); der Solid-Shader referenziert den Atlas nicht,
+    /// aber Vulkan verlangt zur Draw-Zeit eine kompatible gebundene
+    /// Descriptor-Set-Signatur. Bliebe der echte Atlas aus dem
+    /// Wechsel vorher stehen oder gar nichts, ist das undefined
+    /// behavior: NVIDIA verwirft stillschweigend jeden Solid-Draw
+    /// nach dem ersten texturierten Batch, llvmpipe ignoriert es.
+    _dummy_atlas: wgpu::Texture,
+    bind_dummy_atlas: wgpu::BindGroup,
 }
 
 impl UiGpu {
@@ -153,10 +163,12 @@ impl UiGpu {
             bind_group_layouts: &[Some(&bgl_atlas), Some(&bgl_size)],
             immediate_size: 0,
         });
-        // Der Solid-Shader liest keinen Atlas — Gruppe 0 bleibt frei.
+        // Der Solid-Shader liest keinen Atlas — Slot 0 bleibt aber im
+        // Layout (Dummy-Bind-Group unten), damit die gebundene
+        // Signatur an jedem Draw zu beiden Pipelines passt.
         let layout_solid = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ui-layout-solid"),
-            bind_group_layouts: &[None, Some(&bgl_size)],
+            bind_group_layouts: &[Some(&bgl_atlas), Some(&bgl_size)],
             immediate_size: 0,
         });
         let vertex_layout = wgpu::VertexBufferLayout {
@@ -260,11 +272,37 @@ impl UiGpu {
             multiview_mask: None,
             cache: None,
         });
+        let dummy_atlas = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ui-atlas-dummy"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let bind_dummy_atlas = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ui-atlas-dummy-bind"),
+            layout: &bgl_atlas,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(
+                    &dummy_atlas.create_view(&wgpu::TextureViewDescriptor::default()),
+                ),
+            }],
+        });
         Self {
             pipe_textured,
             pipe_solid,
             bgl_atlas,
             bgl_size,
+            _dummy_atlas: dummy_atlas,
+            bind_dummy_atlas,
         }
     }
 
@@ -401,7 +439,6 @@ impl UiGpu {
             multiview_mask: None,
         });
         pass.set_bind_group(1, &bind_size, &[]);
-        let mut last_textured: Option<bool> = None;
         for (cmd, (first, count)) in dl.cmds().iter().zip(ranges.iter()) {
             if *count == 0 {
                 continue;
@@ -410,18 +447,22 @@ impl UiGpu {
             if sw == 0 || sh == 0 {
                 continue;
             }
-            pass.set_scissor_rect(sx, sy, sw, sh);
-            if last_textured != Some(cmd.textured) {
-                if cmd.textured {
-                    let atlas = atlas
-                        .ok_or_else(|| GfxError::Surface("texturierter Batch ohne Atlas".into()))?;
-                    pass.set_bind_group(0, &atlas.bind, &[]);
-                    pass.set_pipeline(&self.pipe_textured);
-                } else {
-                    pass.set_pipeline(&self.pipe_solid);
-                }
-                last_textured = Some(cmd.textured);
+            // Pipeline + Gruppe 0 je Batch setzen: beide Pipelines
+            // teilen die Layout-Signatur, aber die gebundene
+            // Descriptor-Signatur muss an JEDEM Draw zur aktuellen
+            // Pipeline passen — der Solid-Pass bekommt den Dummy-
+            // Atlas, damit nie die Signatur des Vor-Batches stehen
+            // bleibt (NVIDIA verwirft sonst stillschweigend den Draw).
+            if cmd.textured {
+                let atlas = atlas
+                    .ok_or_else(|| GfxError::Surface("texturierter Batch ohne Atlas".into()))?;
+                pass.set_pipeline(&self.pipe_textured);
+                pass.set_bind_group(0, &atlas.bind, &[]);
+            } else {
+                pass.set_pipeline(&self.pipe_solid);
+                pass.set_bind_group(0, &self.bind_dummy_atlas, &[]);
             }
+            pass.set_scissor_rect(sx, sy, sw, sh);
             if let Some(buf) = &vbuf {
                 let lo = *first as u64 * UI_VERTEX_SIZE;
                 let hi = (*first + *count) as u64 * UI_VERTEX_SIZE;
