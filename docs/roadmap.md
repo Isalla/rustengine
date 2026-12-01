@@ -292,7 +292,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       cascade field tap-for-tap across levels, directions and channels
       (`re-wgpu/tests/gi.rs`). 3D world GI is covered by the Lumen path above
 
-## M7 — Path tracing 🟡
+## M7 — Path tracing ✅
 
 - [x] Progressive path tracer — CPU reference core `re_render::pt`
       (lowbias32 integer stream, trig-free Malley directions, diffuse
@@ -316,7 +316,18 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       gate `re-wgpu/tests/rr.rs` (real 8-pass tracer progress plus a
       hard two-surface edge case; RMSE wins against the long run in
       the unit gates)
-- [ ] Offline & bake modes
+- [x] Offline & bake modes — CPU bake core `re_render::bake`
+      (incident irradiance on virtual flat patches: cosine-weighted
+      primary rays from the same lowbias32/Malley stream, first-hit
+      emission else sky, unbiased estimator `π · mean(L)` — direct
+      light first) plus the WGSL mirror `bake.wgsl`
+      (`re_wgpu::BakeGpu`, stitched to the same SDF kernel) — gate
+      `re-wgpu/tests/bake.rs`; the still track `re_render::offline`
+      (tracer progress → optional Box 2 denoise → HDR encode on the
+      host) composes the landed mirrors as `re_wgpu::OfflineGpu` —
+      gate `re-wgpu/tests/offline.rs`; the CLI `re-offline` writes
+      deterministic stills (PNG) and bakes (little-endian f32
+      triples from the CPU core, bit-identical across platforms)
 
 ## M8 — Media stack ⬜
 

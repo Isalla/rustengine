@@ -416,10 +416,29 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   `re-wgpu/tests/rr.rs` (echter 8-Pass-Fortschritt und harte
   Zwei-Flächen-Kante). Das ist der offene Fallback unten, ganz ohne
   ML-Komponente: jeder Schritt folgt dem Spiegel Zug für Zug.
-* **Progressiver Path-Tracer** als eigener Renderer-Modus (PC/
-  Konsolen-Backends): dieselbe Szene, BVH aus dem Streaming-System,
-  viele Samples über Frames; Ziel ist „Offline-Qualität“ im Editor für
-  Bakes und Standbilder — im Spiel läuft weiter der M6-Pfad.
+* **Offline- und Bake-Modi (Box 3 geliefert):** die Standbild-Schiene
+  `re_render::offline` fährt den Tracer-Fortschritt (`PtAccum`) bis
+  zur Passzahl, entrauscht ihn optional mit dem Rekonstruktor aus
+  Box 2 und kodiert über die bekannte HDR-Pipeline (M5) —
+  Belichtung, Kurve, sRGB; der Encoder läuft beidseitig auf dem
+  Host, die Standbild-Ausgabe hängt also nie an der Spiegelung der
+  Tonemap-Kurve. Die GPU-Zusammensetzung `re_wgpu::OfflineGpu`
+  schaltet die zwei gelandeten Spiegel aneinander (Tracer, dann
+  Rekonstruktor) und ist Zug für Zug verifiziert über
+  `re-wgpu/tests/offline.rs`. Der Bake-Kern `re_render::bake`
+  backt einfallende Bestrahlungsstärke auf virtuellen ebenen
+  Feldern: cosine-gewichtete Primärstrahlen (derselbe
+  Malley-Wurf, derselbe lowbias32-Strom), Ersttreffer-Emission
+  sonst Himmel, unverzerrter Schätzer `π · Mittel(L)` — zuerst
+  direktes Licht; eingestreutes Licht in Lightmaps folgt mit dem
+  vollen Pfad-Loop. Der WGSL-Spiegel `bake.wgsl`
+  (`re_wgpu::BakeGpu`, an denselben SDF-Kern genäht) hält das fest
+  über `re-wgpu/tests/bake.rs`. Das CLI `re-offline` macht aus
+  beidem Dateien: `still` rendert ein deterministisches PNG,
+  `bake` schreibt little-endian-f32-Tripel aus dem CPU-Referenzkern
+  — plattformübergreifend bitgleich, die Grundlage, die die
+  Buildfarm unten wiederaufnimmt. Im Spiel läuft weiter der
+  M6-Pfad.
 * **ReSTIR-ähnliche Wichtigkeitsnachverwendung** und zeitliche
   Accumulation gegen Rauschen; **Ray Reconstruction** als
   Denoiser-Stufe ist mit Box 2 als offener Fallback geliefert:
@@ -427,9 +446,11 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   * Der eigene Rekonstruktor ist der offene Fallback — mit Box 2
     geliefert; die zeitliche Erweiterung folgt mit der
     Nachverwendung oben.
-* Bake-Ausgaben (Lightmaps, SDFs, HLODs) erzeugt eine Go-Buildfarm
-  (Abschnitt 2 in [architecture.de.md](architecture.de.md)), damit die
-  Engine-UI beim Berechnen antwortbar bleibt.
+* Bake-Ausgaben im großen Stil (Lightmaps, SDFs, HLODs) erzeugt eine
+  Go-Buildfarm (Abschnitt 2 in [architecture.de.md](architecture.de.md)),
+  damit die Engine-UI beim Berechnen antwortbar bleibt — sie nutzt
+  denselben Bake-Kern, den die Engine liefert; der Bake in der
+  Engine (Box 3) ist die Einzelfeld-Vorstufe.
 
 ## 5. VFX: Partikel und Effekte (M8)
 

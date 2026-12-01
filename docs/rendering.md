@@ -392,19 +392,37 @@ Two paths sharing one hookup to the surface data:
   (real 8-pass tracer progress plus a hard two-surface edge case).
   This is the open fallback below, without any ML component: every
   step mirrors tap-for-tap.
-* **Progressive path tracer** as its own renderer mode (PC/console
-  backends): the same scene, BVH from the streaming system, many
-  samples across frames; the goal is "offline quality" in the editor
-  for bakes and stills — in the game the M6 path keeps running.
+* **Offline & bake modes (Box 3 landed):** the still track
+  `re_render::offline` runs a tracer progress to a pass count
+  (`PtAccum`), optionally denoises it with the Box 2 reconstructor,
+  and encodes through the known HDR pipeline (M5) — exposure, curve,
+  sRGB; the encoder runs on the host on both sides, so the still
+  output never depends on mirroring the tone curve. The GPU
+  composition `re_wgpu::OfflineGpu` chains the two landed mirrors
+  (tracer, then reconstructor) and is verified tap-for-tap through
+  `re-wgpu/tests/offline.rs`. The bake core `re_render::bake`
+  computes incident irradiance on virtual flat patches:
+  cosine-weighted primary rays (same Malley throw, same lowbias32
+  stream), first-hit emission else sky, unbiased estimator
+  `π · mean(L)` — direct light first; bounce-in-lightmaps follows
+  with the full path loop. Its WGSL mirror `bake.wgsl`
+  (`re_wgpu::BakeGpu`, stitched to the same SDF kernel) backs this
+  through `re-wgpu/tests/bake.rs`. The CLI `re-offline` turns both
+  into files: `still` renders a deterministic PNG, `bake` writes
+  little-endian f32 triples from the CPU reference core —
+  bit-identical across platforms, the base the build farm below will
+  reuse. In the game the M6 path keeps running.
 * **ReSTIR-like importance reuse** and temporal accumulation against
   noise; **ray reconstruction** as a denoiser stage landed with
   Box 2 as the open fallback:
   * NVIDIA SDK (DLSS-SR/RR) as optional native backend (open),
   * The self-built reconstructor is the open fallback — landed with
     Box 2, its temporal extension follows with the reuse above.
-* Bake outputs (lightmaps, SDFs, HLODs) are produced by a Go build
-  farm (section 2 in [architecture.md](architecture.md)) so the engine
-  UI stays responsive while computing.
+* Bulk bake outputs (lightmaps, SDFs, HLODs) are produced by a Go
+  build farm (section 2 in [architecture.md](architecture.md)) so
+  the engine UI stays responsive while computing — reusing the same
+  bake core the engine ships; the at-engine bake (Box 3) is the
+  single-field first stage.
 
 ## 5. VFX: particles and effects (M8)
 

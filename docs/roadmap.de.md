@@ -311,7 +311,7 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Level, Richtungen und Kanäle (`re-wgpu/tests/gi.rs`). 3D-Welt-GI
       deckt der Lumen-Pfad oben ab
 
-## M7 — Path-Tracing 🟡
+## M7 — Path-Tracing ✅
 
 - [x] Progressiver Path-Tracer — CPU-Referenzkern `re_render::pt`
       (lowbias32-Ganzzahlstrom, trigonometriefreie Malley-Richtungen,
@@ -336,7 +336,20 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Tor `re-wgpu/tests/rr.rs` (echter 8-Pass-Fortschritt und harte
       Zwei-Flächen-Kante; RMSE-Gewinn gegen den Langlauf in den
       Unit-Toren)
-- [ ] Offline- und Bake-Modi
+- [x] Offline- und Bake-Modi — CPU-Backofen `re_render::bake`
+      (einfallende Bestrahlungsstärke auf virtuellen ebenen Feldern:
+      cosine-gewichtete Primärstrahlen aus demselben
+      lowbias32/Malley-Strom, Ersttreffer-Emission sonst Himmel,
+      unverzerrter Schätzer `π · Mittel(L)` — zuerst direktes
+      Licht) und WGSL-Spiegel `bake.wgsl` (`re_wgpu::BakeGpu`, an
+      denselben SDF-Kern genäht) — Tor `re-wgpu/tests/bake.rs`; die
+      Standbild-Schiene `re_render::offline`
+      (Tracer-Fortschritt → optional entrauschen mit Box 2 →
+      HDR-Kodierung auf dem Host) setzt die gelandeten Spiegel als
+      `re_wgpu::OfflineGpu` zusammen — Tor `re-wgpu/tests/offline.rs`;
+      das CLI `re-offline` schreibt deterministische Standbilder
+      (PNG) und Bakes (little-endian-f32-Tripel aus dem CPU-Kern,
+      plattformübergreifend bitgleich)
 
 ## M8 — Medien-Stack ⬜
 

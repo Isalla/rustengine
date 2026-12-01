@@ -37,9 +37,10 @@ V2 (M5) is complete: deferred HDR, shadows 2.0, upscaling through the
 temporal path, and GPU-driven draws. Dynamic GI and reflections (M6)
 are complete: a Lumen-style software ray-tracing path with a world
 distance field and surface cache, plus hardware ray tracing as an
-optional quality switch. Path tracing (M7) is the current milestone —
-its progressive path tracer and the ray-reconstruction denoiser have
-landed (CPU reference cores plus tap-for-tap WGSL mirrors);
+optional quality switch. Path tracing (M7) is complete: a
+progressive path tracer, the ray-reconstruction denoiser, and the
+offline and bake modes (CPU reference cores plus tap-for-tap WGSL
+mirrors, CLI `re-offline`);
 audio/physics follow milestone by milestone (see below).
 
 **Privacy:** no telemetry, no phone-home, no update checks. Engine
@@ -116,7 +117,7 @@ log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 - **M4** — editor ✅: scene view, outliner & live inspector, docking UI, import pipelines (glTF/OBJ/FBX/USD), undo/redo, project loader, capability console + RPC bridge, optional `ue5` preset
 - **M5** — render pipeline V2 ✅: deferred HDR ✅, shadows 2.0 cascaded ✅, clustered point-light shadows ✅, upscaling adapters FSR1 ✅, temporal upscaler (in-house, FSR2-style) ✅, GPU-driven draws ✅ ([docs/rendering.md](docs/rendering.md))
 - **M6** — dynamic GI and reflections ✅: Lumen-style software ray-tracing path (analytic SDF, baked mesh distance fields, radiance cascades, world clipmap + surface cache), hardware RT as an optional quality switch
-- **M7** — path tracing and ray reconstruction 🟡: progressive path tracer and à-Trous ray reconstruction landed (CPU reference cores + tap-for-tap WGSL mirrors over the shared SDF core); offline mode and baked outputs pending
+- **M7** — path tracing and ray reconstruction ✅: progressive path tracer, à-Trous ray reconstruction, and offline & bake modes (CPU reference cores + tap-for-tap WGSL mirrors over the shared SDF core, deterministic CLI `re-offline`)
 - **M8** — audio (SFX events), VFX (GPU particles, effect graphs), physics, animation
 - **M9** — Go services (netcode, dedicated server, build farm) + WebGPU build
 - **M10** — console backends (private SDK modules), publishing
