@@ -251,8 +251,28 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   WGSL-Spiegel `meshdf.wgsl` (`re_wgpu::MeshDfGpu`) packt Knoten,
   Blatt-Pool und Dreiecke in EINEN u32-Wortpuffer, um im
   Downlevel-Storage-Budget zu bleiben; das Tor (`re-wgpu/tests/meshdf.rs`)
-  prüft Distanz und Strahl Tap für Tap. Clipmap und Surface-Cache bauen
-  als nächstes auf diesem Kern auf. Für die Sammel-Stufe des
+  prüft Distanz und Strahl Tap für Tap. Weltfeld und Surface-Cache bauen
+  darauf auf und sind beide gelandet: `re_render::clipmap` komponiert
+  das globale Clipmap um einen auf das feinste Voxel quantisierte Anker —
+  je Level ein `res³`-Texturel-Würfel mit verdoppelter Voxelkante,
+  toroidal adressiert (Ankerschritte rollen den Inhalt ringweise,
+  Streaming braucht keine Kopien) —, der je Texturel-Mittelpunkt das
+  konservative Minimum über alle gebackenen Quellen hält; Gleichstand
+  gewinnt die kleinere Quellennummer, damit CPU und GPU stets denselben
+  Sieger sehen. Jede Index-Quantisierung läuft durch `gi::qidx` (ein
+  Rand-Nudge als Zweierpotenz, den weder FMA-Kontraktion noch
+  Vendor-Transzendente verschieben können — die BUG-002-Lehre). Der
+  Surface-Cache wählt Level-0-Texturel hautnah an einer Fläche als
+  Sonden; Ort, Normale und das Richtungsbindel aus `sdf::hemi_dir`
+  kommen als Datum in den Spiegel — der Shader leitet nie Richtungen
+  neu ab, er marschiert nur: Kugelverfolgung mit halber Voxelkante als
+  Schrittsohle wie Trefferschwelle, Ein-Streuungs-Emission des
+  Treffers, Himmel beim Ausstieg. Der WGSL-Spiegel `clipmap.wgsl`
+  (`re_wgpu::ClipGpu`) näht die konservative Suche aus
+  `meshdf_common.wgsl` — einzige Quelle mit dem Mesh-DF-Pfad — und das
+  Tor (`re-wgpu/tests/clipmap.rs`) prüft Komposition (Distanz in
+  Rechenpfad-Toleranz, Quellen-Id exakt) und Sammelzug Tap für Tap. Für
+  die Sammel-Stufe des
   Hardware-Zweigs trägt der Kern zusätzlich `MeshDF::gather` — pro Punkt
   eine Hemisphäre aus `sdf::hemi_dir`-Strahlen, gemittelt über die
   Emissionen der Trefferdreiecke — das CPU-Gegenstück zu
@@ -354,7 +374,7 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Nachbarzelle kippen (BUG-002).
   Eine geplante Abweichung: Die GPU hält ein gemeinsames flaches
   Kaskadenfeld mit Basis-Offsets je Level, der CPU-Kern je Level einen
-  eigenen Vektor. 3D-Welt-GI bleibt in der Lumen-Box.
+  eigenen Vektor. 3D-Welt-GI deckt der Lumen-Pfad oben ab.
 * WebGPU-Stufe: Probes + SSAO/SSR, keine Strahlen; identische
   Materialien, weniger Auflösung der Effekte.
 * Referenzen: „Unreal Engine 5 Best Practices“ und

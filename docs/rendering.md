@@ -241,7 +241,25 @@ Two paths sharing one hookup to the surface data:
   inside the downlevel storage budget, and the gate
   (`re-wgpu/tests/meshdf.rs`) checks distance and rays tap-for-tap; this
   core is also the CPU reference the hardware-RT branch will parity
-  against. The clipmap and the surface cache build on this next.
+  against. The world field and the surface cache build on this, and both
+  landed: `re_render::clipmap` composes the global clipmap around an
+  anchor quantized to the finest voxel — a `res³` texel cube per level
+  with the voxel edge doubling each step, addressed toroidally (anchor
+  steps roll the content ring-wise, streaming needs no copies) — holding
+  the conservative minimum over all baked sources per texel centre,
+  ties won by the lower source number so CPU and GPU always see the same
+  winner. Every index quantization runs through `gi::qidx` (a
+  power-of-two boundary nudge neither FMA contraction nor vendor
+  transcendentals can shift — the BUG-002 lesson). The surface cache
+  picks level-0 texels hugging a surface as probes; position, normal and
+  the `sdf::hemi_dir` direction bundle arrive at the mirror as data —
+  the shader never re-derives directions, it only marches: sphere
+  tracing with the half voxel edge as both step floor and hit threshold,
+  one bounce of hit emission, sky on escape. The WGSL mirror
+  `clipmap.wgsl` (`re_wgpu::ClipGpu`) stitches the conservative search
+  from `meshdf_common.wgsl` — one source with the mesh-DF pass — and the
+  gate (`re-wgpu/tests/clipmap.rs`) checks composition (distance within
+  op-path tolerance, source id exact) and the gather march tap-for-tap.
   For the branch's gather stage the core also carries
   `MeshDF::gather` — one hemisphere of `sdf::hemi_dir` rays per point,
   hit triangles' emission averaged over the direction count — the CPU
@@ -333,8 +351,8 @@ Two paths sharing one hookup to the surface data:
   neither a vendor `cos` approximation nor FMA contraction can flip a
   tap onto the neighbouring cell (BUG-002). One shared deviation by
   design: the GPU keeps one flat cascade buffer with per-level base
-  offsets while the CPU core holds a vector per level. 3D world GI
-  stays in the Lumen box.
+  offsets while the CPU core holds a vector per level. 3D world GI is
+  covered by the Lumen path above.
 * WebGPU tier: probes + SSAO/SSR, no rays; identical materials, lower
   effect resolution.
 * References: "Unreal Engine 5 Best Practices" and the "UE5

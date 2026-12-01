@@ -224,9 +224,9 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       the CPU reference per drawer, and the GPU-driven G-buffer equals
       the classic path channel for channel (`re-wgpu/tests/gdr.rs`)
 
-## M6 — Dynamic GI & reflections ⬜
+## M6 — Dynamic GI & reflections ✅
 
-- [ ] Lumen-style software ray-tracing path — *core landed:* `re_render::sdf`
+- [x] Lumen-style software ray-tracing path — *core landed:* `re_render::sdf`
       (analytic distance primitives, sphere tracing with gradient normals,
       one-bounce hemisphere gather) with the WGSL mirror `sdf.wgsl`
       (`re_wgpu::SdfGpu`) checked tap-for-tap (`re-wgpu/tests/sdf.rs`); *live
@@ -239,8 +239,17 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       `meshdf.wgsl` (`re_wgpu::MeshDfGpu`, one packed field buffer to
       stay inside the downlevel storage budget) is checked tap-for-tap
       (`re-wgpu/tests/meshdf.rs`) and is also the CPU reference the
-      hardware-RT branch parities against; global clipmap and surface
-      cache still pending
+      hardware-RT branch parities against; *world field & surface cache
+      landed:* `re_render::clipmap` composes the global toroidal clipmap
+      (doubling voxel edge per level, anchor quantized to the finest
+      voxel, every index through `gi::qidx`) from baked mesh sources as a
+      conservative per-texel minimum with source-number tie-break, and
+      the surface cache gathers level-0 surface probes — direction
+      bundles from `sdf::hemi_dir` arrive as data, the march is sphere
+      tracing with one-bounce emission plus sky; the WGSL mirror
+      `clipmap.wgsl` (`re_wgpu::ClipGpu`, search math stitched from
+      `meshdf_common.wgsl` — one source with the mesh-DF pass) is checked
+      field-for-field and move-for-move (`re-wgpu/tests/clipmap.rs`)
 - [x] Hardware RT as optional quality switch — *landed (M6):* the
       `re-native` crate runs `VK_KHR_ray_query` in compute over ash
       (runtime-loaded `libvulkan`), with precompiled SPIR-V kernels,
@@ -281,7 +290,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       by the coarse lookup (extinction + angle mix), updated coarse→fine;
       the WGSL compute mirror `rc.wgsl` (`re_wgpu::RcGpu`) lands the same
       cascade field tap-for-tap across levels, directions and channels
-      (`re-wgpu/tests/gi.rs`). 3D world GI stays in the Lumen box
+      (`re-wgpu/tests/gi.rs`). 3D world GI is covered by the Lumen path above
 
 ## M7 — Path tracing ⬜
 

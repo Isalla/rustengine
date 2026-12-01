@@ -236,9 +236,9 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       CPU-Referenzbild überein, und der Getrieben-G-Buffer gleicht dem
       klassischen Kanal für Kanal (`re-wgpu/tests/gdr.rs`)
 
-## M6 — Dynamische GI & Reflexionen ⬜
+## M6 — Dynamische GI & Reflexionen ✅
 
-- [ ] Lumen-artiger Software-Raytracing-Pfad — *Kern gelandet:*
+- [x] Lumen-artiger Software-Raytracing-Pfad — *Kern gelandet:*
       `re_render::sdf` (analytische Distanzprimitive, Sphere-Tracing mit
       Gradientennormalen, Ein-Streuungs-Hemisphärensammlung) mit dem
       WGSL-Spiegel `sdf.wgsl` (`re_wgpu::SdfGpu`), Tap für Tap geprüft
@@ -252,8 +252,18 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       WGSL-Spiegel `meshdf.wgsl` (`re_wgpu::MeshDfGpu`, ein gepackter
       Feldpuffer im Downlevel-Storage-Budget) wird Tap für Tap geprüft
       (`re-wgpu/tests/meshdf.rs`) und ist auch die CPU-Referenz, gegen
-      die der Hardware-RT-Zweig parität; globales Clipmap und
-      Surface-Cache stehen noch aus
+      die der Hardware-RT-Zweig parität; *Weltfeld und Surface-Cache
+      gelandet:* `re_render::clipmap` komponiert das globale toroidale
+      Clipmap (verdoppelte Voxelkante je Level, Anker auf das feinste
+      Voxel quantisiert, jeder Index durch `gi::qidx`) aus gebackenen
+      Maschenquellen als konservatives Minimum je Texturel mit
+      Quellennummern-Gleichstand; der Surface-Cache sammelt
+      Level-0-Oberflächensonden — Richtungsbindel aus `sdf::hemi_dir`
+      kommen als Datum herein, der Marsch ist Kugelverfolgung mit
+      Ein-Streuungs-Emission plus Himmel; der WGSL-Spiegel
+      `clipmap.wgsl` (`re_wgpu::ClipGpu`, Suchmathematik aus
+      `meshdf_common.wgsl` genäht — einzige Quelle mit dem Mesh-DF-Pfad)
+      wird feldweise und Zug für Zug geprüft (`re-wgpu/tests/clipmap.rs`)
 - [x] Hardware-RT als optionaler Qualitätsschalter — *gelandet (M6):*
       die Crate `re-native` sammelt per `VK_KHR_ray_query` im
       Compute-Shader über ash (libvulkan zur Laufzeit geladen), mit
@@ -299,7 +309,7 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Winkel-Mix), Update grob→fein; der WGSL-Compute-Spiegel `rc.wgsl`
       (`re_wgpu::RcGpu`) liefert dasselbe Kaskadenfeld Tap für Tap über
       Level, Richtungen und Kanäle (`re-wgpu/tests/gi.rs`). 3D-Welt-GI
-      bleibt in der Lumen-Box
+      deckt der Lumen-Pfad oben ab
 
 ## M7 — Pfad-Tracing ⬜
 
