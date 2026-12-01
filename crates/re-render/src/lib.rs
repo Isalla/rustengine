@@ -50,6 +50,7 @@ pub mod gi;
 pub mod graph;
 pub mod hdr;
 pub mod jitter;
+pub mod meshdf;
 pub mod pointshadow;
 pub mod sdf;
 pub mod shadow;
