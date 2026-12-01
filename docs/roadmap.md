@@ -303,7 +303,19 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       `re-wgpu/tests/pt.rs` (series of 1/3/10 passes, hardened across
       depths 1–6, scene asserts for direct and bounce light; found
       BUG-007)
-- [ ] Ray reconstruction / denoising
+- [x] Ray reconstruction / denoising — CPU reference core
+      `re_render::rr` (image-space à-Trous wavelet chain: five levels
+      of dilated 3×3 kernels with edge-avoiding weights from a
+      first-hit guide field — position, normal, plane-offset and
+      albedo — all weights rational, no transcendentals, threshold
+      scaled by `1/sqrt(pass)`; the guide draws its jitter from the
+      same stream as the tracer pass so it sits exactly on the image
+      it denoises) plus the WGSL mirror `rr.wgsl` (`re_wgpu::RrGpu`,
+      guide kernel plus level kernel with a half-and-half double
+      buffer, stitched to the same SDF kernel) — tap-for-tap through
+      gate `re-wgpu/tests/rr.rs` (real 8-pass tracer progress plus a
+      hard two-surface edge case; RMSE wins against the long run in
+      the unit gates)
 - [ ] Offline & bake modes
 
 ## M8 — Media stack ⬜

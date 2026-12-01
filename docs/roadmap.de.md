@@ -322,7 +322,20 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       `re-wgpu/tests/pt.rs` (Serien 1/3/10 Pässe, in Tiefe 1–6
       gehärtet, Szenen-Asserts für Treffer- und Streulicht; fand
       BUG-007)
-- [ ] Ray-Reconstruction / Entrauschen
+- [x] Ray-Reconstruction / Entrauschen — CPU-Referenzkern `re_render::rr`
+      (À-Trous-Wavelet-Kette im Bilddatenraum: fünf Stufen
+      verdichteter 3×3-Kerne mit kantenvermeidenden Gewichten aus
+      einem Führungs-Feld des Ersttreffers — Ort, Normale,
+      Ebenabstand, Albedo — alle Gewichte rational, keine
+      Transzendenten, Schwelle mit `1/sqrt(Pass)` skaliert; die
+      Führung zieht ihren Jitter aus demselben Strom wie der
+      Tracer-Pass, also sitzt sie exakt auf dem Bild, das sie
+      entrauscht) und WGSL-Spiegel `rr.wgsl` (`re_wgpu::RrGpu`,
+      Führungs- plus Stufen-Kernel mit Doppel-Puffer in zwei
+      Hälften, an denselben SDF-Kern genäht) — Zug für Zug über dem
+      Tor `re-wgpu/tests/rr.rs` (echter 8-Pass-Fortschritt und harte
+      Zwei-Flächen-Kante; RMSE-Gewinn gegen den Langlauf in den
+      Unit-Toren)
 - [ ] Offline- und Bake-Modi
 
 ## M8 — Medien-Stack ⬜

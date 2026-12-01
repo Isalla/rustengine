@@ -376,14 +376,32 @@ Two paths sharing one hookup to the surface data:
   hardened across depths 1–6, scene asserts for direct and bounce
   light). Camera, sky and search conditions enter as uniform data;
   the mean divides by the pass number on both sides.
+* **Ray reconstruction (Box 2 landed):** the CPU reference core
+  `re_render::rr` denoises in image space — an à-Trous wavelet chain
+  (five levels, dilated 3×3 taps, fixed `[1,2,1]⊗[1,2,1]/4` bell)
+  with edge-avoiding weights from a first-hit guide field (position,
+  normal, plane offset, albedo); every range weight is rational
+  (`s²/(s² + d²)`), so the kernel needs no transcendentals, and the
+  detail threshold scales with `1/sqrt(pass)` — a young progress is
+  smoothed hard, a converged one barely changes. The guide draws its
+  jitter from the very same lowbias32 stream as the tracer's pass,
+  so it sits exactly on the image it filters. The WGSL mirror
+  `rr.wgsl` (`re_wgpu::RrGpu`) runs a guide kernel plus one level
+  kernel over a double buffer split into two halves, stitched to the
+  same SDF kernel — verified tap-for-tap through `re-wgpu/tests/rr.rs`
+  (real 8-pass tracer progress plus a hard two-surface edge case).
+  This is the open fallback below, without any ML component: every
+  step mirrors tap-for-tap.
 * **Progressive path tracer** as its own renderer mode (PC/console
   backends): the same scene, BVH from the streaming system, many
   samples across frames; the goal is "offline quality" in the editor
   for bakes and stills — in the game the M6 path keeps running.
 * **ReSTIR-like importance reuse** and temporal accumulation against
-  noise; then **ray reconstruction** as a denoiser stage:
-  * NVIDIA SDK (DLSS-SR/RR) as optional native backend,
-  * open fallback with a self-built spatio-temporal reconstructor.
+  noise; **ray reconstruction** as a denoiser stage landed with
+  Box 2 as the open fallback:
+  * NVIDIA SDK (DLSS-SR/RR) as optional native backend (open),
+  * The self-built reconstructor is the open fallback — landed with
+    Box 2, its temporal extension follows with the reuse above.
 * Bake outputs (lightmaps, SDFs, HLODs) are produced by a Go build
   farm (section 2 in [architecture.md](architecture.md)) so the engine
   UI stays responsive while computing.

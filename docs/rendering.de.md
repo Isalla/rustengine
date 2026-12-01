@@ -398,15 +398,35 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Pässe, gehärtet in den Tiefen 1–6, Szenen-Asserts für Treffer- und
   Streulicht). Kamera, Himmel und Suchkonditionen kommen als Datum ins
   Uniform; die Mittelung dividiert beidseitig durch die Passnummer.
+* **Ray-Reconstruction (Box 2 geliefert):** der CPU-Referenzkern
+  `re_render::rr` entrauscht im Bilddatenraum — eine
+  À-Trous-Wavelet-Kette (fünf Stufen, verdichtete 3×3-Kerne mit
+  Schrittweite 1, 2, 4, 8, 16, feste `[1,2,1]⊗[1,2,1]/4`-Glocke) mit
+  kantenvermeidenden Gewichten aus einem Führungs-Feld des
+  Ersttreffers (Ort, Normale, Ebenabstand,
+  Albedo); jedes Range-Gewicht ist rational (`s²/(s² + d²)`), der
+  Kern braucht also keine Transzendenten, und die Detail-Schwelle
+  skaliert mit `1/sqrt(Pass)` — ein junger Fortschritt wird kräftig
+  geglättet, ein konvergierter kaum verändert. Die Führung zieht
+  ihren Jitter aus demselben lowbias32-Strom wie der Tracer-Pass,
+  sitzt also exakt auf dem Bild, das sie filtert. Der WGSL-Spiegel
+  `rr.wgsl` (`re_wgpu::RrGpu`) führt einen Führungs-Kernel plus einen
+  Stufen-Kernel über einen Doppel-Puffer in zwei Hälften, genäht an
+  denselben SDF-Kern — verifiziert Zug für Zug über
+  `re-wgpu/tests/rr.rs` (echter 8-Pass-Fortschritt und harte
+  Zwei-Flächen-Kante). Das ist der offene Fallback unten, ganz ohne
+  ML-Komponente: jeder Schritt folgt dem Spiegel Zug für Zug.
 * **Progressiver Path-Tracer** als eigener Renderer-Modus (PC/
   Konsolen-Backends): dieselbe Szene, BVH aus dem Streaming-System,
   viele Samples über Frames; Ziel ist „Offline-Qualität“ im Editor für
   Bakes und Standbilder — im Spiel läuft weiter der M6-Pfad.
 * **ReSTIR-ähnliche Wichtigkeitsnachverwendung** und zeitliche
-  Accumulation gegen Rauschen; danach **Ray Reconstruction** als
-  Denoiser-Stufe:
-  * NVIDIA-SDK (DLSS-SR/RR) als optionales natives Backend,
-  * offener Fallback mit eigenem spatio-temporalen Rekonstruktor.
+  Accumulation gegen Rauschen; **Ray Reconstruction** als
+  Denoiser-Stufe ist mit Box 2 als offener Fallback geliefert:
+  * NVIDIA-SDK (DLSS-SR/RR) als optionales natives Backend (offen),
+  * Der eigene Rekonstruktor ist der offene Fallback — mit Box 2
+    geliefert; die zeitliche Erweiterung folgt mit der
+    Nachverwendung oben.
 * Bake-Ausgaben (Lightmaps, SDFs, HLODs) erzeugt eine Go-Buildfarm
   (Abschnitt 2 in [architecture.de.md](architecture.de.md)), damit die
   Engine-UI beim Berechnen antwortbar bleibt.
