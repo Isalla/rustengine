@@ -384,6 +384,20 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
 
 ## 4. Path-Tracing und Ray-Reconstruction (M7)
 
+* **Progressiver Path-Tracer (Box 1 geliefert):** CPU-Referenzkern
+  `re_render::pt` über dem SDF-Feld — dieselbe Suchschleife wie der
+  GI-Pfad, Albedo als Paralleltabelle je Primitiv, Emission aus den
+  Primitiven selbst. Cosine-gewichtete Streurichtungen ohne
+  transzendente Funktionen (lowbias32-Strom, Malley-Verwerfung mit
+  Verwerfungs-Scheibe; die Schleife ist beidseitig auf 64 Versuche
+  gekappt — die Lehre aus BUG-007), Himmelsstrahlung beim Ausstieg,
+  hartes Depth-Cap statt Russian Roulette. Der WGSL-Spiegel `pt.wgsl`
+  (`re_wgpu::PtGpu`) schiebt je Aufruf einen progressiven Pass und
+  führt das laufende Mittel im Storage-Feld fort; er marschiert Zug
+  für Zug mit — verifiziert über `re-wgpu/tests/pt.rs` (Serien 1/3/10
+  Pässe, gehärtet in den Tiefen 1–6, Szenen-Asserts für Treffer- und
+  Streulicht). Kamera, Himmel und Suchkonditionen kommen als Datum ins
+  Uniform; die Mittelung dividiert beidseitig durch die Passnummer.
 * **Progressiver Path-Tracer** als eigener Renderer-Modus (PC/
   Konsolen-Backends): dieselbe Szene, BVH aus dem Streaming-System,
   viele Samples über Frames; Ziel ist „Offline-Qualität“ im Editor für

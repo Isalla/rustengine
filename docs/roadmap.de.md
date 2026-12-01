@@ -311,9 +311,17 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Level, Richtungen und Kanäle (`re-wgpu/tests/gi.rs`). 3D-Welt-GI
       deckt der Lumen-Pfad oben ab
 
-## M7 — Path-Tracing ⬜
+## M7 — Path-Tracing 🟡
 
-- [ ] Progressiver Path-Tracer
+- [x] Progressiver Path-Tracer — CPU-Referenzkern `re_render::pt`
+      (lowbias32-Ganzzahlstrom, trigonometriefreie Malley-Richtungen,
+      diffuse SDF-Streuung mit Albedo-Paralleltabelle und Himmel,
+      laufendes Mittel je Pass) und WGSL-Spiegel `pt.wgsl`
+      (`re_wgpu::PtGpu`, näht denselben SDF-Kern wie der GI-Pfad und
+      akkumuliert im Storage-Feld) — Zug für Zug über dem Tor
+      `re-wgpu/tests/pt.rs` (Serien 1/3/10 Pässe, in Tiefe 1–6
+      gehärtet, Szenen-Asserts für Treffer- und Streulicht; fand
+      BUG-007)
 - [ ] Ray-Reconstruction / Entrauschen
 - [ ] Offline- und Bake-Modi
 

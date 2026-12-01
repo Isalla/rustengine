@@ -362,6 +362,20 @@ Two paths sharing one hookup to the surface data:
 
 ## 4. Path tracing and reconstruction (M7)
 
+* **Progressive path tracer (Box 1 landed):** the CPU reference core
+  `re_render::pt` runs over the SDF field — the same search loop as
+  the GI path, albedo as a parallel per-primitive table, emission
+  straight from the primitives. Cosine-weighted bounce directions
+  without transcendental functions (lowbias32 stream, Malley
+  projection with a rejection disk; the loop is capped at 64 attempts
+  on both sides — the BUG-007 lesson), sky radiance on escape, a hard
+  depth cap instead of Russian roulette. The WGSL mirror `pt.wgsl`
+  (`re_wgpu::PtGpu`) advances one progressive pass per dispatch and
+  keeps the running mean in the storage field, marching tap-for-tap —
+  verified through `re-wgpu/tests/pt.rs` (series of 1/3/10 passes,
+  hardened across depths 1–6, scene asserts for direct and bounce
+  light). Camera, sky and search conditions enter as uniform data;
+  the mean divides by the pass number on both sides.
 * **Progressive path tracer** as its own renderer mode (PC/console
   backends): the same scene, BVH from the streaming system, many
   samples across frames; the goal is "offline quality" in the editor

@@ -292,9 +292,17 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       cascade field tap-for-tap across levels, directions and channels
       (`re-wgpu/tests/gi.rs`). 3D world GI is covered by the Lumen path above
 
-## M7 — Path tracing ⬜
+## M7 — Path tracing 🟡
 
-- [ ] Progressive path tracer
+- [x] Progressive path tracer — CPU reference core `re_render::pt`
+      (lowbias32 integer stream, trig-free Malley directions, diffuse
+      SDF bouncing with a parallel albedo table and sky, running mean
+      per pass) plus the WGSL mirror `pt.wgsl` (`re_wgpu::PtGpu`, which
+      stitches the same SDF kernel as the GI path and accumulates in
+      the storage field) — tap-for-tap through gate
+      `re-wgpu/tests/pt.rs` (series of 1/3/10 passes, hardened across
+      depths 1–6, scene asserts for direct and bounce light; found
+      BUG-007)
 - [ ] Ray reconstruction / denoising
 - [ ] Offline & bake modes
 

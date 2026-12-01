@@ -38,8 +38,9 @@ Upscaling bis zum temporalen Pfad und GPU-getriebene Draws. Dynamische
 GI und Reflexionen (M6) sind komplett: ein Lumen-artiger
 Software-Raytracing-Pfad mit Welt-Distanzfeld und Surface-Cache, plus
 Hardware-Raytracing als optionaler Qualitätsschalter. Path-Tracing
-(M7) ist der aktuelle Meilenstein; Audio/Physik folgen Meilenstein für
-Meilenstein (siehe unten).
+(M7) ist der aktuelle Meilenstein: der progressive Path-Tracer ist
+gelandet (CPU-Referenzkern plus Zug-für-Zug-WGSL-Spiegel);
+Audio/Physik folgen Meilenstein für Meilenstein (siehe unten).
 
 **Privatsphäre:** keine Telemetrie, kein Phone-Home, keine
 Update-Checks. Engine-Binaries kontaktieren ausschließlich Endpunkte,
@@ -115,7 +116,7 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 - **M4** — Editor ✅: Szenen-View, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines (glTF/OBJ/FBX/USD), Undo/Redo, Projekt-Loader, Capability-Konsole + RPC-Brücke, optionales `ue5`-Preset
 - **M5** — Render-Pipeline V2 ✅: Deferred HDR ✅, Schatten 2.0 kaskadiert ✅, Punktlicht-Schatten (geclustert) ✅, Upscaling FSR1 ✅, temporaler Upscaler (eigen, FSR2-Art) ✅, GPU-getriebene Draws ✅ ([docs/rendering.de.md](docs/rendering.de.md))
 - **M6** — Dynamische GI und Reflexionen ✅: Lumen-artiger Software-Raytracing-Pfad (analytische SDFs, gebackene Mesh-Distanzfelder, Radiance-Cascades, Welt-Clipmap + Surface-Cache), Hardware-RT als optionaler Qualitätsschalter
-- **M7** — Path-Tracing und Ray-Reconstruction (progressiv, Offline-Modus, Bake-Ausgaben)
+- **M7** — Path-Tracing und Ray-Reconstruction 🟡: progressiver Path-Tracer gelandet (CPU-Referenz + WGSL-Spiegel über dem geteilten SDF-Kern); Offline-Modus und Bake-Ausgaben offen
 - **M8** — Audio (SFX-Events), VFX (GPU-Partikel, Effekt-Graphen), Physik, Animation
 - **M9** — Go-Dienste (Netcode, dedizierter Server, Buildfarm) + WebGPU-Build
 - **M10** — Konsolen-Backends (private SDK-Module), Publishing
