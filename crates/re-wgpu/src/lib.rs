@@ -27,12 +27,14 @@ use re_render::{Camera, DrawBatch, GfxBackend, GfxError};
 pub mod clipmap;
 pub mod deferred;
 pub mod meshdf;
+pub mod pt;
 pub mod rc;
 pub mod sdf;
 pub mod ui;
 
 pub use clipmap::ClipGpu;
 pub use meshdf::MeshDfGpu;
+pub use pt::PtGpu;
 pub use rc::RcGpu;
 pub use sdf::SdfGpu;
 

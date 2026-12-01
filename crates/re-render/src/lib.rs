@@ -53,6 +53,7 @@ pub mod hdr;
 pub mod jitter;
 pub mod meshdf;
 pub mod pointshadow;
+pub mod pt;
 pub mod sdf;
 pub mod shadow;
 pub mod temporal;

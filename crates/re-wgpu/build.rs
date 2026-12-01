@@ -101,6 +101,16 @@ fn main() {
         &common,
         &SDF_SEAM,
     );
+    // M7 Box 1: der Path-Tracer-Spiegel näht denselben SDF-Kern an
+    // (Suche und Normale aus einer Quelle).
+    stitch(
+        &manifest,
+        &out_dir,
+        "pt.wgsl",
+        "pt_stitched.wgsl",
+        &common,
+        &SDF_SEAM,
+    );
 
     // ── Mesh-DF-Suchnaht (M6, Box 2/3) ──
     let mdf = std::fs::read_to_string(manifest.join("meshdf_common.wgsl"))
