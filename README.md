@@ -60,11 +60,13 @@ the word "telemetry" inside this repo means local performance counters
 | `re-wgpu` | wgpu backend: Vulkan/Metal/WebGPU (DirectX via wgpu); runs the deferred chain on the GPU, pixel-verified against the CPU reference; ships `re-demo` and `stream-demo` | in progress |
 | `re-native` | Native Vulkan path (ash, runtime-loaded `libvulkan`): hardware ray tracing as an optional quality switch — `VK_KHR_ray_query` compute kernels, BLAS/TLAS, gates vs `re_render::meshdf` (feature `rt`, default off) | in progress (RT switch landed, M6) |
 | `re-platform` | Windows, input, event loop, time (winit; headless for tests) | done |
+| `re-audio` | Rust runtime mixer (M8): buses + sends, sidechain ducking, Schroeder reverb zones, 3D pan & attenuation, sample playback — dependency-free core with a silent backend; cpal device output behind feature `device` | in progress (mixer core landed, M8) |
 | `re-agent` | Capability registry + AI provider bindings (Ollama, llama.cpp, OpenAI-compatible, Anthropic) + agent-facing world tools | in progress |
 | `re-editor` | Editor: scene view, undo/redo, outliner & live inspector, docking UI, import pipelines, project loader, capability console + RPC bridge — all as capabilities | done (M4) |
 
-Planned: DLSS upscalers in `re-native` (M7), `re-audio`/`re-vfx`/
-`re-physics` (M8), Go services under `services/` (M9).
+Planned: DLSS upscalers in `re-native` (M7), `re-vfx`/
+`re-physics` (M8), SFX event layer and WAV import on `re-audio`
+(M8 Box B), Go services under `services/` (M9).
 
 ## Quick start
 

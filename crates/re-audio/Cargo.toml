@@ -1,0 +1,20 @@
+[package]
+name = "re-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Rust-Runtime-Mixer: Busse, 3D-Räumlichkeit, Hall, SFX-Events (M8)"
+
+[features]
+default = []
+# Echte Geräteausgabe über cpal (ALSA/Pulse auf dem Pi, WASAPI auf
+# Windows, CoreAudio auf macOS). Standard aus: CI und Pi bauen und
+# testen den Kern völlig ohne Audio-System-Bibliothek; der stumme
+# Pfad bleibt immer verfügbar.
+device = ["dep:cpal"]
+
+[dependencies]
+cpal = { workspace = true, optional = true }
+
+[lints]
+workspace = true

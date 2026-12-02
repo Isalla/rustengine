@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/re-core",
+    "crates/re-audio",
     "crates/re-ecs",
     "crates/re-io",
     "crates/re-render",
@@ -29,6 +30,7 @@ chunks_exact_to_as_chunks = { level = "allow", priority = -1 }
 
 [workspace.dependencies]
 re-core = { path = "crates/re-core" }
+re-audio = { path = "crates/re-audio" }
 re-ecs = { path = "crates/re-ecs" }
 re-io = { path = "crates/re-io" }
 re-render = { path = "crates/re-render" }
@@ -37,6 +39,12 @@ re-wgpu = { path = "crates/re-wgpu" }
 re-world = { path = "crates/re-world" }
 re-agent = { path = "crates/re-agent" }
 re-native = { path = "crates/re-native" }
+# cpal: Geräteausgabe hinter dem Feature `device` (M8 Box B); hound:
+# reiner WAV-Codec für Import/Export (ebenfalls Box B). Beide nur
+# erklärt — ohne Feature-Benutzung baut und testet der Kern ohne
+# sie. Keine Netzwerk-Crates (ADR-0004-Tor bleibt grün).
+cpal = "0.15"
+hound = "3.5"
 
 glam = { version = "0.30", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
