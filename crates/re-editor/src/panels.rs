@@ -939,6 +939,243 @@ pub fn draw_viewport_frame(ui: &mut Ui, pl: &PanelPlacement, theme: &Theme, atla
     );
 }
 
+/// VFX-Panel (M8 Box C): malt den Effekt-Graphen aus `vfx.get` —
+/// Knoten als beschriftete Kästen in Kettenreihenfolge, Kanten als
+/// Ellbogen-Züge, Klick selektiert. Knöpfe und Statuszeile sprechen
+/// ausschließlich `vfx.*`-Capabilities an (doppelte Adressierbarkeit).
+pub fn draw_vfx(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    input: &UiInput,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let data = ctx.call("vfx.get", json!({})).unwrap_or(Value::Null);
+
+    // ── Aktionen (Label aus Theme, Weg über die Registry) ─────────────
+    let acts: [(&str, &str, Value); 10] = [
+        ("vfx.add.emit", "vfx.node.add", json!({ "typ": "emit" })),
+        (
+            "vfx.add.gravity",
+            "vfx.node.add",
+            json!({ "typ": "gravity" }),
+        ),
+        ("vfx.add.drag", "vfx.node.add", json!({ "typ": "drag" })),
+        ("vfx.add.swirl", "vfx.node.add", json!({ "typ": "swirl" })),
+        (
+            "vfx.add.ramp",
+            "vfx.node.add",
+            json!({ "typ": "size_ramp", "keys": [[0.0, 1.0], [1.0, 0.1]] }),
+        ),
+        ("vfx.remove", "vfx.node.remove", json!({})),
+        ("vfx.action.validate", "vfx.validate", json!({})),
+        ("vfx.action.play", "vfx.play", json!({})),
+        ("vfx.action.stop", "vfx.stop", json!({})),
+        (
+            "vfx.action.save",
+            "vfx.save",
+            json!({ "path": "effekt.fxgraph.json" }),
+        ),
+    ];
+    let mut ax = body.x + pad;
+    let ay = body.y + pad;
+    for (key, cap, args) in &acts {
+        let label = theme.label(key);
+        let mut a = args.clone();
+        if *cap == "vfx.node.remove" {
+            // Ohne Auswahl kein Ziel: Der Knopf bleibt wirksam, die
+            // Capability meldet den Fehler in die Konsole.
+            if let Some(sel) = data.get("selected") {
+                a = json!({ "id": sel });
+            }
+        }
+        let w = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+        if ax + w > body.right() - pad {
+            break;
+        }
+        if ui.button(key, Rect::new(ax, ay, w, row), label) {
+            match ctx.call(cap, a) {
+                Ok(v) => st.log(format!("{cap} → {}", summarize(&v))),
+                Err(e) => st.log(format!("{cap} FEHLER: {e}")),
+            }
+        }
+        ax += w + pad * 0.5;
+    }
+
+    // ── Statuszeile: Zahlen, Bindung aus dem Theme ────────────────────
+    let n_knoten = data.get("knoten").and_then(|v| v.as_u64()).unwrap_or(0);
+    let n_kanten = data.get("kanten").and_then(|v| v.as_u64()).unwrap_or(0);
+    let n_teilchen = data.get("teilchen").and_then(|v| v.as_u64()).unwrap_or(0);
+    let stats = format!(
+        "{} {n_knoten} · {} {n_kanten} · {} {n_teilchen}",
+        theme.label("vfx.stat.nodes"),
+        theme.label("vfx.stat.links"),
+        theme.label("vfx.stat.alive"),
+    );
+    let stats_y = ay + row + pad * 0.5;
+    ui.draw.text(
+        atlas,
+        0,
+        &stats,
+        body.x + pad,
+        stats_y,
+        line_h,
+        theme.colors.text_dim,
+    );
+
+    // ── Graph-Fläche ──────────────────────────────────────────────────
+    let area = Rect::new(
+        body.x,
+        stats_y + line_h + pad,
+        body.w,
+        (body.bottom() - stats_y - line_h - pad * 2.0).max(0.0),
+    );
+    let zeige: Vec<&Value> = data
+        .get("zeige")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().collect())
+        .unwrap_or_default();
+    if zeige.is_empty() {
+        ui.draw.text(
+            atlas,
+            0,
+            theme.label("vfx.hint"),
+            area.x + pad,
+            area.y + pad,
+            line_h,
+            theme.colors.text_dim,
+        );
+        return;
+    }
+
+    // Platz 1: Knotenrechtecke in umbrochenen Reihenfolge ausmessen.
+    let node_h = pad * 2.0 + line_h * 2.0 + 2.0;
+    let gap = 26.0;
+    let mut rects: Vec<(u32, Rect)> = Vec::with_capacity(zeige.len());
+    let mut x = area.x + pad;
+    let mut y = area.y + pad;
+    let right = area.right() - pad - 6.0;
+    for k in &zeige {
+        let titel = theme.label(k.get("titel").and_then(|v| v.as_str()).unwrap_or(""));
+        let text = k.get("text").and_then(|v| v.as_str()).unwrap_or("");
+        let w = (atlas.measure(1, titel, 0.0)[0].max(atlas.measure(0, text, 0.0)[0]) + pad * 2.0)
+            .max(96.0)
+            .ceil();
+        if x + w > right && x > area.x + pad {
+            x = area.x + pad;
+            y += node_h + gap;
+        }
+        let id = k.get("id").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        rects.push((id, Rect::new(x, y, w, node_h)));
+        x += w + gap;
+    }
+    let content_h = (y - area.y) + node_h + pad * 2.0;
+    let off = ui.scroll("vfx/graph", area, content_h);
+
+    ui.draw.push_clip(area);
+    // Kanten zuerst, damit die Kästen darüber liegen.
+    let links: Vec<(u32, u32)> = data
+        .get("kanten_ids")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|l| {
+                    let p = l.as_array()?;
+                    Some((p.first()?.as_u64()? as u32, p.get(1)?.as_u64()? as u32))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let selected = data
+        .get("selected")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as u32);
+    for (from, to) in &links {
+        let (Some((_, a)), Some((_, b))) = (
+            rects.iter().find(|(i, _)| i == from),
+            rects.iter().find(|(i, _)| i == to),
+        ) else {
+            continue;
+        };
+        let x0 = a.right();
+        let y0 = a.y + a.h * 0.5 - off;
+        let x1 = b.x;
+        let y1 = b.y + b.h * 0.5 - off;
+        let mid = (x0 + x1) * 0.5;
+        let farbe = if Some(*from) == selected || Some(*to) == selected {
+            theme.colors.accent
+        } else {
+            theme.colors.border
+        };
+        ui.draw.line(x0, y0, mid, y0, 1.0, farbe);
+        ui.draw.line(mid, y0, mid, y1, 1.0, farbe);
+        ui.draw.line(mid, y1, x1, y1, 1.0, farbe);
+    }
+    for (id, r) in &rects {
+        let rr = Rect::new(r.x, r.y - off, r.w, r.h);
+        let titel_key = zeige
+            .iter()
+            .find(|k| k.get("id").and_then(|v| v.as_u64()) == Some(*id as u64))
+            .and_then(|k| k.get("titel"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let text = zeige
+            .iter()
+            .find(|k| k.get("id").and_then(|v| v.as_u64()) == Some(*id as u64))
+            .and_then(|k| k.get("text"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        ui.draw.rect(rr, theme.colors.header);
+        ui.draw.stroke(
+            rr,
+            if Some(*id) == selected { 1.5 } else { 1.0 },
+            if Some(*id) == selected {
+                theme.colors.accent
+            } else {
+                theme.colors.border
+            },
+        );
+        ui.draw.text(
+            atlas,
+            1,
+            theme.label(titel_key),
+            rr.x + pad,
+            rr.y + pad * 0.5,
+            line_h,
+            theme.colors.text,
+        );
+        ui.draw.text(
+            atlas,
+            0,
+            text,
+            rr.x + pad,
+            rr.y + pad * 0.5 + line_h + 2.0,
+            line_h,
+            theme.colors.text_dim,
+        );
+        // Klick ins Rechteck: auswählen / ab wählen (Toggle).
+        if input.pressed {
+            if let Some(p) = input.pointer {
+                if rr.contains(p[0], p[1]) {
+                    let args = if selected == Some(*id) {
+                        json!({})
+                    } else {
+                        json!({ "id": *id })
+                    };
+                    let _ = ctx.call("vfx.select", args);
+                }
+            }
+        }
+    }
+    ui.draw.pop_clip();
+}
+
 /// Unbekanntes Panel: sichtbarer Hinweis statt Stille (Manifest-Fehler
 /// soll im Fenster auffallen, nicht crashen).
 fn draw_unknown(
@@ -978,6 +1215,7 @@ pub fn draw_panel(
         "console" => draw_console(ui, pl, theme, atlas, input, ctx, st),
         "assistant" => draw_assistant(ui, pl, theme, atlas, input, st),
         "viewport" => draw_viewport_frame(ui, pl, theme, atlas),
+        "vfx" => draw_vfx(ui, pl, theme, atlas, input, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
 }
@@ -1263,5 +1501,76 @@ mod tests {
             "Scrubben muss die Welt über die Capability ändern"
         );
         assert!(pst.scrub.is_none(), "nach dem Loslass kein Chip mehr");
+    }
+
+    /// VFX-Preset (M8 Box C): Manifest bindet an `vfx.*`, das Panel
+    /// malt den Beispielgraphen mit Kanten, und die Vorschau läuft.
+    /// Mit `RE_VFX_PNG=out.png` entsteht ein Raster-Beweis (1280×800).
+    #[test]
+    fn vfx_preset_malt_graph_und_kanten() {
+        let preset = Preset::embedded("vfx").expect("vfx-Preset");
+        let ctx = EditorContext::new(Vec3::ZERO);
+        preset
+            .manifest
+            .validate_against(|c| ctx.has(c))
+            .expect("vfx-Manifest-Bindings");
+        // Beispielgraph: Brunnen → Schwerkraft → Größen-Rampe.
+        let e = ctx
+            .call("vfx.node.add", json!({ "typ": "emit", "burst": 12 }))
+            .unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        let g = ctx
+            .call("vfx.node.add", json!({ "typ": "gravity" }))
+            .unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        let r = ctx
+            .call(
+                "vfx.node.add",
+                json!({ "typ": "size_ramp", "keys": [[0.0, 1.0], [1.0, 0.1]] }),
+            )
+            .unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        ctx.call("vfx.link", json!({ "from": e, "to": g })).unwrap();
+        ctx.call("vfx.link", json!({ "from": g, "to": r })).unwrap();
+        ctx.call("vfx.play", json!({})).unwrap();
+        for _ in 0..20 {
+            ctx.call("vfx.step", json!({ "dt": 1.0 / 60.0 })).unwrap();
+        }
+
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 800.0);
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let inp = input();
+        let chrome = theme.metrics.row_h * 2.0 + 4.0;
+        let dock = Rect::new(0.0, chrome, 1280.0, 800.0 - chrome - theme.metrics.row_h);
+        let placements = dock_layout(
+            &preset.manifest.dock,
+            dock,
+            theme.metrics.tab_h,
+            theme.metrics.splitter,
+        );
+        assert_eq!(placements.len(), 4);
+        assert!(
+            placements.iter().any(|p| p.panel == "vfx"),
+            "vfx-Panel ist die aktive Tab-Zelle"
+        );
+        let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+        for pl in &placements {
+            draw_panel(&mut ui, pl, theme, &atlas, &inp, &ctx, &mut pst);
+        }
+        ui.end();
+        assert!(!ui.draw.cmds().is_empty(), "Draw-List ist leer");
+
+        if let Ok(out) = std::env::var("RE_VFX_PNG") {
+            let rgba =
+                re_render::rasterize(&ui.draw, Some(&atlas), 1280, 800, theme.colors.background);
+            let img = image::RgbaImage::from_raw(1280, 800, rgba).expect("puffer");
+            img.save(&out).expect("PNG");
+        }
     }
 }

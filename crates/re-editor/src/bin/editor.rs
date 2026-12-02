@@ -869,6 +869,13 @@ mod live {
                         shift: self.held(Key::ShiftLeft) || self.held(Key::ShiftRight),
                         ctrl: self.held(Key::ControlLeft) || self.held(Key::ControlRight),
                     };
+                    // VFX-Vorschau-Loop (M8 Box C): ein fester Takt pro
+                    // Frame; ohne laufende Plätze schlägt die Welt leer
+                    // um — kein Zustand außerhalb des VfxDoc.
+                    let _ = self.ui.ctx.call(
+                        "vfx.step",
+                        serde_json::json!({ "dt": re_editor::VORSCHAU_DT }),
+                    );
                     let dl = self.ui.frame(self.size, &ui_input);
                     if let Err(e) = self.exec.backend.render_with_ui(
                         &camera,
@@ -1062,7 +1069,7 @@ mod live {
 // ── main ──────────────────────────────────────────────────────────────
 fn main() -> Result<()> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    // `--preset <name>` (default | ue5) ist überall erlaubt — es wird
+    // `--preset <name>` (default | ue5 | vfx) ist überall erlaubt — es wird
     // vor der Positionslesung herausgenommen.
     let mut argv = argv;
     let mut preset = "default".to_string();
@@ -1070,7 +1077,7 @@ fn main() -> Result<()> {
         let name = argv
             .get(i + 1)
             .cloned()
-            .context("--preset braucht einen Namen (default | ue5)")?;
+            .context("--preset braucht einen Namen (default | ue5 | vfx)")?;
         argv.drain(i..i + 2);
         preset = name;
     }

@@ -62,9 +62,9 @@ the word "telemetry" inside this repo means local performance counters
 | `re-platform` | Windows, input, event loop, time (winit; headless for tests) | done |
 | `re-audio` | Rust runtime mixer (M8): buses + sends, sidechain ducking, Schroeder reverb zones, 3D pan & attenuation, sample playback, SFX events, WAV codec — dependency-free core with a silent backend; cpal device output behind feature `device` | in progress (mixer, SFX & WAV landed; spatial output next, M8) |
 | `re-physics` | Rigid-body physics (M8): spheres, cuboids & planes, two-pass sequential-impulse solver (warm-started contacts, friction cones, Baumgarte position pass), sleeping — bit-exact replay on identical builds (glam-only dependency) | in progress (core landed; ECS docking & broadphase scaling next, M8) |
-| `re-vfx` | Effect chains & particle sim (M8): deterministic CPU core — SoA pools per play, emitters with rate/burst & spread cone, gravity/drag/swirl modules, life gradients, splitmix64 spawn noise, hard particle budget; splat raster core mirrors pixel-exact on the GPU (`re_wgpu::fx`); effect graphs as Serde documents with a chain compiler, curve gradients | CPU core, GPU docking & graph/curve documents landed (M8); editor UI to come |
+| `re-vfx` | Effect chains & particle sim (M8): deterministic CPU core — SoA pools per play, emitters with rate/burst & spread cone, gravity/drag/swirl modules, life gradients, splitmix64 spawn noise, hard particle budget; splat raster core mirrors pixel-exact on the GPU (`re_wgpu::fx`); effect graphs as Serde documents with a chain compiler, curve gradients | CPU core, GPU docking, graph/curve documents & editor panel landed (M8) |
 | `re-agent` | Capability registry + AI provider bindings (Ollama, llama.cpp, OpenAI-compatible, Anthropic) + agent-facing world tools | in progress |
-| `re-editor` | Editor: scene view, undo/redo, outliner & live inspector, docking UI, import pipelines, project loader, capability console + RPC bridge — all as capabilities | done (M4) |
+| `re-editor` | Editor: scene view, undo/redo, outliner & live inspector, docking UI, import pipelines, project loader, capability console + RPC bridge, VFX graph panel (`vfx` preset) — all as capabilities | done (M4); VFX editor landed (M8) |
 
 Planned: DLSS upscalers in `re-native` (M7),
 spatial output and AI-voice rail on `re-audio`

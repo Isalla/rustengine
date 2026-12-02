@@ -96,14 +96,17 @@ impl LayoutManifest {
             .expect("eingebautes layout-Manifest")
     }
 
-    /// Eingebautes Manifest nach Name (`default`, `ue5`). Unbekannte
-    /// Namen sind ein Aufrufer-Fehler — kein Schweigen, kein Panic.
+    /// Eingebautes Manifest nach Name (`default`, `ue5`, `vfx`).
+    /// Unbekannte Namen sind ein Aufrufer-Fehler — kein Schweigen,
+    /// kein Panic.
     pub fn embedded_named(name: &str) -> Result<Self> {
         match name {
             "default" => Ok(Self::embedded()),
             "ue5" => Self::from_json(include_str!("../presets/ue5/layout.json"))
                 .context("eingebautes ue5-layout-Manifest"),
-            other => bail!("kein eingebautes Preset '{other}' (bekannt: default, ue5)"),
+            "vfx" => Self::from_json(include_str!("../presets/vfx/layout.json"))
+                .context("eingebautes vfx-layout-Manifest"),
+            other => bail!("kein eingebautes Preset '{other}' (bekannt: default, ue5, vfx)"),
         }
     }
 
@@ -149,11 +152,13 @@ impl Preset {
         }
     }
 
-    /// Eingebautes Preset nach Name (`default`, `ue5`). Das `ue5`-Preset
-    /// ist der optionale Look für Umsteiger (ADR-0001 P2): klassische
-    /// Menüleiste mit deutschen Labels, kühle Nahe-schwarz-Grays und
-    /// Slate-Blau — gemessen an der Referenz, geteilt wird nur das
-    /// Widget-Set.
+    /// Eingebautes Preset nach Name (`default`, `ue5`, `vfx`). Das
+    /// `ue5`-Preset ist der optionale Look für Umsteiger (ADR-0001 P2):
+    /// klassische Menüleiste mit deutschen Labels, kühle Nahe-schwarz-
+    /// Grays und Slate-Blau — gemessen an der Referenz, geteilt wird nur
+    /// das Widget-Set. Das `vfx`-Preset (M8 Box C) dockt das VFX-Graph-
+    /// Panel als aktive Unterflur-Gruppe — dieselben Widgets, andere
+    /// Daten.
     pub fn embedded(name: &str) -> Result<Self> {
         match name {
             "default" => Ok(Self::embedded_default()),
@@ -165,7 +170,15 @@ impl Preset {
                     theme,
                 })
             }
-            other => bail!("kein eingebautes Preset '{other}' (bekannt: default, ue5)"),
+            "vfx" => {
+                let theme: Theme = serde_json::from_str(include_str!("../presets/vfx/theme.json"))
+                    .context("eingebautes vfx-Theme")?;
+                Ok(Self {
+                    manifest: LayoutManifest::embedded_named(name)?,
+                    theme,
+                })
+            }
+            other => bail!("kein eingebautes Preset '{other}' (bekannt: default, ue5, vfx)"),
         }
     }
 

@@ -2003,6 +2003,7 @@ dependencies = [
  "re-io",
  "re-platform",
  "re-render",
+ "re-vfx",
  "re-wgpu",
  "re-world",
  "serde",

@@ -413,8 +413,13 @@ one sentence can drive what used to take a hundred clicks.*
 - [ ] Material editor: node graph compiling to WGSL variants
 - [ ] Sequencer: tracks for camera, animation, audio, FX, properties —
       timeline editable by hand or from a text description
-- [ ] VFX editor over `re-vfx` graphs; audio editor over `re-audio`
-      events; navigation & AI tools (navmesh, behavior graphs)
+- [x] VFX editor over `re-vfx` graphs — the `vfx` panel docks in the
+      new `vfx` preset: node boxes with links as elbow runs, add/
+      validate/play/stop/save buttons, fixed-step preview loop; every
+      action is a `vfx.*` capability (agent & MCP share the path),
+      documents round-trip loss-free through the workspace sandbox
+- [ ] Audio editor over `re-audio` events; navigation & AI tools
+      (navmesh, behavior graphs)
 - [ ] Profiler & frame debugger reading the render/GPU telemetry
       (per-pass GPU timing via wgpu timestamp queries)
 

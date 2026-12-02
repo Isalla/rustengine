@@ -438,8 +438,14 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
 - [ ] Material-Editor: Node-Graph, kompiliert zu WGSL-Varianten
 - [ ] Sequencer: Spuren für Kamera, Animation, Audio, FX, Eigenschaften —
       Timeline von Hand oder aus einer Textbeschreibung editierbar
-- [ ] VFX-Editor auf `re-vfx`-Graphen; Audio-Editor auf `re-audio`-
-      Events; Navigations- & KI-Werkzeuge (Navmesh, Verhaltensgraphen)
+- [x] VFX-Editor auf `re-vfx`-Graphen — das Panel `vfx` dockt im neuen
+      Preset `vfx`: Knoten-Kästen mit Kanten als Ellbogen-Züge,
+      Knöpfe zum Anlegen/Prüfen/Abspielen/Stoppen/Speichern,
+      Vorschau-Loop mit festem Takt; jede Aktion ist eine
+      `vfx.*`-Capability (Agentin & MCP teilen denselben Weg),
+      Dokumente wandern verlustfrei durch die Workspace-Sandbox
+- [ ] Audio-Editor auf `re-audio`-Events; Navigations- &
+      KI-Werkzeuge (Navmesh, Verhaltensgraphen)
 - [ ] Profiler & Frame-Debugger auf der Render-/GPU-Telemetrie
       (GPU-Zeit je Pass über wgpu-Timestamp-Queries)
 

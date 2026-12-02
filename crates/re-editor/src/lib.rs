@@ -10,6 +10,11 @@
 //!
 //! Doppelte Adressierbarkeit (M11): alles, was hier als Capability
 //! registriert ist, kann Editor, KI und (später) MCP gleichermaßen nutzen.
+//!
+//! M8 VFX-Editor: [`vfx`] hält das Effekt-Graph-Dokument (`re-vfx`) mit
+//! Vorschau-Welt; jede Editier-Aktion ist eine `vfx.*`-Capability, das
+//! Panel `vfx` (Preset `vfx`) malt den Graphen und der Live-Loop
+//! schaltet einen festen Vorschau-Takt pro Frame.
 
 pub mod context;
 pub mod import;
@@ -18,6 +23,7 @@ pub mod outliner;
 pub mod panels;
 pub mod project;
 pub mod undo;
+pub mod vfx;
 pub mod workspace;
 
 pub use context::EditorContext;
@@ -32,6 +38,7 @@ pub use undo::{
     register_undo_tools, Command, CommandStack, SetCameraCommand, SetSelectionCommand,
     SetViewModeCommand, SharedCommandStack,
 };
+pub use vfx::{register_vfx_tools, AnzeigeKnoten, SharedVfxDoc, VfxDoc, VORSCHAU_DT};
 pub use workspace::Workspace;
 
 use std::sync::{Arc, Mutex, MutexGuard};
