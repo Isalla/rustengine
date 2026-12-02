@@ -331,7 +331,15 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 
 ## M8 — Media stack ⬜
 
-- [ ] Audio: SFX event system (`re-audio`)
+- [ ] Audio: SFX event system (`re-audio`) — mixer core: buses,
+      sidechaining, reverb zones, 3D spatialization, sample playback
+      (Box A: dependency-free DSP core + silent backend; Box B: SFX
+      events, cpal device backend, WAV import via hound)
+- [ ] Spatial output: layouts (stereo, 5.1 bed, FOA ambisonics,
+      objects), binaural headphone panning, bed panning (VBAP);
+      Atmos/DTS:X encoders behind the private NDA-backend pattern
+- [ ] AI-voice streaming source (TTS chunk → ring buffer → voice;
+      providers per ADR-0004) — the M11 voice box builds on it
 - [ ] VFX: GPU particles, effect graphs (`re-vfx`)
 - [ ] Physics (`re-physics`)
 - [ ] Animation: blends, IK, layers

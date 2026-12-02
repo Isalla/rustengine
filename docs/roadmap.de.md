@@ -353,7 +353,15 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 
 ## M8 — Medien-Stack ⬜
 
-- [ ] Audio: SFX-Event-System (`re-audio`)
+- [ ] Audio: SFX-Event-System (`re-audio`) — Mixer-Kern: Busse,
+      Sidechaining, Hall-Zonen, 3D-Räumlichkeit, Sample-Wiedergabe
+      (Box A: dependency-freier DSP-Kern + stummer Backend;
+      Box B: SFX-Events, cpal-Geräte-Backend, WAV-Import über hound)
+- [ ] Räumlicher Ausgang: Layouts (Stereo, 5.1-Bett, FOA-Ambisonic,
+      Objekte), binaurale Kopfhörer-Panung, Bett-Panung (VBAP);
+      Atmos/DTS:X-Encoder hinter dem privaten NDA-Backend-Muster
+- [ ] KI-Stimmen-Streaming-Quelle (TTS-Chunk → Ringbuffer → Stimme;
+      Provider nach ADR-0004) — die M11-Stimmen-Box baut darauf
 - [ ] VFX: GPU-Partikel, Effektgraphen (`re-vfx`)
 - [ ] Physik (`re-physics`)
 - [ ] Animation: Blends, IK, Ebenen

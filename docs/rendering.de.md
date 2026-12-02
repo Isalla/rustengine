@@ -471,6 +471,26 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Layer, Zufallsvarianten, Pitch-Volumen-Streuung — editierbar wie
   Partikel-Graphen, auslösbar durch Animation-Events und Gameplay-
   Signale.
+* **Ausgabe-Layouts und räumlicher Ton:** der Mixer rendert in ein
+  angemeldetes Layout — Stereo, 5.1-Bett, Ambisonic erster Ordnung
+  (FOA, das offene rotationsfreundliche Format) oder bloße Objekte;
+  Kopfhörer bekommen binaurale Panung (HRTF oder die billigere
+  vektorbasierte Intensitäts-Panung), Lautsprecher Bett-Panung
+  (VBAP), Objekte wandern als Positions-Metadaten. Vendor-Encoder
+  (Dolby Atmos, DTS:X) sind lizenzierte SDKs und leben hinter dem
+  privaten NDA-Backend-Muster (Aufteilung aus ADR-0002, wie bei
+  Konsolen-SDKs) — der offene Kern bleibt bis zuletzt
+  lizenzgebührenfrei. Die Kanalzahl ist eine Geräte-Fähigkeit, die
+  der cpal-Backend beim Start erfragt; das stumme Backend rendert
+  denselben Graphen in jedem Layout.
+* **KI-Stimmen sind bloß eine weitere Quelle:** eine Stimme ist ein
+  Streaming-Sample (TTS-Chunk → Ringbuffer → Stimme); Stimm-Engines —
+  lokal oder hinter Provider-Traits — folgen ADR-0004: das
+  Engine-Binary kontaktiert nur von Menschen gesetzte Endpunkte.
+  Latenz-Budget: erster Chunk bis zum Lautsprecher durch den
+  Ringbuffer;
+  Lip-Sync und Budget-/Sicherheitsebene reiten mit M11, Box A/B
+  schulden nur die Streaming-Quelle, an die sie sich anstöpseln.
 * Konsolen/Headless-Tests: Stumm-Backend, das nur Graphen validiert.
 
 ## 7. Wasser: Flüsse, Meer und Sturm (M14)

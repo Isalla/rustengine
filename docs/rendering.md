@@ -442,6 +442,24 @@ Two paths sharing one hookup to the surface data:
 * **SFX as events, not files:** events (tree/graph) trigger layers,
   random variants, pitch-volume spread — editable like particle
   graphs, fired by animation events and gameplay signals.
+* **Output layouts and spatial audio:** the mixer renders to an
+  announced layout — stereo, 5.1 bed, first-order ambisonics (FOA,
+  the open rotation-friendly format) or plain objects; headphones
+  get binaural panning (HRTF or the cheaper vector-based intensity
+  panning), speakers get bed panning (VBAP), objects travel as
+  position + radius metadata. Vendor encoders (Dolby Atmos, DTS:X)
+  are licensed SDKs and live behind the private NDA-backend pattern
+  (ADR-0002's split, same as console SDKs) — the open core stays
+  royalty-free end to end. Channel count is a per-device capability
+  the cpal backend queries at startup; the silent backend renders
+  the same graph in any layout.
+* **AI voices are just another source:** a voice is a streaming
+  sample source (TTS chunk → ring buffer → voice); voice engines —
+  local or behind a provider trait — follow ADR-0004: the engine
+  binary only ever contacts a human-configured endpoint. Latency
+  budget: first chunk to speaker via the ring buffer; lip-sync and
+  the budget/safety layer ride with M11, Box A/B only owe the
+  streaming-source rail it plugs into.
 * Console/headless tests: a silent backend that only validates graphs.
 
 ## 7. Water: rivers, ocean and storms (M14)
