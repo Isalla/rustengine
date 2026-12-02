@@ -450,7 +450,19 @@ Two paths sharing one hookup to the surface data:
   position + radius metadata. Vendor encoders (Dolby Atmos, DTS:X)
   are licensed SDKs and live behind the private NDA-backend pattern
   (ADR-0002's split, same as console SDKs) — the open core stays
-  royalty-free end to end. Channel count is a per-device capability
+  royalty-free end to end. Creative's EAX (up to 5) follows the same
+  route as an optional effect *sink*: OpenAL Soft already ships an
+  LGPL software reimplementation (EAX-compatible), a vendor/hardware
+  path would dock at the private backend pattern — and the reverb
+  bus already carries the dry send to its output, so an EAX sink can
+  tap it while the open Schroeder chain stays the default. The sink
+  is chosen by capability: classic EAX-RDSP cards (Sound Blaster
+  Audigy/X-Fi class, XP era) do hardware reverb via the legacy
+  Creative SDK; current SB models emulate EAX as software driver
+  DSP, where the open software chain is the equivalent route. Both
+  vendor and open paths are sinks on the same dry send — the mixer
+  never needs to know which one answers. Channel count is a
+  per-device capability
   the cpal backend queries at startup; the silent backend renders
   the same graph in any layout.
 * **AI voices are just another source:** a voice is a streaming

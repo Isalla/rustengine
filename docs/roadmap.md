@@ -337,7 +337,12 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       events, cpal device backend, WAV import via hound)
 - [ ] Spatial output: layouts (stereo, 5.1 bed, FOA ambisonics,
       objects), binaural headphone panning, bed panning (VBAP);
-      Atmos/DTS:X encoders behind the private NDA-backend pattern
+      Atmos/DTS:X encoders and Creative EAX effect sinks behind the
+      private NDA-backend pattern (OpenAL Soft's LGPL EAX as the
+      open software route; capability-routed — EAX-RDSP cards do
+      hardware reverb via the legacy Creative SDK, current SB
+      models emulate it as driver DSP, where the open chain is
+      equivalent)
 - [ ] AI-voice streaming source (TTS chunk → ring buffer → voice;
       providers per ADR-0004) — the M11 voice box builds on it
 - [ ] VFX: GPU particles, effect graphs (`re-vfx`)

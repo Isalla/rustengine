@@ -480,7 +480,20 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   (Dolby Atmos, DTS:X) sind lizenzierte SDKs und leben hinter dem
   privaten NDA-Backend-Muster (Aufteilung aus ADR-0002, wie bei
   Konsolen-SDKs) — der offene Kern bleibt bis zuletzt
-  lizenzgebührenfrei. Die Kanalzahl ist eine Geräte-Fähigkeit, die
+  lizenzgebührenfrei. Creatives EAX (bis 5) folgt demselben Weg als
+  optionaler Effekt-*Sink*: OpenAL Soft liefert bereits eine
+  LGPL-Nachbildung (EAX-kompatibel), ein Vendor-/Hardware-Pfad
+  würde ans private Backend-Muster andocken — und der Hall-Bus
+  führt sein trockenes Send-Signal ohnehin durch, ein EAX-Sink kann
+  es anzapfen; die offene Schroeder-Kette bleibt Standard. Die
+  Sink-Wahl läuft über Fähigkeiten: Klassische EAX-RDSP-Karten
+  (Sound-Blaster-Audigy/X-Fi-Klasse, XP-Ära) machen den Hall
+  hardwareseitig über den alten Creative-SDK; aktuelle
+  SB-Modelle emulieren EAX als Software-Treiber-DSP, wo der offene
+  Software-Pfad der gleichwertige Weg ist. Vendor- wie
+  Open-Pfad sind Zapfhähne an demselben trockenen Send — der Mixer
+  muss nie wissen, welcher antwortet. Die Kanalzahl ist eine
+  Geräte-Fähigkeit, die
   der cpal-Backend beim Start erfragt; das stumme Backend rendert
   denselben Graphen in jedem Layout.
 * **KI-Stimmen sind bloß eine weitere Quelle:** eine Stimme ist ein

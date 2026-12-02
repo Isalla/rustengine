@@ -359,7 +359,12 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Box B: SFX-Events, cpal-Geräte-Backend, WAV-Import über hound)
 - [ ] Räumlicher Ausgang: Layouts (Stereo, 5.1-Bett, FOA-Ambisonic,
       Objekte), binaurale Kopfhörer-Panung, Bett-Panung (VBAP);
-      Atmos/DTS:X-Encoder hinter dem privaten NDA-Backend-Muster
+      Atmos/DTS:X-Encoder und Creative-EAX-Effekt-Sinks hinter dem
+      privaten NDA-Backend-Muster (OpenAL Softs LGPL-EAX als offener
+      Software-Weg; fähigkeitsgesteuert — EAX-RDSP-Karten machen
+      Hardware-Hall über den alten Creative-SDK, aktuelle SB-Modelle
+      emulieren ihn als Treiber-DSP, wo die offene Kette
+      gleichwertig ist)
 - [ ] KI-Stimmen-Streaming-Quelle (TTS-Chunk → Ringbuffer → Stimme;
       Provider nach ADR-0004) — die M11-Stimmen-Box baut darauf
 - [ ] VFX: GPU-Partikel, Effektgraphen (`re-vfx`)
