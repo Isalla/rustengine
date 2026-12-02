@@ -124,6 +124,7 @@ log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 - **M11** — AI-native editor: one assistant panel (passive/live/chat), every editor capability a registry tool for humans and agents alike ([docs/ki-integration.md](docs/ki-integration.md), ADR-0002)
 - **M12** — procedural worlds: authored description first, seed derived from it (content address); runtime chunk gen through the same `CellSource`, PCG graphs as ECS schedules, generate → author deltas
 - **M13** — device profiles & auto-downgrade: profiles as data (Pi 3/4/5 → desktop), profile checker, reversible downgrade tool chain (mip caps, LODs, sprite-bake, forward fallback) ([docs/roadmap.md](docs/roadmap.md))
+- **M14** — water: rivers as flowing splines (curve, not cell path), FFT ocean with storms and breaking crests (whitecaps + shore break), two-tier physics coupling (a ship's wake breaks at the bank, a wader only ripples) ([docs/rendering.md](docs/rendering.md) §7)
 - **Signature feature** — strategy↔first-person: camera flight into the unit with no loading screen; the control handoff itself already works mid-flight (M3e), the full flight choreography comes with [docs/cinema.md](docs/cinema.md)
 
 ## Consoles

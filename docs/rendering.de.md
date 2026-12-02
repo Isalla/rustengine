@@ -473,7 +473,60 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Signale.
 * Konsolen/Headless-Tests: Stumm-Backend, das nur Graphen validiert.
 
-## 7. Animation und Figur (M8)
+## 7. Wasser: Flüsse, Meer und Sturm (M14)
+
+*Wasser, das um die Kurve fließt statt entlang des Zellrasters — und
+ein Meer, das bei schlechtem Wetter Dünung aufbaut, deren Kämme
+brechen.*
+
+* **Flüsse als Splines, nicht als Zellpfade:** die authorisierte
+  Mittellinie (Catmull-Rom, auf gleichmäßige Bogenlänge resampelt)
+  trägt je Knoten Breite, Tiefe und Fließgeschwindigkeit; das
+  Zellenraster bleibt bloßer Index fürs Streaming (welche Zellen die
+  Kurve schneidet). Das Grabenziehen ist kontinuierlich — exakte
+  Distanz zum Kurvenzug je Zelle minus Böschungsprofil, daher kein
+  90°-Treppenmuster. Die Wasseroberfläche ist ein Band entlang der
+  Spline, UV in Fließrichtung; Strömungsrichtung ist überall die
+  Tangente. Deterministisch nach der M12-Regel: die Kurvenparameter
+  gehören zur Autoren-Beschreibung, der Seed leitet sich daraus ab.
+* **Meer als FFT-Spektralsimulation** (Phillips/Tessendorf): ein
+  mitschiebendes Spektrals-Feld um die Kamera im Clipmap-Streamer;
+  Höhe und Normalen aus der Rücktransformation, Sturm als
+  Parametersatz (Windgeschwindigkeit und -richtung, signifikante
+  Wellenhöhe `Hs`, Phillips-`k²`- und Kapillarbereich) statt
+  eigenem Code-Pfad.
+* **Brechen, wo die Physik bricht:** Weiße Hauben auf offener See
+  lesen die Kammfaltung aus der Spur des Verschiebungs-Jacobians —
+  wo er kollabiert, entstehen Schaum und Gischt; die Brandung läuft
+  als Flachwasser-Höhenfeld-/Strömungslöser auf einer groben lokalen
+  Karte um Küstenlinien, wo Wellen sich aufsteilen und brechen,
+  sobald `√(g·h)` unter die Dünungsgeschwindigkeit fällt. Schaum
+  speist den M8-Partikelpfad (Gischt, Weißwasser), Nässe speist die
+  Materialien.
+* **Physik koppelt in zwei Stufen — ein Schiff verdrängt, ein
+  Watender nicht:** auf dem Offensee-FFT-Wasser lesen Körper nur
+  (Auftrieb aus Überflutungstiefe, Drift aus dem Strömungsfeld) —
+  ins Spektralfeld wird nie zurückgeschrieben, die Budgets bleiben
+  planbar. Wo Wasser den Flachwasser-/Flusslöser fährt (Ufer,
+  Kanäle, Seen, Flussstücke), speisen verdrängungsfähige Körper
+  Quellterme ein: überstrichene Rumpffläche mal Geschwindigkeit
+  ergänzt Höhe und Impuls — ein Schiff bekommt Kielwelle und
+  Nachlauf; die laufen, reflektieren am Ufer und schlagen dagegen.
+  Eine watende Figur ist gering in Verdrängung und langsam — sie
+  erzeugt nur winzige Kreise, die im Raster zerfallen.
+  Quellenergie und Raster bleiben Budget-gekapselt; die Pi-Stufe
+  fällt auf den reinen Lese-Pfad zurück (Gerstner-Summe ohne FFT,
+  ohne Löser).
+* **Wetterintegration:** die M12-Feature-Regeln („Fluss vom Gebirge
+  zum südlichen Meer“) und Wetters Karten treiben den
+  Sturm-Parametersatz; See und Fluss sind Weltbeschreibung, nicht
+  Level-Dekoration.
+* **Durchgängig Registry-Werkzeuge (M11):** eine Kurve authorn, ein
+  Ufer ziehn, einen Sturm setzen — jede Wasser-Änderung ist ein
+  Registry-Werkzeug für Menschen und Agenten (doppelte
+  Adressierbarkeit).
+
+## 8. Animation und Figur (M8)
 
 * Skelett-Animation (beschleunigt, GPU-Skinning), Blend-Trees und
   State-Machines als Editier-Graphen; „UE5 Character Creation,
@@ -482,7 +535,7 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Spiel-Mesh und Ego-Kamera-Träger existieren — die Stufen teilen sich
   Transform und Zustandsmaschine.
 
-## 8. Web-Pfad (M9, fortlaufend testbar)
+## 9. Web-Pfad (M9, fortlaufend testbar)
 
 * wgpu→WebGPU: Pipeline V2 mit SMAA/TAA und räumlichem Upscale,
   GI-Probes statt Strahlen; Target ist ein spielbarer Strategiespiel-
@@ -490,7 +543,7 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
 * Go-Dienste bleiben Server-seitig; der Browser ist Client wie jeder
   andere.
 
-## 9. Meilensteine dieser Pipeline
+## 10. Meilensteine dieser Pipeline
 
 | Stufe | Inhalt | Gate |
 |---|---|---|
@@ -500,7 +553,7 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
 | M8 | GPU-Partikel + Effekt-Graphen, Audio-Mixer + SFX-Events | Testszene: Beschuss mit Licht, Rauch, Sound |
 | M9 | WebGPU-Build des Leitfeatures | Kameraflug Strategie→Ego im Browser |
 
-## 10. Realistische Grenzen
+## 11. Realistische Grenzen
 
 * DLSS/XeSS-SDKs sind Hardware- und Lizenz-abhängig — sie sind Adapter,
   nie Grundvoraussetzung; die Engine funktioniert ohne sie vollständig.

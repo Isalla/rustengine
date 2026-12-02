@@ -444,7 +444,56 @@ Two paths sharing one hookup to the surface data:
   graphs, fired by animation events and gameplay signals.
 * Console/headless tests: a silent backend that only validates graphs.
 
-## 7. Animation and character (M8)
+## 7. Water: rivers, ocean and storms (M14)
+
+*Water that flows around bends, not along grid lines — and an ocean
+that piles up swell when the weather turns bad.*
+
+* **Rivers as splines, not cell paths:** the authored centreline
+  (Catmull-Rom, resampled to uniform arc length) carries per-node
+  width, depth and flow speed; the cell grid stays a mere index for
+  streaming (which cells the curve crosses). Terrain carving is
+  continuous — the exact distance to the curve polyline per cell
+  minus the bank profile, so no 90° stair-stepping. The water surface
+  is a ribbon along the spline, UV in flow direction; flow direction
+  is the tangent everywhere. Deterministic by M12's rule: the curve
+  parameters are part of the authored description, the seed derives
+  from them.
+* **Ocean by FFT spectral simulation** (Phillips/Tessendorf): a
+  scrolling spectral patch around the camera inside the clipmap
+  streamer; height and normals from the inverse transform, storm as a
+  parameter set (wind speed and direction, significant wave height
+  `Hs`, Phillips `k²`- and capillar ranges) rather than a separate
+  code path.
+* **Breaking where physics breaks it:** deep-water whitecaps read the
+  crest fold from the trace of the displacement Jacobian — where it
+  collapses, foam and spray appear; shore break runs a shallow-water
+  heightfield/flow solver on a coarse local map around coastlines,
+  where waves steepen and break as `√(g·h)` falls below the swell
+  speed. Foam feeds the M8 particle path (spray, whitewater), wetness
+  feeds the materials.
+* **Physics couples in two tiers — a ship displaces, a wader does
+  not:** on the open-ocean FFT water, bodies only ever read
+  (buoyancy from submersion, drift from the flow field) — the
+  spectral patch is never written back, budgets stay predictable.
+  Where water runs the shallow-water/river solver (shore, canals,
+  lakes, river stretches), displacement-capable bodies feed source
+  terms into it: the hull's submerged area times its velocity adds
+  height and momentum — a ship gets a bow wave and a wake that
+  travels, reflects off the bank and slaps it; a wading character,
+  small in displacement and slow, produces only tiny ripples that
+  dissipate on the grid. Source energy and grid stay budget-capped;
+  the Pi tier falls back to the read-only path (Gerstner sum without
+  FFT, no solver).
+* **Weather integration:** the M12 feature rules ("river from the
+  mountains to the southern sea") and weather maps drive the storm
+  parameter set, so seas and rivers are world description, not
+  level dressing.
+* **Registry tools throughout (M11):** author a curve, carve a bank,
+  set a storm — every water edit is a registry tool for humans and
+  agents alike (double addressability).
+
+## 8. Animation and character (M8)
 
 * Skeletal animation (accelerated, GPU skinning), blend trees and state
   machines as editable graphs; "UE5 Character Creation, Animation and
@@ -453,14 +502,14 @@ Two paths sharing one hookup to the surface data:
   billboard, game mesh and first-person camera carrier — the tiers
   share transform and state machine.
 
-## 8. Web path (M9, continuously testable)
+## 9. Web path (M9, continuously testable)
 
 * wgpu→WebGPU: pipeline V2 with SMAA/TAA and spatial upscale, GI probes
   instead of rays; the target is a playable strategy-game prototype
   including the camera flight (quality tiers work there too).
 * Go services stay server-side; the browser is a client like any other.
 
-## 9. Milestones of this pipeline
+## 10. Milestones of this pipeline
 
 | Stage | Content | Gate |
 |---|---|---|
@@ -470,7 +519,7 @@ Two paths sharing one hookup to the surface data:
 | M8 | GPU particles + effect graphs, audio mixer + SFX events | test scene: gunfire with light, smoke, sound |
 | M9 | WebGPU build of the signature feature | strategy→first-person camera flight in the browser |
 
-## 10. Realistic limits
+## 11. Realistic limits
 
 * The DLSS/XeSS SDKs are hardware- and license-dependent — they are
   adapters, never a precondition; the engine works fully without them.

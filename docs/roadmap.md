@@ -417,7 +417,8 @@ way around. No seed lottery.*
 
 - [ ] Description-first generation: the author defines intent — biome
       maps, feature rules („river from the mountains to the southern
-      sea"), density graphs, control bitmaps. The seed is *derived*:
+      sea" — as a flowing spline under M14, not a cell path),
+      density graphs, control bitmaps. The seed is *derived*:
       deterministic hash of the canonical parameter document, so the
       world ID is a content address. Variations = hashed counter
       suffix („ten more like this“). Per-layer hash namespaces keep
@@ -477,6 +478,41 @@ alike.*
       harness — frame time, memory, bandwidth measured per tier; the
       roadmap box flips only when a real project passes on real Pi
       hardware
+
+## M14 — Water: rivers, ocean, storms ⬜
+
+*A separate milestone on purpose: water touches world generation
+(M12), rendering, VFX and physics at once — it lands as its own
+stack once the media basics are through. Plan details:
+[rendering.md](rendering.md) section 7.*
+
+- [ ] River splines as world features: authored centrelines
+      (Catmull-Rom, arc-length resampled, per-node width/depth/flow),
+      cell grid as pure streaming index; continuous terrain carving
+      by exact distance to the curve — flow around any bend, no 90°
+      stair-stepping; water ribbon geometry with flow-direction UV;
+      deterministic under M12's description-first rule (curve
+      parameters are authoring input, seed derives from them)
+- [ ] FFT ocean (Phillips/Tessendorf): scrolling spectral patch
+      around the camera in the clipmap streamer, height + normals via
+      inverse transform; storms as a parameter set (wind, significant
+      wave height `Hs`) — high swell when the weather turns bad
+- [ ] Breaking waves: whitecaps from the displacement-Jacobian trace
+      (crest fold ⇒ foam + spray), shore break via a shallow-water
+      heightfield/flow solver on a coarse local coastal map; foam
+      feeds the M8 particle path, wetness feeds materials
+- [ ] Two-tier physics coupling: on open-ocean FFT water bodies only
+      read (buoyancy from submersion, drift from the flow field);
+      where the shallow-water/river solver runs, displacement-capable
+      bodies write source terms — a ship's hull drives a bow wave
+      and wake that reaches and breaks at the bank, a wading person
+      only makes small ripples that dissipate; source energy capped,
+      Pi tier keeps the read-only downgrade path (Gerstner without
+      FFT, no solver)
+- [ ] Weather integration and registry tools: M12 weather maps drive
+      the storm parameter set; authoring a curve, carving a bank,
+      setting a storm are registry tools for humans and agents (M11
+      double addressability)
 
 ## Wiki — documentation in three layers 🟡
 

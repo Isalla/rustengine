@@ -442,7 +442,8 @@ aus ihr abgeleitet** (Hash des Parameter-Dokuments), nie umgekehrt.
 Kein Seed-Glücksspiel.*
 
 - [ ] Beschreibung zuerst: die Autorin definiert Absicht — Biome-
-      Karten, Feature-Regeln („Fluss vom Gebirge zum südlichen Meer“),
+      Karten, Feature-Regeln („Fluss vom Gebirge zum südlichen Meer“
+      — als fließende Spline unter M14, nicht als Zellpfad),
       Dichte-Graphen, Control-Bitmaps. Der Seed wird *abgeleitet*:
       deterministischer Hash des kanonischen Parameter-Dokuments, die
       Welt-ID ist eine Content-Adresse. Varianten = gezählter
@@ -498,7 +499,7 @@ Adressierbarkeit, M11), das Mensch und Agent gleich aufrufen.*
 - [ ] Downgrade-Werkzeugkette (Registry-Tools, jeder Schritt rückholbar
       und protokolliert): Mip-Kappung bei Texturen, neu geretargete
       Asset-Varianten, Textur-Back ins Block-Format des Profils (ETC2
-      für Pi/Mobile, BC7 für Desktop, Basis als Einziquellen-Weg),
+      für Pi/Mobile, BC7 für Desktop, Basis als Einzelquellen-Weg),
       High-Poly → LOD/Optimieren, Echtzeitlicht → backen, 3D-Requisite
       → Sprite-Backen über den Iso-Baker (`re-core::iso`),
       Vorwärts-Fallback statt Deferred (ADR-0003-Tiering)
@@ -506,6 +507,44 @@ Adressierbarkeit, M11), das Mensch und Agent gleich aufrufen.*
       laufen lassen — Frame-Zeit, Speicher, Bandbreite pro Tier
       gemessen; der Roadmap-Kasten erst sichert sich, wenn ein echtes
       Projekt auf echter Pi-Hardware besteht
+
+## M14 — Wasser: Flüsse, Meer, Sturm ⬜
+
+*Bewusst ein eigener Meilenstein: Wasser greift Weltgenerierung (M12),
+Rendering, VFX und Physik zugleich — es landet als eigener Stack,
+sobald die Medien-Grundlagen durch sind. Plan details:
+[rendering.de.md](rendering.de.md) Abschnitt 7.*
+
+- [ ] Fluss-Splines als Welt-Features: authorisierte Mittellinien
+      (Catmull-Rom, bogengleich resampelt, Breite/Tiefe/Strömung je
+      Knoten), Zellenraster nur als Streaming-Index; kontinuier-
+      liches Grabenziehen über exakte Distanz zur Kurve — Fließen um
+      jede Biegung, kein 90°-Treppenmuster; Wasseroberfläche als Band
+      entlang der Spline mit UV in Fließrichtung; deterministisch
+      nach der M12-Regel (Kurvenparameter sind Autoren-Input, der
+      Seed leitet sich daraus ab)
+- [ ] FFT-Meer (Phillips/Tessendorf): mitschiebendes Spektralfeld um
+      die Kamera im Clipmap-Streamer, Höhe + Normalen über die
+      Rücktransformation; Sturm als Parametersatz (Wind, signifikante
+      Wellenhöhe `Hs`) — hohe Dünung bei schlechtem Wetter
+- [ ] Brechende Wellen: Weiße Hauben aus der Spur des
+      Verschiebungs-Jacobians (Kammfaltung ⇒ Schaum + Gischt),
+      Brandung über einen Flachwasser-Höhenfeld-/Strömungslöser auf
+      einer groben lokalen Küstenkarte; Schaum speist den
+      M8-Partikelpfad, Nässe speist die Materialien
+- [ ] Physik-Kopplung in zwei Stufen: auf dem Offensee-FFT-Wasser
+      lesen Körper nur (Auftrieb aus Überflutungstiefe, Drift aus
+      dem Strömungsfeld); wo der Flachwasser-/Flusslöser läuft,
+      schreiben verdrängungsfähige Körper Quellterme — ein
+      Schiffsrumpf treibt Kielwelle und Nachlauf, die das Ufer
+      erreichen und dort brechen; eine watende Person macht nur
+      kleine Kreise, die zerfallen; Quellenergie gekapselt, die
+      Pi-Stufe behält den Lese-Downgrade-Pfad (Gerstner ohne FFT,
+      ohne Löser)
+- [ ] Wetterintegration und Registry-Werkzeuge: M12-Wetterkarten
+      treiben den Sturm-Parametersatz; Kurve authorn, Ufer ziehn,
+      Sturm setzen sind Registry-Werkzeuge für Menschen und Agenten
+      (M11-doppelte Adressierbarkeit)
 
 ## Wiki — Doku in drei Stufen 🟡
 
