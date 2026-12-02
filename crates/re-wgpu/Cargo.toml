@@ -21,6 +21,7 @@ rthw = ["dep:re-native"]
 re-core.workspace = true
 re-io.workspace = true
 re-render.workspace = true
+re-vfx.workspace = true
 re-world.workspace = true
 re-native = { workspace = true, optional = true, features = ["rt"] }
 anyhow.workspace = true

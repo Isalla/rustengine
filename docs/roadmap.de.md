@@ -373,9 +373,11 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Streukegel, Tempo- & Lebensbereiche), Schwerkraft, Dämpfung,
       Wirbel um die Weltachse, Lebens-Gradienten für Farbe & Größe,
       Splitmix64-Zufall beim Spawn, hartes Teilchen-Budget
-      (Box A: CPU-Paritätskern gelandet; Box B: GPU-Andockung —
-      Billboard-Charge aus dem Instanz-Puffer in `re-wgpu`;
-      Box C: Effekt-Graphen im Editor & Kurven-Gradienten)
+      (Box A: CPU-Paritätskern gelandet; Box B: GPU-Andockung
+      gelandet — der Splat-Kern `re-vfx::raster` ist die Wahrheit,
+      `re_wgpu::fx::FxGpu` spiegelt die Billboard-Charge aus dem
+      Instanz-Puffer pixelgenau; Box C: Effekt-Graphen im Editor &
+      Kurven-Gradienten)
 - [x] Physik-Kern (`re-physics`) — starre Körper (Kugeln, Quader,
       Ebenen), Zwei-Pass-Sequenzimpuls-Löser (Geschwindigkeitspass
       mit Warmlauf-Impulsen und Reibungskegeln, Baumgarte-

@@ -39,6 +39,10 @@ impl Default for FxCfg {
 
 /// Ein Teilchen für die Render-Schiene (Box B füllt daraus die
 /// Billboard-Charge). Reine Daten, keine Lebensdauer mehr.
+///
+/// Speicherbild: 32 Byte, Ausrichtung 4 — direkt als Instanz-Stream
+/// in einen GPU-Buffer kopierbar (`FxWorld::charge_bytes`).
+#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FxInstance {
     pub pos: [f32; 3],
@@ -143,6 +147,19 @@ impl FxWorld {
     /// Die Render-Auslage des letzten Schritts.
     pub fn instances(&self) -> &[FxInstance] {
         &self.instanzen
+    }
+
+    /// Dieselbe Auslage als roher Byte-Stream (32 Byte je Teilchen)
+    /// für den Upload in einen GPU-Instanz-Buffer. Die Umwandlung
+    /// ist ein Null-Kopierer: `FxInstance` ist `repr(C)` mit
+    /// 4-Byte-Ausrichtung, jedes Feld liegt lückenlos hintereinander.
+    pub fn charge_bytes(&self) -> &[u8] {
+        let p = self.instanzen.as_ptr().cast::<u8>();
+        let n = self.instanzen.len() * std::mem::size_of::<FxInstance>();
+        // SAFETY: repr(C), Align=4 ⇒ Zeiger ist gültig, Größe ein
+        // Vielfaches der Elementgröße, kein Padding-Feld (geprüft
+        // vom Tor `speicherbild_der_charge`).
+        unsafe { std::slice::from_raw_parts(p, n) }
     }
 
     /// Lebende Teilchen über alle Effektplätze.
@@ -558,6 +575,37 @@ mod tests {
         assert_eq!(w.live_count(), 12);
         w.kill(a);
         assert_eq!(w.live_count(), 6);
+    }
+
+    #[test]
+    fn speicherbild_der_charge() {
+        // Das GPU-Andock-Bild: 32 Byte, lückenlos, native Ordnung.
+        assert_eq!(std::mem::size_of::<FxInstance>(), 32);
+        assert_eq!(std::mem::align_of::<FxInstance>(), 4);
+        let ins = FxInstance {
+            pos: [1.0, -2.0, 0.25],
+            size: 3.5,
+            color: [0.0, 0.5, 1.0, 0.75],
+        };
+        let mut w = FxWorld::new(FxCfg::default());
+        w.instanzen.push(ins);
+        let b = w.charge_bytes();
+        assert_eq!(b.len(), 32);
+        let mut soll = Vec::new();
+        for v in [
+            ins.pos[0],
+            ins.pos[1],
+            ins.pos[2],
+            ins.size,
+            ins.color[0],
+            ins.color[1],
+            ins.color[2],
+            ins.color[3],
+        ] {
+            soll.extend_from_slice(&v.to_ne_bytes());
+        }
+        assert_eq!(b, soll);
+        assert!(FxWorld::new(FxCfg::default()).charge_bytes().is_empty());
     }
 
     #[test]

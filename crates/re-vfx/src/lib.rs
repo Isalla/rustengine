@@ -19,19 +19,23 @@
 //!   Seed liefert dieselbe Folge über Prozessgrenzen hinweg
 //!   (Muster: `re-audio` SFX).
 //!
-//! ## Geplante Boxen (roadmap M8)
+//! ## Boxen (roadmap M8)
 //!
-//! * **Box B**: Andocken an `re-wgpu` (Billboard-Charge aus dem
-//!   Instanz-Puffer), GPU-Simulation als optionale Schnellstraße
-//!   mit CPU-Tor, GPU-getriebene Emitter-Formflächen.
+//! * **Box B** (fertig): Andocken an `re-wgpu` — der Raster-Kern
+//!   [`raster`] ist die CPU-Wahrheit, `re_wgpu::fx::FxGpu` spiegelt
+//!   die Billboard-Charge aus [`FxWorld::charge_bytes`] additiv auf
+//!   einem Float-Ziel; das Tor `re-wgpu/tests/fx.rs` vergibt
+//!   Pixel für Pixel nach. GPU-Simulation als Schnellstraße und
+//!   Emitter-Formflächen bleiben spätere Kästen.
 //! * **Box C**: Effekt-Graph als Editor-Dokument (Knoten, Pins,
 //!   Vorschau-Loop), Material-Anbindung, Kurven-Editing statt
 //!   Zweier-Gradienten.
 //! * Kollision/Weichkörper-Effekte bleiben eigene spätere Kästen.
 
 mod chain;
+pub mod raster;
 mod rng;
 mod sim;
 
 pub use chain::{Emitter, Module};
-pub use sim::{FxInstance, FxWorld};
+pub use sim::{FxCfg, FxInstance, FxWorld};

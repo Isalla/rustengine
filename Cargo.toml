@@ -37,6 +37,7 @@ re-ecs = { path = "crates/re-ecs" }
 re-io = { path = "crates/re-io" }
 re-render = { path = "crates/re-render" }
 re-platform = { path = "crates/re-platform" }
+re-vfx = { path = "crates/re-vfx" }
 re-wgpu = { path = "crates/re-wgpu" }
 re-world = { path = "crates/re-world" }
 re-agent = { path = "crates/re-agent" }

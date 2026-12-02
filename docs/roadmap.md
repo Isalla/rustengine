@@ -350,9 +350,11 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       graph preview: emitters (rate/burst, spread cone, speed & life
       ranges), gravity, drag, world-axis swirl, life gradients for
       color & size, splitmix64 spawn noise, hard particle budget
-      (Box A: CPU parity core landed; Box B: GPU particle docking —
-      billboard charge out of the instance buffer in `re-wgpu`;
-      Box C: editor-side effect graphs & curve gradients)
+      (Box A: CPU parity core landed; Box B: GPU particle docking
+      landed — the splat core `re-vfx::raster` is the truth,
+      `re_wgpu::fx::FxGpu` mirrors the billboard charge out of the
+      instance buffer pixel for pixel; Box C: editor-side effect
+      graphs & curve gradients)
 - [x] Physics core (`re-physics`) — rigid bodies (spheres, cuboids,
       planes), two-pass sequential-impulse solver (velocity pass with
       warm-started impulses and friction cones, Baumgarte position

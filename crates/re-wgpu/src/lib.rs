@@ -11,6 +11,11 @@
 //! durch, das Backend erzeugt daraus eine Surface und konfiguriert einen
 //! Swapchain. Ohne Feature bleibt das Crate headless baubar (Pi/CI).
 //!
+//! M8 Box B VFX: `fx::FxGpu` sammelt die Teilchen-Charge aus `re-vfx`
+//! in ein Float-Ziel — `fx.wgsl` spiegelt `re_vfx::raster::splat` Zug
+//! für Zug, das Tor `tests/fx.rs` verifiziert pixelweise gegen die
+//! CPU-Referenz.
+//!
 //! Shader: `shader.wgsl` — Lambert + Albedo-Textur oder Basisfarbe,
 //! Transparenz über eine eigene Blend-Pipeline. Culling bleibt in M1
 //! aus (Windings aus glTF/Primitives sind gemischt); M1b aktiviert es
@@ -27,6 +32,7 @@ use re_render::{Camera, DrawBatch, GfxBackend, GfxError};
 pub mod bake;
 pub mod clipmap;
 pub mod deferred;
+pub mod fx;
 pub mod meshdf;
 pub mod offline;
 pub mod pt;
