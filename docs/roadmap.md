@@ -353,7 +353,10 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       (Box A: CPU parity core landed; Box B: GPU particle docking
       landed — the splat core `re-vfx::raster` is the truth,
       `re_wgpu::fx::FxGpu` mirrors the billboard charge out of the
-      instance buffer pixel for pixel; Box C landed engine-side —
+      instance buffer pixel for pixel, and the optional
+      hardware-blend overlay (`overlay_hw`: instanced quads, additive
+      One/One on `Rgba16Float`) verifies against that same reference
+      inside the wider half-float band; Box C landed engine-side —
       effect graph as a Serde document with a chain compiler, curve
       gradients bit-exact between two keys; the editor's graph panel
       stays its own roadmap line)

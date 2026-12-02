@@ -376,10 +376,13 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       (Box A: CPU-Paritätskern gelandet; Box B: GPU-Andockung
       gelandet — der Splat-Kern `re-vfx::raster` ist die Wahrheit,
       `re_wgpu::fx::FxGpu` spiegelt die Billboard-Charge aus dem
-      Instanz-Puffer pixelgenau; Box C im Kern gelandet — Effekt-Graph
-      als Serde-Dokument mit Ketten-Compiler, Kurven-Gradienten
-      bitgleich zwischen zwei Stützstellen; das Graph-Panel des
-      Editors bleibt eine eigene Roadmap-Zeile)
+      Instanz-Puffer pixelgenau, und die optionale hardware-blendende
+      Overlay-Schnellstraße (`overlay_hw`: instanzierte Quads, additiv
+      One/One auf `Rgba16Float`) verifiziert gegen dieselbe Referenz
+      im weiteren Halbformat-Band; Box C im Kern gelandet —
+      Effekt-Graph als Serde-Dokument mit Ketten-Compiler,
+      Kurven-Gradienten bitgleich zwischen zwei Stützstellen; das
+      Graph-Panel des Editors bleibt eine eigene Roadmap-Zeile)
 - [x] Physik-Kern (`re-physics`) — starre Körper (Kugeln, Quader,
       Ebenen), Zwei-Pass-Sequenzimpuls-Löser (Geschwindigkeitspass
       mit Warmlauf-Impulsen und Reibungskegeln, Baumgarte-

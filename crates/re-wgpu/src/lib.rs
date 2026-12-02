@@ -14,7 +14,9 @@
 //! M8 Box B VFX: `fx::FxGpu` sammelt die Teilchen-Charge aus `re-vfx`
 //! in ein Float-Ziel — `fx.wgsl` spiegelt `re_vfx::raster::splat` Zug
 //! für Zug, das Tor `tests/fx.rs` verifiziert pixelweise gegen die
-//! CPU-Referenz.
+//! CPU-Referenz. Daneben steht mit `overlay_hw` eine optionale,
+//! hardware-blendende Schnellstraße (Instanz-Quads auf `Rgba16Float`),
+//! die gegen dieselbe Referenz mit der weiteren Familie „halb“ misst.
 //!
 //! Shader: `shader.wgsl` — Lambert + Albedo-Textur oder Basisfarbe,
 //! Transparenz über eine eigene Blend-Pipeline. Culling bleibt in M1
