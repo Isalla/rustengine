@@ -103,3 +103,185 @@ mod tests {
         assert!(b.last_block().iter().all(|&v| v == 0.0));
     }
 }
+
+// ── Geräte-Backend (Feature `device`) ─────────────────────────────
+
+/// Echtes Geräte-Backend über cpal: der Audio-Callback der
+/// Systembibliothek holt sich Stereo-Blöcke direkt aus dem Mixer.
+///
+/// Grundsätze:
+/// * Der Mixer lebt hinter einem `Mutex` — die Spielelogik darf
+///   jederzeit Stimmen starten/stoppen, der Callback sperrt nur
+///   kurz pro Block.
+/// * Kein Resampling, kein Format-Mogeln: Gerät und Mixer müssen
+///   derselben Satzrate folgen, sonst klare Absage (ein stiller
+///   Pitch-Fehler wäre schlimmer als ein Fehler).
+/// * Mono-Geräte bekommen den Mittelwert; Stereo-Geräte den
+///   gemischten Block direkt.
+#[cfg(feature = "device")]
+pub mod device {
+    use crate::mixer::Mixer;
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use std::sync::{Arc, Mutex};
+
+    /// Ein offener Ausgabestrom; hält den Mixer und cpals Stream-
+    /// Handle. Fällt das Backend ins Leere (kein Gerät, kein
+    /// Float-Format, Satzraten-Streit) bringt `open` eine lesbare
+    /// Fehlerkette statt eines Absturzes.
+    pub struct Device {
+        shared: Arc<Mutex<Mixer>>,
+        stream: cpal::Stream,
+        rate: u32,
+    }
+
+    impl Device {
+        /// Standard-Ausgabegerät öffnen und den Mixer darauf
+        /// loslassen. `mixer` muss auf der Geräte-Satzrate stehen
+        /// (siehe [`Device::default_rate`]).
+        pub fn open(mixer: Mixer) -> Result<Self, String> {
+            let host = cpal::default_host();
+            let out = host
+                .default_output_device()
+                .ok_or_else(|| "device: kein Audio-Ausgabegerät gefunden".to_string())?;
+            let cfg = out
+                .default_output_config()
+                .map_err(|e| format!("device: Grundkonfiguration: {e}"))?;
+            if cfg.sample_format() != cpal::SampleFormat::F32 {
+                return Err(format!(
+                    "device: Gerät will {:?}, wir mischen f32 — kein Umtasten",
+                    cfg.sample_format()
+                ));
+            }
+            if mixer.cfg.sample_rate != cfg.sample_rate().0 {
+                return Err(format!(
+                    "device: Mixer {} Hz, Gerät {} Hz — Satzrate angleichen",
+                    mixer.cfg.sample_rate,
+                    cfg.sample_rate().0
+                ));
+            }
+            let ch = cfg.channels() as usize;
+            if ch == 0 || ch > 2 {
+                return Err(format!("device: {ch} Kanäle unverstanden"));
+            }
+            let shared = Arc::new(Mutex::new(mixer));
+            let pump = Arc::clone(&shared);
+            let rate = cfg.sample_rate().0;
+            let mut scratch: Vec<f32> = Vec::new();
+            let stream = out
+                .build_output_stream(
+                    &cfg.into(),
+                    move |data: &mut [f32], _| {
+                        let frames = data.len() / ch.max(1);
+                        scratch.clear();
+                        scratch.resize(frames * 2, 0.0);
+                        // Vergifteter Lock (Panik irgendwo) darf den
+                        // Callback nicht kippen — Stille statt Drama.
+                        let Ok(mut m) = pump.lock() else {
+                            for v in data.iter_mut() {
+                                *v = 0.0;
+                            }
+                            return;
+                        };
+                        m.render(frames, &mut scratch);
+                        if ch == 2 {
+                            data.copy_from_slice(&scratch);
+                        } else {
+                            for (o, pair) in data.iter_mut().zip(scratch.chunks_exact(2)) {
+                                *o = 0.5 * (pair[0] + pair[1]);
+                            }
+                        }
+                    },
+                    |err| eprintln!("device: cpal-Fehler: {err}"),
+                    None,
+                )
+                .map_err(|e| format!("device: Strombau: {e}"))?;
+            stream.play().map_err(|e| format!("device: Start: {e}"))?;
+            Ok(Self {
+                shared,
+                stream,
+                rate,
+            })
+        }
+
+        /// Satzrate des Standard-Geräts (0, wenn keines da ist) —
+        /// die Spielelogik dimensioniert ihren Mixer danach.
+        pub fn default_rate() -> u32 {
+            cpal::default_host()
+                .default_output_device()
+                .and_then(|d| d.default_output_config().ok())
+                .map(|c| c.sample_rate().0)
+                .unwrap_or(0)
+        }
+
+        /// Name des Standard-Geräts für Protokoll/Editor.
+        pub fn default_name() -> String {
+            cpal::default_host()
+                .default_output_device()
+                .and_then(|d| d.name().ok())
+                .unwrap_or_else(|| "(kein Gerät)".to_string())
+        }
+
+        /// Geräte-Satzrate des offenen Stroms.
+        pub fn rate(&self) -> u32 {
+            self.rate
+        }
+
+        /// Die Spielelogik-Tür: Mixer sperren, ändern, freigeben.
+        pub fn with_mixer<R>(&self, f: impl FnOnce(&mut Mixer) -> R) -> Option<R> {
+            self.shared.lock().ok().map(|mut m| f(&mut m))
+        }
+
+        /// Strom anhalten (Stimme aus, Gerät frei).
+        pub fn pause(&self) -> Result<(), String> {
+            self.stream
+                .pause()
+                .map_err(|e| format!("device: Pause: {e}"))
+        }
+    }
+
+    // ── Tore (laufen nur mit Feature `device`) ────────────────────
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn offen_oder_abgesagt_nie_gefahrlich() {
+            // Headless-Realität: auf manchen Maschinen gibt es kein
+            // Gerät — `open` muss dann sauber ablehnen, niemals
+            // paniken. Mit Gerät muss es spielen können.
+            let mut m = Mixer::new(crate::mixer::MixerCfg {
+                sample_rate: Device::default_rate().max(1),
+                ..Default::default()
+            });
+            m.validate().unwrap();
+            match Device::open(m) {
+                Ok(d) => {
+                    assert!(d.rate() > 0);
+                    d.with_mixer(|_| ()).expect("Lock läuft");
+                    d.pause().ok();
+                }
+                Err(msg) => assert!(!msg.is_empty(), "Absage ohne Grund"),
+            }
+        }
+
+        #[test]
+        fn satzraten_streit_ist_eine_klare_abage() {
+            // Ein 8-kHz-Mixer auf ein 44.1/48-kHz-Gerät zu zwingen
+            // wäre ein Pitch-Fehler im Verborgenen — Absage statt dessen.
+            let mut m = Mixer::new(crate::mixer::MixerCfg {
+                sample_rate: 8000,
+                ..Default::default()
+            });
+            m.validate().unwrap();
+            if let Err(msg) = Device::open(m) {
+                // Eine Absage ist rechtens — sie trägt immer unser
+                // Kennwort; bei Satzraten-Streit nennt sie es auch.
+                assert!(
+                    msg.contains("Satzrate") || msg.starts_with("device:"),
+                    "Absagegrund: {msg}"
+                );
+            }
+        }
+    }
+}

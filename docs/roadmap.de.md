@@ -353,7 +353,7 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 
 ## M8 — Medien-Stack ⬜
 
-- [ ] Audio: SFX-Event-System (`re-audio`) — Mixer-Kern: Busse,
+- [x] Audio: SFX-Event-System (`re-audio`) — Mixer-Kern: Busse,
       Sidechaining, Hall-Zonen, 3D-Räumlichkeit, Sample-Wiedergabe
       (Box A: dependency-freier DSP-Kern + stummer Backend;
       Box B: SFX-Events, cpal-Geräte-Backend, WAV-Import über hound)

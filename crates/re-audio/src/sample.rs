@@ -7,7 +7,8 @@
 //! Sample (physikalisch korrekt für Schleifen ohne Sprungstelle bei
 //! passendem Rand); ohne Loop wird an beide Enden geklemmt.
 
-/// Ein Sample: Datentensor (immer `f32`), Kanalanzahl (`1` oder `2`).
+/// Ein Sample: Datentensor (immer `f32`), Kanalanzahl (`1` oder `2`)
+/// und Satzrate (für den Pitch-Abgleich im Mixer).
 /// Bewusst ein OWNED-Datenträger: der Mixer hält sie in einer
 /// Tabelle, Stimmen verweisen per Index (Audio-Callback-Regel:
 /// keine Referenzen, die den Lifetime des Callbacks berühren).
@@ -15,6 +16,7 @@
 pub struct Sample {
     data: Vec<f32>,
     channels: usize,
+    rate: u32,
 }
 
 impl Sample {
@@ -23,20 +25,52 @@ impl Sample {
         if channels == 0 || channels > 2 || !data.len().is_multiple_of(channels) {
             return None;
         }
-        Some(Self { data, channels })
+        Some(Self {
+            data,
+            channels,
+            rate: 48000,
+        })
     }
 
     pub fn mono(data: Vec<f32>) -> Self {
-        Self { data, channels: 1 }
+        Self {
+            data,
+            channels: 1,
+            rate: 48000,
+        }
     }
 
     pub fn stereo(data: Vec<f32>) -> Self {
         debug_assert_eq!(data.len() % 2, 0);
-        Self { data, channels: 2 }
+        Self {
+            data,
+            channels: 2,
+            rate: 48000,
+        }
+    }
+
+    /// Satzrate setzen (WAV-Import) — Verkettung, keine Überraschung.
+    pub fn at(mut self, rate: u32) -> Self {
+        self.rate = rate;
+        self
+    }
+
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    pub fn channels(&self) -> usize {
+        self.channels
     }
 
     pub fn frames(&self) -> usize {
         self.data.len() / self.channels
+    }
+
+    /// Rohwert an linearer Sample-Stelle `i` (ohne Interpolation) —
+    /// für Codec-Roundtrips und Inspektion. `0` außerhalb des Feldes.
+    pub fn frame_value(&self, i: usize) -> f32 {
+        self.data.get(i).copied().unwrap_or(0.0)
     }
 
     /// Samples an Position `pos` (in Frames, beliebige

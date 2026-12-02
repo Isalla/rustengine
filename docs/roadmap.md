@@ -331,7 +331,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 
 ## M8 — Media stack ⬜
 
-- [ ] Audio: SFX event system (`re-audio`) — mixer core: buses,
+- [x] Audio: SFX event system (`re-audio`) — mixer core: buses,
       sidechaining, reverb zones, 3D spatialization, sample playback
       (Box A: dependency-free DSP core + silent backend; Box B: SFX
       events, cpal device backend, WAV import via hound)

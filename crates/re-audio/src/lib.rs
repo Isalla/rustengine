@@ -35,7 +35,9 @@ pub mod mixer;
 pub mod pow2;
 pub mod reverb;
 pub mod sample;
+pub mod sfx;
 pub mod spatial;
+pub mod wav;
 
 pub use backend::Silent;
 pub use bus::{Bus, Send, MASTER};

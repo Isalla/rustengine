@@ -279,6 +279,14 @@ impl Mixer {
         self.voices.iter().filter(|v| v.active).count()
     }
 
+    /// Die lebende Stimme hinter einem Handle: ihr Kommando zum
+    /// Nachfahren (Editor-Inspektion, SFX-Tore). None, wenn der
+    /// Slot leer ist oder die Stimme schon endet.
+    pub fn voice_cmd(&self, h: Handle) -> Option<VoiceCmd> {
+        let v = self.voices.get(h.0 as usize)?;
+        v.active.then_some(v.cmd)
+    }
+
     pub fn frames_rendered(&self) -> u64 {
         self.frame
     }
@@ -436,6 +444,10 @@ impl Mixer {
             None => 1.0,
         };
         let base = cmd.gain * atten;
+        // Satzraten-Abgleich: eine 44.1-kHz-Stimme in einem
+        // 48-kHz-Mixer läuft korrekt gestimmt ab (lineare
+        // Interpolation trägt die Verformung).
+        let ratio = sample.rate() as f32 / self.cfg.sample_rate as f32;
         let v = &mut self.voices[vi];
         if total == 0 {
             v.active = false; // leeres Sample: nichts abzuspielen
@@ -461,7 +473,7 @@ impl Mixer {
             let (sl, sr) = sample.read(v.pos, cmd.looping);
             l[i] = sl * env * base * pan_l;
             r[i] = sr * env * base * pan_r;
-            v.pos += cmd.speed;
+            v.pos += cmd.speed * ratio;
             if !cmd.looping && v.pos >= total as f32 {
                 v.active = false;
             }
