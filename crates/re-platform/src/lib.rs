@@ -37,7 +37,7 @@ pub enum TargetPlatform {
     Windows,
     MacOs,
     Web,
-    /// Nintendo Switch (Homebrew), PSP, GBA, NDS, … — oeffentlich machbar.
+    /// Homebrew-Ziele (z. B. Nintendo Switch) — oeffentlich machbar.
     RetroConsole,
     /// Devkit-Ziele hinter NDA (PS4/PS5, Xbox, Switch-SDK) — private Module.
     ConsoleNda,

@@ -129,11 +129,11 @@ log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 
 ## Consoles
 
-Open targets (PSP, Nintendo Switch homebrew and the like) are tracked
-entirely in this repo. For devkit targets the usual industry pattern
-applies: this repo only defines the backend traits; the SDK-dependent
-implementation stays in the private repo of the respective NDA holder
-and is built against them.
+Open homebrew targets (Nintendo Switch homebrew and the like) are
+tracked entirely in this repo. For devkit targets the usual industry
+pattern applies: this repo only defines the backend traits; the
+SDK-dependent implementation stays in the private repo of the
+respective NDA holder and is built against them.
 
 ## Contributing
 

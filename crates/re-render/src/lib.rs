@@ -30,8 +30,8 @@
 //! Geplante Backend-Module (je ein eigener Crate, ggf. eigenes Repo):
 //! - `re-wgpu`     (oeffentlich): Vulkan (Linux), DX11/DX12 (Windows),
 //!   Metal (macOS), WebGPU (wasm32) — alles ueber ein einziges wgpu-HAL.
-//! - `re-software` (oeffentlich): Rasterer fuer sehr alte Ziele
-//!   (GBA/NDS/PSP) und headless Tests.
+//! - `re-software` (oeffentlich): Referenz-Rasterer fuer headless
+//!   Tests und Geraete ohne GPU-Backend.
 //! - `re-<konsole>-nda` (privat): SDK-Kleber hinter demselben Trait,
 //!   per git-submodule eingeklinkt — der oeffentliche Kern bleibt
 //!   NDA-frei.

@@ -129,11 +129,11 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 
 ## Konsolen
 
-Offene Ziele (PSP, Nintendo-Switch-Homebrew u. ä.) werden vollständig in
-diesem Repo geführt. Für Devkit-Ziele gilt das in der Branche übliche
-Muster: Dieses Repo definiert nur die Backend-Traits; die
-SDK-abhängige Implementierung bleibt im privaten Repo des jeweiligen
-NDA-Inhabers und wird dagegen gebaut.
+Offene Homebrew-Ziele (Nintendo-Switch-Homebrew u. ä.) werden
+vollständig in diesem Repo geführt. Für Devkit-Ziele gilt das in der
+Branche übliche Muster: Dieses Repo definiert nur die Backend-Traits;
+die SDK-abhängige Implementierung bleibt im privaten Repo des
+jeweiligen NDA-Inhabers und wird dagegen gebaut.
 
 ## Beitragen
 
