@@ -27,15 +27,28 @@
 //!   einem Float-Ziel; das Tor `re-wgpu/tests/fx.rs` vergibt
 //!   Pixel für Pixel nach. GPU-Simulation als Schnellstraße und
 //!   Emitter-Formflächen bleiben spätere Kästen.
-//! * **Box C**: Effekt-Graph als Editor-Dokument (Knoten, Pins,
-//!   Vorschau-Loop), Material-Anbindung, Kurven-Editing statt
-//!   Zweier-Gradienten.
+//! * **Box C** (fertig, Engine-Teil): [`graph`] — Effekt-Graph als
+//!   Serde-Dokument (Knoten, Pins, Compiler zur linearen Kette) und
+//!   [`curve`] — Kurven-Gradienten als Mehrpunkt-Ersatz für den
+//!   Zweipunkt-Verlauf (bitgleich zwischen zwei Stützstellen bei
+//!   0 und 1). Die Editor-Hälfte (Graph-Panel, Knoten malen,
+//!   Vorschau-Loop) ist die eigene Roadmap-Zeile „VFX-Editor“.
 //! * Kollision/Weichkörper-Effekte bleiben eigene spätere Kästen.
+//!
+//! ## Abhängigkeiten
+//!
+//! Bewusst nur `serde` (Dokument-Form des Graphen, Muster
+//! `re-render::Theme`) — kein `glam`, kein Rendering. Die Mathematik
+//! des Hot-Pfads bleibt handfest in IEEE-Grundoperationen.
 
 mod chain;
+pub mod curve;
+pub mod graph;
 pub mod raster;
 mod rng;
 mod sim;
 
 pub use chain::{Emitter, Module};
+pub use curve::{ColorKey, ColorRamp, Curve, Key};
+pub use graph::{FxGraph, GraphError, Link, Node};
 pub use sim::{FxCfg, FxInstance, FxWorld};

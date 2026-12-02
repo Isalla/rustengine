@@ -21,6 +21,7 @@
 //! erübrigt sich.
 
 use crate::chain::{Emitter, Module};
+use crate::curve::{ColorRamp, Curve};
 use crate::rng::Rng;
 
 /// Obergrenze für lebende Teilchen — das Render-Budget der Box B.
@@ -117,6 +118,16 @@ impl FxWorld {
         id
     }
 
+    /// Graph starten: kompiliert das Kantengerüst in die lineare Kette
+    /// und legt sie wie `play` als neuen Effektplatz aus. Ein Fehler im
+    /// Graph lässt den World unangetastet.
+    pub fn play_graph(
+        &mut self,
+        graph: &crate::graph::FxGraph,
+    ) -> Result<u32, crate::graph::GraphError> {
+        Ok(self.play(graph.compile()?))
+    }
+
     /// Nachschub abschalten; das Licht geht aus, die Glut altert aus.
     pub fn stop(&mut self, id: u32) {
         if let Some(slot) = self.plays.get_mut(id as usize) {
@@ -170,29 +181,32 @@ impl FxWorld {
     fn build_instanzen(&mut self) {
         self.instanzen.clear();
         for slot in &self.plays {
-            let mut farbe = None;
-            let mut groesse = None;
+            let mut farbe: Option<Farbverlauf> = None;
+            let mut groesse: Option<Groessenverlauf> = None;
             for m in &slot.chain {
                 match m {
-                    Module::ColorLerp { from, to } => farbe = Some((*from, *to)),
-                    Module::SizeLerp { from, to } => groesse = Some((*from, *to)),
+                    Module::ColorLerp { from, to } => {
+                        farbe = Some(Farbverlauf::Zweipunkt(*from, *to))
+                    }
+                    Module::ColorRamp { ramp } => farbe = Some(Farbverlauf::Kurve(ramp.clone())),
+                    Module::SizeLerp { from, to } => {
+                        groesse = Some(Groessenverlauf::Zweipunkt(*from, *to))
+                    }
+                    Module::SizeRamp { curve } => {
+                        groesse = Some(Groessenverlauf::Kurve(curve.clone()))
+                    }
                     _ => {}
                 }
             }
             let n = slot.pool.x.len();
             for i in 0..n {
                 let t = (slot.pool.age[i] / slot.pool.life[i]).clamp(0.0, 1.0);
-                let color = match farbe {
-                    Some((a, b)) => [
-                        a[0] + (b[0] - a[0]) * t,
-                        a[1] + (b[1] - a[1]) * t,
-                        a[2] + (b[2] - a[2]) * t,
-                        a[3] + (b[3] - a[3]) * t,
-                    ],
+                let color = match &farbe {
+                    Some(v) => v.eval(t),
                     None => [1.0, 1.0, 1.0, 1.0],
                 };
-                let size = match groesse {
-                    Some((a, b)) => a + (b - a) * t,
+                let size = match &groesse {
+                    Some(v) => v.eval(t),
                     None => 1.0,
                 };
                 self.instanzen.push(FxInstance {
@@ -201,6 +215,43 @@ impl FxWorld {
                     color,
                 });
             }
+        }
+    }
+}
+
+/// Farbverlauf des Auslage-Passes: der Zweipunkt rechnet bitgenau
+/// `a + (b − a)·t` wie zu Box-A-Zeiten, die Kurve delegiert an den
+/// Mehrpunkt-Zug (Box C). In der Kette gewinnt der letzte Verlauf.
+enum Farbverlauf {
+    Zweipunkt([f32; 4], [f32; 4]),
+    Kurve(ColorRamp),
+}
+
+impl Farbverlauf {
+    fn eval(&self, t: f32) -> [f32; 4] {
+        match self {
+            Farbverlauf::Zweipunkt(a, b) => [
+                a[0] + (b[0] - a[0]) * t,
+                a[1] + (b[1] - a[1]) * t,
+                a[2] + (b[2] - a[2]) * t,
+                a[3] + (b[3] - a[3]) * t,
+            ],
+            Farbverlauf::Kurve(r) => r.eval(t),
+        }
+    }
+}
+
+/// Größenverlauf — dieselbe Zweiteilung, ein Kanal.
+enum Groessenverlauf {
+    Zweipunkt(f32, f32),
+    Kurve(Curve),
+}
+
+impl Groessenverlauf {
+    fn eval(&self, t: f32) -> f32 {
+        match self {
+            Groessenverlauf::Zweipunkt(a, b) => a + (b - a) * t,
+            Groessenverlauf::Kurve(c) => c.eval(t),
         }
     }
 }
@@ -606,6 +657,103 @@ mod tests {
         }
         assert_eq!(b, soll);
         assert!(FxWorld::new(FxCfg::default()).charge_bytes().is_empty());
+    }
+
+    #[test]
+    fn ramp_gleich_zweipunkt_bitgenau_und_letzter_verlauf_gewinnt() {
+        let emitt = |burst: u32| {
+            Module::Emit(Emitter {
+                origin: [0.0; 3],
+                axis: [0.0, 1.0, 0.0],
+                spread: 0.5,
+                speed: [1.0, 1.0],
+                life: [2.0, 2.0],
+                rate: 0.0,
+                burst,
+            })
+        };
+        // Platz A: alte Zweipunkt-Module, Platz B: Zweipunkt-Rampen.
+        let mut w = FxWorld::new(FxCfg::default());
+        w.play(vec![
+            emitt(5),
+            Module::ColorLerp {
+                from: [1.0, 0.4, 0.1, 0.9],
+                to: [0.1, 0.0, 0.5, 0.0],
+            },
+            Module::SizeLerp {
+                from: 0.4,
+                to: 0.01,
+            },
+        ]);
+        w.play(vec![
+            emitt(5),
+            Module::ColorRamp {
+                ramp: ColorRamp::lerp2([1.0, 0.4, 0.1, 0.9], [0.1, 0.0, 0.5, 0.0]),
+            },
+            Module::SizeRamp {
+                curve: Curve::lerp2(0.4, 0.01),
+            },
+        ]);
+        for _ in 0..50 {
+            w.step(1.0 / 60.0);
+        }
+        let ins = w.instances();
+        assert_eq!(ins.len(), 10);
+        for i in 0..5 {
+            // Zufallsrichtung identisch (gleiche Seed je Platz, gleiche
+            // Kette) — Farbe und Größe müssen bitgenau gleich sein.
+            assert_eq!(
+                ins[i].color.map(f32::to_bits),
+                ins[i + 5].color.map(f32::to_bits)
+            );
+            assert_eq!(ins[i].size.to_bits(), ins[i + 5].size.to_bits());
+        }
+        // Letzter Verlauf gewinnt: Lerp erst, Ramp danach ⇒ Ramp-Werte.
+        let mut v = FxWorld::new(FxCfg::default());
+        v.play(vec![
+            emitt(2),
+            Module::ColorLerp {
+                from: [0.0, 0.0, 0.0, 1.0],
+                to: [0.0, 0.0, 0.0, 0.0],
+            },
+            Module::ColorRamp {
+                ramp: ColorRamp::lerp2([1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 1.0]),
+            },
+        ]);
+        v.step(0.5);
+        assert!(
+            v.instances()[0].color[0] > 0.9,
+            "Ramp verdrängt den früheren Lerp"
+        );
+    }
+
+    #[test]
+    fn kurve_mit_knick_knickt_in_der_lebensmitte() {
+        let mut w = FxWorld::new(FxCfg::default());
+        w.play(vec![
+            Module::Emit(Emitter {
+                life: [1.0, 1.0],
+                speed: [0.0, 0.0],
+                burst: 1,
+                rate: 0.0,
+                ..Emitter::default()
+            }),
+            Module::SizeRamp {
+                curve: Curve {
+                    keys: vec![
+                        crate::curve::Key { t: 0.0, value: 1.0 },
+                        crate::curve::Key { t: 0.5, value: 3.0 },
+                        crate::curve::Key { t: 1.0, value: 0.0 },
+                    ],
+                },
+            },
+        ]);
+        w.step(0.25); // Altersanteil 0.25 → Höhe zwischen 1 und 3: 2.0
+        assert!((w.instances()[0].size - 2.0).abs() < 1e-5);
+        w.step(0.25); // t = 0.5 → exakter Stützstellenwert
+        assert!((w.instances()[0].size - 3.0).abs() < 1e-5);
+        w.step(0.3); // t = 0.8 → fallender Ast: 3 + (0−3)·0.6 = 1.2
+        assert!((w.instances()[0].size - 1.2).abs() < 1e-4);
     }
 
     #[test]

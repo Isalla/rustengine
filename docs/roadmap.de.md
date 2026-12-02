@@ -369,15 +369,17 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Provider nach ADR-0004) — die M11-Stimmen-Box baut darauf
 - [x] VFX-Effekt-Kern (`re-vfx`) — deterministische CPU-Teilchen-
       Simulation (SoA-Pool pro Platz, fester Schrittablauf),
-      Modul-Ketten als Graph-Vorform: Emittenten (Rate/Burst,
+      Effekt-Graphen, die zu Modul-Ketten kompilieren: Emittenten (Rate/Burst,
       Streukegel, Tempo- & Lebensbereiche), Schwerkraft, Dämpfung,
       Wirbel um die Weltachse, Lebens-Gradienten für Farbe & Größe,
       Splitmix64-Zufall beim Spawn, hartes Teilchen-Budget
       (Box A: CPU-Paritätskern gelandet; Box B: GPU-Andockung
       gelandet — der Splat-Kern `re-vfx::raster` ist die Wahrheit,
       `re_wgpu::fx::FxGpu` spiegelt die Billboard-Charge aus dem
-      Instanz-Puffer pixelgenau; Box C: Effekt-Graphen im Editor &
-      Kurven-Gradienten)
+      Instanz-Puffer pixelgenau; Box C im Kern gelandet — Effekt-Graph
+      als Serde-Dokument mit Ketten-Compiler, Kurven-Gradienten
+      bitgleich zwischen zwei Stützstellen; das Graph-Panel des
+      Editors bleibt eine eigene Roadmap-Zeile)
 - [x] Physik-Kern (`re-physics`) — starre Körper (Kugeln, Quader,
       Ebenen), Zwei-Pass-Sequenzimpuls-Löser (Geschwindigkeitspass
       mit Warmlauf-Impulsen und Reibungskegeln, Baumgarte-

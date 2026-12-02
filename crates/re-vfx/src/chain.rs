@@ -1,13 +1,18 @@
 //! Bausteine einer Effectkette: Emittent und Formungsmodule.
 //!
-//! Eine Kette (`Vec<Module>`) ist die Vorschau-Form des späteren
-//! Effekt-Graphen (Box C): lineare Reihenfolge, feste Abarbeitung.
+//! Eine Kette (`Vec<Module>`) ist die lineare Abarbeitungsform, die die
+//! Simulation direkt versteht; der Effekt-Graph (Box C, `graph.rs`)
+//! kompiliert seine Knoten per Kantengerüst in genau diese Folge.
 //! Module mit Zustand (Akkumulatoren) wohnen in der Play-Instanz
 //! (`sim::PlaySlot`), die Definition selbst bleibt rein beschreibend
-//! und kann geteilt werden.
+//! und kann geteilt werden — und ist als Serde-Dokument speicherbar.
+
+use serde::{Deserialize, Serialize};
+
+use crate::curve::{ColorRamp, Curve};
 
 /// Wo und wie schnell ein Effektplatz Teilchen ins Leben ruft.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Emitter {
     /// Ursprung im Effektraum (die Welt verschiebt ihn bei `play`).
     pub origin: [f32; 3],
@@ -42,7 +47,10 @@ impl Default for Emitter {
 
 /// Ein Formungsschritt pro Takt. Die Kettenreihenfolge ist Teil
 /// der Parität: gleiche Kette ⇒ gleiche Rechnung, immer.
-#[derive(Clone, Copy, Debug)]
+///
+/// Die Ramp-Module tragen Kurvenvektoren — `Module` ist darum nicht
+/// mehr `Copy`, bleibt aber billig zu teilen (Klon nur am Knotenpunkt).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Module {
     /// Gleichmäßige Beschleunigung (z. B. Schwerkraft oder Aufwind).
     Gravity { g: [f32; 3] },
@@ -53,9 +61,14 @@ pub enum Module {
     /// Effektplatzes: Drehsatz pro Takt auf die Tangente.
     Swirl { per_step: f32 },
     /// Zweipunkt-Gradient über das Teilchenleben (Altersanteil).
+    /// Bitgleich zum Zweipunkt-`ColorRamp` — beide Formen bleiben.
     ColorLerp { from: [f32; 4], to: [f32; 4] },
-    /// Zweipunkt-Größenverlauf; die Box-C-Kurve ersetzt ihn später.
+    /// Zweipunkt-Größenverlauf; bitgleich zum Zweipunkt-`SizeRamp`.
     SizeLerp { from: f32, to: f32 },
+    /// Kurven-Farbverlauf über das Teilchenleben (Box C).
+    ColorRamp { ramp: ColorRamp },
+    /// Kurven-Größenverlauf über das Teilchenleben (Box C).
+    SizeRamp { curve: Curve },
     /// Emission — genau ein Modul je Kette erlaubt (Tor geprüft).
     Emit(Emitter),
 }
