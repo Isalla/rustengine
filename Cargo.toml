@@ -8,6 +8,7 @@ members = [
     "crates/re-physics",
     "crates/re-render",
     "crates/re-platform",
+    "crates/re-vfx",
     "crates/re-wgpu",
     "crates/re-world",
     "crates/re-agent",

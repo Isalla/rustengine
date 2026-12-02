@@ -367,7 +367,15 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       gleichwertig ist)
 - [ ] KI-Stimmen-Streaming-Quelle (TTS-Chunk → Ringbuffer → Stimme;
       Provider nach ADR-0004) — die M11-Stimmen-Box baut darauf
-- [ ] VFX: GPU-Partikel, Effektgraphen (`re-vfx`)
+- [x] VFX-Effekt-Kern (`re-vfx`) — deterministische CPU-Teilchen-
+      Simulation (SoA-Pool pro Platz, fester Schrittablauf),
+      Modul-Ketten als Graph-Vorform: Emittenten (Rate/Burst,
+      Streukegel, Tempo- & Lebensbereiche), Schwerkraft, Dämpfung,
+      Wirbel um die Weltachse, Lebens-Gradienten für Farbe & Größe,
+      Splitmix64-Zufall beim Spawn, hartes Teilchen-Budget
+      (Box A: CPU-Paritätskern gelandet; Box B: GPU-Andockung —
+      Billboard-Charge aus dem Instanz-Puffer in `re-wgpu`;
+      Box C: Effekt-Graphen im Editor & Kurven-Gradienten)
 - [x] Physik-Kern (`re-physics`) — starre Körper (Kugeln, Quader,
       Ebenen), Zwei-Pass-Sequenzimpuls-Löser (Geschwindigkeitspass
       mit Warmlauf-Impulsen und Reibungskegeln, Baumgarte-

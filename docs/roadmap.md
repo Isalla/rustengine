@@ -345,7 +345,14 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       equivalent)
 - [ ] AI-voice streaming source (TTS chunk → ring buffer → voice;
       providers per ADR-0004) — the M11 voice box builds on it
-- [ ] VFX: GPU particles, effect graphs (`re-vfx`)
+- [x] VFX effect core (`re-vfx`) — deterministic CPU particle sim
+      (SoA pool per play, fixed step pipeline), module chains as the
+      graph preview: emitters (rate/burst, spread cone, speed & life
+      ranges), gravity, drag, world-axis swirl, life gradients for
+      color & size, splitmix64 spawn noise, hard particle budget
+      (Box A: CPU parity core landed; Box B: GPU particle docking —
+      billboard charge out of the instance buffer in `re-wgpu`;
+      Box C: editor-side effect graphs & curve gradients)
 - [x] Physics core (`re-physics`) — rigid bodies (spheres, cuboids,
       planes), two-pass sequential-impulse solver (velocity pass with
       warm-started impulses and friction cones, Baumgarte position

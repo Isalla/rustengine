@@ -1,0 +1,11 @@
+[package]
+name = "re-vfx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Effekt-Ketten und Teilchen-Simulation (M8): deterministischer CPU-Kern als Paritäts-Referenz"
+
+[dependencies]
+
+[lints]
+workspace = true
