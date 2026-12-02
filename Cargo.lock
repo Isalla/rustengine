@@ -2033,6 +2033,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "re-physics"
+version = "0.2.0"
+dependencies = [
+ "glam",
+]
+
+[[package]]
 name = "re-platform"
 version = "0.2.0"
 dependencies = [

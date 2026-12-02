@@ -5,6 +5,7 @@ members = [
     "crates/re-audio",
     "crates/re-ecs",
     "crates/re-io",
+    "crates/re-physics",
     "crates/re-render",
     "crates/re-platform",
     "crates/re-wgpu",

@@ -62,11 +62,12 @@ steht, sind lokale Leistungszähler gemeint
 | `re-native` | Natives Vulkan-Backend (ash, Laufzeit-Laden von `libvulkan`): Hardware-Raytracing als optionaler Qualitätsschalter — `VK_KHR_ray_query`-Compute-Kernel, BLAS/TLAS, Tore gegen `re_render::meshdf` (Feature `rt`, default aus) | in Arbeit (RT-Schalter gelandet, M6) |
 | `re-platform` | Fenster, Eingabe, Event-Loop, Zeit (winit; headless für Tests) | fertig |
 | `re-audio` | Rust-Runtime-Mixer (M8): Busse + Sends, Sidechain-Ducking, Schroeder-Hall-Zonen, 3D-Pan & Dämpfung, Sample-Wiedergabe, SFX-Events, WAV-Codec — dependency-freier Kern mit stummem Backend; cpal-Geräteausgabe hinter Feature `device` | in Arbeit (Mixer, SFX & WAV gelandet; räumlicher Ausgang folgt, M8) |
+| `re-physics` | Starre Körper-Physik (M8): Kugeln, Quader & Ebenen, Zwei-Pass-Sequenzimpuls-Löser (Warmlauf-Kontakte, Reibungskegel, Baumgarte-Positionspass), Schlaf — bitgenaues Replay auf gleichem Build (Abhängigkeit nur glam) | in Arbeit (Kern gelandet; ECS-Docking & Broadphase-Skalierung folgen) |
 | `re-agent` | Capability-Registry + Anbindung von KI-Providern (Ollama, llama.cpp, OpenAI-kompatibel, Anthropic) + Welt-Werkzeuge für Agenten | in Arbeit |
 | `re-editor` | Editor: Szenen-Ansicht, Undo/Redo, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines, Projekt-Loader, Capability-Konsole + RPC-Brücke — alles als Capabilities | fertig (M4) |
 
-Geplant: DLSS-Upscaler in `re-native` (M7), `re-vfx`/`re-physics`
-(M8), räumlicher Ausgang und KI-Stimmen-Schiene auf `re-audio`
+Geplant: DLSS-Upscaler in `re-native` (M7), `re-vfx` (M8),
+räumlicher Ausgang und KI-Stimmen-Schiene auf `re-audio`
 (M8), Go-Dienste unter `services/` (M9).
 
 ## Schnellstart

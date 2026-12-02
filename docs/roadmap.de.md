@@ -368,7 +368,14 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 - [ ] KI-Stimmen-Streaming-Quelle (TTS-Chunk → Ringbuffer → Stimme;
       Provider nach ADR-0004) — die M11-Stimmen-Box baut darauf
 - [ ] VFX: GPU-Partikel, Effektgraphen (`re-vfx`)
-- [ ] Physik (`re-physics`)
+- [x] Physik-Kern (`re-physics`) — starre Körper (Kugeln, Quader,
+      Ebenen), Zwei-Pass-Sequenzimpuls-Löser (Geschwindigkeitspass
+      mit Warmlauf-Impulsen und Reibungskegeln, Baumgarte-
+      Positionspass auf Pseudo-Tempi), Schlaf/Wachen, bitgenaues
+      Replay auf gleichem Build
+      (Box A: ehrliche i<j-Broadphase; Box B: SAP/Gitter-Broadphase,
+      ECS-Transform-Sync, kinematische Ragdoll-Charaktere,
+      Fahrzeug-Raycast-Räder; Box C: Gelenke und Dämpfer)
 - [ ] Animation: Blends, IK, Ebenen
 
 ## M9 — Online: die Go-Seite ⬜

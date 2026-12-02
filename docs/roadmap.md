@@ -346,7 +346,14 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 - [ ] AI-voice streaming source (TTS chunk → ring buffer → voice;
       providers per ADR-0004) — the M11 voice box builds on it
 - [ ] VFX: GPU particles, effect graphs (`re-vfx`)
-- [ ] Physics (`re-physics`)
+- [x] Physics core (`re-physics`) — rigid bodies (spheres, cuboids,
+      planes), two-pass sequential-impulse solver (velocity pass with
+      warm-started impulses and friction cones, Baumgarte position
+      pass on pseudo velocities), sleeping/waking, bit-exact replay
+      on identical builds
+      (Box A: honest i<j broadphase; Box B: SAP/grid broadphase, ECS
+      transform sync, kinematic ragdoll characters, vehicle raycast
+      wheels; Box C: joints & dampers)
 - [ ] Animation: blends, IK, layers
 
 ## M9 — Online: the Go side ⬜

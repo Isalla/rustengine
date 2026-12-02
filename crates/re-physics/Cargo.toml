@@ -1,0 +1,12 @@
+[package]
+name = "re-physics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Deterministische Rigid-Body-Physik: Formen, Kontakte, Sequential-Impuls-Löser (M8)"
+
+[dependencies]
+glam = { workspace = true }
+
+[lints]
+workspace = true
