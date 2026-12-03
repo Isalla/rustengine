@@ -15,7 +15,7 @@
 //! Differenzial (5-5-5 mit Delta), T- und H-Modus (zwei 4-4-4-Farben
 //! mit Distanz-Palette), Planar (Gradient aus drei Farben O/H/V). Der
 //! Discriminator prüft bei Diff-Bit (Bit 33 = 1, bei RGB8A1 immer), ob
-//! Basis+Delta aus [0,31] läuft: R→T, G→H, B→Planar, sonst
+//! Basis+Delta aus \[0,31\] läuft: R→T, G→H, B→Planar, sonst
 //! Differenzial. EAC: Codewort + Modifier-Tabelle; RGBA8-Alpha rechnet
 //! `Basis + Mod × Multiplikator` direkt (Multiplikator 0 → Basis),
 //! R11/RG11 über den 11-Bit-Umweg (×8, Rundung +4, Multiplikator 0

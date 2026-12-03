@@ -8,7 +8,7 @@
 //! das Ganzzahl-Stück exakt (Multiplikation mit einer
 //! Zweierpotenz) und das Bruchstück ein Polynom siebten Grades mit
 //! fest vorgeschriebenen Koeffizienten (Chebyshev-Anpassung von
-//! `(2^f − 1)/f` auf [0,1]; maximaler relativer Fehler 1.2e−10 —
+//! `(2^f − 1)/f` auf \[0,1\]; maximaler relativer Fehler 1.2e−10 —
 //! unter jeder f32-Rundung).
 //!
 //! Die Tore prüfen Stützstellen und Monotonie, nicht Bitgleichheit
