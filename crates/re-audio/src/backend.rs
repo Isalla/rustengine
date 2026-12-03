@@ -35,10 +35,18 @@ impl Silent {
     /// angeschnittenen Schlussblocks wird korrekt klein gemischt.
     /// Liefert die tatsächlich gemischte Framezahl.
     pub fn pump(&mut self, mixer: &mut Mixer, total_frames: u64) -> u64 {
+        // Scratch an die Layout-Breite des Mixers anhängen (Sound
+        // Box A): Stereo 2, FOA 3, 5.1-Bett 6 Kanäle je Frame.
+        let n_ch = mixer.channels().max(1);
+        let want = self.block * n_ch;
+        if self.scratch.len() != want {
+            self.scratch.clear();
+            self.scratch.resize(want, 0.0);
+        }
         let mut done = 0u64;
         while done < total_frames {
             let n = ((total_frames - done).min(self.block as u64)) as usize;
-            // Bei n < block mischt render nur n Stereopaare in den
+            // Bei n < block mischt render nur n Frames in den
             // Scratch — die Felder dahinter bleiben unangetastet.
             mixer.render(n, &mut self.scratch);
             done += n as u64;
@@ -52,7 +60,7 @@ impl Silent {
         self.frames
     }
 
-    /// Der zuletzt gemischte Block (L, R verschachtelt).
+    /// Der zuletzt gemischte Block (Layout-Kanäle verschachtelt).
     pub fn last_block(&self) -> &[f32] {
         &self.scratch
     }
@@ -162,6 +170,16 @@ pub mod device {
             let ch = cfg.channels() as usize;
             if ch == 0 || ch > 2 {
                 return Err(format!("device: {ch} Kanäle unverstanden"));
+            }
+            // Sound Box A: das Geräte-Backend spielt zwei Kanäle —
+            // ein 5.1-/FOA-Mixer würde seine Breitspur in den
+            // Stereo-Rahmen pressen. Klare Absage statt Mogelpackung.
+            if mixer.channels() != 2 {
+                return Err(format!(
+                    "device: Mixer-Layout {:?} braucht {} Kanäle, das Gerät liefert {ch}",
+                    mixer.layout,
+                    mixer.channels()
+                ));
             }
             let shared = Arc::new(Mutex::new(mixer));
             let pump = Arc::clone(&shared);

@@ -55,6 +55,31 @@ pub fn pan_of(listener: &Listener, source: [f32; 2]) -> f32 {
     side.clamp(-1.0, 1.0)
 }
 
+/// Richtung einer Weltquelle im Hörer-Raum: `(seite, vorne)`, beide
+/// normiert — dieselbe Arithmetik wie `pan_of`, nur um den
+/// Vorne-Anteil erweitert (für VBAP, FOA und binaurale Gesetze).
+/// Entartete Geometrie gilt als frontal mittig `(0, 1)`.
+#[inline]
+pub fn dir_of(listener: &Listener, source: [f32; 2]) -> (f32, f32) {
+    let dx = source[0] - listener.pos[0];
+    let dy = source[1] - listener.pos[1];
+    let len2 = dx * dx + dy * dy;
+    if len2 <= 1e-12 {
+        return (0.0, 1.0);
+    }
+    let len = len2.sqrt();
+    let r2 = listener.right[0] * listener.right[0] + listener.right[1] * listener.right[1];
+    let f2 = listener.forward[0] * listener.forward[0] + listener.forward[1] * listener.forward[1];
+    if r2 <= 1e-12 || f2 <= 1e-12 {
+        return (0.0, 1.0);
+    }
+    let side =
+        ((dx * listener.right[0] + dy * listener.right[1]) / (len * r2.sqrt())).clamp(-1.0, 1.0);
+    let front = ((dx * listener.forward[0] + dy * listener.forward[1]) / (len * f2.sqrt()))
+        .clamp(-1.0, 1.0);
+    (side, front)
+}
+
 /// Abstandsdämpfung: innerhalb von `ref_dist` unverändert (1),
 /// danach quadratischer Fall (`(ref/d)²`), ab `max_dist` Stille.
 /// Dieselbe Formel wie im Renderer-Pfad (invers square) — die

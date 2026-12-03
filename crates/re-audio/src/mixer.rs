@@ -30,8 +30,16 @@
 //!    Darum trägt der Hall-Bus keine Sends — die Kette endet am
 //!    Zapfen.
 //! 6. Master × Master-Gain (× Master-Duck), Klemmung auf ±1.
+//!
+//! Räumlicher Ausgang (Sound Box A): der Mixer mischt je Layout —
+//! Stereo (Default, alle älteren Tore laufen bitgleich weiter),
+//! Binaural, 5.1-Bett (VBAP) und 2D-FOA. Die Gesetze wohnen in
+//! [`crate::out`]; Stimmen mit `pos` werden in die Bett-/FOA-Kanäle
+//! punktortet, 2D-Pan-Stimmen bleiben auf dem Stereopaar (bzw. bei
+//! FOA auf der Front-Halbkugel). Das LFE-Kanälchen bleibt stumm.
 
 use crate::bus::{Bus, MASTER};
+use crate::out::{self, Layout};
 use crate::reverb::Reverb;
 use crate::sample::Sample;
 use crate::spatial;
@@ -90,7 +98,7 @@ impl Default for VoiceCmd {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Voice {
     sample: usize,
     cmd: VoiceCmd,
@@ -103,18 +111,30 @@ struct Voice {
     /// Ein-Rampe: Counter, der beim Herunterzählen endet.
     fading_in: u32,
     total_fade_in: u32,
+    /// Binaural-Zustand (Layout `Binaural`): je Ohr eine
+    /// 64-Frame-Ringleitung für den Laufzeitversatz, der gemeinsame
+    /// Schreibcursor und die Einpol-Schattenfilter der beiden Ohren.
+    /// Für andere Layouts bleiben die Felder unberührt.
+    ring_l: [f32; 64],
+    ring_r: [f32; 64],
+    ring_i: usize,
+    sch_l: f32,
+    sch_r: f32,
 }
 
 pub struct Mixer {
     pub cfg: MixerCfg,
     pub listener: spatial::Listener,
+    /// Ausgabebas (Sound Box A): Stereo (Default), Binaural, 5.1-Bett
+    /// oder 2D-FOA. `render` schreibt `frames · layout.channels()`.
+    pub layout: Layout,
     /// Referenz-/Maximal-Entfernung der 3D-Dämpfung.
     pub ref_dist: f32,
     pub max_dist: f32,
     buses: Vec<Bus>,
     samples: Vec<Sample>,
     voices: Vec<Voice>,
-    /// Block-Eingänge je Bus (L,R verschachtelt), bei `render`
+    /// Block-Eingänge je Bus (Kanal verschachtelt), bei `render`
     /// auf Blocklänge gebracht.
     inputs: Vec<Vec<f32>>,
     reverb: Option<Reverb>,
@@ -130,6 +150,7 @@ impl Mixer {
         Self {
             cfg,
             listener: spatial::Listener::default(),
+            layout: Layout::Stereo,
             ref_dist: 1.0,
             max_dist: 40.0,
             buses: vec![Bus::new("master", MASTER as u32)],
@@ -234,6 +255,13 @@ impl Mixer {
             total_release: 0,
             fading_in: 0,
             total_fade_in: 0,
+            // Binaural-Zustand startet leer — ein Nachfahren einer
+            // alten Ring-Füllung würde Gespenster aus der Tiefe holen.
+            ring_l: [0.0; 64],
+            ring_r: [0.0; 64],
+            ring_i: 0,
+            sch_l: 0.0,
+            sch_r: 0.0,
         };
         Some(Handle(slot as u32))
     }
@@ -291,9 +319,16 @@ impl Mixer {
         self.frame
     }
 
-    /// Blockpuffer auf `frames` Stereopaare bringen und nullen.
+    /// Kanalbreite eines Frames — die Länge, die `render` pro Frame
+    /// in den Caller-Puffer schreibt.
+    pub fn channels(&self) -> usize {
+        self.layout.channels()
+    }
+
+    /// Blockpuffer auf `frames` Frames je Layoutkanal bringen und
+    /// nullen.
     fn reset_block(&mut self, frames: usize) {
-        let len = frames * 2;
+        let len = frames * self.channels();
         for v in self.inputs.iter_mut() {
             if v.len() != len {
                 v.clear();
@@ -304,11 +339,12 @@ impl Mixer {
         }
     }
 
-    /// `frames` Frames mischen, Stereopaare in `out` (Länge
-    /// mindestens `frames·2`) schreiben. Vor `validate()` ist der
-    /// Mixer still.
+    /// `frames` Frames mischen, Layout-Kanäle verschachtelt in `out`
+    /// (Länge mindestens `frames · channels()`) schreiben. Vor
+    /// `validate()` ist der Mixer still.
     pub fn render(&mut self, frames: usize, out: &mut [f32]) {
-        out[..frames * 2].fill(0.0);
+        let n = self.channels();
+        out[..frames * n].fill(0.0);
         if self.inputs.is_empty() {
             return; // nicht validiert: bewusste Stille
         }
@@ -318,11 +354,10 @@ impl Mixer {
             if !self.voices[vi].active {
                 continue;
             }
-            let (l, r, bus) = self.voice_frame(vi, frames);
+            let (beitrag, bus) = self.voice_frame(vi, frames, n);
             let acc = &mut self.inputs[bus];
-            for i in 0..frames {
-                acc[i * 2] += l[i];
-                acc[i * 2 + 1] += r[i];
+            for i in 0..frames * n {
+                acc[i] += beitrag[i];
             }
         }
         // 3. Key-Pegel (Blockspitzen) vor jeder Gewichtung messen.
@@ -350,8 +385,9 @@ impl Mixer {
             if self.buses[i].ducks() {
                 for k in 0..frames {
                     let s = g * self.buses[i].duck_gain(lvl);
-                    blk[k * 2] *= s;
-                    blk[k * 2 + 1] *= s;
+                    for c in 0..n {
+                        blk[k * n + c] *= s;
+                    }
                 }
             } else {
                 for s in blk.iter_mut() {
@@ -381,17 +417,25 @@ impl Mixer {
                 tail[0] = src;
             }
         }
-        // 5. Hall-Zapfen: trocken rein, nass auf den Master.
+        // 5. Hall-Zapfen: trocken rein, nass auf den Master. Bei FOA
+        //     trägt nur die W-Komponente (nasser Schall ist omni).
         if let Some(rb) = self.cfg.reverb_bus {
             if rb < self.inputs.len() {
                 if let Some(rev) = &mut self.reverb {
                     let dry = std::mem::take(&mut self.inputs[rb]);
                     let wet = &mut self.inputs[MASTER];
+                    let foa = self.layout == Layout::Foa2D;
                     for k in 0..frames {
-                        let x = dry[k * 2] * 0.5 + dry[k * 2 + 1] * 0.5;
+                        let x = if foa {
+                            dry[k * n]
+                        } else {
+                            dry[k * n] * 0.5 + dry[k * n + 1] * 0.5
+                        };
                         let (wl, wr) = rev.process(x);
-                        wet[k * 2] += wl;
-                        wet[k * 2 + 1] += wr;
+                        wet[k * n] += wl;
+                        if !foa {
+                            wet[k * n + 1] += wr;
+                        }
                     }
                     self.inputs[rb] = dry; // enthält nur Nullen
                 }
@@ -409,26 +453,29 @@ impl Mixer {
                 _ => 1.0,
             };
             let s = mg0 * d;
-            let l = out[k * 2] + m[k * 2] * s;
-            let r = out[k * 2 + 1] + m[k * 2 + 1] * s;
-            out[k * 2] = l.clamp(-1.0, 1.0);
-            out[k * 2 + 1] = r.clamp(-1.0, 1.0);
+            for c in 0..n {
+                let v = out[k * n + c] + m[k * n + c] * s;
+                out[k * n + c] = v.clamp(-1.0, 1.0);
+            }
         }
         self.frame += frames as u64;
     }
 
-    /// Eine Stimme über `frames` Frames abtasten; liefert die
-    /// Stereobeiträge und ihren Bus. Zugfolge fest: Sample-Abtastung
-    /// → Ein-Rampe → Release-Rampe → Gain·Dämpfung → Pan.
-    fn voice_frame(&mut self, vi: usize, frames: usize) -> (Vec<f32>, Vec<f32>, usize) {
+    /// Eine Stimme über `frames` Frames abtasten; liefert den
+    /// verschachtelten Kanalbeitrag (Layout-Breite) und ihren Bus.
+    /// Zugfolge fest: Sample-Abtastung → Ein-Rampe → Release-Rampe →
+    /// Gain·Dämpfung → Layout-Gesetz. Der Stereo-Pad rechnet Zug für
+    /// Zug wie vor der Layout-Stufe (bitgleiche Tore); die anderen
+    /// Gesetze sitzen in `crate::out`.
+    fn voice_frame(&mut self, vi: usize, frames: usize, n: usize) -> (Vec<f32>, usize) {
         let cmd = self.voices[vi].cmd;
         // Daten-Klon statt Dauerborrrehen — der Kern kopiert
         // Werte, keine Pfade (Box A hält den Typ einfach).
         let sample = self.samples[self.voices[vi].sample].clone();
         let total = sample.frames();
-        let mut l = vec![0.0f32; frames];
-        let mut r = vec![0.0f32; frames];
+        let mut block = vec![0.0f32; frames * n];
         // Welt-Pan/Dämpfung hängen am Hörer — einmal je Block.
+        let dir = cmd.pos.map(|p| spatial::dir_of(&self.listener, p));
         let (pan_l, pan_r) = if let Some(p) = cmd.pos {
             let pan = spatial::pan_of(&self.listener, p);
             spatial::pan_weights(pan)
@@ -444,6 +491,37 @@ impl Mixer {
             None => 1.0,
         };
         let base = cmd.gain * atten;
+        // Das Layout-Gesetz wird je Block vorbereitet — im Sample-
+        // Loop liegen nur noch Multiplikationen (und die Ring-
+        // Lesezugriffe des Binauralpfads).
+        enum Gesetz {
+            Stereo,
+            Binaural(out::BinauralLaw),
+            Bett([f32; 5]),
+            BettPan,
+            Foa([f32; 3]),
+        }
+        let law = match self.layout {
+            Layout::Stereo => Gesetz::Stereo,
+            Layout::Binaural => Gesetz::Binaural(out::binaural_law(
+                dir.map_or(cmd.pan, |d| d.0),
+                self.cfg.sample_rate,
+            )),
+            Layout::Surround51 => match dir {
+                Some((s, f)) => Gesetz::Bett(out::vbap_51(s, f)),
+                None => Gesetz::BettPan,
+            },
+            Layout::Foa2D => match dir {
+                Some((s, f)) => Gesetz::Foa(out::foa_encode(s, f, 1.0)),
+                None => {
+                    // 2D-Pan auf der Vorderhalbkugel: Richtung
+                    // (pan, 1) normiert.
+                    let s = cmd.pan;
+                    let len = (1.0 + s * s).sqrt();
+                    Gesetz::Foa(out::foa_encode(s / len, 1.0 / len, 1.0))
+                }
+            },
+        };
         // Satzraten-Abgleich: eine 44.1-kHz-Stimme in einem
         // 48-kHz-Mixer läuft korrekt gestimmt ab (lineare
         // Interpolation trägt die Verformung).
@@ -451,7 +529,7 @@ impl Mixer {
         let v = &mut self.voices[vi];
         if total == 0 {
             v.active = false; // leeres Sample: nichts abzuspielen
-            return (l, r, cmd.bus);
+            return (block, cmd.bus);
         }
         for i in 0..frames {
             // Hüllkurven: Ein- und Aus-Rampe, sonst Konstante 1.
@@ -471,22 +549,93 @@ impl Mixer {
                 }
             }
             let (sl, sr) = sample.read(v.pos, cmd.looping);
-            l[i] = sl * env * base * pan_l;
-            r[i] = sr * env * base * pan_r;
+            match &law {
+                Gesetz::Stereo => {
+                    block[i * 2] = sl * env * base * pan_l;
+                    block[i * 2 + 1] = sr * env * base * pan_r;
+                }
+                Gesetz::Binaural(bl) => {
+                    // Mono-Mischung in beide Ohrringe schreiben; das
+                    // FERNE Ohr tappt verzögert (Zweipunkt-
+                    // Interpolation) und trägt den Kopfschatten, das
+                    // NAHE Ohr nimmt das direkte Signal.
+                    let m = sl * 0.5 + sr * 0.5;
+                    let ii = v.ring_i;
+                    v.ring_l[ii] = m;
+                    v.ring_r[ii] = m;
+                    let dmax = bl.delay.min(62.0);
+                    let di = dmax as usize;
+                    let df = dmax - di as f32;
+                    let tap_fern = |ring: &[f32; 64]| -> f32 {
+                        let a = ring[(ii + 64 - di) & 63];
+                        if df > 0.0 {
+                            let b = ring[(ii + 63 - di) & 63];
+                            a + (b - a) * df
+                        } else {
+                            a
+                        }
+                    };
+                    // right_is_far: rechts ist die ferne Seite
+                    // (Quelle links) → rechts gets the tap.
+                    let (tl, tr) = if bl.right_is_far {
+                        (m, tap_fern(&v.ring_r))
+                    } else {
+                        (tap_fern(&v.ring_l), m)
+                    };
+                    // Einpol y += a·(x − y); das nahe Ohr springt
+                    // auf a = 1 (Direktdurchgabe — die Subtraktion
+                    // würde sonst ulps kosten), das ferne dunkelt ab.
+                    let a_l = if bl.right_is_far { 1.0 } else { bl.shadow };
+                    let a_r = if bl.right_is_far { bl.shadow } else { 1.0 };
+                    v.sch_l = if a_l == 1.0 {
+                        tl
+                    } else {
+                        v.sch_l + a_l * (tl - v.sch_l)
+                    };
+                    v.sch_r = if a_r == 1.0 {
+                        tr
+                    } else {
+                        v.sch_r + a_r * (tr - v.sch_r)
+                    };
+                    v.ring_i = (ii + 1) & 63;
+                    let (wl, wr) = if bl.right_is_far {
+                        (bl.w_near, bl.w_far)
+                    } else {
+                        (bl.w_far, bl.w_near)
+                    };
+                    block[i * 2] = v.sch_l * env * base * wl;
+                    block[i * 2 + 1] = v.sch_r * env * base * wr;
+                }
+                Gesetz::Bett(w) => {
+                    let e = (sl * 0.5 + sr * 0.5) * env * base;
+                    block[i * n] = e * w[0];
+                    block[i * n + 1] = e * w[1];
+                    block[i * n + 2] = e * w[2];
+                    block[i * n + 4] = e * w[3];
+                    block[i * n + 5] = e * w[4];
+                    // LFE (Kanal 3) bleibt stumm.
+                }
+                Gesetz::BettPan => {
+                    block[i * n] = sl * env * base * pan_l;
+                    block[i * n + 1] = sr * env * base * pan_r;
+                }
+                Gesetz::Foa(wxy) => {
+                    let e = (sl * 0.5 + sr * 0.5) * env * base;
+                    block[i * 3] = e * wxy[0];
+                    block[i * 3 + 1] = e * wxy[1];
+                    block[i * 3 + 2] = e * wxy[2];
+                }
+            }
             v.pos += cmd.speed * ratio;
             if !cmd.looping && v.pos >= total as f32 {
                 v.active = false;
             }
             if !v.active {
                 // Stimme endet hier: der Rest des Blocks bleibt leer.
-                for k in i + 1..frames {
-                    l[k] = 0.0;
-                    r[k] = 0.0;
-                }
                 break;
             }
         }
-        (l, r, cmd.bus)
+        (block, cmd.bus)
     }
 }
 
@@ -501,6 +650,11 @@ fn idle_voice() -> Voice {
         total_release: 0,
         fading_in: 0,
         total_fade_in: 0,
+        ring_l: [0.0; 64],
+        ring_r: [0.0; 64],
+        ring_i: 0,
+        sch_l: 0.0,
+        sch_r: 0.0,
     }
 }
 
@@ -820,5 +974,138 @@ mod tests {
         let mut out2 = vec![0.0f32; 100 * 2];
         m.render(100, &mut out2);
         assert_eq!(m.active_voices(), 0, "Rampe endete nicht");
+    }
+
+    // ── Räumlicher Ausgang (Sound Box A) ──────────────────────────
+
+    /// Rechteck-Stimme auf eine Weltposition, Layout vorgegeben.
+    fn layout_mixer(layout: Layout, pos: [f32; 2]) -> Mixer {
+        let mut m = Mixer::new(MixerCfg::default());
+        m.layout = layout;
+        m.validate().unwrap();
+        let s = m.add_sample(square(0.5, 200));
+        m.play_at(
+            s,
+            VoiceCmd {
+                pos: Some(pos),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        m
+    }
+
+    fn energie(block: &[f32], n: usize, kanal: usize) -> f32 {
+        block
+            .chunks_exact(n)
+            .map(|f| f[kanal] * f[kanal])
+            .sum::<f32>()
+    }
+
+    #[test]
+    #[allow(clippy::excessive_precision)]
+    fn bett_punktortet_harte_quelle_auf_einen_sprecher() {
+        // Default-Hörer schaut [0,-1]; die R-Richtung (0.5,0.866)
+        // im Hörer-Raum liegt bei Welt [0.5,-0.866]·3. VBAP legt die
+        // Quelle exakt auf R, LFE bleibt stumm.
+        let mut m = layout_mixer(Layout::Surround51, [1.5, -2.5980762]);
+        let mut out = vec![0.0f32; 200 * 6];
+        m.render(200, &mut out);
+        let e: Vec<f32> = (0..6).map(|k| energie(&out, 6, k)).collect();
+        assert!(e[1] > 0.0, "R bleibt stumm: {e:?}");
+        for k in [0, 2, 3, 4, 5] {
+            assert!(e[k] < 1e-9 * e[1].max(1.0), "Kanal {k} trägt mit: {e:?}");
+        }
+        assert_eq!(e[3], 0.0, "LFE-Kanälchen klingt");
+        // Frontmitte (vorn = -y) → C, Heckmitte (+y) → nur die Backs.
+        let mut m = layout_mixer(Layout::Surround51, [0.0, -5.0]);
+        let mut out = vec![0.0f32; 200 * 6];
+        m.render(200, &mut out);
+        let e: Vec<f32> = (0..6).map(|k| energie(&out, 6, k)).collect();
+        assert!(
+            e[2] > 0.0 && e[0] + e[1] + e[4] + e[5] < 1e-9 * e[2],
+            "C: {e:?}"
+        );
+        let mut m = layout_mixer(Layout::Surround51, [0.0, 5.0]);
+        let mut out = vec![0.0f32; 200 * 6];
+        m.render(200, &mut out);
+        let e: Vec<f32> = (0..6).map(|k| energie(&out, 6, k)).collect();
+        assert!(
+            e[2] == 0.0 && e[4] > 0.0 && e[5] > 0.0 && e[0] + e[1] == 0.0,
+            "Heck: {e:?}"
+        );
+    }
+
+    #[test]
+    fn bett_pan_stimme_bleibt_auf_dem_stereopaar() {
+        // Voice ohne pos: klassischer 2D-Pan, nur L/R tragen.
+        let mut m = Mixer::new(MixerCfg::default());
+        m.layout = Layout::Surround51;
+        m.validate().unwrap();
+        let s = m.add_sample(square(0.5, 100));
+        m.play_at(
+            s,
+            VoiceCmd {
+                pan: -1.0,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut out = vec![0.0f32; 100 * 6];
+        m.render(100, &mut out);
+        let e: Vec<f32> = (0..6).map(|k| energie(&out, 6, k)).collect();
+        assert!(e[0] > 0.0, "L stumm: {e:?}");
+        assert!(e[1..].iter().all(|&v| v == 0.0), "Pan verlässt L: {e:?}");
+    }
+
+    #[test]
+    fn foa_harte_seite_traegt_w_und_x_gleich() {
+        // Seite +1: (W, X) = (g, √2·g) — der Stereo-Decoder löscht
+        // damit exakt das ferne Ohr (Rundlauf durchs Gesetz).
+        let mut m = layout_mixer(Layout::Foa2D, [4.0, 0.0]);
+        let mut out = vec![0.0f32; 200 * 3];
+        m.render(200, &mut out);
+        let (w, x, y) = (out[0], out[1], out[2]);
+        assert!(w > 0.0 && y.abs() < 1e-7, "W/Y: {w} {y}");
+        assert!(
+            (x - w * std::f32::consts::SQRT_2).abs() < 1e-6,
+            "X ≠ √2·W: {x} {w}"
+        );
+        let (l, r) = crate::out::foa_decode_stereo(w, x);
+        assert!(l > 0.0 && r.abs() < 1e-7, "Decoder-Rundlauf: {l} {r}");
+    }
+
+    #[test]
+    fn binaural_verzoegert_das_ferne_ohr() {
+        // Volle Seite rechts (pos [1,0], Default-Hörer): links ist
+        // die ferne Seite — sie setzt erst nach dem ITD-Versatz ein
+        // und bleibt durch Kopfschatten leiser.
+        let mut m = layout_mixer(Layout::Binaural, [1.0, 0.0]);
+        let mut out = vec![0.0f32; 200 * 2];
+        m.render(200, &mut out);
+        // Die ersten 40 Frames:fernes Ohr stumm, nahes Ohr klingt.
+        for k in 0..40 {
+            assert_eq!(out[k * 2], 0.0, "L zu früh: Frame {k}");
+            assert!(out[k * 2 + 1] > 0.0, "R stumm: Frame {k}");
+        }
+        let el = energie(&out, 2, 0);
+        let er = energie(&out, 2, 1);
+        assert!(el > 0.0, "fernes Ohr bleibt ganz stumm");
+        assert!(er > el * 4.0, "ILD zu schwach: L {el} R {er}");
+    }
+
+    #[test]
+    fn stummer_backend_pumpt_breitere_layouts() {
+        // Der stumme Pfad muss die Layout-Breite des Mixers treffen
+        // und die W-Komponente (Kanal 0) tragen.
+        let mut m = layout_mixer(Layout::Foa2D, [4.0, 0.0]);
+        let mut b = crate::backend::Silent::new(64);
+        b.pump(&mut m, 64);
+        let block = b.last_block();
+        assert!(block.len() >= 64 * 3, "Scratch zu schmal: {}", block.len());
+        // Harte Seite: W und X tragen, Y (vorne) bleibt stumm.
+        assert!(block[0] > 0.0, "W stumm");
+        assert!(block[1] > 0.0, "X stumm bei voller Seite");
+        assert_eq!(block[2], 0.0, "Y klingt frontal null");
     }
 }

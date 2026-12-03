@@ -9,7 +9,10 @@
 //! (Feature `device`) und die SFX-Events obendrauf; der stumme
 //! Pfad (`backend::Silent`) bleibt immer verfügbar — er validiert
 //! nur Graphen und zählt Frames, wie es der Plan für
-//! Headless/CI-Tore vorsieht.
+//! Headless/CI-Tore vorsieht. Sound Box A gibt dem Mixer
+//! räumliche Ausgänge: `Mixer::layout` wählt Stereo (Default),
+//! binaurales Kopfhörer-Panning, das 5.1-Bett (VBAP) oder 2D-FOA —
+//! die Gesetze wohnen in `out`, der Gerätepfad bleibt zweikanalig.
 //!
 //! Determinismus-Doktrin (wie im Renderer, ohne GPU-Spiegel):
 //!
@@ -32,6 +35,7 @@
 pub mod backend;
 pub mod bus;
 pub mod mixer;
+pub mod out;
 pub mod pow2;
 pub mod reverb;
 pub mod sample;
@@ -42,6 +46,7 @@ pub mod wav;
 pub use backend::Silent;
 pub use bus::{Bus, Send, MASTER};
 pub use mixer::{Handle, Mixer, MixerCfg, VoiceCmd};
+pub use out::{binaural_law, foa_decode_stereo, foa_encode, vbap_51, BinauralLaw, Layout};
 pub use reverb::Reverb;
 pub use sample::Sample;
-pub use spatial::{attenuate, pan_of, pan_weights, Listener};
+pub use spatial::{attenuate, dir_of, pan_of, pan_weights, Listener};

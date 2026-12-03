@@ -357,9 +357,15 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Sidechaining, Hall-Zonen, 3D-Räumlichkeit, Sample-Wiedergabe
       (Box A: dependency-freier DSP-Kern + stummer Backend;
       Box B: SFX-Events, cpal-Geräte-Backend, WAV-Import über hound)
-- [ ] Räumlicher Ausgang: Layouts (Stereo, 5.1-Bett, FOA-Ambisonic,
-      Objekte), binaurale Kopfhörer-Panung, Bett-Panung (VBAP);
-      Atmos/DTS:X-Encoder und Creative-EAX-Effekt-Sinks hinter dem
+- [x] Räumlicher Ausgang (Sound Box A): Mixer-Layouts — Stereo
+      (Default, bitgleich wie zuvor), binaurale Kopfhörer-Panung
+      (ILD + ITD + Kopfschatten je Stimme), 5.1-Bett mit
+      VBAP-Punktortung und 2D-FOA-Ambisonik (Kodierung + ein
+      druck-anpassender Stereo-Decoder); alles reine deterministische
+      CPU-Gesetze in `re-audio::out`, headless über den stummen
+      Backend geprüft
+- [ ] Immersive/proprietäre Ausgabe: Atmos/DTS:X-Objekt-Encoder und
+      Creative-EAX-Effekt-Sinks hinter dem
       privaten NDA-Backend-Muster (OpenAL Softs LGPL-EAX als offener
       Software-Weg; fähigkeitsgesteuert — EAX-RDSP-Karten machen
       Hardware-Hall über den alten Creative-SDK, aktuelle SB-Modelle

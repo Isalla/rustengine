@@ -335,9 +335,14 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       sidechaining, reverb zones, 3D spatialization, sample playback
       (Box A: dependency-free DSP core + silent backend; Box B: SFX
       events, cpal device backend, WAV import via hound)
-- [ ] Spatial output: layouts (stereo, 5.1 bed, FOA ambisonics,
-      objects), binaural headphone panning, bed panning (VBAP);
-      Atmos/DTS:X encoders and Creative EAX effect sinks behind the
+- [x] Spatial output (Sound Box A): mixer layouts — stereo (default,
+      bit-identical to before), binaural headphone panning (ILD +
+      ITD + head-shadow per voice), 5.1 bed with VBAP point
+      placement, and 2D FOA ambisonics (encode + a pressure-matching
+      stereo decoder); all pure deterministic CPU laws in
+      `re-audio::out`, checked headless through the silent backend
+- [ ] Immersive/proprietary output: Atmos/DTS:X object encoders and
+      Creative EAX effect sinks behind the
       private NDA-backend pattern (OpenAL Soft's LGPL EAX as the
       open software route; capability-routed — EAX-RDSP cards do
       hardware reverb via the legacy Creative SDK, current SB
