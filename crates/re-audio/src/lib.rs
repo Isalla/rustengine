@@ -13,6 +13,11 @@
 //! räumliche Ausgänge: `Mixer::layout` wählt Stereo (Default),
 //! binaurales Kopfhörer-Panning, das 5.1-Bett (VBAP) oder 2D-FOA —
 //! die Gesetze wohnen in `out`, der Gerätepfad bleibt zweikanalig.
+//! Sound Box C öffnet die Nahtstelle zur immersiven/proprietären
+//! Ausgabe: Objekt-Zapfhahn, das offene REOF-Objektstrom-Format und
+//! die fähigkeitsgesteuerte EAX-Weiche wohnen in `immersive`; die
+//! eigentlichen Atmos/DTS:X-Encoder bleiben bewusst out-of-tree
+//! hinter dem privaten NDA-Backend-Muster.
 //!
 //! Determinismus-Doktrin (wie im Renderer, ohne GPU-Spiegel):
 //!
@@ -34,6 +39,7 @@
 
 pub mod backend;
 pub mod bus;
+pub mod immersive;
 pub mod mixer;
 pub mod out;
 pub mod pow2;
@@ -46,6 +52,10 @@ pub mod wav;
 
 pub use backend::Silent;
 pub use bus::{Bus, Send, MASTER};
+pub use immersive::{
+    decode_reof, encode_reof, open_rt60, route_reverb, EaxPreset, ObjectBlock, ObjectTap,
+    ObjectTrack, ReofError, ReofStream, ReverbRoute, SinkCaps, REOF_MAGIC, REOF_VERSION,
+};
 pub use mixer::{Handle, Mixer, MixerCfg, VoiceCmd};
 pub use out::{binaural_law, foa_decode_stereo, foa_encode, vbap_51, BinauralLaw, Layout};
 pub use reverb::Reverb;

@@ -39,6 +39,7 @@
 //! FOA auf der Front-Halbkugel). Das LFE-Kanälchen bleibt stumm.
 
 use crate::bus::{Bus, MASTER};
+use crate::immersive::{ObjectBlock, ObjectTap, ObjectTrack};
 use crate::out::{self, Layout};
 use crate::reverb::Reverb;
 use crate::sample::Sample;
@@ -84,6 +85,12 @@ pub struct VoiceCmd {
     /// Weltort (Some = 3D: Pan aus Hörerprojektion, Dämpfung aus
     /// Entfernung); None = 2D mit `pan`.
     pub pos: Option<[f32; 2]>,
+    /// Objekt-Kennung für die immersive Ausgabe (Sound Box C):
+    /// 0 = nur Bett (Default, alle älteren Tore bitgleich), > 0 =
+    /// die Stimme wird zusätzlich als Objektspur aufgezeichnet,
+    /// sobald der Mixer einen Zapfhahn hat (siehe
+    /// [`Mixer::enable_objects`]).
+    pub object: u32,
 }
 
 impl Default for VoiceCmd {
@@ -95,6 +102,7 @@ impl Default for VoiceCmd {
             bus: MASTER,
             looping: false,
             pos: None,
+            object: 0,
         }
     }
 }
@@ -127,12 +135,19 @@ struct Voice {
     sch_r: f32,
 }
 
+/// Vorspan einer Objektspur im Block: (Kennung, Weltort, Gain, Spur).
+type DrySpur = (u32, Option<[f32; 2]>, f32, Vec<f32>);
+
 pub struct Mixer {
     pub cfg: MixerCfg,
     pub listener: spatial::Listener,
     /// Ausgabebas (Sound Box A): Stereo (Default), Binaural, 5.1-Bett
     /// oder 2D-FOA. `render` schreibt `frames · layout.channels()`.
     pub layout: Layout,
+    /// Objekt-Zapfhahn (Sound Box C): `Some` zeichnet je Block die
+    /// trockenen Spuren der Stimmen mit `VoiceCmd.object > 0` auf —
+    /// die Bett-Ausgabe bleibt davon bitgleich unberührt.
+    objtap: Option<crate::immersive::ObjectTap>,
     /// Referenz-/Maximal-Entfernung der 3D-Dämpfung.
     pub ref_dist: f32,
     pub max_dist: f32,
@@ -158,6 +173,7 @@ impl Mixer {
             cfg,
             listener: spatial::Listener::default(),
             layout: Layout::Stereo,
+            objtap: None,
             ref_dist: 1.0,
             max_dist: 40.0,
             buses: vec![Bus::new("master", MASTER as u32)],
@@ -405,6 +421,31 @@ impl Mixer {
         self.layout.channels()
     }
 
+    /// Den Objekt-Zapfhahn für immersive Ausgabe an (Sound Box C):
+    /// ab sofort zeichnet jede Stimme mit `VoiceCmd.object > 0`
+    /// zusätzlich ihre trockene Mono-Spur und Start-Metadaten auf —
+    /// die Bett-Ausgabe bleibt bitgleich unberührt. `budget_frames`
+    /// begrenzt den Ring; Überlauf wirft das älteste Ende und zählt
+    /// über [`ObjectTap::dropped`] mit.
+    pub fn enable_objects(&mut self, budget_frames: usize) {
+        self.objtap = Some(ObjectTap::new(budget_frames));
+    }
+
+    /// Zapfhahn-Fernsicht (Lage, `dropped`); `None` = aus.
+    pub fn objects(&self) -> Option<&ObjectTap> {
+        self.objtap.as_ref()
+    }
+
+    /// Alle gehaltenen Blöcke herausnehmen und den Ring leeren (der
+    /// Überlaufzähler bleibt stehen). Konsumenten — privater Encoder
+    /// oder REOF-Schreiber — holen sich so ihre Scheiben ab.
+    pub fn take_object_blocks(&mut self) -> Vec<ObjectBlock> {
+        match &mut self.objtap {
+            Some(tap) => tap.drain(),
+            None => Vec::new(),
+        }
+    }
+
     /// Blockpuffer auf `frames` Frames je Layoutkanal bringen und
     /// nullen.
     fn reset_block(&mut self, frames: usize) {
@@ -429,12 +470,22 @@ impl Mixer {
             return; // nicht validiert: bewusste Stille
         }
         self.reset_block(frames);
-        // 2. Stimmen in ihre Busse summieren.
+        // 2. Stimmen in ihre Busse summieren. Läuft ein Zapfhahn
+        //    (Box C), schreiben Objektstimmen ihre trockene Spur mit
+        //    — dieselben Züge, die ohnehin gerechnet werden; das
+        //    Bett bleibt bitgleich unberührt.
+        let tap_on = self.objtap.is_some();
+        let mut dry: Vec<DrySpur> = Vec::new();
         for vi in 0..self.voices.len() {
             if !self.voices[vi].active {
                 continue;
             }
-            let (beitrag, bus) = self.voice_frame(vi, frames, n);
+            let want = tap_on && self.voices[vi].cmd.object > 0;
+            let (beitrag, spur, bus) = self.voice_frame(vi, frames, n, want);
+            if let Some(d) = spur {
+                let cmd = self.voices[vi].cmd;
+                dry.push((cmd.object, cmd.pos, cmd.gain, d));
+            }
             let acc = &mut self.inputs[bus];
             for i in 0..frames * n {
                 acc[i] += beitrag[i];
@@ -538,6 +589,35 @@ impl Mixer {
                 out[k * n + c] = v.clamp(-1.0, 1.0);
             }
         }
+        // 7. Zapfhahn (Box C): den Block fertig stellen — Spuren in
+        //    Slot-Reihenfolge je Kennung zusammenfassen (determin-
+        //    istische Addition), dann stabil nach Kennung sortieren.
+        //    Leere Blöcke entstehen nicht.
+        if let Some(tap) = &mut self.objtap {
+            if !dry.is_empty() {
+                let mut tracks: Vec<ObjectTrack> = Vec::new();
+                for (id, pos, gain, d) in dry {
+                    match tracks.iter_mut().find(|t| t.id == id) {
+                        Some(t) => {
+                            for (a, b) in t.dry.iter_mut().zip(d) {
+                                *a += b;
+                            }
+                        }
+                        None => tracks.push(ObjectTrack {
+                            id,
+                            pos,
+                            gain,
+                            dry: d,
+                        }),
+                    }
+                }
+                tracks.sort_by_key(|t| t.id);
+                tap.push(ObjectBlock {
+                    start: self.frame,
+                    tracks,
+                });
+            }
+        }
         self.frame += frames as u64;
     }
 
@@ -548,7 +628,13 @@ impl Mixer {
     /// Zug wie vor der Layout-Stufe (bitgleiche Tore); die anderen
     /// Gesetze sitzen in `crate::out`. Quelle ist eine Sample-Zelle
     /// oder — KI-Box — ein `VoiceStream`-Ring aus der Strom-Tabelle.
-    fn voice_frame(&mut self, vi: usize, frames: usize, n: usize) -> (Vec<f32>, usize) {
+    fn voice_frame(
+        &mut self,
+        vi: usize,
+        frames: usize,
+        n: usize,
+        want_dry: bool,
+    ) -> (Vec<f32>, Option<Vec<f32>>, usize) {
         let cmd = self.voices[vi].cmd;
         // Daten-Klon statt Dauerborrrehen — der Kern kopiert
         // Werte, keine Pfade (Box A hält den Typ einfach). Eine
@@ -564,6 +650,13 @@ impl Mixer {
             Some(i) => Quelle::Ring(i),
         };
         let mut block = vec![0.0f32; frames * n];
+        // Trockene Objektspur (Box C): eigene Schreibung, dieselben
+        // Züge wie das Bett — nur ohne jedes Layout-Gesetz.
+        let mut dry: Option<Vec<f32>> = if want_dry {
+            Some(vec![0.0; frames])
+        } else {
+            None
+        };
         // Welt-Pan/Dämpfung hängen am Hörer — einmal je Block.
         let dir = cmd.pos.map(|p| spatial::dir_of(&self.listener, p));
         let (pan_l, pan_r) = if let Some(p) = cmd.pos {
@@ -623,7 +716,7 @@ impl Mixer {
         let v = &mut self.voices[vi];
         if matches!(&quelle, Quelle::Sample(s) if s.frames() == 0) {
             v.active = false; // leeres Sample: nichts abzuspielen
-            return (block, cmd.bus);
+            return (block, None, cmd.bus);
         }
         // Ein leerer Ring ist kein Tod: die Stimme wartet stumm, bis
         // der Erzeuger liefert (Unterlauf-semantik der KI-Box).
@@ -651,6 +744,11 @@ impl Mixer {
                     (x, x)
                 }
             };
+            if let Some(d) = &mut dry {
+                // Vortrocken-Mix: Quelle × Hüllkurve × Gain·Dämpfung,
+                // vor jeder Panung (Mono-Mischung wie im Bett-Pfad).
+                d[i] = (sl * 0.5 + sr * 0.5) * env * base;
+            }
             match &law {
                 Gesetz::Stereo => {
                     block[i * 2] = sl * env * base * pan_l;
@@ -762,7 +860,7 @@ impl Mixer {
             let pos = self.voices[vi].pos;
             self.streams[*i].sync_read(pos);
         }
-        (block, cmd.bus)
+        (block, dry, cmd.bus)
     }
 }
 
@@ -1428,5 +1526,134 @@ mod tests {
         };
         assert!(m.play_stream(si, hoch).is_none(), "Bus 99 existiert nicht");
         assert!(m.play_stream(si, VoiceCmd::default()).is_some());
+    }
+
+    // ── Immersive Ausgabe (Sound Box C) ───────────────────────────────
+
+    use crate::immersive::{decode_reof, encode_reof};
+
+    /// Drehbuch: Objekt 7 zweimal (gleiche Kennung → Summe), Objekt 8
+    /// mit Weltposition, dazu eine reine Bett-Stimme. `getappt` schaltet
+    /// den Zapfhahn an, `objektiert` die Kennungen scharf.
+    fn object_script(getappt: bool, objektiert: bool) -> Mixer {
+        let obj = |id: u32| if objektiert { id } else { 0 };
+        let mut m = Mixer::new(MixerCfg::default());
+        if getappt {
+            m.enable_objects(1 << 20);
+        }
+        m.validate().unwrap();
+        let s = m.add_sample(square(0.5, 100));
+        for gain in [0.5, 0.5] {
+            m.play_at(
+                s,
+                VoiceCmd {
+                    gain,
+                    object: obj(7),
+                    ..Default::default()
+                },
+            );
+        }
+        m.play_at(
+            s,
+            VoiceCmd {
+                gain: 1.0,
+                object: obj(8),
+                pos: Some([3.0, 4.0]),
+                ..Default::default()
+            },
+        );
+        m.play_at(s, VoiceCmd::default());
+        m
+    }
+
+    #[test]
+    fn objektspur_trocken_summiert_und_traegt_metadaten() {
+        let mut m = object_script(true, true);
+        let mut out = vec![0.0f32; 10 * 2];
+        m.render(10, &mut out);
+        let blocks = m.take_object_blocks();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].start, 0);
+        assert_eq!(
+            blocks[0].tracks.len(),
+            2,
+            "zwei Spuren, nach Kennung sortiert"
+        );
+        let t7 = &blocks[0].tracks[0];
+        assert_eq!(t7.id, 7);
+        assert_eq!(t7.pos, None, "2D-Stimme hat keinen Weltort");
+        assert_eq!(t7.gain, 0.5);
+        // Trockene Summe je Stimme: (0.5·0.5 + 0.5·0.5)·1.0·0.5 = 0.25;
+        // zwei Stimmen Kennung 7 → 0.50 je Frame.
+        assert_eq!(t7.dry.len(), 10);
+        assert!(
+            t7.dry.iter().all(|&v| (v - 0.50).abs() < 1e-7),
+            "Summe falsch: {:?}",
+            &t7.dry[..2]
+        );
+        let t8 = &blocks[0].tracks[1];
+        assert_eq!(t8.id, 8);
+        assert_eq!(t8.pos, Some([3.0, 4.0]));
+        // Nach dem Holen ist der Ring leer und nichts überlaufen.
+        assert!(m.take_object_blocks().is_empty());
+        assert_eq!(m.objects().unwrap().dropped, 0);
+    }
+
+    #[test]
+    fn zapfhahn_laesst_bett_bitgleich() {
+        // Dieselbe Musik: einmal als Objekt mit Zapfhahn, einmal reines
+        // Bett — die Bett-Ausgabe darf nicht eine Ulp anders klingen.
+        let mut a = object_script(true, true);
+        let mut b = object_script(false, false);
+        let mut oa = vec![0.0f32; 64 * 2];
+        let mut ob = vec![0.0f32; 64 * 2];
+        for k in 0..4 {
+            a.render(16, &mut oa);
+            b.render(16, &mut ob);
+            assert_eq!(oa, ob, "Bett drifft in Block {k}");
+        }
+        // Zapfhahn an, aber kein Objekt gesetzt: keine Spur, kein Block.
+        let mut c = object_script(true, false);
+        let mut oc = vec![0.0f32; 16 * 2];
+        c.render(16, &mut oc);
+        assert!(c.take_object_blocks().is_empty());
+    }
+
+    #[test]
+    fn reof_strom_ist_reproduzierbar_und_verlustfrei() {
+        let lauf = |m: &mut Mixer| {
+            let mut out = vec![0.0f32; 32 * 2];
+            m.render(16, &mut out);
+            m.render(16, &mut out);
+            let tap = m.objects().unwrap();
+            encode_reof(tap, m.cfg.sample_rate)
+        };
+        let mut a = object_script(true, true);
+        let mut b = object_script(true, true);
+        let bytes_a = lauf(&mut a);
+        let bytes_b = lauf(&mut b);
+        assert_eq!(bytes_a, bytes_b, "zwei gleiche Läufe, zwei Bytefolgen");
+        let strom = decode_reof(&bytes_a).expect("eigener Strom lesbar");
+        assert_eq!(strom.sample_rate, 48000);
+        assert_eq!(strom.blocks.len(), 2, "ein Block je render-Aufruf");
+        assert_eq!(strom.blocks[1].start, 16);
+        // verlustfrei gegen den Zapfhahn selbst
+        let gehalten: Vec<_> = a.objects().unwrap().blocks.iter().cloned().collect();
+        assert_eq!(strom.blocks, gehalten);
+    }
+
+    #[test]
+    fn zapfhahn_budget_wirft_aelteste() {
+        let mut m = object_script(true, true);
+        m.enable_objects(25); // 25 Frames Budget, je Block 10 Frames Spur
+        let mut out = vec![0.0f32; 10 * 2];
+        for _ in 0..5 {
+            m.render(10, &mut out);
+        }
+        let blocks = m.take_object_blocks();
+        assert_eq!(blocks.len(), 2, "Ring hält die letzten zwei Blöcke");
+        assert_eq!(blocks[0].start, 30);
+        assert_eq!(blocks[1].start, 40);
+        assert_eq!(m.objects().unwrap().dropped, 3, "drei Blöcke verworfen");
     }
 }

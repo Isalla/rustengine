@@ -341,13 +341,22 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       placement, and 2D FOA ambisonics (encode + a pressure-matching
       stereo decoder); all pure deterministic CPU laws in
       `re-audio::out`, checked headless through the silent backend
-- [ ] Immersive/proprietary output: Atmos/DTS:X object encoders and
-      Creative EAX effect sinks behind the
-      private NDA-backend pattern (OpenAL Soft's LGPL EAX as the
-      open software route; capability-routed — EAX-RDSP cards do
-      hardware reverb via the legacy Creative SDK, current SB
-      models emulate it as driver DSP, where the open chain is
-      equivalent)
+- [x] Immersive/proprietary output Box A (engine seam, `re-audio`):
+      object voices (`VoiceCmd.object`) still render to the bed
+      exactly as before and record a dry mono feed with position
+      metadata through the `ObjectTap` (frame-budgeted ring,
+      overflow counted — `VoiceStream` doctrine); the open, fully
+      documented REOF object-stream format is the contract that
+      private Atmos/DTS:X encoders (NDA, out-of-tree) consume;
+      `SinkCaps` + `route_reverb` are the capability switch — an
+      EAX-capable sink gets the `EaxPreset` handed off (hardware /
+      driver DSP), otherwise the open chain derives `rt60` from it.
+      Evaluation stays pure and deterministic; a gate proves the
+      bed is bit-identical with the tap running
+- [ ] Immersive/proprietary output Box B (adapters, out-of-tree):
+      OpenAL Soft EAX/EFX bridge as the open software route and a
+      reference hook for the NDA encoders; optional ADM/BWF (`bwa`)
+      writer as an open interchange alternative to REOF
 - [x] AI-voice streaming source (Sound Box B): `VoiceStream` — a
       producer-fed mono ring with a monotone write edge (overflow is
       dropped and counted, never overtakes the listener) that the

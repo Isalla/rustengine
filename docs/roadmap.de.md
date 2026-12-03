@@ -364,13 +364,22 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       druck-anpassender Stereo-Decoder); alles reine deterministische
       CPU-Gesetze in `re-audio::out`, headless über den stummen
       Backend geprüft
-- [ ] Immersive/proprietäre Ausgabe: Atmos/DTS:X-Objekt-Encoder und
-      Creative-EAX-Effekt-Sinks hinter dem
-      privaten NDA-Backend-Muster (OpenAL Softs LGPL-EAX als offener
-      Software-Weg; fähigkeitsgesteuert — EAX-RDSP-Karten machen
-      Hardware-Hall über den alten Creative-SDK, aktuelle SB-Modelle
-      emulieren ihn als Treiber-DSP, wo die offene Kette
-      gleichwertig ist)
+- [x] Immersive/proprietäre Ausgabe Box A (Engine-Naht, `re-audio`):
+      Objekt-Stimmen (`VoiceCmd.object`) rendern weiterhin bitgleich
+      aufs Bett und zeichnen über den `ObjectTap` eine trockene
+      Mono-Spur mit Positions-Metadaten mit (rahmen-budgetierter
+      Ring, Überlauf mitgezählt — Doktrin wie `VoiceStream`); das
+      offene, vollständig dokumentierte REOF-Objektstrom-Format ist
+      der Vertrag, den private Atmos/DTS:X-Encoder (NDA, out-of-tree)
+      konsumieren; `SinkCaps` + `route_reverb` sind die
+      Fähigkeitsweiche — ein EAX-fähiges Sink bekommt das
+      `EaxPreset` übergeben (Hardware-/Treiber-DSP), sonst leitet
+      die offene Kette daraus `rt60` ab. Ein Tor beweist, dass das
+      Bett bei laufendem Zapfhahn bitgleich bleibt
+- [ ] Immersive/proprietäre Ausgabe Box B (Adapter, out-of-tree):
+      OpenAL-Soft-EAX/EFX-Brücke als offener Software-Weg und ein
+      Referenz-Haken für die NDA-Encoder; optional ein ADM/BWF-
+      Schreiber (`bwa`) als offene Austausch-Alternative zu REOF
 - [x] KI-Stimmen-Streaming-Quelle (Sound Box B): `VoiceStream` — ein
       erzeuger-gefütterter Mono-Ring mit monotoner Schreibkante
       (Überhang wird verworfen und gezählt, nie überholt er den
