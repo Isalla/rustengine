@@ -164,6 +164,7 @@ fn classic_batches<'m>(cb: &'m Mesh, wl: &'m Mesh) -> Vec<re_wgpu::DeferredBatch
             metallic: 0.0,
             roughness: 0.37,
             material_id: 173,
+            bones: None,
         })
         .collect();
     v.push(re_wgpu::DeferredBatch {
@@ -173,6 +174,7 @@ fn classic_batches<'m>(cb: &'m Mesh, wl: &'m Mesh) -> Vec<re_wgpu::DeferredBatch
         metallic: 0.0,
         roughness: 0.7,
         material_id: 9,
+        bones: None,
     });
     v
 }

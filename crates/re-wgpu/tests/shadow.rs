@@ -149,6 +149,7 @@ fn gpu_schattenpass_mirrored_den_cpu_kern() {
             metallic: 0.0,
             roughness: 0.9,
             material_id: 1,
+            bones: None,
         },
         DeferredBatch {
             mesh: &cube_mesh,
@@ -157,6 +158,7 @@ fn gpu_schattenpass_mirrored_den_cpu_kern() {
             metallic: 0.0,
             roughness: 0.6,
             material_id: 2,
+            bones: None,
         },
     ];
     let hdr = DeferredHdr {

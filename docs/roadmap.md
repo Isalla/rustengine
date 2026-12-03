@@ -414,9 +414,23 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       one shared tick in every tier, `T2+` instances stop writing
       bones and take the billboard draw route. llvmpipe parity
       gates prove GPU pixels against the CPU kernel
-- [ ] Animation Box B follow-ups: skinning in the deferred
-      geometry/shadow passes and glTF-imported skinned playback in
-      the editor viewport
+- [x] Animation Box B follow-up deferred skinning: the deferred
+      geometry pass and both shadow passes share one `vs_geometry`,
+      so skinned geometry now casts skinned shadows too — the same
+      draw-for-draw `blend_bone` mirror as the forward pass,
+      JOINTS/WEIGHTS slots on the shared 56-byte vertex, a
+      batch-level bone uniform in its own bind group (`g2`), and
+      unskinned batches bind the same `n = 0` identity block so
+      their output stays bit-identical. Driven (GDR) mode falls back
+      to the classic draw branch when any batch carries bones — the
+      instance table has no bone slots yet, so skinned frames draw
+      honestly instead of silently holding the bind pose. llvmpipe
+      parity gates: depth-buffer and shadow-map probes against the
+      CPU kernel, plus a forward-vs-deferred same-pixel agreement
+- [ ] Animation Box B follow-up editor skins: glTF-imported skinned
+      playback in the editor viewport — needs project-scene rendering
+      in the viewport first (it streams terrain and HLOD today), so
+      it rides along with the scene-viewport box
 - [ ] Animation Box C: timeline & curve panel in the editor —
       scrubs the pure evaluator through capabilities (ADR-0001)
 

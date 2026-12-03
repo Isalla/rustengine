@@ -67,6 +67,7 @@ fn executor_folgt_dem_kompilierten_graphen() {
         metallic: 0.0,
         roughness: 0.7,
         material_id: 9,
+        bones: None,
     }];
 
     // ── Tor 1: mit Upscale ist der Plan die sechsköpfige Kette — und

@@ -117,6 +117,7 @@ fn batches<'m>(bg: &'m Mesh, cb: &'m Mesh) -> Vec<DeferredBatch<'m>> {
             metallic: 0.0,
             roughness: 0.7,
             material_id: 9,
+            bones: None,
         },
         DeferredBatch {
             mesh: cb,
@@ -125,6 +126,7 @@ fn batches<'m>(bg: &'m Mesh, cb: &'m Mesh) -> Vec<DeferredBatch<'m>> {
             metallic: 0.0,
             roughness: 0.37,
             material_id: 173,
+            bones: None,
         },
     ]
 }

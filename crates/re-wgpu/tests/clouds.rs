@@ -170,6 +170,7 @@ fn wolken_injizieren_wie_der_kern_und_marschieren_mit_dem_nebel() {
         metallic: 0.0,
         roughness: 0.9,
         material_id: 1,
+        bones: None,
     }];
     let cam = camera();
     let (near, far) = cam.depth_range().expect("Perspektiv-Kamera");

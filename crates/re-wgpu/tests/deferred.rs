@@ -142,6 +142,7 @@ fn gpu_gbuffer_und_lighting_matchen_cpu_referenz() {
             metallic: s_quad.metallic,
             roughness: s_quad.roughness,
             material_id: s_quad.material_id,
+            bones: None,
         },
         DeferredBatch {
             mesh: &cb,
@@ -150,6 +151,7 @@ fn gpu_gbuffer_und_lighting_matchen_cpu_referenz() {
             metallic: s_cube.metallic,
             roughness: s_cube.roughness,
             material_id: s_cube.material_id,
+            bones: None,
         },
     ];
 

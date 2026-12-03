@@ -145,6 +145,7 @@ fn batches<'a>(floor: &'a Mesh, ceil: &'a Mesh, oc: &'a Mesh) -> Vec<DeferredBat
             metallic: 0.0,
             roughness: 0.9,
             material_id: 1,
+            bones: None,
         },
         DeferredBatch {
             mesh: ceil,
@@ -154,6 +155,7 @@ fn batches<'a>(floor: &'a Mesh, ceil: &'a Mesh, oc: &'a Mesh) -> Vec<DeferredBat
             metallic: 0.0,
             roughness: 0.9,
             material_id: 2,
+            bones: None,
         },
         DeferredBatch {
             mesh: oc,
@@ -163,6 +165,7 @@ fn batches<'a>(floor: &'a Mesh, ceil: &'a Mesh, oc: &'a Mesh) -> Vec<DeferredBat
             metallic: 0.0,
             roughness: 0.9,
             material_id: 3,
+            bones: None,
         },
     ]
 }

@@ -74,6 +74,14 @@ pub struct DeferredBatch<'a> {
     pub metallic: f32,
     pub roughness: f32,
     pub material_id: u8,
+    /// Bone-Space-Matrizen (Animation Box-C-Folge): `Some` häutet das
+    /// Mesh im Geometrie- *und* in beiden Schatten-Pässen — derselbe
+    /// Vertexshader, dieselbe Haut-Mathematik wie im Vorwärtspfad
+    /// (`re_world::pose::blend_bone` Zug um Zug). `None` = Bind-Pose,
+    /// Bild bitgleich zum Stand vor der Häutung. Im Getrieben-Modus
+    /// (GDR) gibt es noch keine Bone-Slots: Haut-Batches erzwingen
+    /// darum den klassischen Zeichenzweig.
+    pub bones: Option<&'a [glam::Mat4]>,
 }
 
 /// Wie viele Mesh-Schubladen ein Getrieben-Frame haben darf — die Liste
@@ -1041,6 +1049,11 @@ pub(crate) struct Deferred {
     g_cull: wgpu::BindGroupLayout,
     pipe_cull: wgpu::ComputePipeline,
     pipe_geometry: wgpu::RenderPipeline,
+    /// Layout der Knochen-Bindung (g2) — Prep baut darin die
+    /// Batch-Bind-Gruppen, unhäutete teilen den Identitäts-Bind.
+    g2_bones: wgpu::BindGroupLayout,
+    /// Gemeinsame n=0-Knochen-Bindung für unhäutete Batches (g2).
+    bone_identity_bind: wgpu::BindGroup,
     pipe_light: wgpu::RenderPipeline,
     pipe_tonemap: wgpu::RenderPipeline,
     /// FSR1 (Box 3): Layout, Pipelines und — nur bei Upscale — die
@@ -1242,6 +1255,33 @@ impl Deferred {
                     min_binding_size: None,
                 },
                 count: None,
+            }],
+        });
+        // g2 (Geometrie-Haut): Bone-Block wie im Vorwärtspfad, aber in
+        // einer eigenen Bind-Gruppe — im geteilten Modul belegt
+        // @group(1) @binding(3) schon den Lighting-Sampler, und
+        // Modul-Deklarationen sind gruppenweit eindeutig.
+        let g2_bones = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d-g2-bones"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        // unhäutete Batches zeigen auf den gemeinsamen n=0-Block —
+        // identisch zum Vorwärts-Präzedenzfall, Bild bitgleich.
+        let bone_identity_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d-bones-identity-bind"),
+            layout: &g2_bones,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: inner.bone_identity.as_entire_binding(),
             }],
         });
         // g1 (Lighting): drei G-Buffer-Textures (textureLoad, nicht
@@ -2114,7 +2154,7 @@ impl Deferred {
 
         let layout_geo = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("d-layout-geo"),
-            bind_group_layouts: &[Some(&g0), Some(&g1_geo)],
+            bind_group_layouts: &[Some(&g0), Some(&g1_geo), Some(&g2_bones)],
             immediate_size: 0,
         });
         let layout_light = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -2135,10 +2175,12 @@ impl Deferred {
                 module: &module,
                 entry_point: Some("vs_geometry"),
                 compilation_options: Default::default(),
+                // Haut-Slots dazu: vs_geometry consumes joints/weights
+                // (n=0-Block = Bind-Pose, Bild bitgleich zu vorher).
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Vtx>() as wgpu::BufferAddress,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &crate::VERTEX_ATTRS,
+                    attributes: &crate::FORWARD_ATTRS,
                 })],
             },
             primitive: wgpu::PrimitiveState {
@@ -2190,10 +2232,12 @@ impl Deferred {
                 module: &module,
                 entry_point: Some("vs_geometry"),
                 compilation_options: Default::default(),
+                // Der Schatten-Werfer teilt den Vertexshader — damit
+                // folgt der Schatten der Häutung automatisch.
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Vtx>() as wgpu::BufferAddress,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &crate::VERTEX_ATTRS,
+                    attributes: &crate::FORWARD_ATTRS,
                 })],
             },
             primitive: wgpu::PrimitiveState {
@@ -3136,6 +3180,8 @@ impl Deferred {
             g_cull,
             pipe_cull,
             pipe_geometry,
+            g2_bones,
+            bone_identity_bind,
             pipe_light,
             pipe_tonemap,
             g_fsr,
@@ -3905,7 +3951,10 @@ impl Deferred {
         // Eingaben — die Welt-Huellen computes der CPU-Kern
         // `re_render::gdr::mesh_bounds`, damit Spiegel-Tests dieselbe
         // Mathematik beweisen, die im Adapter laeuft.
-        let gdr_active = gdr.is_some();
+        // Getriebener Modus nur ohne Haut-Batches: die Instanz-Tabelle
+        // hat (noch) keine Bone-Slots, also zeichnet der klassische
+        // Ast — ehrliche Häutung statt stiller Bind-Pose.
+        let gdr_active = gdr.is_some() && !batches.iter().any(|b| b.bones.is_some());
         let mut gdr_bind: Option<wgpu::BindGroup> = None;
         let mut gdr_n_instances = 0u32;
         let mut gdr_n_mesh = 0u32;
@@ -4144,6 +4193,7 @@ impl Deferred {
             ibuf: wgpu::Buffer,
             n_indices: u32,
             bind: wgpu::BindGroup,
+            bone_bind: wgpu::BindGroup,
         }
         // Im Getriebemodus zeichnet nicht die Batch-Liste, sondern die
         // von der GPU gefuellte Instanz-Tabelle — Prep entfaellt.
@@ -4178,11 +4228,44 @@ impl Deferred {
                         resource: uni_buf.as_entire_binding(),
                     }],
                 });
+                // Knochen-Block (Haut-Folge): Some + Mesh-Haut wie im
+                // Vorwärtspfad — gleicher BoneUni, gleicher n-Filter;
+                // alles andere zeigt auf den gemeinsamen n=0-Block.
+                let bone_bind = match (b.bones, b.mesh.skin.as_ref()) {
+                    (Some(list), Some(_)) => {
+                        let n = list.len().min(crate::MAX_BONES);
+                        let mut bun = crate::BoneUni {
+                            n: n as u32,
+                            _pad: [0; 3],
+                            mats: [[[0.0; 4]; 4]; crate::MAX_BONES],
+                        };
+                        for (slot, m) in bun.mats[..n].iter_mut().zip(list) {
+                            *slot = m.to_cols_array_2d();
+                        }
+                        let bone_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("d-bones-uni"),
+                            size: std::mem::size_of::<crate::BoneUni>() as u64,
+                            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                            mapped_at_creation: false,
+                        });
+                        inner.queue.write_buffer(&bone_buf, 0, pod_bytes(&bun));
+                        inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("d-bones-bind"),
+                            layout: &self.g2_bones,
+                            entries: &[wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: bone_buf.as_entire_binding(),
+                            }],
+                        })
+                    }
+                    _ => self.bone_identity_bind.clone(),
+                };
                 prep.push(Prep {
                     vbuf,
                     ibuf,
                     n_indices: gpu.n_indices,
                     bind,
+                    bone_bind,
                 });
             }
         }
@@ -4388,6 +4471,7 @@ impl Deferred {
                 } else {
                     for p in &prep {
                         pass.set_bind_group(1, &p.bind, &[]);
+                        pass.set_bind_group(2, &p.bone_bind, &[]);
                         pass.set_vertex_buffer(0, p.vbuf.slice(..));
                         pass.set_index_buffer(p.ibuf.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..p.n_indices, 0, 0..1);
@@ -4424,6 +4508,7 @@ impl Deferred {
                     pass.set_bind_group(0, &self.shadow_cams[ci].1, &[]);
                     for p in &prep {
                         pass.set_bind_group(1, &p.bind, &[]);
+                        pass.set_bind_group(2, &p.bone_bind, &[]);
                         pass.set_vertex_buffer(0, p.vbuf.slice(..));
                         pass.set_index_buffer(p.ibuf.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..p.n_indices, 0, 0..1);
@@ -4458,6 +4543,7 @@ impl Deferred {
                         pass.set_bind_group(0, bind, &[]);
                         for p in &prep {
                             pass.set_bind_group(1, &p.bind, &[]);
+                            pass.set_bind_group(2, &p.bone_bind, &[]);
                             pass.set_vertex_buffer(0, p.vbuf.slice(..));
                             pass.set_index_buffer(p.ibuf.slice(..), wgpu::IndexFormat::Uint32);
                             pass.draw_indexed(0..p.n_indices, 0, 0..1);
@@ -4852,7 +4938,16 @@ impl Deferred {
             };
         }
         let mut verts = Vec::with_capacity(mesh.positions.len());
+        // Haut wie im Vorwärtspfad: echte JOINTS/WEIGHTS, sonst Nullen
+        // (der n=0-Block macht daraus Bind-Position, Bild bitgleich).
+        let skin = mesh.skin.as_ref().filter(|sk| {
+            sk.joints.len() >= mesh.positions.len() && sk.weights.len() >= mesh.positions.len()
+        });
         for i in 0..mesh.positions.len() {
+            let (joints, weights) = match skin {
+                Some(sk) => (sk.joints[i], sk.weights[i]),
+                None => ([0u16; 4], [0.0f32; 4]),
+            };
             verts.push(Vtx {
                 pos: mesh.positions[i],
                 nrm: mesh
@@ -4865,9 +4960,8 @@ impl Deferred {
                     .as_ref()
                     .and_then(|us| us.get(i).copied())
                     .unwrap_or([0.0, 0.0]),
-                // Deferred-Geometrie haeutet nicht: Gewichte 0.
-                joints: [0; 4],
-                weights: [0.0; 4],
+                joints,
+                weights,
             });
         }
         let vertex = inner.device.create_buffer(&wgpu::BufferDescriptor {

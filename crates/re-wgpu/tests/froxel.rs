@@ -172,6 +172,7 @@ fn foxel_nebel_injiziert_und_marschiert_wie_der_kern_und_macht_einen_efekt() {
         metallic: 0.0,
         roughness: 0.9,
         material_id: 1,
+        bones: None,
     }];
     let cam = camera();
     let (near, far) = cam.depth_range().expect("Perspektiv-Kamera");

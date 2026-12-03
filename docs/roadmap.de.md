@@ -442,9 +442,25 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Stufen im gemeinsamen Takt, `T2`-Instanzen schreiben keine
       Bones mehr und zeichnen die Billboard-Route. llvmpipe-
       Paritätstore beweisen GPU-Pixel gegen den CPU-Kern
-- [ ] Animation-Box-B-Folgen: Häutung im Deferred-Geometrie-/
-      Schattenpass und glTF-importierte Skin-Wiedergabe im
-      Editor-Viewport
+- [x] Animation-Box-B-Folge Deferred-Häutung: Der
+      Deferred-Geometrie-Pass und beide Schattenpässe teilen sich
+      einen `vs_geometry`, darum wirft gehäutete Geometrie jetzt
+      auch gehäutete Schatten — dieselbe Zug-um-Zug-Spiegelung von
+      `blend_bone` wie im Vorwärtspfad, JOINTS/WEIGHTS-Slots auf
+      dem geteilten 56-Byte-Vertex, ein Batch-Bone-Uniform in einer
+      eigenen Bind-Gruppe (`g2`), und unhäutete Batches binden
+      denselben Identitäts-Block mit `n = 0`, ihr Bild bleibt
+      bitgleich. Der getriebene Modus (GDR) fällt auf den
+      klassischen Zeichenzweig zurück, sobald ein Batch Bones trägt
+      — die Instanz-Tabelle hat noch keine Bone-Slots, also zeichnet
+      eine Häutung ehrlich statt still die Bind-Pose zu halten.
+      llvmpipe-Paritätstore: Depth-Buffer- und Schattenkarten-Sonden
+      gegen den CPU-Kern, dazu Vorwärts-/Deferred-Übereinstimmung
+      auf denselben Pixeln
+- [ ] Animation-Box-B-Folge Editor-Häutung: glTF-importierte
+      Skin-Wiedergabe im Editor-Viewport — braucht zuerst die
+      Projekt-Szenen-Darstellung im Viewport (heute streamt er nur
+      Terrain und HLOD), läuft darum mit dem Szenen-Viewport-Box mit
 - [ ] Animation Box C: Timeline- & Kurven-Panel im Editor —
       scrubbt den reinen Auswerter über Capabilities (ADR-0001)
 

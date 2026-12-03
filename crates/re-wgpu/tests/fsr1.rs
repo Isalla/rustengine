@@ -184,6 +184,7 @@ fn fsr1_gpu_kette_matcht_cpu_referenz_und_schlaegt_bilinear() {
             metallic: 0.0,
             roughness: 0.7,
             material_id: 9,
+            bones: None,
         },
         DeferredBatch {
             mesh: &cb,
@@ -192,6 +193,7 @@ fn fsr1_gpu_kette_matcht_cpu_referenz_und_schlaegt_bilinear() {
             metallic: 0.0,
             roughness: 0.37,
             material_id: 173,
+            bones: None,
         },
     ];
     be.render_deferred(
@@ -243,6 +245,7 @@ fn fsr1_gpu_kette_matcht_cpu_referenz_und_schlaegt_bilinear() {
             metallic: 0.0,
             roughness: 0.7,
             material_id: 9,
+            bones: None,
         },
         DeferredBatch {
             mesh: &cb,
@@ -251,6 +254,7 @@ fn fsr1_gpu_kette_matcht_cpu_referenz_und_schlaegt_bilinear() {
             metallic: 0.0,
             roughness: 0.37,
             material_id: 173,
+            bones: None,
         },
     ];
     nat.render_deferred(

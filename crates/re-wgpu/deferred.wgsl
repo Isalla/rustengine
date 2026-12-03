@@ -56,11 +56,62 @@ fn oct_decode(uv : vec2<f32>) -> vec3<f32> {
 }
 
 // ── Geometrie-Pass (MRT) ──────────────────────────────────────────────
+// Bone-Block (Deferred-Haut-Folge): dieselbe Struktur wie im
+// Vorwärtspfad, aber in einer eigenen Gruppe — im geteilten Modul
+// belegt @group(1) @binding(3) schon den Lighting-Sampler.
+struct Bones {
+    n : u32,
+    m : array<mat4x4<f32>, 64>,
+};
+@group(2) @binding(0) var<uniform> bones : Bones;
+
 struct VsIn {
     @location(0) pos : vec3<f32>,
     @location(1) nrm : vec3<f32>,
     @location(2) uv : vec2<f32>,
 };
+
+// Haut-Eingang (dieselben Slots wie der Vorwärtspfad): der
+// Getrieben-Astein (vs_geometry_gdr) bleibt beim 3-Slot-VsIn.
+struct VsInSkin {
+    @location(0) pos : vec3<f32>,
+    @location(1) nrm : vec3<f32>,
+    @location(2) uv : vec2<f32>,
+    @location(3) joints : vec4<u32>,
+    @location(4) weights : vec4<f32>,
+};
+
+// Ein Haut-Einfluss: Null-Gewichte und Gelenke jenseits n zählen
+// nicht — Zug um Zug wie blend_bone (Paritäts-Doktrin), wortgleich
+// mit shader.wgsl (beide Pfade häuten bitgleich).
+fn bone_term(j : u32, w : f32) -> mat4x4<f32> {
+    if (w == 0.0 || j >= bones.n) {
+        return mat4x4<f32>(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+    }
+    return bones.m[j] * w;
+}
+
+fn bone_valid(j : u32, w : f32) -> bool {
+    return w != 0.0 && j < bones.n;
+}
+
+// Lineare Mischung der vier Einflüsse in fester Reihenfolge 0..3.
+// Ohne einzigen gültigen Einfluss: Identität (unhäutbarer Vertex).
+fn skin_matrix(i : VsInSkin) -> mat4x4<f32> {
+    var acc = bone_term(i.joints.x, i.weights.x);
+    var any = bone_valid(i.joints.x, i.weights.x);
+    acc += bone_term(i.joints.y, i.weights.y);
+    any = any || bone_valid(i.joints.y, i.weights.y);
+    acc += bone_term(i.joints.z, i.weights.z);
+    any = any || bone_valid(i.joints.z, i.weights.z);
+    acc += bone_term(i.joints.w, i.weights.w);
+    any = any || bone_valid(i.joints.w, i.weights.w);
+    if (!any) {
+        return mat4x4<f32>(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0),
+                           vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
+    }
+    return acc;
+}
 
 struct GpOut {
     @builtin(position) clip : vec4<f32>,
@@ -68,10 +119,17 @@ struct GpOut {
 };
 
 @vertex
-fn vs_geometry(i : VsIn) -> GpOut {
+fn vs_geometry(i : VsInSkin) -> GpOut {
     var o : GpOut;
-    o.clip = cam.view_proj * batch.world * vec4<f32>(i.pos, 1.0);
-    o.nrm = normalize((batch.world * vec4<f32>(i.nrm, 0.0)).xyz);
+    var p = vec4<f32>(i.pos, 1.0);
+    var n = vec4<f32>(i.nrm, 0.0);
+    if (bones.n > 0u) {
+        let sk = skin_matrix(i);
+        p = sk * p;
+        n = sk * n;
+    }
+    o.clip = cam.view_proj * batch.world * p;
+    o.nrm = normalize((batch.world * n).xyz);
     return o;
 }
 

@@ -182,9 +182,12 @@ const VERTEX_ATTRS: [wgpu::VertexAttribute; 3] = [
     },
 ];
 
-/// Vorwaerts-Pfad (Forward): dieselben drei Slots plus JOINTS/WEIGHTS
-/// — der Deferred-Pfad kennt die Haut-Slots nicht und bleibt bei
-/// [`VERTEX_ATTRS`] (gleicher 56-Byte-Stride, beiden gemeinsam).
+/// Häutende Pfade: Vorwärts-Pipeline, Deferred-Geometrie und beide
+/// Schatten-Pfade — dieselben drei Slots plus JOINTS/WEIGHTS. Der
+/// Getrieben-Astein (GDR) hält weiterhin [`VERTEX_ATTRS`] (sein
+/// Shader kennt die Haut-Slots nicht; wgpu mag Attribute ohne
+/// Shader-Eingang nicht) — Haut-Batches erzwingen den klassischen
+/// Deferred-Zweig.
 const FORWARD_ATTRS: [wgpu::VertexAttribute; 5] = [
     wgpu::VertexAttribute {
         format: wgpu::VertexFormat::Float32x3,
