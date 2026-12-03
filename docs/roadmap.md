@@ -431,8 +431,17 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       playback in the editor viewport — needs project-scene rendering
       in the viewport first (it streams terrain and HLOD today), so
       it rides along with the scene-viewport box
-- [ ] Animation Box C: timeline & curve panel in the editor —
-      scrubs the pure evaluator through capabilities (ADR-0001)
+- [x] Animation Box C: timeline & curve panel in the editor — the
+      `anim` preset docks a Timeline panel whose scrubbing runs
+      through `anim.*` capabilities (ADR-0001): a demo puppet and a
+      clip library live in an `AnimDoc`, every edit (seek, step, key
+      set/capture/remove, curve sampling, save/load) is a capability,
+      and the ruler click scrubs bit-identically to calling the pure
+      evaluator directly — the parity gate proves registry path and
+      kernel path agree at every sampled time. Curves are polylines
+      over `Channel::sample`, never a second interpolation
+      implementation; the panel offers the full edit surface for the
+      sequencer box to build on
 
 ## M9 — Online: the Go side ⬜
 

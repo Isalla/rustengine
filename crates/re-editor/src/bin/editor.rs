@@ -15,7 +15,8 @@
 //! Editor-Frame des eingebetteten Presets (Chrome + Panels) CPU-seitig
 //! als PNG — ohne Fenster, ohne GPU, als CI-Gate für M4 P1/P2. Mit
 //! `--preset ue5` erscheint der optionale Umsteiger-Look statt des
-//! `default`-Presets der Engine.
+//! `default`-Presets der Engine; `--preset anim` dockt das Timeline-
+//! & Kurven-Panel (M8 Animation Box C), `--preset vfx` den VFX-Graph.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -1081,7 +1082,7 @@ fn main() -> Result<()> {
         let name = argv
             .get(i + 1)
             .cloned()
-            .context("--preset braucht einen Namen (default | ue5 | vfx)")?;
+            .context("--preset braucht einen Namen (default | ue5 | vfx | anim)")?;
         argv.drain(i..i + 2);
         preset = name;
     }

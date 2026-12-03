@@ -461,8 +461,18 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Skin-Wiedergabe im Editor-Viewport — braucht zuerst die
       Projekt-Szenen-Darstellung im Viewport (heute streamt er nur
       Terrain und HLOD), läuft darum mit dem Szenen-Viewport-Box mit
-- [ ] Animation Box C: Timeline- & Kurven-Panel im Editor —
-      scrubbt den reinen Auswerter über Capabilities (ADR-0001)
+- [x] Animation Box C: Timeline- & Kurven-Panel im Editor — das
+      `anim`-Preset dockt ein Timeline-Panel, dessen Scrubbing über
+      `anim.*`-Capabilities läuft (ADR-0001): Eine Vorführ-Puppe und
+      eine Clip-Bibliothek leben in einem `AnimDoc`, jeder Eingriff
+      (Seek, Step, Taste setzen/einfangen/löschen, Kurven-Abtastung,
+      Speichern/Laden) ist eine Capability, und der Lineal-Klick
+      scrubbt bitgenau wie der direkte Aufruf des reinen Auswerters —
+      das Paritätstor beweist, dass Registry-Weg und Kern-Weg an
+      jedem abgetasteten Zeitpunkt übereinstimmen. Kurven sind Poly-
+      linien über `Channel::sample`, nie eine zweite
+      Interpolations-Implementierung; das Panel bietet die volle
+      Editier-Fläche, auf der der Sequencer-Box aufbauen kann
 
 ## M9 — Online: die Go-Seite ⬜
 

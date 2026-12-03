@@ -1176,6 +1176,344 @@ pub fn draw_vfx(
     ui.draw.pop_clip();
 }
 
+/// Gitterweite des Zeit-Lineals: die erste "schöne" Stufe aus dem
+/// Vorrat, die acht Striche in die Clip-Dauer legt.
+fn zeit_raster(dauer: f32) -> f32 {
+    let ziel = dauer / 8.0;
+    [0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .find(|s| *s >= ziel)
+        .unwrap_or(10.0)
+}
+
+/// Timeline- & Kurven-Panel (M8 Animation Box C): Lineal zum Scrubben,
+/// eine Spur je Kanal, Kurven-Lane für den gewählten Kanal. Der Panel
+/// rechnet nichts — Pose, Kurve und Tasten kommen aus `anim.*`, und
+/// jeder Klick endet als Capability-Aufruf (ADR-0001).
+pub fn draw_timeline(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    input: &UiInput,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let data = ctx.call("anim.get", json!({})).unwrap_or(Value::Null);
+    let dauer = data["dauer"].as_f64().unwrap_or(0.0) as f32;
+    let zeit = data["time"].as_f64().unwrap_or(0.0) as f32;
+    let ausgewählt = data["selected"].as_u64().map(|v| v as usize);
+
+    // ── Aktionen (Weg über die Registry, Label aus dem Theme) ─────────
+    let mut acts: Vec<(&str, &str, Value)> = vec![
+        ("anim.action.demo", "anim.demo", json!({})),
+        (
+            "anim.action.clip",
+            "anim.clip.add",
+            json!({ "name": "clip" }),
+        ),
+        ("anim.action.play", "anim.play", json!({})),
+        ("anim.action.pause", "anim.pause", json!({})),
+        ("anim.action.home", "anim.seek", json!({ "t": 0.0 })),
+    ];
+    if ausgewählt.is_some() {
+        acts.push(("anim.action.keyadd", "anim.key.capture", json!({})));
+        acts.push((
+            "anim.action.keydel",
+            "anim.key.remove",
+            json!({ "channel": ausgewählt.map(|i| i as u64), "t": zeit }),
+        ));
+    }
+    let mut ax = body.x + pad;
+    let ay = body.y + pad;
+    for (key, cap, args) in &acts {
+        let label = theme.label(key);
+        let w = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+        if ax + w > body.right() - pad {
+            break;
+        }
+        if ui.button(key, Rect::new(ax, ay, w, row), label) {
+            match ctx.call(cap, args.clone()) {
+                Ok(v) => st.log(format!("{cap} → {}", summarize(&v))),
+                Err(e) => st.log(format!("{cap} FEHLER: {e}")),
+            }
+        }
+        ax += w + pad * 0.5;
+    }
+
+    // ── Statuszeile ────────────────────────────────────────────────────
+    let clip_name = data["clips"]
+        .as_array()
+        .and_then(|cs| {
+            cs.iter()
+                .find(|c| c["id"].as_u64() == data["active"].as_u64())
+        })
+        .and_then(|c| c["name"].as_str())
+        .unwrap_or("—");
+    let kanäle: Vec<&Value> = data["clips"]
+        .as_array()
+        .and_then(|cs| {
+            cs.iter()
+                .find(|c| c["id"].as_u64() == data["active"].as_u64())
+                .and_then(|c| c["kanale"].as_array())
+        })
+        .map(|a| a.iter().collect())
+        .unwrap_or_default();
+    let (spur_text, n_keys) = match ausgewählt.and_then(|i| kanäle.get(i)) {
+        Some(k) => (
+            format!(
+                "{}·{}",
+                k["ziel"].as_str().unwrap_or("?"),
+                k["pfad"].as_str().unwrap_or("?")
+            ),
+            k["schluessel"].as_u64().unwrap_or(0),
+        ),
+        None => ("—".to_string(), 0),
+    };
+    let stats = format!(
+        "{} {clip_name} · {} {zeit:.2}/{dauer:.2} · {} {spur_text} · {n_keys} {}",
+        theme.label("timeline.stat.clip"),
+        theme.label("timeline.stat.time"),
+        theme.label("timeline.stat.channel"),
+        theme.label("timeline.stat.keys"),
+    );
+    let stats_y = ay + row + pad * 0.5;
+    ui.draw.text(
+        atlas,
+        0,
+        &stats,
+        body.x + pad,
+        stats_y,
+        line_h,
+        theme.colors.text_dim,
+    );
+
+    // ── Fläche: Lineal, Spuren, Kurven-Lane ────────────────────────────
+    let top = stats_y + line_h + pad;
+    let bottom = body.bottom() - pad;
+    if dauer <= 0.0 || kanäle.is_empty() {
+        ui.draw.text(
+            atlas,
+            0,
+            theme.label("timeline.hint"),
+            body.x + pad,
+            top + pad,
+            line_h,
+            theme.colors.text_dim,
+        );
+        return;
+    }
+    let label_w = 120.0;
+    let lane_x = body.x + pad + label_w;
+    let lane_w = (body.right() - pad - lane_x).max(10.0);
+    let ruler_h = line_h + 6.0;
+    let n = kanäle.len() as f32;
+    let track_h = row * n;
+    let rest = (bottom - top - ruler_h - track_h - pad * 2.0).max(0.0);
+    let curve_h = (rest * 0.55).max(40.0).min(rest);
+    let ruler_y = top;
+    let track_y = top + ruler_h;
+    let curve_y = track_y + track_h + pad;
+    let scale_x = |t: f32| lane_x + (t / dauer).clamp(0.0, 1.0) * lane_w;
+
+    // Lineal mit schöne Stufen und beschrifteten Strichen.
+    ui.draw.rect(
+        Rect::new(lane_x, ruler_y, lane_w, ruler_h - 3.0),
+        theme.colors.header,
+    );
+    let stufe = zeit_raster(dauer);
+    let mut t = 0.0f32;
+    while t <= dauer + 1e-5 {
+        let x = scale_x(t);
+        ui.draw.line(
+            x,
+            ruler_y,
+            x,
+            ruler_y + ruler_h - 3.0,
+            1.0,
+            theme.colors.border,
+        );
+        let text = format!("{t:.2}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string();
+        ui.draw.text(
+            atlas,
+            0,
+            &text,
+            x + 2.0,
+            ruler_y + 1.0,
+            line_h,
+            theme.colors.text_dim,
+        );
+        t += stufe;
+    }
+    // Spur-Namen links vom Lineal (Spaltenkopf).
+    ui.draw.text(
+        atlas,
+        1,
+        clip_name,
+        body.x + pad,
+        ruler_y + 1.0,
+        line_h,
+        theme.colors.text,
+    );
+
+    // Scrubben: Klick/Press im Lineal oder in den Spur-Lanes.
+    if input.pressed {
+        if let Some(p) = input.pointer {
+            let im_lineal = Rect::new(lane_x, ruler_y, lane_w, ruler_h).contains(p[0], p[1]);
+            let in_lane =
+                Rect::new(lane_x, track_y, lane_w, track_h + pad + curve_h).contains(p[0], p[1]);
+            if im_lineal || in_lane {
+                let t = ((p[0] - lane_x) / lane_w * dauer).clamp(0.0, dauer);
+                let _ = ctx.call("anim.seek", json!({ "t": t }));
+            }
+        }
+    }
+
+    // Spuren: eine Zeile je Kanal, Tastpunkte auf der Zeit-Skala.
+    for (i, k) in kanäle.iter().enumerate() {
+        let r = Rect::new(
+            body.x + pad,
+            track_y + i as f32 * row,
+            body.w - pad * 2.0,
+            row,
+        );
+        if Some(i) == ausgewählt {
+            ui.draw.rect(r, theme.colors.select);
+        }
+        let text = format!(
+            "{}·{}",
+            k["ziel"].as_str().unwrap_or("?"),
+            k["pfad"].as_str().unwrap_or("?")
+        );
+        ui.draw.text(
+            atlas,
+            0,
+            &text,
+            body.x + pad * 2.0,
+            r.y + (row - line_h) * 0.5,
+            line_h,
+            theme.colors.text,
+        );
+        for kt in k["zeiten"].as_array().map(|a| a.iter()).unwrap_or_default() {
+            let Some(t) = kt.as_f64() else { continue };
+            let x = scale_x(t as f32) - 2.5;
+            ui.draw.rect(
+                Rect::new(x, r.y + row * 0.5 - 2.5, 5.0, 5.0),
+                theme.colors.accent,
+            );
+        }
+        ui.draw.line(
+            body.x + pad,
+            r.bottom(),
+            body.right() - pad,
+            r.bottom(),
+            1.0,
+            theme.colors.border,
+        );
+        // Klick in die Zeile: Kanal wählen (Curves-Lane folgt).
+        if input.pressed {
+            if let Some(p) = input.pointer {
+                if r.contains(p[0], p[1]) && p[0] < lane_x {
+                    let _ = ctx.call("anim.select", json!({ "channel": i }));
+                }
+            }
+        }
+    }
+
+    // ── Kurven-Lane: der Kern probt, hier wird nur gemalt ─────────────
+    if ausgewählt.is_some() {
+        let cv = ctx
+            .call("anim.curve", json!({ "samples": 64 }))
+            .unwrap_or(Value::Null);
+        let kurve: Vec<&Value> = cv["kurve"]
+            .as_array()
+            .map(|a| a.iter().collect())
+            .unwrap_or_default();
+        let feld = Rect::new(
+            lane_x - label_w,
+            curve_y,
+            body.right() - pad - (lane_x - label_w),
+            curve_h,
+        );
+        ui.draw.rect(feld, theme.colors.input);
+        ui.draw.stroke(feld, 1.0, theme.colors.border);
+        if kurve.len() >= 2 {
+            let n_kompo = cv["komponenten"].as_u64().unwrap_or(3) as usize;
+            let mut lo = f32::MAX;
+            let mut hi = f32::MIN;
+            for z in &kurve {
+                for c in 1..=n_kompo {
+                    if let Some(v) = z.get(c).and_then(|v| v.as_f64()) {
+                        lo = lo.min(v as f32);
+                        hi = hi.max(v as f32);
+                    }
+                }
+            }
+            if !lo.is_finite() || (hi - lo) < 1e-6 {
+                hi = lo + 1.0;
+            }
+            let rand = (hi - lo) * 0.08;
+            lo -= rand;
+            hi += rand;
+            let innen = Rect::new(lane_x, curve_y + 2.0, lane_w, (curve_h - 4.0).max(8.0));
+            let scale_y = |v: f32| innen.y + (1.0 - (v - lo) / (hi - lo)) * innen.h;
+            let farben: [re_render::ui::Rgba; 4] = [
+                theme.colors.accent,
+                theme.colors.text_dim,
+                [0.45, 0.60, 0.85, 1.0],
+                [0.80, 0.55, 0.35, 1.0],
+            ];
+            for (c, &farbe) in farben.iter().enumerate().take(n_kompo.min(4)) {
+                for w in kurve.windows(2) {
+                    let (Some(a), Some(b)) = (w[0].get(c + 1), w[1].get(c + 1)) else {
+                        continue;
+                    };
+                    let (Some(ta), Some(tb)) = (w[0][0].as_f64(), w[1][0].as_f64()) else {
+                        continue;
+                    };
+                    ui.draw.line(
+                        scale_x(ta as f32),
+                        scale_y(a.as_f64().unwrap_or(0.0) as f32),
+                        scale_x(tb as f32),
+                        scale_y(b.as_f64().unwrap_or(0.0) as f32),
+                        if c == 0 { 1.5 } else { 1.0 },
+                        farbe,
+                    );
+                }
+            }
+            // Basisachse bei Null, wenn sie im Feld liegt.
+            if lo < 0.0 && hi > 0.0 {
+                let y = scale_y(0.0);
+                ui.draw
+                    .line(lane_x, y, lane_x + lane_w, y, 1.0, theme.colors.border);
+            }
+        }
+    }
+
+    // Spielkopf über Lineal, Spuren und Kurven-Lane — eine Nadel, drei
+    // Blickkanäle.
+    let ph_x = scale_x(zeit);
+    ui.draw.line(
+        ph_x,
+        ruler_y,
+        ph_x,
+        (curve_y + curve_h).max(track_y + track_h),
+        1.5,
+        theme.colors.accent,
+    );
+    ui.draw.rect(
+        Rect::new(ph_x - 3.0, ruler_y, 6.0, 4.0),
+        theme.colors.accent_hover,
+    );
+}
+
 /// Unbekanntes Panel: sichtbarer Hinweis statt Stille (Manifest-Fehler
 /// soll im Fenster auffallen, nicht crashen).
 fn draw_unknown(
@@ -1216,6 +1554,7 @@ pub fn draw_panel(
         "assistant" => draw_assistant(ui, pl, theme, atlas, input, st),
         "viewport" => draw_viewport_frame(ui, pl, theme, atlas),
         "vfx" => draw_vfx(ui, pl, theme, atlas, input, ctx, st),
+        "timeline" => draw_timeline(ui, pl, theme, atlas, input, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
 }
@@ -1304,6 +1643,73 @@ mod tests {
         }
         ui.end();
         assert!(!ui.draw.cmds().is_empty(), "Draw-List ist leer");
+    }
+
+    /// Animation Box C: das `anim`-Preset bindet gültig, das Timeline-
+    /// Panel malt Lineal/Spuren/Kurve — und ein Klick ins Lineal
+    /// scrubbt über die Capability (Panel ⇄ Registry, kein Direktzugriff).
+    #[test]
+    fn anim_preset_malt_timeline_und_scrubbt_ueber_capability() {
+        let preset = Preset::embedded("anim").expect("anim-Preset");
+        let ctx = EditorContext::new(Vec3::ZERO);
+        preset
+            .manifest
+            .validate_against(|c| ctx.has(c))
+            .expect("anim-Manifest-Bindings");
+        ctx.call("anim.demo", json!({})).unwrap();
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let inp = input();
+        let chrome = theme.metrics.row_h * 2.0 + 4.0;
+        let dock = Rect::new(0.0, chrome, 1280.0, 720.0 - chrome - theme.metrics.row_h);
+        let placements = dock_layout(
+            &preset.manifest.dock,
+            dock,
+            theme.metrics.tab_h,
+            theme.metrics.splitter,
+        );
+        let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+        for pl in &placements {
+            draw_panel(&mut ui, pl, theme, &atlas, &inp, &ctx, &mut pst);
+        }
+        ui.end();
+        assert!(!ui.draw.cmds().is_empty(), "Draw-List ist leer");
+        let tl = placements
+            .iter()
+            .find(|p| p.panel == "timeline")
+            .expect("Timeline-Panel im anim-Preset");
+        // Klick ins Lineal bei 3/4 der Clip-Dauer: die Nadel muss
+        // dorthin wandern — der Weg führt über anim.seek.
+        let pad = theme.metrics.pad;
+        let row = theme.metrics.row_h;
+        let line_h = atlas.measure(0, "Ag", 0.0)[1];
+        let body = Rect::new(
+            tl.rect.x,
+            tl.rect.y + row,
+            tl.rect.w,
+            (tl.rect.h - row).max(0.0),
+        );
+        let ruler_y = body.y + pad + row + pad * 0.5 + line_h + pad;
+        let lane_x = body.x + pad + 120.0;
+        let lane_w = body.right() - pad - lane_x;
+        let mut scrub = input();
+        scrub.pressed = true;
+        scrub.pointer = Some([lane_x + lane_w * 0.75, ruler_y + 2.0]);
+        let mut ui2 = Ui::new(area, theme, &atlas, None, &mut state, &scrub);
+        for pl in &placements {
+            draw_panel(&mut ui2, pl, theme, &atlas, &scrub, &ctx, &mut pst);
+        }
+        ui2.end();
+        let zeit = ctx.call("anim.get", json!({})).unwrap()["time"]
+            .as_f64()
+            .unwrap();
+        assert!(
+            (zeit - 0.75).abs() < 0.05,
+            "Lineal-Klick bei 3/4 muss scrubben, Zeit ist {zeit}"
+        );
     }
 
     /// Vollständiger Preset-Aufbau: Manifest → Platzierungen → alle

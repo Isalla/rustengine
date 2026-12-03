@@ -96,9 +96,9 @@ impl LayoutManifest {
             .expect("eingebautes layout-Manifest")
     }
 
-    /// Eingebautes Manifest nach Name (`default`, `ue5`, `vfx`).
-    /// Unbekannte Namen sind ein Aufrufer-Fehler — kein Schweigen,
-    /// kein Panic.
+    /// Eingebautes Manifest nach Name (`default`, `ue5`, `vfx`,
+    /// `anim`). Unbekannte Namen sind ein Aufrufer-Fehler — kein
+    /// Schweigen, kein Panic.
     pub fn embedded_named(name: &str) -> Result<Self> {
         match name {
             "default" => Ok(Self::embedded()),
@@ -106,7 +106,9 @@ impl LayoutManifest {
                 .context("eingebautes ue5-layout-Manifest"),
             "vfx" => Self::from_json(include_str!("../presets/vfx/layout.json"))
                 .context("eingebautes vfx-layout-Manifest"),
-            other => bail!("kein eingebautes Preset '{other}' (bekannt: default, ue5, vfx)"),
+            "anim" => Self::from_json(include_str!("../presets/anim/layout.json"))
+                .context("eingebautes anim-layout-Manifest"),
+            other => bail!("kein eingebautes Preset '{other}' (bekannt: default, ue5, vfx, anim)"),
         }
     }
 
@@ -152,13 +154,14 @@ impl Preset {
         }
     }
 
-    /// Eingebautes Preset nach Name (`default`, `ue5`, `vfx`). Das
-    /// `ue5`-Preset ist der optionale Look für Umsteiger (ADR-0001 P2):
-    /// klassische Menüleiste mit deutschen Labels, kühle Nahe-schwarz-
-    /// Grays und Slate-Blau — gemessen an der Referenz, geteilt wird nur
-    /// das Widget-Set. Das `vfx`-Preset (M8 Box C) dockt das VFX-Graph-
-    /// Panel als aktive Unterflur-Gruppe — dieselben Widgets, andere
-    /// Daten.
+    /// Eingebautes Preset nach Name (`default`, `ue5`, `vfx`, `anim`).
+    /// Das `ue5`-Preset ist der optionale Look für Umsteiger (ADR-0001
+    /// P2): klassische Menüleiste mit deutschen Labels, kühle Nahe-
+    /// schwarz-Grays und Slate-Blau — gemessen an der Referenz, geteilt
+    /// wird nur das Widget-Set. Das `vfx`-Preset (M8 Box C) dockt das
+    /// VFX-Graph-Panel als aktive Unterflur-Gruppe — dieselben Widgets,
+    /// andere Daten. Das `anim`-Preset (M8 Animation Box C) dockt
+    /// stattdessen das Timeline- & Kurven-Panel.
     pub fn embedded(name: &str) -> Result<Self> {
         match name {
             "default" => Ok(Self::embedded_default()),
@@ -170,15 +173,19 @@ impl Preset {
                     theme,
                 })
             }
-            "vfx" => {
-                let theme: Theme = serde_json::from_str(include_str!("../presets/vfx/theme.json"))
-                    .context("eingebautes vfx-Theme")?;
+            "vfx" | "anim" => {
+                let json = match name {
+                    "vfx" => include_str!("../presets/vfx/theme.json"),
+                    _ => include_str!("../presets/anim/theme.json"),
+                };
+                let theme: Theme =
+                    serde_json::from_str(json).context("eingebautes {name}-Theme")?;
                 Ok(Self {
                     manifest: LayoutManifest::embedded_named(name)?,
                     theme,
                 })
             }
-            other => bail!("kein eingebautes Preset '{other}' (bekannt: default, ue5, vfx)"),
+            other => bail!("kein eingebautes Preset '{other}' (bekannt: default, ue5, vfx, anim)"),
         }
     }
 

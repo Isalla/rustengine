@@ -16,6 +16,7 @@
 //! Panel `vfx` (Preset `vfx`) malt den Graphen und der Live-Loop
 //! schaltet einen festen Vorschau-Takt pro Frame.
 
+pub mod anim;
 pub mod context;
 pub mod import;
 pub mod layout;
@@ -26,6 +27,7 @@ pub mod undo;
 pub mod vfx;
 pub mod workspace;
 
+pub use anim::{komponenten_zahl, register_anim_tools, AnimDoc, SharedAnimDoc, KURVE_SAMPLES};
 pub use context::EditorContext;
 pub use import::{import_gltf, import_summary, register_import_tools, ImportResult};
 pub use layout::{activate_tab, Command as LayoutCommand, LayoutManifest, Menu, Preset, Shortcut};

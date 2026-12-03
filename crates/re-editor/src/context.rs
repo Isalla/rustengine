@@ -15,6 +15,7 @@ use re_core::transform::Transform;
 use re_ecs::World;
 use serde_json::Value;
 
+use crate::anim::{register_anim_tools, SharedAnimDoc};
 use crate::outliner::SharedWorld;
 use crate::project::ProjectDoc;
 use crate::vfx::{register_vfx_tools, SharedVfxDoc};
@@ -36,6 +37,7 @@ pub struct EditorContext {
     pub world: SharedWorld,
     pub registry: SharedRegistry,
     pub vfx: SharedVfxDoc,
+    pub anim: SharedAnimDoc,
     pub workspace: Arc<Workspace>,
     pub capabilities: CapabilityRegistry,
 }
@@ -50,6 +52,7 @@ impl EditorContext {
         let project: SharedProjectDoc = Arc::new(Mutex::new(ProjectDoc::new_empty()));
         let world: SharedWorld = Arc::new(Mutex::new(World::new()));
         let vfx: SharedVfxDoc = Arc::new(Mutex::new(crate::vfx::VfxDoc::new()));
+        let anim: SharedAnimDoc = Arc::new(Mutex::new(crate::anim::AnimDoc::new()));
 
         let mut reg = ComponentRegistry::new();
         reg.register::<Transform>("Transform");
@@ -65,6 +68,7 @@ impl EditorContext {
         register_import_tools(&mut capabilities, project.clone(), workspace.clone());
         register_outliner_tools(&mut capabilities, world.clone(), registry.clone());
         register_vfx_tools(&mut capabilities, vfx.clone(), workspace.clone());
+        register_anim_tools(&mut capabilities, anim.clone(), workspace.clone());
 
         Self {
             state,
@@ -73,6 +77,7 @@ impl EditorContext {
             world,
             registry,
             vfx,
+            anim,
             workspace,
             capabilities,
         }
@@ -123,6 +128,12 @@ mod tests {
             "vfx.validate",
             "vfx.play",
             "vfx.save",
+            "anim.get",
+            "anim.demo",
+            "anim.seek",
+            "anim.key.set",
+            "anim.curve",
+            "anim.save",
         ] {
             assert!(ctx.has(name), "fehlt: {name}");
         }
