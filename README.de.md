@@ -61,15 +61,14 @@ steht, sind lokale Leistungszähler gemeint
 | `re-wgpu` | wgpu-Backend: Vulkan/Metal/WebGPU (DirectX über wgpu); führt die Deferred-Kette auf der GPU aus, pixelgleich gegen die CPU-Referenz verifiziert; liefert `re-demo` und `stream-demo` | in Arbeit |
 | `re-native` | Natives Vulkan-Backend (ash, Laufzeit-Laden von `libvulkan`): Hardware-Raytracing als optionaler Qualitätsschalter — `VK_KHR_ray_query`-Compute-Kernel, BLAS/TLAS, Tore gegen `re_render::meshdf` (Feature `rt`, default aus) | in Arbeit (RT-Schalter gelandet, M6) |
 | `re-platform` | Fenster, Eingabe, Event-Loop, Zeit (winit; headless für Tests) | fertig |
-| `re-audio` | Rust-Runtime-Mixer (M8): Busse + Sends, Sidechain-Ducking, Schroeder-Hall-Zonen, 3D-Pan & Dämpfung, Sample-Wiedergabe, SFX-Events, WAV-Codec, räumliche Ausgangs-Layouts (Stereo, binaural ILD/ITD/Kopfschatten, 5.1-VBAP-Bett, 2D-FOA-Ambisonik) — dependency-freier Kern mit stummem Backend; cpal-Geräteausgabe hinter Feature `device` | in Arbeit (Mixer, SFX, WAV & räumlicher Ausgang gelandet; KI-Stimmen-Schiene folgt, M8) |
+| `re-audio` | Rust-Runtime-Mixer (M8): Busse + Sends, Sidechain-Ducking, Schroeder-Hall-Zonen, 3D-Pan & Dämpfung, Sample-Wiedergabe, SFX-Events, WAV-Codec, räumliche Ausgangs-Layouts (Stereo, binaural ILD/ITD/Kopfschatten, 5.1-VBAP-Bett, 2D-FOA-Ambisonik) und die KI-Stimmen-Streaming-Schiene (`VoiceStream`-Ring + `VoiceEngine`-Vertrag) — dependency-freier Kern mit stummem Backend; cpal-Geräteausgabe hinter Feature `device` | in Arbeit (Mixer, SFX, WAV, räumlicher Ausgang & KI-Stimmen-Schiene gelandet, M8) |
 | `re-physics` | Starre Körper-Physik (M8): Kugeln, Quader & Ebenen, Zwei-Pass-Sequenzimpuls-Löser (Warmlauf-Kontakte, Reibungskegel, Baumgarte-Positionspass), Schlaf — bitgenaues Replay auf gleichem Build (Abhängigkeit nur glam) | in Arbeit (Kern gelandet; ECS-Docking & Broadphase-Skalierung folgen) |
 | `re-vfx` | Effekt-Ketten & Teilchen-Simulation (M8): deterministischer CPU-Kern — SoA-Pools pro Platz, Emittenten mit Rate/Burst & Streukegel, Schwerkraft/Dämpfung/Wirbel, Lebens-Gradienten, Splitmix64-Spawn-Zufall, hartes Teilchen-Budget; der Splat-Rasterkern spiegelt pixelgenau auf der GPU (`re_wgpu::fx`); Effekt-Graphen als Serde-Dokumente mit Ketten-Compiler, Kurven-Gradienten | CPU-Kern, GPU-Andockung, Graph-/Kurven-Dokumente & Editor-Panel gelandet (M8) |
 | `re-agent` | Capability-Registry + Anbindung von KI-Providern (Ollama, llama.cpp, OpenAI-kompatibel, Anthropic) + Welt-Werkzeuge für Agenten | in Arbeit |
 | `re-editor` | Editor: Szenen-Ansicht, Undo/Redo, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines, Projekt-Loader, Capability-Konsole + RPC-Brücke, VFX-Graph-Panel (`vfx`-Preset) — alles als Capabilities | fertig (M4); VFX-Editor gelandet (M8) |
 
-Geplant: DLSS-Upscaler in `re-native` (M7),
-die KI-Stimmen-Schiene auf `re-audio`
-(M8), Go-Dienste unter `services/` (M9).
+Geplant: DLSS-Upscaler in `re-native` (M7) und
+Go-Dienste unter `services/` (M9).
 
 ## Schnellstart
 

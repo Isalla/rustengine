@@ -41,6 +41,7 @@ pub mod reverb;
 pub mod sample;
 pub mod sfx;
 pub mod spatial;
+pub mod stream;
 pub mod wav;
 
 pub use backend::Silent;
@@ -50,3 +51,4 @@ pub use out::{binaural_law, foa_decode_stereo, foa_encode, vbap_51, BinauralLaw,
 pub use reverb::Reverb;
 pub use sample::Sample;
 pub use spatial::{attenuate, dir_of, pan_of, pan_weights, Listener};
+pub use stream::{BufferEngine, Chunk, VoiceEngine, VoiceFeed, VoiceStream};

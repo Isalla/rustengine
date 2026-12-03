@@ -43,6 +43,7 @@ use crate::out::{self, Layout};
 use crate::reverb::Reverb;
 use crate::sample::Sample;
 use crate::spatial;
+use crate::stream::VoiceStream;
 
 /// Ein Stimmengriff — leere Hülle, der Slot zeigt in den Pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +102,10 @@ impl Default for VoiceCmd {
 #[derive(Clone)]
 struct Voice {
     sample: usize,
+    /// Streaming-Stimme (KI-Box): Some = der Ringpuffer mit diesem Index
+    /// ist die Quelle, die Sample-Zelle bleibt unbenutzt. None = normale
+    /// Sample-Stimme (alle älteren Tore laufen bitgleich weiter).
+    stream: Option<usize>,
     cmd: VoiceCmd,
     pos: f32,
     spawn: u64,
@@ -133,6 +138,8 @@ pub struct Mixer {
     pub max_dist: f32,
     buses: Vec<Bus>,
     samples: Vec<Sample>,
+    /// Ringpuffer der Streaming-Stimmen (KI-Box), Index vom Voice gehalten.
+    streams: Vec<VoiceStream>,
     voices: Vec<Voice>,
     /// Block-Eingänge je Bus (Kanal verschachtelt), bei `render`
     /// auf Blocklänge gebracht.
@@ -155,6 +162,7 @@ impl Mixer {
             max_dist: 40.0,
             buses: vec![Bus::new("master", MASTER as u32)],
             samples: Vec::new(),
+            streams: Vec::new(),
             voices: vec![idle_voice(); n],
             inputs: Vec::new(),
             reverb: None,
@@ -236,17 +244,10 @@ impl Mixer {
         if cmd.pos.is_none() {
             cmd.pan = cmd.pan.clamp(-1.0, 1.0);
         }
-        let slot = match self.voices.iter().position(|v| !v.active) {
-            Some(i) => i,
-            None => self
-                .voices
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, v)| v.spawn)
-                .map(|(i, _)| i)?,
-        };
+        let slot = self.pick_slot()?;
         self.voices[slot] = Voice {
             sample,
+            stream: None,
             cmd,
             pos: 0.0,
             spawn: self.frame,
@@ -266,10 +267,89 @@ impl Mixer {
         Some(Handle(slot as u32))
     }
 
+    /// Freier Slot, sonst Diebstahl der ältesten aktiven Stimme —
+    /// das Rückgrat von `play_at` und `play_stream`.
+    fn pick_slot(&mut self) -> Option<usize> {
+        match self.voices.iter().position(|v| !v.active) {
+            Some(i) => Some(i),
+            None => self
+                .voices
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, v)| v.spawn)
+                .map(|(i, _)| i),
+        }
+    }
+
     /// Bequemlichkeit: Sample anhängen und sofort spielen.
     pub fn play(&mut self, s: Sample, cmd: VoiceCmd) -> Handle {
         let i = self.add_sample(s);
         self.play_at(i, cmd).expect("frisch angehängter Index")
+    }
+
+    /// KI-Box: Ringpuffer in die Strom-Tabelle stellen; der
+    /// Rückgabe-Index gehört `play_stream`. Satzrate `rate` (der
+    /// Erzeuger liefert in seiner Rate, der Ratio-Abgleich stimmt ihn
+    /// zum Mixer ab), Kapazität mindestens `min_cap` Frames.
+    pub fn add_stream(&mut self, rate: u32, min_cap: usize) -> usize {
+        self.streams.push(VoiceStream::new(rate, min_cap));
+        self.streams.len() - 1
+    }
+
+    /// Erzeuger-Tür: Mono-PCM in den Ring legen. Zurückgegeben wird
+    /// die angenommene Zahl; der Überhang zählt der Ring als Verwurf
+    /// (Diagnose `VoiceStream::dropped`), nie als Überholspur am Hörer.
+    pub fn push_stream(&mut self, stream: usize, data: &[f32]) -> usize {
+        match self.streams.get_mut(stream) {
+            Some(s) => s.push(data),
+            None => 0,
+        }
+    }
+
+    /// Der Erzeuger ist fertig: die Stimme endet, sobald ihr Leser
+    /// die Schreibkante erreicht hat (`drained`).
+    pub fn end_stream(&mut self, stream: usize) {
+        if let Some(s) = self.streams.get_mut(stream) {
+            s.end();
+        }
+    }
+
+    /// Streaming-Stimme starten; Slot-Wahl und Stehlen wie `play_at`.
+    /// `cmd.looping` ist ohne Bedeutung — ein Strom endet über
+    /// `end_stream`, nicht über seine Länge.
+    pub fn play_stream(&mut self, stream: usize, mut cmd: VoiceCmd) -> Option<Handle> {
+        if stream >= self.streams.len() || cmd.bus >= self.buses.len() {
+            return None;
+        }
+        if cmd.pos.is_none() {
+            cmd.pan = cmd.pan.clamp(-1.0, 1.0);
+        }
+        let slot = self.pick_slot()?;
+        self.voices[slot] = Voice {
+            sample: 0,
+            stream: Some(stream),
+            cmd,
+            pos: 0.0,
+            spawn: self.frame,
+            active: true,
+            dying: 0,
+            total_release: 0,
+            fading_in: 0,
+            total_fade_in: 0,
+            // wie bei `play_at`: leer starten, keine Gespenster.
+            ring_l: [0.0; 64],
+            ring_r: [0.0; 64],
+            ring_i: 0,
+            sch_l: 0.0,
+            sch_r: 0.0,
+        };
+        Some(Handle(slot as u32))
+    }
+
+    /// Lebt die Stimme noch? Der Erzeuger-Takt prüft damit, ob er
+    /// weiterschöpfen muss oder der Satz durch ist.
+    pub fn stream_active(&self, h: Handle) -> bool {
+        self.voices.get(h.0 as usize).is_some_and(|v| v.active)
     }
 
     /// Sofort-Stille: die Stimme wird frei, ihr Bus-Zweig stumt.
@@ -463,16 +543,26 @@ impl Mixer {
 
     /// Eine Stimme über `frames` Frames abtasten; liefert den
     /// verschachtelten Kanalbeitrag (Layout-Breite) und ihren Bus.
-    /// Zugfolge fest: Sample-Abtastung → Ein-Rampe → Release-Rampe →
+    /// Zugfolge fest: Quellen-Abtastung → Ein-Rampe → Release-Rampe →
     /// Gain·Dämpfung → Layout-Gesetz. Der Stereo-Pad rechnet Zug für
     /// Zug wie vor der Layout-Stufe (bitgleiche Tore); die anderen
-    /// Gesetze sitzen in `crate::out`.
+    /// Gesetze sitzen in `crate::out`. Quelle ist eine Sample-Zelle
+    /// oder — KI-Box — ein `VoiceStream`-Ring aus der Strom-Tabelle.
     fn voice_frame(&mut self, vi: usize, frames: usize, n: usize) -> (Vec<f32>, usize) {
         let cmd = self.voices[vi].cmd;
         // Daten-Klon statt Dauerborrrehen — der Kern kopiert
-        // Werte, keine Pfade (Box A hält den Typ einfach).
-        let sample = self.samples[self.voices[vi].sample].clone();
-        let total = sample.frames();
+        // Werte, keine Pfade (Box A hält den Typ einfach). Eine
+        // Streaming-Stimme hat kein Sample: sie leiht sich den Ring
+        // aus der Mixer-Tabelle; der Leszug selbst ändert ihn nicht,
+        // erst am Ende wird der Lesewasserstand zurückgespiegelt.
+        enum Quelle {
+            Sample(Sample),
+            Ring(usize),
+        }
+        let quelle = match self.voices[vi].stream {
+            None => Quelle::Sample(self.samples[self.voices[vi].sample].clone()),
+            Some(i) => Quelle::Ring(i),
+        };
         let mut block = vec![0.0f32; frames * n];
         // Welt-Pan/Dämpfung hängen am Hörer — einmal je Block.
         let dir = cmd.pos.map(|p| spatial::dir_of(&self.listener, p));
@@ -525,12 +615,18 @@ impl Mixer {
         // Satzraten-Abgleich: eine 44.1-kHz-Stimme in einem
         // 48-kHz-Mixer läuft korrekt gestimmt ab (lineare
         // Interpolation trägt die Verformung).
-        let ratio = sample.rate() as f32 / self.cfg.sample_rate as f32;
+        let rate = match &quelle {
+            Quelle::Sample(s) => s.rate(),
+            Quelle::Ring(i) => self.streams[*i].rate(),
+        };
+        let ratio = rate as f32 / self.cfg.sample_rate as f32;
         let v = &mut self.voices[vi];
-        if total == 0 {
+        if matches!(&quelle, Quelle::Sample(s) if s.frames() == 0) {
             v.active = false; // leeres Sample: nichts abzuspielen
             return (block, cmd.bus);
         }
+        // Ein leerer Ring ist kein Tod: die Stimme wartet stumm, bis
+        // der Erzeuger liefert (Unterlauf-semantik der KI-Box).
         for i in 0..frames {
             // Hüllkurven: Ein- und Aus-Rampe, sonst Konstante 1.
             let mut env = 1.0f32;
@@ -548,7 +644,13 @@ impl Mixer {
                     v.active = false;
                 }
             }
-            let (sl, sr) = sample.read(v.pos, cmd.looping);
+            let (sl, sr) = match &quelle {
+                Quelle::Sample(s) => s.read(v.pos, cmd.looping),
+                Quelle::Ring(i) => {
+                    let x = self.streams[*i].at(v.pos);
+                    (x, x)
+                }
+            };
             match &law {
                 Gesetz::Stereo => {
                     block[i * 2] = sl * env * base * pan_l;
@@ -626,14 +728,39 @@ impl Mixer {
                     block[i * 3 + 2] = e * wxy[2];
                 }
             }
-            v.pos += cmd.speed * ratio;
-            if !cmd.looping && v.pos >= total as f32 {
-                v.active = false;
+            match &quelle {
+                Quelle::Sample(s) => {
+                    v.pos += cmd.speed * ratio;
+                    if !cmd.looping && v.pos >= s.frames() as f32 {
+                        v.active = false;
+                    }
+                }
+                Quelle::Ring(i) => {
+                    // Kein Vorauseilen vor den Erzeuger: der Leser
+                    // klemmt auf der Schreibkante (Stille und Warten),
+                    // bis der Ring wieder liefert. Tot ist die Stimme
+                    // erst, wenn `end` signalisiert UND die Kante
+                    // erreicht ist — so endet ein Dialogsatz sauber.
+                    let st = &self.streams[*i];
+                    let kante = st.produced() as f32;
+                    let ziel = v.pos + cmd.speed * ratio;
+                    v.pos = ziel.min(kante);
+                    if st.drained(v.pos) {
+                        v.active = false;
+                    }
+                }
             }
             if !v.active {
                 // Stimme endet hier: der Rest des Blocks bleibt leer.
                 break;
             }
+        }
+        if let Quelle::Ring(i) = &quelle {
+            // Lesewasserstand zurückspiegeln: der nächste Erzeuger-Takt
+            // sieht beim `push`, wie viel Luft der Leser geschafft hat —
+            // ohne Spiegel stünde die Überlaufgrenze für immer.
+            let pos = self.voices[vi].pos;
+            self.streams[*i].sync_read(pos);
         }
         (block, cmd.bus)
     }
@@ -642,6 +769,7 @@ impl Mixer {
 fn idle_voice() -> Voice {
     Voice {
         sample: 0,
+        stream: None,
         cmd: VoiceCmd::default(),
         pos: 0.0,
         spawn: u64::MAX,
@@ -1107,5 +1235,198 @@ mod tests {
         assert!(block[0] > 0.0, "W stumm");
         assert!(block[1] > 0.0, "X stumm bei voller Seite");
         assert_eq!(block[2], 0.0, "Y klingt frontal null");
+    }
+
+    // ── KI-Stimmen-Streaming-Schiene (Sound Box B) ─────────────────
+
+    /// Deterministisches Treppchen-Material ohne Nullwert — die
+    /// Referenzquelle für Strom-gegen-Sample-Vergleiche.
+    fn treppchen(n: usize) -> Vec<f32> {
+        let d: Vec<f32> = (0..n)
+            .map(|i| ((i * 37 % 211) as f32) * (1.0 / 211.0) - 0.5)
+            .collect();
+        assert!(d.iter().all(|v| *v != 0.0), "Testmaterial enthält Null");
+        d
+    }
+
+    /// Vorbefütterter Strom gegen dieselben Daten als Mono-Sample:
+    /// Zug für Zug bitgleich, in jedem Layout und mit Welt-Pan.
+    #[test]
+    fn strom_gleicht_dem_sample_bitgenau() {
+        let data = treppchen(300);
+        let cmds = [
+            VoiceCmd {
+                pan: 0.5,
+                ..Default::default()
+            },
+            VoiceCmd {
+                pos: Some([1.5, -2.0]),
+                ..Default::default()
+            },
+        ];
+        for layout in [
+            Layout::Stereo,
+            Layout::Surround51,
+            Layout::Foa2D,
+            Layout::Binaural,
+        ] {
+            let n = layout.channels();
+            for (ci, cmd) in cmds.iter().enumerate() {
+                let mut a = Mixer::new(MixerCfg::default());
+                a.layout = layout;
+                a.validate().unwrap();
+                let s = a.add_sample(Sample::mono(data.clone()));
+                a.play_at(s, *cmd).unwrap();
+                let mut b = Mixer::new(MixerCfg::default());
+                b.layout = layout;
+                b.validate().unwrap();
+                let si = b.add_stream(48000, 1024);
+                assert_eq!(b.push_stream(si, &data), data.len());
+                b.end_stream(si);
+                b.play_stream(si, *cmd).unwrap();
+                for _ in 0..6 {
+                    let mut oa = vec![0.0f32; 64 * n];
+                    let mut ob = vec![0.0f32; 64 * n];
+                    a.render(64, &mut oa);
+                    b.render(64, &mut ob);
+                    assert_eq!(oa, ob, "Layout {layout:?} Cmd {ci} driften");
+                }
+            }
+        }
+    }
+
+    /// Unterlauf-Klemme: ohne frische Chunks wartet die Stimme still
+    /// auf der Schreibkante und setzt exakt dort wieder ein.
+    #[test]
+    fn strom_wartet_bei_unterlauf_und_laeuft_weiter() {
+        let data = treppchen(300);
+        let mut m = Mixer::new(MixerCfg::default());
+        m.validate().unwrap();
+        let si = m.add_stream(48000, 1024);
+        m.push_stream(si, &data[..100]);
+        let h = m.play_stream(si, VoiceCmd::default()).unwrap();
+        // Block 1 (64 Frames) ist gedeckt, Block 2 läuft bei 100 leer.
+        let mut out = vec![0.0f32; 128 * 2];
+        m.render(128, &mut out);
+        assert!(out[50 * 2] != 0.0, "Frame 50 müsste tragen");
+        for k in 100..128 {
+            assert_eq!(out[k * 2], 0.0, "Wartephase trägt: Frame {k}");
+        }
+        assert!(m.stream_active(h), "Unterlauf darf nicht töten");
+        // Nachschub: derselbe Ring, dieselbe Stimme — sie macht genau
+        // bei Frame 100 weiter, kein Material verloren. Referenz ist
+        // ein volleingefütterter Strom, dessen Leser auf 100 steht.
+        m.push_stream(si, &data[100..]);
+        m.end_stream(si);
+        let mut out2 = vec![0.0f32; 128 * 2];
+        m.render(128, &mut out2);
+        let mut r = Mixer::new(MixerCfg::default());
+        r.validate().unwrap();
+        let ri = r.add_stream(48000, 1024);
+        r.push_stream(ri, &data);
+        r.end_stream(ri);
+        let rh = r.play_stream(ri, VoiceCmd::default()).unwrap();
+        let rs = rh.0 as usize;
+        r.voices[rs].pos = 100.0;
+        let mut bezug = vec![0.0f32; 128 * 2];
+        r.render(128, &mut bezug);
+        assert_eq!(out2, bezug, "Wiederaufnahme weicht von Referenz ab");
+        assert!(m.stream_active(h), "Stream ist noch nicht zu Ende");
+    }
+
+    /// Ende heißt: `end` signalisiert UND Kante erreicht — vorher
+    /// wartet die Stimme, nachher ist sie tot und der Rest still.
+    #[test]
+    fn strom_endet_erst_mit_end_und_kante() {
+        let data = treppchen(80);
+        let mut m = Mixer::new(MixerCfg::default());
+        m.validate().unwrap();
+        let si = m.add_stream(48000, 1024);
+        m.push_stream(si, &data);
+        let h = m.play_stream(si, VoiceCmd::default()).unwrap();
+        let mut out = vec![0.0f32; 128 * 2];
+        m.render(128, &mut out);
+        // Ohne `end`: Stimme lebt und schweigt ab Frame 80.
+        assert!(m.stream_active(h), "ohne end darf sie nicht sterben");
+        for k in 80..128 {
+            assert_eq!(out[k * 2], 0.0, "Kante trägt: Frame {k}");
+        }
+        m.end_stream(si);
+        let mut out2 = vec![0.0f32; 2 * 2];
+        m.render(2, &mut out2);
+        assert!(!m.stream_active(h), "end + Kante = Ende");
+        assert_eq!(out2, vec![0.0f32; 4], "Leiche klingt");
+        // Frischer Strom, sofort beendet, nie gefüttert: erster Frame tot.
+        let s2 = m.add_stream(48000, 16);
+        m.end_stream(s2);
+        let h2 = m.play_stream(s2, VoiceCmd::default()).unwrap();
+        let mut out3 = vec![0.0f32; 2 * 2];
+        m.render(2, &mut out3);
+        assert_eq!(out3, vec![0.0f32; 4], "leerer Endstrom trägt");
+        assert!(!m.stream_active(h2), "leerer Endstrom überlebt");
+    }
+
+    /// Die mitgelieferte Schiene: `VoiceFeed` schöpft eine Engine
+    /// Takt für Takt durch. Unterlauf kostet Zeit, nie Material —
+    /// jeder nicht-leere Ausgabezug bleibt bitgleich zur volleingefütterten Referenz.
+    #[test]
+    fn voicefeed_schopft_die_engine_durch_die_schiene() {
+        let data = treppchen(300);
+        let mut e = crate::stream::BufferEngine::new(&data, 50);
+        let mut m = Mixer::new(MixerCfg::default());
+        m.validate().unwrap();
+        let mut feed = crate::stream::VoiceFeed::start(&mut m, &e, VoiceCmd::default()).unwrap();
+        let mut strom = Vec::new();
+        let mut block = vec![0.0f32; 64 * 2];
+        loop {
+            let alive = feed.pump(&mut m, &mut e);
+            m.render(64, &mut block);
+            strom.extend_from_slice(&block);
+            if !alive {
+                break;
+            }
+        }
+        // Referenz: derselbe Stoff, vorab vollständig im Ring.
+        let mut r = Mixer::new(MixerCfg::default());
+        r.validate().unwrap();
+        let si = r.add_stream(48000, 1024);
+        r.push_stream(si, &data);
+        r.end_stream(si);
+        r.play_stream(si, VoiceCmd::default()).unwrap();
+        let mut bezug = Vec::new();
+        for _ in 0..5 {
+            let mut b2 = vec![0.0f32; 64 * 2];
+            r.render(64, &mut b2);
+            bezug.extend_from_slice(&b2);
+        }
+        let laut: Vec<f32> = strom
+            .chunks_exact(2)
+            .map(|p| p[0])
+            .filter(|v| *v != 0.0)
+            .collect();
+        let fest: Vec<f32> = bezug
+            .chunks_exact(2)
+            .map(|p| p[0])
+            .filter(|v| *v != 0.0)
+            .collect();
+        assert_eq!(laut.len(), data.len(), "Verlust oder Dublette");
+        assert_eq!(laut, fest, "Taktung verändert Material");
+    }
+
+    /// Die Strom-Türen prüfen ihre Indizes, bevor sie Stimmen bauen.
+    #[test]
+    fn stuermische_tueren_pruefen_indizes() {
+        let mut m = Mixer::new(MixerCfg::default());
+        m.validate().unwrap();
+        assert_eq!(m.push_stream(0, &[1.0]), 0, "Ring 0 existiert nicht");
+        m.end_stream(0); // darf nicht beißen
+        assert!(m.play_stream(0, VoiceCmd::default()).is_none());
+        let si = m.add_stream(48000, 16);
+        let hoch = VoiceCmd {
+            bus: 99,
+            ..Default::default()
+        };
+        assert!(m.play_stream(si, hoch).is_none(), "Bus 99 existiert nicht");
+        assert!(m.play_stream(si, VoiceCmd::default()).is_some());
     }
 }

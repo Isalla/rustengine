@@ -348,8 +348,17 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       hardware reverb via the legacy Creative SDK, current SB
       models emulate it as driver DSP, where the open chain is
       equivalent)
-- [ ] AI-voice streaming source (TTS chunk → ring buffer → voice;
-      providers per ADR-0004) — the M11 voice box builds on it
+- [x] AI-voice streaming source (Sound Box B): `VoiceStream` — a
+      producer-fed mono ring with a monotone write edge (overflow is
+      dropped and counted, never overtakes the listener) that the
+      mixer reads as a voice; underruns wait in silence instead of
+      dying, and a sentence ends once the producer signals `end` and
+      the reader drains the edge. A pre-fed stream renders
+      bit-identical to the same data as a sample, in every layout.
+      `VoiceEngine` is the provider contract (ADR-0004: the engine
+      never dials an endpoint itself), `BufferEngine` a deterministic
+      local reference, `VoiceFeed` the chunk→ring pump; the M11
+      voice box builds on it
 - [x] VFX effect core (`re-vfx`) — deterministic CPU particle sim
       (SoA pool per play, fixed step pipeline), effect graphs that
       compile to module chains: emitters (rate/burst, spread cone, speed & life

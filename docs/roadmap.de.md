@@ -371,8 +371,18 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Hardware-Hall über den alten Creative-SDK, aktuelle SB-Modelle
       emulieren ihn als Treiber-DSP, wo die offene Kette
       gleichwertig ist)
-- [ ] KI-Stimmen-Streaming-Quelle (TTS-Chunk → Ringbuffer → Stimme;
-      Provider nach ADR-0004) — die M11-Stimmen-Box baut darauf
+- [x] KI-Stimmen-Streaming-Quelle (Sound Box B): `VoiceStream` — ein
+      erzeuger-gefütterter Mono-Ring mit monotoner Schreibkante
+      (Überhang wird verworfen und gezählt, nie überholt er den
+      Hörer), den der Mixer als Stimme abtastet; Unterläufe warten
+      stumm statt zu sterben, und ein Satz endet, wenn der Erzeuger
+      `end` signalisiert und der Leser die Kante abgearbeitet hat.
+      Ein vorab gefütterter Strom rendert bitgleich zu denselben
+      Daten als Sample, in jedem Layout. `VoiceEngine` ist der
+      Provider-Vertrag (ADR-0004: der Engine-Kern wählt selbst
+      keinen Endpunkt), `BufferEngine` eine deterministische lokale
+      Referenz, `VoiceFeed` die Chunk→Ring-Pumpe; die M11-Stimmen-
+      Box baut darauf
 - [x] VFX-Effekt-Kern (`re-vfx`) — deterministische CPU-Teilchen-
       Simulation (SoA-Pool pro Platz, fester Schrittablauf),
       Effekt-Graphen, die zu Modul-Ketten kompilieren: Emittenten (Rate/Burst,
