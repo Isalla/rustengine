@@ -5,7 +5,10 @@
 //! mehrere [`clipmap`]‑Ebenen mit wachsender Zellgröße, und [`stream`]
 //! hält die Zellen innerhalb eines Ressourcen-Budgets lebendig.
 //! [`tier`] vergibt die Qualitätsstufen `T0..T4` pro Instanz — der
-//! Kameraflug ist damit ein reiner Stufen-Übergang.
+//! Kameraflug ist damit ein reiner Stufen-Übergang. [`pose`] hebt den
+//! Animations-Kern aus `re-core` in die ECS-Welt: [`PoseRig`]-
+//! Komponenten, vom [`PoseSystem`] jeden Frame zu Bone-Matrizen für
+//! das GPU-Skinning gerechnet — bei geteiltem Takt über alle Stufen.
 //!
 //! Bewusste Entscheidungen:
 //!
@@ -40,6 +43,7 @@ pub mod handoff;
 pub mod hlod;
 pub mod io;
 pub mod partition;
+pub mod pose;
 pub mod stream;
 pub mod telemetry;
 pub mod tier;
@@ -51,6 +55,7 @@ pub use handoff::{CellHandoff, GpuUpload, HandoffConfig, HandoffStats};
 pub use hlod::{HlodCell, HlodConfig, HlodDelta, HlodSet};
 pub use io::{AsyncSource, BlockStore, CellCodec, FileStore};
 pub use partition::{Instance, PartitionConfig, PartitionDelta, TierChange, WorldPartition};
+pub use pose::{blend_bone, skin_vertex, DrawRoute, PoseRig, PoseSystem};
 pub use stream::{
     CellSource, LoadError, MockSource, PollResult, Priority, SlotState, StreamConfig, StreamDelta,
     Streamer,

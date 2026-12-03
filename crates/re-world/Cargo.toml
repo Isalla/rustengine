@@ -7,6 +7,7 @@ description = "World Partition: Rasterzellen, Clipmap-Streaming und Qualitätsst
 
 [dependencies]
 re-ecs = { workspace = true }
+re-core = { workspace = true }
 glam = { workspace = true }
 
 [lints]

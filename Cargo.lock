@@ -2093,6 +2093,7 @@ name = "re-world"
 version = "0.2.0"
 dependencies = [
  "glam",
+ "re-core",
  "re-ecs",
 ]
 

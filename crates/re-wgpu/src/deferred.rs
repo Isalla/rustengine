@@ -3958,6 +3958,10 @@ impl Deferred {
                                 .as_ref()
                                 .and_then(|us| us.get(i).copied())
                                 .unwrap_or([0.0, 0.0]),
+                            // Deferred-Geometrie haeutet nicht (Box B
+                            // haengt am Vorwaertspfad): Gewichte 0.
+                            joints: [0; 4],
+                            weights: [0.0; 4],
                         });
                     }
                     let indices = m.indices.as_ref().expect("oben geprueft");
@@ -4861,6 +4865,9 @@ impl Deferred {
                     .as_ref()
                     .and_then(|us| us.get(i).copied())
                     .unwrap_or([0.0, 0.0]),
+                // Deferred-Geometrie haeutet nicht: Gewichte 0.
+                joints: [0; 4],
+                weights: [0.0; 4],
             });
         }
         let vertex = inner.device.create_buffer(&wgpu::BufferDescriptor {

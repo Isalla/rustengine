@@ -109,13 +109,49 @@ struct BatchUni {
     uv_rect: [f32; 4],
 }
 
+/// Bone-Matrix-Block für Linear Blend Skinning (Animation Box B):
+/// `n` gültige Matrizen (clampiert auf `MAX_BONES`), Rest Identität.
+/// Das `n`-Feld spiegelt der Shader — Einflüsse jenseits `n` zählen
+/// nicht, exakt wie im CPU-Referenzkern `re_world::pose::blend_bone`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct BoneUni {
+    n: u32,
+    _pad: [u32; 3],
+    mats: [[[f32; 4]; 4]; MAX_BONES],
+}
+
+const _: () = assert!(std::mem::offset_of!(BoneUni, mats) == 16);
+
+/// Obergrenze gehäuteter Gelenke pro Batch (Uniform-Block, 4 KiB).
+/// Häutet ein Skelett mehr, zeichnet der Pfad die ersten 64 Gelenke
+/// und lässt die übrigen in Bind-Position — dokumentierte Grenze.
+pub(crate) const MAX_BONES: usize = 64;
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Vtx {
     pos: [f32; 3],
     nrm: [f32; 3],
     uv: [f32; 2],
+    /// JOINTS_0: Gelenk-Indizes des Skins (Animation Box B); 0 bei
+    /// unhäutbaren Vertexen.
+    joints: [u16; 4],
+    /// WEIGHTS_0: Gewichte zu `joints`, Summe 1 (glTF-Doktrin);
+    /// lauter Nullen = Vertex bleibt in Bind-Position.
+    weights: [f32; 4],
 }
+
+/// Layout-Anker: Rust-Repräsentation und WGSL-Attribut-Offsets müssen
+/// bitgleich bleiben (pod_vec_bytes schreibt ohne Padding-Korrektur).
+const _: () = {
+    assert!(std::mem::size_of::<Vtx>() == 56);
+    assert!(std::mem::offset_of!(Vtx, pos) == 0);
+    assert!(std::mem::offset_of!(Vtx, nrm) == 12);
+    assert!(std::mem::offset_of!(Vtx, uv) == 24);
+    assert!(std::mem::offset_of!(Vtx, joints) == 32);
+    assert!(std::mem::offset_of!(Vtx, weights) == 40);
+};
 
 /// Bytes eines #[repr(C)]-POD-Werts (bewusst ohne bytemuck — hält den
 /// Abhängigkeitsbaum klein; alle Structs hier sind Copy + repr(C)).
@@ -143,6 +179,37 @@ const VERTEX_ATTRS: [wgpu::VertexAttribute; 3] = [
         format: wgpu::VertexFormat::Float32x2,
         offset: 24,
         shader_location: 2,
+    },
+];
+
+/// Vorwaerts-Pfad (Forward): dieselben drei Slots plus JOINTS/WEIGHTS
+/// — der Deferred-Pfad kennt die Haut-Slots nicht und bleibt bei
+/// [`VERTEX_ATTRS`] (gleicher 56-Byte-Stride, beiden gemeinsam).
+const FORWARD_ATTRS: [wgpu::VertexAttribute; 5] = [
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32x3,
+        offset: 0,
+        shader_location: 0,
+    },
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32x3,
+        offset: 12,
+        shader_location: 1,
+    },
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32x2,
+        offset: 24,
+        shader_location: 2,
+    },
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Uint16x4,
+        offset: 32,
+        shader_location: 3,
+    },
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32x4,
+        offset: 40,
+        shader_location: 4,
     },
 ];
 
@@ -346,6 +413,9 @@ struct Inner {
     cam_buf: wgpu::Buffer,
     g1: wgpu::BindGroupLayout,
     cam_bind: wgpu::BindGroup,
+    /// Einmaliger Bone-Block mit `n = 0`: unhäutete Batches binden
+    /// ihn — der Shader bleibt dann bitgleich zum Weg vor Box B.
+    bone_identity: wgpu::Buffer,
     pipe_opaque: wgpu::RenderPipeline,
     pipe_blend: wgpu::RenderPipeline,
     /// TODO(M1c): Key durch stabile Asset-IDs ersetzen; Zeiger-Keys sind
@@ -518,6 +588,18 @@ impl WgpuBackend {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                // Bone-Block (Animation Box B): jeder Batch bindet
+                // einen — der Identitäts-Puffer mit n=0 haut nicht.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
 
@@ -604,6 +686,24 @@ impl WgpuBackend {
             None => (None, wgpu::TextureFormat::Rgba8UnormSrgb),
         };
 
+        // Identitäts-Bones (n=0, Matrizen egal — der Shader prüft n
+        // zuerst); ein Puffer für alle unhäuteten Batches.
+        let bone_identity = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bones-identity"),
+            size: std::mem::size_of::<BoneUni>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(
+            &bone_identity,
+            0,
+            pod_bytes(&BoneUni {
+                n: 0,
+                _pad: [0; 3],
+                mats: [[[0.0; 4]; 4]; MAX_BONES],
+            }),
+        );
+
         let pipe_opaque = make_pipeline(&device, &module, &g0, &g1, false, format);
         let pipe_blend = make_pipeline(&device, &module, &g0, &g1, true, format);
 
@@ -624,6 +724,7 @@ impl WgpuBackend {
             cam_buf,
             g1,
             cam_bind,
+            bone_identity,
             pipe_opaque,
             pipe_blend,
             mesh_cache: HashMap::new(),
@@ -1170,10 +1271,20 @@ impl Inner {
     }
 
     /// GPU-Buffer (Vertex + Index) fuer ein Mesh anlegen und fuellen —
-    /// geteilter Kern von `ensure_mesh` und `upload_cell`.
+    /// geteilter Kern von `ensure_mesh` und `upload_cell`. Traegt das
+    /// Mesh einen `skin` mit vollen Einfluss-Listen, wandern
+    /// JOINTS/WEIGHTS in den Vertex-Block (Animation Box B); sonst
+    /// bleibt der Skin-Anteil leer (Gewichte 0 = Bind-Position).
     fn upload_mesh_gpu(&mut self, mesh: &Mesh) -> MeshGpu {
+        let skin = mesh.skin.as_ref().filter(|sk| {
+            sk.joints.len() >= mesh.positions.len() && sk.weights.len() >= mesh.positions.len()
+        });
         let mut verts = Vec::with_capacity(mesh.positions.len());
         for i in 0..mesh.positions.len() {
+            let (joints, weights) = match skin {
+                Some(sk) => (sk.joints[i], sk.weights[i]),
+                None => ([0u16; 4], [0.0f32; 4]),
+            };
             verts.push(Vtx {
                 pos: mesh.positions[i],
                 nrm: mesh
@@ -1186,6 +1297,8 @@ impl Inner {
                     .as_ref()
                     .and_then(|us| us.get(i).copied())
                     .unwrap_or([0.0, 0.0]),
+                joints,
+                weights,
             });
         }
         let vertex = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -1337,7 +1450,7 @@ fn make_pipeline(
             buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<Vtx>() as wgpu::BufferAddress,
                 step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &VERTEX_ATTRS,
+                attributes: &FORWARD_ATTRS,
             })],
         },
         primitive: wgpu::PrimitiveState {
@@ -1575,6 +1688,32 @@ impl WgpuBackend {
                     mapped_at_creation: false,
                 });
                 inner.queue.write_buffer(&uni_buf, 0, pod_bytes(&uni));
+                // Bones (Animation Box B): gehäutete Batches bekommen
+                // ihren Matrix-Block, alle übrigen binden den
+                // Identitäts-Puffer (n = 0) — deren Bild bleibt
+                // bitgleich zum Weg vor Box B.
+                let bone_buf = match (b.bones, b.mesh.skin.as_ref()) {
+                    (Some(list), Some(_)) => {
+                        let n = list.len().min(MAX_BONES);
+                        let mut uni = BoneUni {
+                            n: n as u32,
+                            _pad: [0; 3],
+                            mats: [[[0.0; 4]; 4]; MAX_BONES],
+                        };
+                        for (slot, m) in uni.mats[..n].iter_mut().zip(list) {
+                            *slot = m.to_cols_array_2d();
+                        }
+                        let buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("bones-uni"),
+                            size: std::mem::size_of::<BoneUni>() as u64,
+                            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                            mapped_at_creation: false,
+                        });
+                        inner.queue.write_buffer(&buf, 0, pod_bytes(&uni));
+                        buf
+                    }
+                    _ => inner.bone_identity.clone(),
+                };
                 let sampler = inner.sampler.clone();
                 let bind = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("batch-bind"),
@@ -1591,6 +1730,10 @@ impl WgpuBackend {
                         wgpu::BindGroupEntry {
                             binding: 2,
                             resource: wgpu::BindingResource::Sampler(&sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: bone_buf.as_entire_binding(),
                         },
                     ],
                 });

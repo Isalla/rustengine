@@ -17,10 +17,21 @@ struct Batch {
 @group(1) @binding(1) var albedo : texture_2d<f32>;
 @group(1) @binding(2) var samp : sampler;
 
+// Bone-Block (Animation Box B): n gültige Bone-Space-Matrizen,
+// Index wie Mesh::skin.joints. Das Gegenstück des CPU-Referenzkerns
+// re_world::pose::blend_bone — selbe Reihenfolge, selbe Ausfilterung.
+struct Bones {
+    n : u32,
+    m : array<mat4x4<f32>, 64>,
+};
+@group(1) @binding(3) var<uniform> bones : Bones;
+
 struct VsIn {
     @location(0) pos : vec3<f32>,
     @location(1) nrm : vec3<f32>,
     @location(2) uv : vec2<f32>,
+    @location(3) joints : vec4<u32>,
+    @location(4) weights : vec4<f32>,
 };
 
 struct VsOut {
@@ -30,13 +41,51 @@ struct VsOut {
     @location(2) world_y : f32,
 };
 
+// Ein Haut-Einfluss: Null-Gewichte und Gelenke jenseits n zählen
+// nicht — Zug um Zug wie blend_bone (Paritäts-Doktrin).
+fn bone_term(j : u32, w : f32) -> mat4x4<f32> {
+    if (w == 0.0 || j >= bones.n) {
+        return mat4x4<f32>(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+    }
+    return bones.m[j] * w;
+}
+
+fn bone_valid(j : u32, w : f32) -> bool {
+    return w != 0.0 && j < bones.n;
+}
+
+// Lineare Mischung der vier Einflüsse in fester Reihenfolge 0..3.
+// Ohne einzigen gültigen Einfluss: Identität (unhäutbarer Vertex).
+fn skin_matrix(i : VsIn) -> mat4x4<f32> {
+    var acc = bone_term(i.joints.x, i.weights.x);
+    var any = bone_valid(i.joints.x, i.weights.x);
+    acc += bone_term(i.joints.y, i.weights.y);
+    any = any || bone_valid(i.joints.y, i.weights.y);
+    acc += bone_term(i.joints.z, i.weights.z);
+    any = any || bone_valid(i.joints.z, i.weights.z);
+    acc += bone_term(i.joints.w, i.weights.w);
+    any = any || bone_valid(i.joints.w, i.weights.w);
+    if (!any) {
+        return mat4x4<f32>(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0),
+                           vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
+    }
+    return acc;
+}
+
 @vertex
 fn vs(i : VsIn) -> VsOut {
     var o : VsOut;
-    let w = batch.world * vec4<f32>(i.pos, 1.0);
+    var p = vec4<f32>(i.pos, 1.0);
+    var n = vec4<f32>(i.nrm, 0.0);
+    if (bones.n > 0u) {
+        let sk = skin_matrix(i);
+        p = sk * p;
+        n = sk * n;
+    }
+    let w = batch.world * p;
     o.clip = cam.view_proj * w;
     o.uv = batch.uv_rect.xy + i.uv * batch.uv_rect.zw;
-    o.nrm = normalize((batch.world * vec4<f32>(i.nrm, 0.0)).xyz);
+    o.nrm = normalize((batch.world * n).xyz);
     o.world_y = w.y;
     return o;
 }

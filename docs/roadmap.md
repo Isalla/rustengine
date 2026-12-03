@@ -399,9 +399,21 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       products only); evaluation stays a pure function of
       (skeleton, clip library, animator state) — the scrubbing and
       offline-render precondition from `cinema.md`
-- [ ] Animation Box B: ECS pose system + GPU skinning (JOINTS/WEIGHTS
-      vertex slots, WGSL linear blend skinning, quality-tier routing
-      so T1 meshes and T0 billboards share state per `rendering.md` §8)
+- [x] Animation Box B: ECS pose system (`re-world::pose`) + GPU
+      skinning: `PoseRig` components (skeleton instance, `Animator`,
+      quality tier) step each frame through the `Schedule` into
+      bone-space matrices (`global · inverse(bind)`); `blend_bone`
+      is the CPU reference kernel the WGSL forward shader mirrors
+      draw for draw — JOINTS/WEIGHTS vertex slots, a 64-bone
+      uniform block, and unskinned batches bind the `n = 0`
+      identity block so their output stays bit-identical to before.
+      Tier routing per `rendering.md` §8: the state machine runs at
+      one shared tick in every tier, `T2+` instances stop writing
+      bones and take the billboard draw route. llvmpipe parity
+      gates prove GPU pixels against the CPU kernel
+- [ ] Animation Box B follow-ups: skinning in the deferred
+      geometry/shadow passes and glTF-imported skinned playback in
+      the editor viewport
 - [ ] Animation Box C: timeline & curve panel in the editor —
       scrubs the pure evaluator through capabilities (ADR-0001)
 

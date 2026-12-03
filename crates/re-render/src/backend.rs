@@ -53,6 +53,12 @@ pub struct DrawBatch<'a> {
     /// bereits in die GPU-Residenz uebernommen wurde (M3c-Handoff).
     /// None = klassische Route ueber das Mesh-Handle.
     pub cell: Option<u64>,
+    /// Bone-Space-Matrizen des Skeletts (Sound-/Animations-Box B):
+    /// eine je Gelenk, Index wie `Mesh::skin.joints` (aus
+    /// `re_world::pose::PoseSystem`). `Some` haeutet das Mesh —
+    /// vorausgesetzt es traegt `skin` — per Linear Blend Skinning;
+    /// `None` = Bind-Pose (bitgleich zum alten Verhalten).
+    pub bones: Option<&'a [Mat4]>,
 }
 
 /// Lebenszyklus pro Frame: `init` einmal, dann `resize` bei Bedarf,
@@ -183,6 +189,7 @@ mod tests {
                 world: Mat4::IDENTITY,
                 sprite: None,
                 cell: None,
+                bones: None,
             },
             DrawBatch {
                 mesh: &mesh,
@@ -193,6 +200,7 @@ mod tests {
                     rect: [0, 0, 64, 64],
                 }),
                 cell: None,
+                bones: None,
             },
         ];
         b.render(&cam, &batches).unwrap();

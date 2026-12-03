@@ -838,6 +838,7 @@ mod live {
                             world,
                             sprite: None,
                             cell: Some(id),
+                            bones: None,
                         });
                     }
                     for c in self.hlod.shown() {
@@ -854,6 +855,7 @@ mod live {
                             world,
                             sprite: None,
                             cell: None,
+                            bones: None,
                         });
                     }
                     // UI-Frame: Eingabe-Kanten → Draw-Liste; Szene mit
@@ -1035,6 +1037,7 @@ mod live {
                 world,
                 sprite: None,
                 cell: Some(id),
+                bones: None,
             });
         }
         for c in hlod.shown() {
@@ -1051,6 +1054,7 @@ mod live {
                 world,
                 sprite: None,
                 cell: None,
+                bones: None,
             });
         }
         backend.render(&cam, &batches).context("render")?;

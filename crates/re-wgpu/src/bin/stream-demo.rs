@@ -574,6 +574,7 @@ fn main() -> Result<()> {
                 world,
                 sprite: None,
                 cell: Some(id),
+                bones: None,
             });
         }
         peak_gpu = peak_gpu.max(batches.len());
@@ -593,6 +594,7 @@ fn main() -> Result<()> {
                 world,
                 sprite: None,
                 cell: None,
+                bones: None,
             });
         }
         // Avatar-Marker: heller Kreuzstab, damit die Ego-Kamera im Bild
@@ -605,6 +607,7 @@ fn main() -> Result<()> {
                 world: Mat4::from_translation(Vec3::new(avatar.x, a_ground, avatar.y)),
                 sprite: None,
                 cell: None,
+                bones: None,
             });
         }
         exec.backend.render(&camera, &batches)?;

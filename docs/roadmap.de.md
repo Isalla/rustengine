@@ -425,10 +425,22 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Funktion aus (Skelett, Clip-Bibliothek,
       Animator-Zustand) — die Scrub- und Offline-Render-Voraussetzung
       aus `cinema.de.md`
-- [ ] Animation Box B: ECS-Pose-System + GPU-Skinning
-      (JOINTS/WEIGHTS-Vertex-Slots, WGSL-Linear-Blend-Skinning,
-      Qualitätsstufen-Routing, damit T1-Meshes und T0-Billboards den
-      Zustand teilen gemäß `rendering.de.md` §8)
+- [x] Animation Box B: ECS-Pose-System (`re-world::pose`) +
+      GPU-Skinning: `PoseRig`-Komponenten (Skelett-Instanz,
+      `Animator`, Qualitätsstufe) rechnet der `Schedule` Frame für
+      Frame auf Bone-Space-Matrizen (`global · inverse(bind)`);
+      `blend_bone` ist der CPU-Referenzkern, den der WGSL-
+      Vorwärtsshader Zug um Zug spiegelt — JOINTS/WEIGHTS-
+      Vertex-Slots, ein 64-Bone-Uniform-Block, und unhäutete
+      Batches binden den Identitäts-Block mit `n = 0`, ihr Bild
+      bleibt bitgleich wie zuvor. Stufen-Routing nach
+      `rendering.de.md` §8: die Zustandsmaschine läuft in allen
+      Stufen im gemeinsamen Takt, `T2`-Instanzen schreiben keine
+      Bones mehr und zeichnen die Billboard-Route. llvmpipe-
+      Paritätstore beweisen GPU-Pixel gegen den CPU-Kern
+- [ ] Animation-Box-B-Folgen: Häutung im Deferred-Geometrie-/
+      Schattenpass und glTF-importierte Skin-Wiedergabe im
+      Editor-Viewport
 - [ ] Animation Box C: Timeline- & Kurven-Panel im Editor —
       scrubbt den reinen Auswerter über Capabilities (ADR-0001)
 
