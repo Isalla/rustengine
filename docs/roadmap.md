@@ -353,10 +353,13 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       driver DSP), otherwise the open chain derives `rt60` from it.
       Evaluation stays pure and deterministic; a gate proves the
       bed is bit-identical with the tap running
-- [ ] Immersive/proprietary output Box B (adapters, out-of-tree):
-      OpenAL Soft EAX/EFX bridge as the open software route and a
-      reference hook for the NDA encoders; optional ADM/BWF (`bwa`)
-      writer as an open interchange alternative to REOF
+- [x] Immersive/proprietary output Box B (interchange, in-tree):
+      BWF carrier (`re-audio::bwf`) embedding the REOF object stream
+      as a `reof` chunk (plain WAV readers still see the bed) and an
+      optional lossless FLAC delivery rail behind feature `flac`
+      (system libFLAC via a tiny C shim — off by default, the core
+      stays dependency-free; the OpenAL Soft EAX/EFX bridge remains
+      an out-of-tree adapter per the private NDA backend pattern)
 - [x] AI-voice streaming source (Sound Box B): `VoiceStream` — a
       producer-fed mono ring with a monotone write edge (overflow is
       dropped and counted, never overtakes the listener) that the

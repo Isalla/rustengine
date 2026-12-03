@@ -376,10 +376,14 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       `EaxPreset` übergeben (Hardware-/Treiber-DSP), sonst leitet
       die offene Kette daraus `rt60` ab. Ein Tor beweist, dass das
       Bett bei laufendem Zapfhahn bitgleich bleibt
-- [ ] Immersive/proprietäre Ausgabe Box B (Adapter, out-of-tree):
-      OpenAL-Soft-EAX/EFX-Brücke als offener Software-Weg und ein
-      Referenz-Haken für die NDA-Encoder; optional ein ADM/BWF-
-      Schreiber (`bwa`) als offene Austausch-Alternative zu REOF
+- [x] Immersive/proprietäre Ausgabe Box B (Austausch, in-tree):
+      BWF-Träger (`re-audio::bwf`) bettet den REOF-Objektstrom als
+      `reof`-Chunk ein — gewöhnliche WAV-Leser sehen trotzdem nur
+      das Bett; dazu eine optionale verlustfreie FLAC-Liefer-Schiene
+      hinter Feature `flac` (System-libFLAC über einen winzigen
+      C-Helfer; standardmäßig aus, der Kern bleibt dependency-frei).
+      Die OpenAL-Soft-EAX/EFX-Brücke bleibt Adapter out-of-tree nach
+      dem privaten NDA-Backend-Muster
 - [x] KI-Stimmen-Streaming-Quelle (Sound Box B): `VoiceStream` — ein
       erzeuger-gefütterter Mono-Ring mit monotoner Schreibkante
       (Überhang wird verworfen und gezählt, nie überholt er den

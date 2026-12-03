@@ -48,6 +48,11 @@ re-native = { path = "crates/re-native" }
 # sie. Keine Netzwerk-Crates (ADR-0004-Tor bleibt grün).
 cpal = "0.15"
 hound = "3.5"
+# cc: Bau-Zeit-Diener von re-audio (compiliert den C-Helfer des
+# `flac`-Features, wenn es angeschaltet ist). Reines Rust, linkt
+# nichts ins Produkt; ohne Feature bleibt das Produkt frei von
+# Systembibliotheken.
+cc = "1"
 
 glam = { version = "0.30", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }

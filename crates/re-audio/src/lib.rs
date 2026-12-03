@@ -17,7 +17,12 @@
 //! Ausgabe: Objekt-Zapfhahn, das offene REOF-Objektstrom-Format und
 //! die fähigkeitsgesteuerte EAX-Weiche wohnen in `immersive`; die
 //! eigentlichen Atmos/DTS:X-Encoder bleiben bewusst out-of-tree
-//! hinter dem privaten NDA-Backend-Muster.
+//! hinter dem privaten NDA-Backend-Muster. Box B liefert dazu den
+//! offenen Austausch: der BWF-Träger (`bwf`) bettet REOF als
+//! `reof`-Chunk in eine Broadcast-Wave-Datei, und hinter Feature
+//! `flac` steckt die verlustfreie Liefer-Schiene über System-
+//! libFLAC (zur Bau-Zeit entschieden, nicht zur Laufzeit geprüft —
+//! so bleibt der Standardbau dependency-frei).
 //!
 //! Determinismus-Doktrin (wie im Renderer, ohne GPU-Spiegel):
 //!
@@ -39,6 +44,9 @@
 
 pub mod backend;
 pub mod bus;
+pub mod bwf;
+#[cfg(feature = "flac")]
+pub mod flac;
 pub mod immersive;
 pub mod mixer;
 pub mod out;

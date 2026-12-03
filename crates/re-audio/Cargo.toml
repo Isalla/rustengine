@@ -12,11 +12,24 @@ default = []
 # testen den Kern völlig ohne Audio-System-Bibliothek; der stumme
 # Pfad bleibt immer verfügbar.
 device = ["dep:cpal"]
+# FLAC-Lieferpfad über die Systembibliothek libFLAC (verpackte
+# C-Helfer, kein crate-Fremdcode). Standard aus — der Kern bleibt
+# systembibliothek-frei. Anschalten kann es nur, wer libFLAC samt
+# Header auf seinem Rechner hat (`libflac-dev`); der Kern prüft
+# nicht zur Laufzeit, ob die Bibliothek "irgendwo" da ist, sondern
+# verlinkt sie beim Bauen — so bleibt der Bau reproduzierbar.
+flac = []
 
 [dependencies]
 cpal = { workspace = true, optional = true }
 # reiner Rust-WAV-Codec (Systembibliothek-frei) — Kern bleibt headless baubar.
 hound = { workspace = true }
+
+[build-dependencies]
+# Nur Bau-Zeit-Diener: compiliert den C-Helfer, wenn `flac` an ist.
+# Nicht optional, weil cargo optionale Build-Dependencies nicht ins
+# Feature-Umfeld des Build-Skripts durchreicht — siehe build.rs.
+cc = { workspace = true }
 
 [lints]
 workspace = true
