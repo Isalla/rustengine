@@ -52,7 +52,7 @@ the word "telemetry" inside this repo means local performance counters
 
 | Crate | Purpose | Status |
 |---|---|---|
-| `re-core` | Data model: scene, mesh, material, animation & skeleton, terrain & tilesets, worldbuilder project | done |
+| `re-core` | Data model: scene, mesh, material, animation & skeleton, terrain & tilesets, worldbuilder project; plus the runtime pose kernel (`anim`): clip→pose evaluation, blends, masked layers, fixed-step animator, CCD IK | done |
 | `re-io` | Import/export: glTF 2.0, OBJ/MTL, FBX, USD (ASCII); textures PNG/JPEG/TGA/BMP/QOI/DDS/KTX2/EXR | done |
 | `re-ecs` | Entity-component-system: world, sparse-set storage, schedule | done |
 | `re-world` | World partition: grid cells, clipmap streaming, quality tiers T0..T4, streaming budget, HLOD, IO telemetry, ego handoff | done |

@@ -1,6 +1,7 @@
 //! re-core: scene graph, meshes, skeletons, animations and the asset library
 //! for WorldBuilder. Everything here is headless and serialization friendly.
 
+pub mod anim;
 pub mod animation;
 pub mod id;
 pub mod iso;
@@ -18,6 +19,7 @@ pub mod tilebuild;
 pub mod tileset;
 pub mod transform;
 
+pub use anim::{blend as blend_poses, Animator, Layer, LayerMask, Pose};
 pub use animation::{
     Animation, Channel, ChannelPath, Interpolation, KeyValue, Keyframe, Space, Target,
 };

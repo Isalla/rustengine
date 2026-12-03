@@ -407,7 +407,21 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       (Box A: ehrliche i<j-Broadphase; Box B: SAP/Gitter-Broadphase,
       ECS-Transform-Sync, kinematische Ragdoll-Charaktere,
       Fahrzeug-Raycast-Räder; Box C: Gelenke und Dämpfer)
-- [ ] Animation: Blends, IK, Ebenen
+- [x] Animation Box A (CPU-Pose-Kern, `re-core::anim`): Clip→Pose-
+      Auswertung (absolute und bind-relative Kanäle, Schlaufen-
+      Wicklung), Pose-Blends mit kürzbogen-normalisiertem Lerp,
+      Override-Ebenen mit Gelenkmasken, ein feste-Schritt-`Animator`
+      mit Querschritten und Inverse-Kinematik per CCD — ohne acos,
+      nur Wurzeln und Kreuzprodukte; die Auswertung bleibt reine
+      Funktion aus (Skelett, Clip-Bibliothek,
+      Animator-Zustand) — die Scrub- und Offline-Render-Voraussetzung
+      aus `cinema.de.md`
+- [ ] Animation Box B: ECS-Pose-System + GPU-Skinning
+      (JOINTS/WEIGHTS-Vertex-Slots, WGSL-Linear-Blend-Skinning,
+      Qualitätsstufen-Routing, damit T1-Meshes und T0-Billboards den
+      Zustand teilen gemäß `rendering.de.md` §8)
+- [ ] Animation Box C: Timeline- & Kurven-Panel im Editor —
+      scrubbt den reinen Auswerter über Capabilities (ADR-0001)
 
 ## M9 — Online: die Go-Seite ⬜
 

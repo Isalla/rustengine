@@ -53,7 +53,7 @@ steht, sind lokale Leistungszähler gemeint
 
 | Crate | Zweck | Status |
 |---|---|---|
-| `re-core` | Datenmodell: Szene, Mesh, Material, Animation & Skelett, Terrain & Tilesets, Worldbuilder-Projekt | fertig |
+| `re-core` | Datenmodell: Szene, Mesh, Material, Animation & Skelett, Terrain & Tilesets, Worldbuilder-Projekt; dazu der Laufzeit-Pose-Kern (`anim`): Clip→Pose-Auswertung, Blends, maskierte Ebenen, feste-Schritt-Animator, CCD-IK | fertig |
 | `re-io` | Import/Export: glTF 2.0, OBJ/MTL, FBX, USD (ASCII); Texturen PNG/JPEG/TGA/BMP/QOI/DDS/KTX2/EXR | fertig |
 | `re-ecs` | Entity-Component-System: Welt, Sparse-Set-Speicher, Schedule | fertig |
 | `re-world` | World-Partition: Rasterzellen, Clipmap-Streaming, Quality-Tiers T0..T4, Streaming-Budget, HLOD, IO-Telemetrie, Ego-Übergabe | fertig |

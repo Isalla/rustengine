@@ -382,7 +382,19 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       (Box A: honest i<j broadphase; Box B: SAP/grid broadphase, ECS
       transform sync, kinematic ragdoll characters, vehicle raycast
       wheels; Box C: joints & dampers)
-- [ ] Animation: blends, IK, layers
+- [x] Animation Box A (CPU pose kernel, `re-core::anim`): clip→pose
+      evaluation (absolute and bind-relative channels, loop wrap),
+      pose blends with shortest-arc normalized lerp, override layers
+      with joint masks, a fixed-step `Animator` with crossfades, and
+      acos-free CCD inverse kinematics (arc quats: roots and cross
+      products only); evaluation stays a pure function of
+      (skeleton, clip library, animator state) — the scrubbing and
+      offline-render precondition from `cinema.md`
+- [ ] Animation Box B: ECS pose system + GPU skinning (JOINTS/WEIGHTS
+      vertex slots, WGSL linear blend skinning, quality-tier routing
+      so T1 meshes and T0 billboards share state per `rendering.md` §8)
+- [ ] Animation Box C: timeline & curve panel in the editor —
+      scrubs the pure evaluator through capabilities (ADR-0001)
 
 ## M9 — Online: the Go side ⬜
 
