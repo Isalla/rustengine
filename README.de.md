@@ -67,8 +67,10 @@ steht, sind lokale Leistungszähler gemeint
 | `re-agent` | Capability-Registry + Anbindung von KI-Providern (Ollama, llama.cpp, OpenAI-kompatibel, Anthropic) + Welt-Werkzeuge für Agenten | in Arbeit |
 | `re-editor` | Editor: Szenen-Ansicht, Undo/Redo, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines, Projekt-Loader, Capability-Konsole + RPC-Brücke, VFX-Graph-Panel (`vfx`-Preset), Animations-Timeline- & Kurven-Panel (`anim`-Preset), Szenen-Viewport mit Darstellung des geladenen Projekts (Meshes, Tilemaps) und glTF-Haut-Wiedergabe entlang der Timeline (`--scene`) — alles als Capabilities | fertig (M4); VFX- & Animations-Editor und Szenen-Viewport gelandet (M8) |
 
-Geplant: DLSS-Upscaler in `re-native` (M7) und
-Go-Dienste unter `services/` (M9).
+Geplant: DLSS-Upscaler in `re-native` (M7). Neu unter `services/`
+(M9): `netd`, der Go-Netcode-Dienst — serverseitiges Interest-Gesetz,
+Schnappschuss-/Delta-Leitungsformat und JSONL-Steuerung, rein mit
+Standardbibliothek (ADR-0006, docs/netcode.de.md).
 
 ## Schnellstart
 

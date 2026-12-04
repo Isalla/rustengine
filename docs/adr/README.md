@@ -14,3 +14,4 @@ durable "why", alongside the "how" in the [architecture paper](../architecture.m
 | [0003](0003-gbuffer-first-visibility-buffer.md) | G-buffer first, visibility buffer as second surface source | Accepted |
 | [0004](0004-no-telemetry-no-phone-home.md) | No telemetry, no phone-home | Accepted |
 | [0005](0005-primary-target-desktop.md) | Primary target platform — modern desktop PCs (8–16 GB VRAM) | Accepted |
+| [0006](0006-m9-netcode-transport-stdlib-only.md) | M9 game transport — stdlib sockets only (amends ADR-0004 rule 5) | Accepted |

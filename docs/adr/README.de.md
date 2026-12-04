@@ -15,3 +15,4 @@ Konsequenzen fest — das beständige „Warum“ neben dem „Wie“ im
 | [0003](0003-gbuffer-first-visibility-buffer.de.md) | G-Buffer zuerst, Visibility Buffer als zweite Oberflächenquelle | Angenommen |
 | [0004](0004-no-telemetry-no-phone-home.de.md) | Keine Telemetrie, kein Phone-Home | Angenommen |
 | [0005](0005-primary-target-desktop.de.md) | Primäre Zielplattform — aktueller Desktop-PC (8–16 GB VRAM) | Angenommen |
+| [0006](0006-m9-netcode-transport-stdlib-only.de.md) | M9-Spieltransport — nur Standardbibliotheks-Sockets (ändert ADR-0004 Regel 5) | Angenommen |

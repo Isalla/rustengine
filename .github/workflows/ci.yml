@@ -36,3 +36,24 @@ jobs:
 
       - name: No phone-home dependencies (ADR-0004)
         run: sh scripts/check-phone-home.sh
+
+  # M9/ADR-0006: Go services are stdlib-only — GOPROXY=off proves the
+  # module never reaches for the network to build or test.
+  go:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - name: gofmt
+        run: test -z "$(gofmt -l services)" || { gofmt -l services; exit 1; }
+      - name: vet
+        working-directory: services/netd
+        run: go vet ./...
+      - name: test (offline, stdlib only)
+        working-directory: services/netd
+        env:
+          GOPROXY: "off"
+          GOTOOLCHAIN: local
+        run: go test ./...

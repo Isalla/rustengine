@@ -66,8 +66,10 @@ the word "telemetry" inside this repo means local performance counters
 | `re-agent` | Capability registry + AI provider bindings (Ollama, llama.cpp, OpenAI-compatible, Anthropic) + agent-facing world tools | in progress |
 | `re-editor` | Editor: scene view, undo/redo, outliner & live inspector, docking UI, import pipelines, project loader, capability console + RPC bridge, VFX graph panel (`vfx` preset), animation timeline & curve panel (`anim` preset), scene viewport rendering the loaded project (meshes, tilemaps) with glTF skin playback driven by the timeline (`--scene`) — all as capabilities | done (M4); VFX & animation editing and the scene viewport landed (M8) |
 
-Planned: DLSS upscalers in `re-native` (M7) and
-Go services under `services/` (M9).
+Planned: DLSS upscalers in `re-native` (M7). Landing now under
+`services/` (M9): `netd`, the Go netcode service — server-side
+interest law, snapshot/delta wire contract and JSONL control plane,
+stdlib-only (ADR-0006, docs/netcode.md).
 
 ## Quick start
 
