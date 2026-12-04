@@ -11,6 +11,7 @@ members = [
     "crates/re-vfx",
     "crates/re-wgpu",
     "crates/re-world",
+    "crates/re-net",
     "crates/re-agent",
     "crates/re-editor",
     "crates/re-native",

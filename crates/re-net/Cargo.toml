@@ -1,0 +1,13 @@
+[package]
+name = "re-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Netcode (M9): sprachgenauer Wire-Codec und UDP-Rahmen-Ebene als Spiegel des Go-Dienstes netd (Golden-Fixtures), Kunden-Maschine und headless Dedicated Server — rein mit std, ohne Transport-Crates (ADR-0006)"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "re-dedicated"
+path = "src/bin/re-dedicated.rs"
