@@ -351,7 +351,7 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       (PNG) und Bakes (little-endian-f32-Tripel aus dem CPU-Kern,
       plattformübergreifend bitgleich)
 
-## M8 — Medien-Stack ⬜
+## M8 — Medien-Stack ✅
 
 - [x] Audio: SFX-Event-System (`re-audio`) — Mixer-Kern: Busse,
       Sidechaining, Hall-Zonen, 3D-Räumlichkeit, Sample-Wiedergabe
@@ -457,10 +457,25 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       llvmpipe-Paritätstore: Depth-Buffer- und Schattenkarten-Sonden
       gegen den CPU-Kern, dazu Vorwärts-/Deferred-Übereinstimmung
       auf denselben Pixeln
-- [ ] Animation-Box-B-Folge Editor-Häutung: glTF-importierte
-      Skin-Wiedergabe im Editor-Viewport — braucht zuerst die
-      Projekt-Szenen-Darstellung im Viewport (heute streamt er nur
-      Terrain und HLOD), läuft darum mit dem Szenen-Viewport-Box mit
+- [x] Szenen-Viewport-Box & Editor-Häutung (Animation-Box-B-Folge):
+      `re-editor::scene_view` traversiert das geladene Projekt —
+      Mesh-Knoten, TileMap-Zellen, gehäutete Geometrie — zu
+      Draw-Batches, die der Editor-Viewport neben Terrain und HLOD
+      malt. `AnimDoc` bekam die Szenen-Bindung: Der Import einer
+      Projekt-Animation kopiert Skelett und Clip ins Dokument und
+      speist die Pose direkt in `DrawBatch.bones`, damit läuft
+      glTF-importierte Haut zur Timeline-Zeit — derselbe
+      `PoseSystem`-Weg wie in der ECS, und ein Tor vergleicht
+      Registry-Bones Zug um Zug mit dem direkten Kernaufruf.
+      llvmpipe-Viewport-Tore häuten ein Projekt-Viereck an den vom
+      CPU-Kern vorausgerechneten Ort durch den echten Shader; das
+      Timeline-Panel des `anim`-Presets zeigt eine Szenen-Zeile
+      (Bindung per Klick, Lösen-Knopf), `anim.tick` taktet die
+      Wiedergabe im Editor-Rahmen, und `--scene <Datei>` plus
+      `--scene-time <t>` laden Projekt oder Modell beim Start für
+      Beweis-Screenshots. Ein leeres Projekt lässt das
+      Viewport-Bild bitgleich, die Bone-Klemme entspricht dem
+      64-Bone-Limit des Shaders
 - [x] Animation Box C: Timeline- & Kurven-Panel im Editor — das
       `anim`-Preset dockt ein Timeline-Panel, dessen Scrubbing über
       `anim.*`-Capabilities läuft (ADR-0001): Eine Vorführ-Puppe und

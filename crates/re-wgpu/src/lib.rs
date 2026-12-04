@@ -126,7 +126,9 @@ const _: () = assert!(std::mem::offset_of!(BoneUni, mats) == 16);
 /// Obergrenze gehäuteter Gelenke pro Batch (Uniform-Block, 4 KiB).
 /// Häutet ein Skelett mehr, zeichnet der Pfad die ersten 64 Gelenke
 /// und lässt die übrigen in Bind-Position — dokumentierte Grenze.
-pub(crate) const MAX_BONES: usize = 64;
+/// Der Szenen-Viewport (`re_editor::scene_view::MAX_BONES`) klemmt auf
+/// denselben Wert; ein Tor vergleicht beide Zahlen.
+pub const MAX_BONES: usize = 64;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

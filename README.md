@@ -64,7 +64,7 @@ the word "telemetry" inside this repo means local performance counters
 | `re-physics` | Rigid-body physics (M8): spheres, cuboids & planes, two-pass sequential-impulse solver (warm-started contacts, friction cones, Baumgarte position pass), sleeping — bit-exact replay on identical builds (glam-only dependency) | in progress (core landed; ECS docking & broadphase scaling next, M8) |
 | `re-vfx` | Effect chains & particle sim (M8): deterministic CPU core — SoA pools per play, emitters with rate/burst & spread cone, gravity/drag/swirl modules, life gradients, splitmix64 spawn noise, hard particle budget; splat raster core mirrors pixel-exact on the GPU (`re_wgpu::fx`); effect graphs as Serde documents with a chain compiler, curve gradients | CPU core, GPU docking, graph/curve documents & editor panel landed (M8) |
 | `re-agent` | Capability registry + AI provider bindings (Ollama, llama.cpp, OpenAI-compatible, Anthropic) + agent-facing world tools | in progress |
-| `re-editor` | Editor: scene view, undo/redo, outliner & live inspector, docking UI, import pipelines, project loader, capability console + RPC bridge, VFX graph panel (`vfx` preset), animation timeline & curve panel (`anim` preset) — all as capabilities | done (M4); VFX & animation editing landed (M8) |
+| `re-editor` | Editor: scene view, undo/redo, outliner & live inspector, docking UI, import pipelines, project loader, capability console + RPC bridge, VFX graph panel (`vfx` preset), animation timeline & curve panel (`anim` preset), scene viewport rendering the loaded project (meshes, tilemaps) with glTF skin playback driven by the timeline (`--scene`) — all as capabilities | done (M4); VFX & animation editing and the scene viewport landed (M8) |
 
 Planned: DLSS upscalers in `re-native` (M7) and
 Go services under `services/` (M9).
@@ -121,7 +121,7 @@ log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 - **M5** — render pipeline V2 ✅: deferred HDR ✅, shadows 2.0 cascaded ✅, clustered point-light shadows ✅, upscaling adapters FSR1 ✅, temporal upscaler (in-house, FSR2-style) ✅, GPU-driven draws ✅ ([docs/rendering.md](docs/rendering.md))
 - **M6** — dynamic GI and reflections ✅: Lumen-style software ray-tracing path (analytic SDF, baked mesh distance fields, radiance cascades, world clipmap + surface cache), hardware RT as an optional quality switch
 - **M7** — path tracing and ray reconstruction ✅: progressive path tracer, à-Trous ray reconstruction, and offline & bake modes (CPU reference cores + tap-for-tap WGSL mirrors over the shared SDF core, deterministic CLI `re-offline`)
-- **M8** — audio (SFX events), VFX (GPU particles, effect graphs), physics, animation
+- **M8** — media stack ✅: audio (spatial output, AI-voice rail, immersive seam & BWF/FLAC interchange), VFX (GPU particles, effect graph documents + panel), physics, animation (CPU pose kernel, GPU skinning incl. skinned shadows, timeline & curve panel, scene-viewport skin playback)
 - **M9** — Go services (netcode, dedicated server, build farm) + WebGPU build
 - **M10** — console backends (private SDK modules), publishing
 - **M11** — AI-native editor: one assistant panel (passive/live/chat), every editor capability a registry tool for humans and agents alike ([docs/ki-integration.md](docs/ki-integration.md), ADR-0002)

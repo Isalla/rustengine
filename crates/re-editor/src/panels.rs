@@ -1281,7 +1281,79 @@ pub fn draw_timeline(
         theme.label("timeline.stat.channel"),
         theme.label("timeline.stat.keys"),
     );
-    let stats_y = ay + row + pad * 0.5;
+
+    // ── Szenen-Zeile (M8 Editor-Häutung) ───────────────────────────────
+    // Projekt-Animationen als Häut-Quelle. Sie erscheint nur, wenn das
+    // Projekt Häute *und* Animationen hat — ein leeres Projekt lässt
+    // Lineal und Klick-Ziele auf den angestammten Orten (Idle-Bild und
+    // Box-C-Tore dürfen nicht wandern).
+    let szene = ctx.call("anim.scene", json!({})).unwrap_or(Value::Null);
+    let häute = szene["häute"].as_array().map(|a| a.len()).unwrap_or(0);
+    let animationen: Vec<&Value> = szene["animationen"]
+        .as_array()
+        .map(|a| a.iter().collect())
+        .unwrap_or_default();
+    let bind = data["skin_bind"].as_u64();
+    let mut stats_y = ay + row + pad * 0.5;
+    if häute > 0 && !animationen.is_empty() {
+        let sy = stats_y;
+        let vorlabel = theme.label("timeline.scene");
+        ui.draw.text(
+            atlas,
+            0,
+            vorlabel,
+            body.x + pad,
+            sy + (row - line_h) * 0.5,
+            line_h,
+            theme.colors.text_dim,
+        );
+        let mut sx = body.x + pad + atlas.measure(0, vorlabel, 0.0)[0] + pad;
+        for (i, a) in animationen.iter().enumerate().take(4) {
+            let name = a["name"].as_str().unwrap_or("clip");
+            let w = atlas.measure(0, name, 0.0)[0] + pad * 2.0;
+            if sx + w > body.right() - pad {
+                break;
+            }
+            let key = format!("anim.scene.{i}");
+            if ui.button(&key, Rect::new(sx, sy, w, row), name) {
+                let mut args = json!({ "animation": a["id"] });
+                // Eindeutiges Skelett darf mit — sonst entscheidet die
+                // Capability (Auto oder ausdrücklich gewünscht).
+                if let Some(eindeutig) = szene
+                    .get("skelette")
+                    .and_then(|s| s.as_array())
+                    .filter(|v| v.len() == 1)
+                    .and_then(|v| v[0].get("id"))
+                    .and_then(|v| v.as_u64())
+                {
+                    args["skelett"] = json!(eindeutig);
+                }
+                let _ = ctx.call("anim.scene.import", args);
+            }
+            sx += w + pad * 0.5;
+        }
+        if let Some(s) = bind {
+            let text = format!("haut:{s}");
+            ui.draw.text(
+                atlas,
+                0,
+                &text,
+                sx + pad * 0.5,
+                sy + (row - line_h) * 0.5,
+                line_h,
+                theme.colors.accent,
+            );
+            sx += atlas.measure(0, &text, 0.0)[0] + pad;
+            let lösen = theme.label("timeline.scene.unbind");
+            let w = atlas.measure(0, lösen, 0.0)[0] + pad * 2.0;
+            if sx + w <= body.right() - pad
+                && ui.button("anim.scene.unbind", Rect::new(sx, sy, w, row), lösen)
+            {
+                let _ = ctx.call("anim.scene.clear", json!({}));
+            }
+        }
+        stats_y = sy + row + pad * 0.5;
+    }
     ui.draw.text(
         atlas,
         0,
@@ -1709,6 +1781,129 @@ mod tests {
         assert!(
             (zeit - 0.75).abs() < 0.05,
             "Lineal-Klick bei 3/4 muss scrubben, Zeit ist {zeit}"
+        );
+    }
+
+    /// M8 Editor-Häutung: Die Szenen-Zeile des `anim`-Presets zeigt die
+    /// Projekt-Animationen, und ein Klick darauf bindet die Häut über die
+    /// Capability — Panel ⇄ Registry, kein Direktzugriff. Ein leeres
+    /// Projekt lässt die Zeile fehlen (Lineal-Orte wandern nicht).
+    #[test]
+    fn szenenzeile_der_timeline_bindet_ueber_capability() {
+        use crate::project::ProjectDoc;
+        use re_core::animation::{Animation, ChannelPath, Interpolation, KeyValue, Space, Target};
+        use re_core::id::{AnimationId, MeshId, SkeletonId};
+        use re_core::mesh::{Mesh, Skin};
+        use re_core::project::Project;
+        use re_core::skeleton::Skeleton;
+        use re_core::transform::Transform;
+
+        let preset = Preset::embedded("anim").expect("anim-Preset");
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(
+            ctx.call("anim.scene", json!({})).unwrap()["häute"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0,
+            "leeres Projekt: keine Häute"
+        );
+        // Projekt mit einer Haut und einer Animation.
+        let mut p = Project::new("geladen");
+        let mut skel = Skeleton::new("figur");
+        skel.add_joint("root", None, Transform::default());
+        skel.add_joint("arm", Some(0), Transform::default());
+        p.library.skeletons.insert(SkeletonId(3), skel);
+        let mut winken = Animation::new("winken");
+        let mut arm = re_core::animation::Channel {
+            target: Target::Joint("arm".into()),
+            path: ChannelPath::Rotation,
+            interpolation: Interpolation::Linear,
+            space: Space::Absolute,
+            keys: Vec::new(),
+        };
+        arm.set_key(0.0, KeyValue::Quat([0.0, 0.0, 0.0, 1.0]));
+        arm.set_key(1.0, KeyValue::Quat([0.0, 0.0, 0.6, 0.8]));
+        winken.channels.push(arm);
+        p.library.animations.insert(AnimationId(2), winken);
+        p.library.meshes.insert(
+            MeshId(1),
+            Mesh {
+                name: "körper".into(),
+                skin: Some(Skin {
+                    skeleton: SkeletonId(3),
+                    joints: Vec::new(),
+                    weights: Vec::new(),
+                }),
+                ..Default::default()
+            },
+        );
+        *ctx.project.lock().unwrap() = ProjectDoc {
+            project: Some(p),
+            path: None,
+            dirty: false,
+        };
+        let übersicht = ctx.call("anim.scene", json!({})).unwrap();
+        assert_eq!(
+            übersicht["häute"].as_array().unwrap().len(),
+            1,
+            "geladenes Projekt: eine Haut"
+        );
+
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let inp = input();
+        let chrome = theme.metrics.row_h * 2.0 + 4.0;
+        let dock = Rect::new(0.0, chrome, 1280.0, 720.0 - chrome - theme.metrics.row_h);
+        let placements = dock_layout(
+            &preset.manifest.dock,
+            dock,
+            theme.metrics.tab_h,
+            theme.metrics.splitter,
+        );
+        let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+        for pl in &placements {
+            draw_panel(&mut ui, pl, theme, &atlas, &inp, &ctx, &mut pst);
+        }
+        ui.end();
+        assert!(!ui.draw.cmds().is_empty(), "Draw-List ist leer");
+        let tl = placements
+            .iter()
+            .find(|p| p.panel == "timeline")
+            .expect("Timeline-Panel im anim-Preset");
+
+        // Klick auf den ersten Szenen-Knopf („winken"): Die Haut muss
+        // gebunden werden — der Weg führt über anim.scene.import.
+        let pad = theme.metrics.pad;
+        let row = theme.metrics.row_h;
+        let body = Rect::new(
+            tl.rect.x,
+            tl.rect.y + row,
+            tl.rect.w,
+            (tl.rect.h - row).max(0.0),
+        );
+        let sy = body.y + pad + row + pad * 0.5;
+        let vorlabel = theme.label("timeline.scene");
+        let knopf_x = body.x + pad + atlas.measure(0, vorlabel, 0.0)[0] + pad + 4.0;
+        let mut klick = input();
+        // Der Bausatz feuert auf der Loslass-Kante — ein Beweis-Frame
+        // mit Pressung *und* Loslass an Ort und Stelle genügt.
+        klick.pressed = true;
+        klick.released = true;
+        klick.pointer = Some([knopf_x, sy + row * 0.5]);
+        let mut ui2 = Ui::new(area, theme, &atlas, None, &mut state, &klick);
+        for pl in &placements {
+            draw_panel(&mut ui2, pl, theme, &atlas, &klick, &ctx, &mut pst);
+        }
+        ui2.end();
+        let zustand = ctx.call("anim.get", json!({})).unwrap();
+        assert_eq!(
+            zustand["skin_bind"],
+            serde_json::json!(3),
+            "Szenen-Klick muss die Haut binden"
         );
     }
 

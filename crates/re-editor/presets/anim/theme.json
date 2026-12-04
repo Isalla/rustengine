@@ -55,6 +55,8 @@
     "timeline.stat.time": "time",
     "timeline.stat.channel": "channel",
     "timeline.stat.keys": "keys",
+    "timeline.scene": "scene",
+    "timeline.scene.unbind": "unbind",
     "timeline.hint": "load the demo or a clip file, then scrub the ruler",
     "status.hint": "WASD/QE fly · drag = look · click ruler = scrub · Ctrl+P = play · Esc = quit"
   }

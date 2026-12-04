@@ -378,8 +378,69 @@ impl EditorUi {
 /// Preset-Beweis ohne Display: einen UI-Frame CPU-seitig rasterisieren
 /// und als PNG speichern (CI/Pi — Gate für M4 P1; P2: optionaler
 /// Preset-Name, z. B. `ue5`).
-fn run_ui_png(out: PathBuf, w: u32, h: u32, preset: &str) -> Result<()> {
+/// Lädt ein Modell oder Projekt (`--scene`) ins Kontext-Projekt und
+/// bindet, wenn möglich, automatisch die Haut: nur bei vorhandener
+/// Mesh-Haut wird die erste Projekt-Animation ins Animations-Dokument
+/// übernommen und auf `zeit` gesrubbt. Ohne Haut bleibt das Dokument
+/// unberührt — ein reines Terrain-Projekt darf die Pose nie still ändern.
+fn load_scene(ctx: &re_editor::EditorContext, path: &std::path::Path, zeit: f32) -> Result<()> {
+    let project = if path.extension().and_then(|e| e.to_str()) == Some("wbproj") {
+        re_core::project::Project::load(path)?
+    } else {
+        re_editor::import::import_gltf(path)?.project
+    };
+    let (knoten, häute, animationen) = {
+        let häute = project
+            .library
+            .meshes
+            .values()
+            .filter(|m| m.skin.is_some())
+            .count();
+        (
+            project.scene.nodes.len(),
+            häute,
+            project.library.animations.keys().next().copied(),
+        )
+    };
+    {
+        let mut doc = ctx
+            .project
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Projekt-Sperre vergiftet"))?;
+        doc.project = Some(project);
+        doc.path = Some(path.to_path_buf());
+        doc.dirty = false;
+    }
+    if let Some(aid) = animationen.filter(|_| häute > 0) {
+        ctx.call(
+            "anim.scene.import",
+            serde_json::json!({ "animation": aid.0 }),
+        )
+        .map_err(|e| anyhow::anyhow!("Szenen-Bindung: {e}"))?;
+        if zeit != 0.0 {
+            ctx.call("anim.seek", serde_json::json!({ "t": zeit }))
+                .map_err(|e| anyhow::anyhow!("Szenen-Zeit: {e}"))?;
+        }
+    }
+    eprintln!(
+        "Szene geladen: {} — {knoten} Knoten, {häute} Häute",
+        path.display()
+    );
+    Ok(())
+}
+
+fn run_ui_png(
+    out: PathBuf,
+    w: u32,
+    h: u32,
+    preset: &str,
+    scene: Option<PathBuf>,
+    scene_time: f32,
+) -> Result<()> {
     let mut ui = EditorUi::for_preset(preset)?;
+    if let Some(pfad) = scene.as_deref() {
+        load_scene(&ui.ctx, pfad, scene_time)?;
+    }
     let input = UiInput::default();
     let dl = ui.frame((w, h), &input);
     let rgba = re_render::rasterize(&dl, Some(&ui.atlas), w, h, ui.theme.colors.background);
@@ -472,6 +533,24 @@ mod live {
         normal_texture_id: None,
     };
 
+    /// Standard-Material für Szenen-Maschen ohne eigenen Verweis —
+    /// neutral hellgrau, beidseitig (der Viewport soll keine Rückseite
+    /// verlieren, Import-Reihenfolge ist ihm egal).
+    const SCENE_MATERIAL: Material = Material {
+        name: String::new(),
+        base_color: [0.72, 0.72, 0.75, 1.0],
+        metallic: 0.0,
+        roughness: 0.7,
+        emissive: [0.0; 3],
+        double_sided: true,
+        albedo_texture_id: None,
+        normal_texture_id: None,
+    };
+
+    /// Animations-Takt des Editor-Rahmens — ein fester 60-Hz-Schritt,
+    /// damit Wiedergabe über Frames hinweg reproduzierbar bleibt.
+    const TICK_DT: f32 = 1.0 / 60.0;
+
     fn hlod_quad() -> Mesh {
         Mesh {
             name: "hlod_cluster".into(),
@@ -559,7 +638,14 @@ mod live {
     }
 
     impl EditorApp {
-        pub fn new(cells_dir: PathBuf, preset: &str, seed_x0: f64, seed_x1: f64) -> Result<Self> {
+        pub fn new(
+            cells_dir: PathBuf,
+            preset: &str,
+            seed_x0: f64,
+            seed_x1: f64,
+            scene: Option<PathBuf>,
+            scene_time: f32,
+        ) -> Result<Self> {
             let clip_cfg = ClipmapConfig {
                 base_cell: BASE_CELL,
                 radius: 2,
@@ -596,6 +682,10 @@ mod live {
                 let gz1 = (SEED_HALF_Z / s).floor() as i64;
                 key.x >= gx0 && key.x <= gx1 && key.y >= gz0 && key.y <= gz1
             };
+            let ui = EditorUi::for_preset(preset)?;
+            if let Some(pfad) = scene.as_deref() {
+                load_scene(&ui.ctx, pfad, scene_time)?;
+            }
             Ok(Self {
                 window_src: None,
                 size: (1280, 720),
@@ -614,7 +704,7 @@ mod live {
                 now: 0.0,
                 hlod,
                 outer,
-                ui: EditorUi::for_preset(preset)?,
+                ui,
                 ui_pointer: None,
                 ui_pressed: false,
                 ui_released: false,
@@ -879,7 +969,27 @@ mod live {
                         "vfx.step",
                         serde_json::json!({ "dt": re_editor::VORSCHAU_DT }),
                     );
+                    // Animations-Takt (M8 Editor-Häutung): schiebt die
+                    // Zeit nur bei Wiedergabe — im Idle bleibt alles stehen.
+                    let _ = self
+                        .ui
+                        .ctx
+                        .call("anim.tick", serde_json::json!({ "dt": TICK_DT }));
                     let dl = self.ui.frame(self.size, &ui_input);
+                    // Szenen-Viewport: Projekt-Inhalte reiten mit, die
+                    // Häut-Tabelle kommt aus dem Animations-Dokument.
+                    // Die Sperren werden erst nach dem Panel-Rahmen
+                    // genommen — Panels-locken denselben Kontext.
+                    let bone_table = self.ui.ctx.scene_bone_table();
+                    let proj_doc = self.ui.ctx.project.lock().expect("Projekt-Sperre");
+                    let scene_material = SCENE_MATERIAL;
+                    if let Some(proj) = proj_doc.project.as_ref() {
+                        batches.extend(re_editor::scene_view::scene_batches(
+                            proj,
+                            &scene_material,
+                            Some(&bone_table),
+                        ));
+                    }
                     if let Err(e) = self.exec.backend.render_with_ui(
                         &camera,
                         &batches,
@@ -909,6 +1019,8 @@ mod live {
         preset: &str,
         seed_x0: f64,
         seed_x1: f64,
+        scene: Option<PathBuf>,
+        scene_time: f32,
     ) -> Result<()> {
         // Welt backen.
         std::fs::remove_dir_all(&cells_dir).ok();
@@ -925,7 +1037,7 @@ mod live {
             cells_dir.display(),
             (seed_x1 - seed_x0)
         );
-        let mut app = EditorApp::new(cells_dir, preset, seed_x0, seed_x1)?;
+        let mut app = EditorApp::new(cells_dir, preset, seed_x0, seed_x1, scene, scene_time)?;
         let options = WindowOptions {
             title: "RE — Editor (scene view)".into(),
             width: 1280,
@@ -940,6 +1052,8 @@ mod live {
         out_path: PathBuf,
         seed_x0: f64,
         seed_x1: f64,
+        scene: Option<PathBuf>,
+        scene_time: f32,
     ) -> Result<()> {
         std::fs::remove_dir_all(&cells_dir).ok();
         std::fs::create_dir_all(&cells_dir).context("Zellen-Ordner")?;
@@ -990,6 +1104,14 @@ mod live {
         backend.init().context("Backend-Init")?;
         let (w, h) = (960u32, 540u32);
         backend.resize(w, h);
+
+        // Szenen-Viewport (M8 Editor-Häutung): Kontext mit optionalem
+        // Modell (`--scene`); ohne geladenes Projekt bleibt alles beim
+        // reinen Terrain-Bild — der Idle-Beweis darf nicht wandern.
+        let ctx = re_editor::EditorContext::new(Vec3::new(0.0, 80.0, 0.0));
+        if let Some(pfad) = scene.as_deref() {
+            load_scene(&ctx, pfad, scene_time)?;
+        }
 
         let mut now = 0.0f64;
         let camera = EditorCamera::new(Vec3::new(0.0, 80.0, 0.0));
@@ -1058,6 +1180,17 @@ mod live {
                 bones: None,
             });
         }
+        // Szenen-Viewport: Projekt-Inhalte häuten mit (leer ohne --scene).
+        let bone_table = ctx.scene_bone_table();
+        let proj_doc = ctx.project.lock().expect("Projekt-Sperre");
+        let scene_material = SCENE_MATERIAL;
+        if let Some(proj) = proj_doc.project.as_ref() {
+            batches.extend(re_editor::scene_view::scene_batches(
+                proj,
+                &scene_material,
+                Some(&bone_table),
+            ));
+        }
         backend.render(&cam, &batches).context("render")?;
         let (rw, rh, rgba) = backend.readback_rgba().context("readback")?;
         if let Some(p) = out_path.parent() {
@@ -1075,7 +1208,9 @@ mod live {
 fn main() -> Result<()> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     // `--preset <name>` (default | ue5 | vfx) ist überall erlaubt — es wird
-    // vor der Positionslesung herausgenommen.
+    // vor der Positionslesung herausgenommen. Ebenso `--scene <datei>` und
+    // `--scene-time <t>` (M8 Editor-Häutung): Modell ins Projekt laden und
+    // die Haut bei dieser Zeit abtippen — Beweiskanal für den Viewport.
     let mut argv = argv;
     let mut preset = "default".to_string();
     if let Some(i) = argv.iter().position(|a| a == "--preset") {
@@ -1086,6 +1221,23 @@ fn main() -> Result<()> {
         argv.drain(i..i + 2);
         preset = name;
     }
+    let mut scene: Option<PathBuf> = None;
+    if let Some(i) = argv.iter().position(|a| a == "--scene") {
+        let name = argv
+            .get(i + 1)
+            .cloned()
+            .context("--scene braucht eine Datei")?;
+        argv.drain(i..i + 2);
+        scene = Some(PathBuf::from(name));
+    }
+    let mut scene_time = 0.0f32;
+    if let Some(i) = argv.iter().position(|a| a == "--scene-time") {
+        scene_time = argv
+            .get(i + 1)
+            .and_then(|s| s.parse().ok())
+            .context("--scene-time braucht eine Zahl")?;
+        argv.drain(i..i + 2);
+    }
     if argv.first().map(|s| s.as_str()) == Some("--ui-png") {
         let out = PathBuf::from(
             argv.get(1)
@@ -1094,7 +1246,7 @@ fn main() -> Result<()> {
         );
         let w: u32 = argv.get(2).and_then(|s| s.parse().ok()).unwrap_or(1280);
         let h: u32 = argv.get(3).and_then(|s| s.parse().ok()).unwrap_or(720);
-        return run_ui_png(out, w, h, &preset);
+        return run_ui_png(out, w, h, &preset, scene, scene_time);
     }
     if argv.first().map(|s| s.as_str()) == Some("--headless") {
         let frames: u32 = argv.get(1).and_then(|s| s.parse().ok()).unwrap_or(60);
@@ -1106,7 +1258,15 @@ fn main() -> Result<()> {
         );
         #[cfg(feature = "window")]
         {
-            return live::run_headless(cells, frames, out, -SEED_AHEAD, SEED_AHEAD);
+            return live::run_headless(
+                cells,
+                frames,
+                out,
+                -SEED_AHEAD,
+                SEED_AHEAD,
+                scene,
+                scene_time,
+            );
         }
         #[cfg(not(feature = "window"))]
         {
@@ -1121,7 +1281,7 @@ fn main() -> Result<()> {
     );
     #[cfg(feature = "window")]
     {
-        live::run_windowed(cells, &preset, -SEED_AHEAD, SEED_AHEAD)
+        live::run_windowed(cells, &preset, -SEED_AHEAD, SEED_AHEAD, scene, scene_time)
     }
     #[cfg(not(feature = "window"))]
     {

@@ -65,7 +65,7 @@ steht, sind lokale Leistungszähler gemeint
 | `re-physics` | Starre Körper-Physik (M8): Kugeln, Quader & Ebenen, Zwei-Pass-Sequenzimpuls-Löser (Warmlauf-Kontakte, Reibungskegel, Baumgarte-Positionspass), Schlaf — bitgenaues Replay auf gleichem Build (Abhängigkeit nur glam) | in Arbeit (Kern gelandet; ECS-Docking & Broadphase-Skalierung folgen) |
 | `re-vfx` | Effekt-Ketten & Teilchen-Simulation (M8): deterministischer CPU-Kern — SoA-Pools pro Platz, Emittenten mit Rate/Burst & Streukegel, Schwerkraft/Dämpfung/Wirbel, Lebens-Gradienten, Splitmix64-Spawn-Zufall, hartes Teilchen-Budget; der Splat-Rasterkern spiegelt pixelgenau auf der GPU (`re_wgpu::fx`); Effekt-Graphen als Serde-Dokumente mit Ketten-Compiler, Kurven-Gradienten | CPU-Kern, GPU-Andockung, Graph-/Kurven-Dokumente & Editor-Panel gelandet (M8) |
 | `re-agent` | Capability-Registry + Anbindung von KI-Providern (Ollama, llama.cpp, OpenAI-kompatibel, Anthropic) + Welt-Werkzeuge für Agenten | in Arbeit |
-| `re-editor` | Editor: Szenen-Ansicht, Undo/Redo, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines, Projekt-Loader, Capability-Konsole + RPC-Brücke, VFX-Graph-Panel (`vfx`-Preset), Animations-Timeline- & Kurven-Panel (`anim`-Preset) — alles als Capabilities | fertig (M4); VFX- & Animations-Editor gelandet (M8) |
+| `re-editor` | Editor: Szenen-Ansicht, Undo/Redo, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines, Projekt-Loader, Capability-Konsole + RPC-Brücke, VFX-Graph-Panel (`vfx`-Preset), Animations-Timeline- & Kurven-Panel (`anim`-Preset), Szenen-Viewport mit Darstellung des geladenen Projekts (Meshes, Tilemaps) und glTF-Haut-Wiedergabe entlang der Timeline (`--scene`) — alles als Capabilities | fertig (M4); VFX- & Animations-Editor und Szenen-Viewport gelandet (M8) |
 
 Geplant: DLSS-Upscaler in `re-native` (M7) und
 Go-Dienste unter `services/` (M9).
@@ -121,7 +121,7 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 - **M5** — Render-Pipeline V2 ✅: Deferred HDR ✅, Schatten 2.0 kaskadiert ✅, Punktlicht-Schatten (geclustert) ✅, Upscaling FSR1 ✅, temporaler Upscaler (eigen, FSR2-Art) ✅, GPU-getriebene Draws ✅ ([docs/rendering.de.md](docs/rendering.de.md))
 - **M6** — Dynamische GI und Reflexionen ✅: Lumen-artiger Software-Raytracing-Pfad (analytische SDFs, gebackene Mesh-Distanzfelder, Radiance-Cascades, Welt-Clipmap + Surface-Cache), Hardware-RT als optionaler Qualitätsschalter
 - **M7** — Path-Tracing und Ray-Reconstruction ✅: progressiver Path-Tracer, À-Trous-Ray-Reconstruction sowie Offline- und Bake-Modi (CPU-Referenzkerne + Zug-für-Zug-WGSL-Spiegel über dem geteilten SDF-Kern, deterministisches CLI `re-offline`)
-- **M8** — Audio (SFX-Events), VFX (GPU-Partikel, Effekt-Graphen), Physik, Animation
+- **M8** — Medien-Stack ✅: Audio (räumliche Ausgabe, KI-Stimmen-Schiene, Immersive-Nahtstelle & Austausch-Träger BWF/FLAC), VFX (GPU-Partikel, Effekt-Graph-Dokumente + Panel), Physik, Animation (Pose-Kern, GPU-Skinning inkl. häuteter Schatten, Timeline- & Kurven-Panel, Szenen-Viewport-Wiedergabe)
 - **M9** — Go-Dienste (Netcode, dedizierter Server, Buildfarm) + WebGPU-Build
 - **M10** — Konsolen-Backends (private SDK-Module), Publishing
 - **M11** — KI-nativer Editor: ein Assistenten-Panel (Passiv/Live/Chat), jede Editor-Fähigkeit ein Registry-Tool für Menschen und Agenten gleichermaßen ([docs/ki-integration.de.md](docs/ki-integration.de.md), ADR-0002)

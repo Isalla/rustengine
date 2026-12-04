@@ -18,6 +18,7 @@ use serde_json::Value;
 use crate::anim::{register_anim_tools, SharedAnimDoc};
 use crate::outliner::SharedWorld;
 use crate::project::ProjectDoc;
+use crate::scene_view::BoneTable;
 use crate::vfx::{register_vfx_tools, SharedVfxDoc};
 use crate::workspace::Workspace;
 use crate::{
@@ -68,7 +69,12 @@ impl EditorContext {
         register_import_tools(&mut capabilities, project.clone(), workspace.clone());
         register_outliner_tools(&mut capabilities, world.clone(), registry.clone());
         register_vfx_tools(&mut capabilities, vfx.clone(), workspace.clone());
-        register_anim_tools(&mut capabilities, anim.clone(), workspace.clone());
+        register_anim_tools(
+            &mut capabilities,
+            anim.clone(),
+            workspace.clone(),
+            project.clone(),
+        );
 
         Self {
             state,
@@ -94,6 +100,21 @@ impl EditorContext {
         self.capabilities
             .call(name, args)
             .map_err(|e| e.to_string())
+    }
+
+    /// Bone-Tabelle für den Szenen-Viewport (M8 Editor-Häutung): bei
+    /// gesetzter Häut-Bindung genau ein Eintrag aus dem `AnimDoc`-Kernweg
+    /// (`skin_bones`), sonst leer — alles andere bleibt in der Bund-Pose.
+    /// Die Sperre des Animations-Dokuments wird hier wieder frei, bevor
+    /// der Rahmen die Projekt-Sperre nimmt (nie verschachtelt).
+    pub fn scene_bone_table(&self) -> BoneTable {
+        let mut table = BoneTable::new();
+        if let Ok(doc) = self.anim.lock() {
+            if let Some((id, bones)) = doc.skin_bones() {
+                table.insert(id, bones);
+            }
+        }
+        table
     }
 }
 
@@ -131,6 +152,9 @@ mod tests {
             "anim.get",
             "anim.demo",
             "anim.seek",
+            "anim.tick",
+            "anim.scene",
+            "anim.scene.import",
             "anim.key.set",
             "anim.curve",
             "anim.save",

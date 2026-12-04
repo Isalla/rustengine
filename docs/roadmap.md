@@ -329,7 +329,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       deterministic stills (PNG) and bakes (little-endian f32
       triples from the CPU core, bit-identical across platforms)
 
-## M8 — Media stack ⬜
+## M8 — Media stack ✅
 
 - [x] Audio: SFX event system (`re-audio`) — mixer core: buses,
       sidechaining, reverb zones, 3D spatialization, sample playback
@@ -427,10 +427,23 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       honestly instead of silently holding the bind pose. llvmpipe
       parity gates: depth-buffer and shadow-map probes against the
       CPU kernel, plus a forward-vs-deferred same-pixel agreement
-- [ ] Animation Box B follow-up editor skins: glTF-imported skinned
-      playback in the editor viewport — needs project-scene rendering
-      in the viewport first (it streams terrain and HLOD today), so
-      it rides along with the scene-viewport box
+- [x] Scene-viewport box & editor skinning (Animation Box B follow-up):
+      `re-editor::scene_view` traverses the loaded project — mesh
+      nodes, tilemap cells, skinned geometry — into draw batches the
+      editor viewport renders beside terrain and HLOD. `AnimDoc`
+      gained the scene binding: importing a project animation copies
+      skeleton and clip into the document and routes the pose
+      straight into `DrawBatch.bones`, so glTF-imported skinning plays
+      at the timeline's time — the same `PoseSystem` path the ECS
+      takes, and a gate compares registry bones with the direct kernel
+      call draw for draw. llvmpipe viewport gates skin a project quad
+      to the CPU-predicted spot through the real shader; the `anim`
+      preset's timeline grew a scene row (bind by click, unbind tag),
+      `anim.tick` drives playback from the editor frame, and
+      `--scene <file>` plus `--scene-time <t>` load a project or model
+      on startup for evidence shots. An empty project leaves the
+      viewport frame bit-identical, bone clamps match the shader's
+      64-bone limit
 - [x] Animation Box C: timeline & curve panel in the editor — the
       `anim` preset docks a Timeline panel whose scrubbing runs
       through `anim.*` capabilities (ADR-0001): a demo puppet and a

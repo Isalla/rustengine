@@ -23,6 +23,7 @@ pub mod layout;
 pub mod outliner;
 pub mod panels;
 pub mod project;
+pub mod scene_view;
 pub mod undo;
 pub mod vfx;
 pub mod workspace;

@@ -21,12 +21,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use re_agent::capability::{CapabilityRegistry, ToolSpec};
 use re_core::anim::Pose;
 use re_core::animation::{Animation, ChannelPath, Interpolation, KeyValue, Space, Target};
-use re_core::id::AnimationId;
+use re_core::id::{AnimationId, SkeletonId};
+use re_core::project::Project;
 use re_core::skeleton::Skeleton;
 use re_core::transform::Transform;
 use re_world::pose::PoseSystem;
 use serde_json::{json, Value};
 
+use crate::project::SharedProjectDoc;
 use crate::workspace::Workspace;
 
 /// Standard-Abtastschritte der Kurve (Panel-Länge, gedeckelt).
@@ -62,6 +64,10 @@ pub struct AnimDoc {
     pub selected: Option<usize>,
     pub time: f32,
     pub playing: bool,
+    /// Häut-Bindung des Viewports (M8 Editor-Häutung): die
+    /// Projekt-Skelett-Id, deren Bones von dieser Pose gelebt werden.
+    /// `None` = reines Dokument (Vorführ-Puppe ohne eigene Geometrie).
+    pub skin_bind: Option<SkeletonId>,
 }
 
 impl AnimDoc {
@@ -190,6 +196,117 @@ impl AnimDoc {
     /// `PoseSystem` in der ECS geht; der Viewport hängt später hier.
     pub fn bones(&self) -> Vec<glam::Mat4> {
         PoseSystem::bone_matrices(&self.skeleton, &self.pose())
+    }
+
+    /// Takt der Wiedergabe: schiebt die Zeit nur beim Spiel weiter —
+    /// der Editor-Rahmen ruft das jeden Durchlauf. Ohne Wiedergabe
+    /// schreibt es keinen Zustand (Idle darf nicht driften).
+    pub fn tick(&mut self, dt: f32) -> f32 {
+        if self.playing {
+            self.step(dt)
+        } else {
+            self.time
+        }
+    }
+
+    /// Haut für den Viewport: `(Skelett, Bone-Matrizen)` bei gesetzter
+    /// Bindung — unverändert der `bones()`-Kernweg, ohne Bindung `None`.
+    pub fn skin_bones(&self) -> Option<(SkeletonId, Vec<glam::Mat4>)> {
+        self.skin_bind.map(|id| (id, self.bones()))
+    }
+
+    /// Projekt-Animation als Bearbeitungsquelle übernehmen und dabei
+    /// häuten: Skelett und Animation in den Dokumentclip kopieren,
+    /// aktiv setzen, Zeit null, Bindung aufs Projekt-Skelett. Die
+    /// Gelenk-Indizes der Mesh-Häute verweisen auf dasselbe Skelett —
+    /// der Viewport häutet deshalb über `skin_bones()`.
+    pub fn import_scene(
+        &mut self,
+        project: &Project,
+        skeleton: SkeletonId,
+        animation: AnimationId,
+    ) -> Result<usize, String> {
+        let skel = project
+            .library
+            .skeletons
+            .get(&skeleton)
+            .ok_or_else(|| format!("kein Skelett mit Id {}", skeleton.0))?
+            .clone();
+        let anim = project
+            .library
+            .animations
+            .get(&animation)
+            .ok_or_else(|| format!("keine Animation mit Id {}", animation.0))?
+            .clone();
+        Ok(self.import_scene_data(skel, anim, skeleton))
+    }
+
+    /// Daten-half des Szenen-Imports: übernimmt kopierte Projekt-Daten.
+    /// Die Capability trennt Projekt- und Dokument-Sperre bewusst —
+    /// hier liegt der Kern ohne jede Sperre.
+    pub fn import_scene_data(
+        &mut self,
+        skeleton: Skeleton,
+        animation: Animation,
+        bind: SkeletonId,
+    ) -> usize {
+        let id = AnimationId(self.naechste);
+        self.naechste += 1;
+        self.clips.insert(id, animation);
+        self.skeleton = skeleton;
+        self.active = Some(id);
+        self.selected = Some(0);
+        self.time = 0.0;
+        self.playing = false;
+        self.skin_bind = Some(bind);
+        id.0 as usize
+    }
+
+    /// Projekt-Seite der Timeline (für `anim.scene` und das Panel):
+    /// Skelette, Animationen und welche Mesh-Haut auf welchem Skelett
+    /// sitzt. Reine Funktion des Projekts — Tore brauchen keine Registry.
+    pub fn scene_overview(project: &Project) -> Value {
+        let lib = &project.library;
+        json!({
+            "skelette": lib.skeletons.iter().map(|(id, s)| json!({
+                "id": id.0,
+                "name": s.name,
+                "gelenke": s.joints.len(),
+            })).collect::<Vec<_>>(),
+            "animationen": lib.animations.iter().map(|(id, a)| json!({
+                "id": id.0,
+                "name": a.name,
+                "dauer": a.duration(),
+                "kanäle": a.channels.len(),
+            })).collect::<Vec<_>>(),
+            "häute": lib.meshes.iter()
+                .filter_map(|(id, m)| m.skin.as_ref().map(|s| json!({
+                    "mesh": id.0,
+                    "name": m.name,
+                    "skelett": s.skeleton.0,
+                })))
+                .collect::<Vec<_>>(),
+        })
+    }
+
+    /// Eindeutiges Skelett für den Szenen-Import ohne ausdrückliche Wahl:
+    /// ein Skelett im Projekt genügt; sonst entscheidet die erste Mesh-
+    /// Haut, wenn alle Häute dasselbe Skelett zeigen. Mehrdeutig ist ein
+    /// Fehler, keine Überraschung.
+    pub fn scene_skeleton(project: &Project) -> Result<SkeletonId, String> {
+        let lib = &project.library;
+        if lib.skeletons.len() == 1 {
+            return Ok(*lib.skeletons.keys().next().expect("eben geprüft"));
+        }
+        let erste = lib
+            .meshes
+            .values()
+            .filter_map(|m| m.skin.as_ref().map(|s| s.skeleton))
+            .collect::<Vec<_>>();
+        match erste.first() {
+            Some(id) if erste.iter().all(|s| s == id) => Ok(*id),
+            Some(_) | None => Err("Skelett mehrdeutig — 'skelett' ausdrücklich setzen".to_string()),
+        }
     }
 
     /// Kanal-Auswahl; `None`-Index leert sie.
@@ -333,6 +450,7 @@ impl AnimDoc {
             "selected": self.selected,
             "time": self.time,
             "playing": self.playing,
+            "skin_bind": self.skin_bind.map(|s| s.0),
             "dauer": self.dauer(),
             "pose": global.iter().map(|g| json!({
                 "t": g.translation, "r": g.rotation, "s": g.scale,
@@ -354,16 +472,27 @@ fn args_id(args: &Value) -> Option<AnimationId> {
         .map(|v| AnimationId(v as u32))
 }
 
+/// Id unter ausdrücklich genanntem Schlüssel (Szenen-Werkzeuge nutzen
+/// `"animation"`, nicht den Clip-Schlüssel des Dokument-Kerns).
+fn args_id_key(args: &Value, key: &str) -> Option<AnimationId> {
+    args.get(key)
+        .and_then(|v| v.as_u64())
+        .map(|v| AnimationId(v as u32))
+}
+
 fn args_f32(args: &Value, key: &str) -> Option<f32> {
     args.get(key).and_then(|v| v.as_f64()).map(|v| v as f32)
 }
 
 /// Hängt die Animations-Werkzeuge an die Registry — Panel, Agentin und
-/// MCP teilen exakt diesen Weg.
+/// MCP teilen exakt diesen Weg. Das Projekt-Dokument liefert die
+/// Schiene für die Szenen-Werkzeuge (`anim.scene*`); die Häut-Bindung
+/// selbst bleibt reines Animations-Dokument.
 pub fn register_anim_tools(
     reg: &mut CapabilityRegistry,
     doc: SharedAnimDoc,
     workspace: Arc<Workspace>,
+    project: SharedProjectDoc,
 ) {
     {
         let d = Arc::clone(&doc);
@@ -507,6 +636,101 @@ pub fn register_anim_tools(
                 let mut doc = lock(&d)?;
                 let zeit = doc.step(dt);
                 Ok(json!({ "time": zeit }))
+            },
+        );
+    }
+    {
+        let d = Arc::clone(&doc);
+        reg.register(
+            ToolSpec::new(
+                "anim.tick",
+                "Wiedergabe-Takt des Editor-Rahmens (schiebt nur beim Spiel)",
+                json!({ "typ": "object", "felder": { "dt": { "typ": "number" } } }),
+            ),
+            move |args| {
+                let dt = args_f32(&args, "dt").unwrap_or(1.0 / 60.0);
+                let mut doc = lock(&d)?;
+                let zeit = doc.tick(dt);
+                Ok(json!({ "time": zeit, "playing": doc.playing }))
+            },
+        );
+    }
+    {
+        let p = Arc::clone(&project);
+        reg.register(
+            ToolSpec::simple("anim.scene", "Projekt-Seite: Skelette, Animationen, Häute"),
+            move |_| {
+                // Nur die Projekt-Sperre, kurz und ohne Dokument-Nest.
+                let stand = p.lock().map_err(|_| "Projekt-Sperre vergiftet")?;
+                let Some(proj) = stand.project.as_ref() else {
+                    return Ok(json!({ "skelette": [], "animationen": [], "häute": [] }));
+                };
+                Ok(AnimDoc::scene_overview(proj))
+            },
+        );
+    }
+    {
+        let d = Arc::clone(&doc);
+        let p = Arc::clone(&project);
+        reg.register(
+            ToolSpec::new(
+                "anim.scene.import",
+                "Projekt-Animation ins Dokument übernehmen und Haut binden",
+                json!({
+                    "typ": "object",
+                    "felder": {
+                        "animation": { "typ": "integer" },
+                        "skelett": { "typ": "integer" }
+                    }
+                }),
+            ),
+            move |args| {
+                let aid = args_id_key(&args, "animation").ok_or("'animation' fehlt")?;
+                let wunsch = args
+                    .get("skelett")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as u32);
+                // Projekt zuerst lesen und sperren, dann fallen lassen —
+                // beide Sperren nie gleichzeitig (Deadlock-Falle).
+                let (skel, anim, bind) = {
+                    let stand = p.lock().map_err(|_| "Projekt-Sperre vergiftet")?;
+                    let proj = stand.project.as_ref().ok_or("kein Projekt geladen")?;
+                    let bind = match wunsch {
+                        Some(id) => SkeletonId(id),
+                        None => AnimDoc::scene_skeleton(proj)?,
+                    };
+                    let skel = proj
+                        .library
+                        .skeletons
+                        .get(&bind)
+                        .ok_or_else(|| format!("kein Skelett mit Id {}", bind.0))?
+                        .clone();
+                    let anim = proj
+                        .library
+                        .animations
+                        .get(&aid)
+                        .ok_or_else(|| format!("keine Animation mit Id {}", aid.0))?
+                        .clone();
+                    (skel, anim, bind)
+                };
+                let gelenke = skel.joints.len();
+                let dauer = anim.duration();
+                let clip = {
+                    let mut doc = lock(&d)?;
+                    doc.import_scene_data(skel, anim, bind)
+                };
+                Ok(json!({ "clip": clip, "skelett": bind.0, "gelenke": gelenke, "dauer": dauer }))
+            },
+        );
+    }
+    {
+        let d = Arc::clone(&doc);
+        reg.register(
+            ToolSpec::simple("anim.scene.clear", "Häut-Bindung lösen (Dokument bleibt)"),
+            move |_| {
+                let mut doc = lock(&d)?;
+                doc.skin_bind = None;
+                Ok(json!({ "skin_bind": Value::Null }))
             },
         );
     }
@@ -663,19 +887,26 @@ pub fn register_anim_tools(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::ProjectDoc;
     use re_agent::CapabilityRegistry;
 
-    fn registry() -> (CapabilityRegistry, SharedAnimDoc, Arc<Workspace>) {
+    fn registry() -> (
+        CapabilityRegistry,
+        SharedAnimDoc,
+        Arc<Workspace>,
+        SharedProjectDoc,
+    ) {
         let mut reg = CapabilityRegistry::new();
         let doc: SharedAnimDoc = Arc::new(Mutex::new(AnimDoc::new()));
         let ws = Arc::new(Workspace::new(std::env::temp_dir()));
-        register_anim_tools(&mut reg, Arc::clone(&doc), ws.clone());
-        (reg, doc, ws)
+        let project: SharedProjectDoc = Arc::new(Mutex::new(ProjectDoc::new_empty()));
+        register_anim_tools(&mut reg, Arc::clone(&doc), ws.clone(), project.clone());
+        (reg, doc, ws, project)
     }
 
     #[test]
     fn anim_werkzeuge_sind_adressierbar() {
-        let (reg, _, _) = registry();
+        let (reg, _, _, _) = registry();
         for name in [
             "anim.get",
             "anim.demo",
@@ -685,6 +916,10 @@ mod tests {
             "anim.pause",
             "anim.seek",
             "anim.step",
+            "anim.tick",
+            "anim.scene",
+            "anim.scene.import",
+            "anim.scene.clear",
             "anim.key.set",
             "anim.key.capture",
             "anim.key.remove",
@@ -701,7 +936,7 @@ mod tests {
     /// und eine reine Funktion der Zeit, nicht der Scrub-Geschichte.
     #[test]
     fn scrubben_spiegelt_den_reinen_kern() {
-        let (reg, doc, _) = registry();
+        let (reg, doc, _, _) = registry();
         reg.call("anim.demo", json!({})).unwrap();
         for t in [0.0f32, 0.13, 0.5, 0.777, 1.0] {
             let ueber_registry = reg.call("anim.seek", json!({ "t": t })).unwrap();
@@ -729,7 +964,7 @@ mod tests {
 
     #[test]
     fn schritt_zaehlt_deterministisch_und_wrappt() {
-        let (reg, _, _) = registry();
+        let (reg, _, _, _) = registry();
         reg.call("anim.demo", json!({})).unwrap();
         let kette = || {
             reg.call("anim.seek", json!({ "t": 0.0 })).unwrap();
@@ -760,7 +995,7 @@ mod tests {
 
     #[test]
     fn taste_setzen_und_entfernen_ändert_die_kurve() {
-        let (reg, _, _) = registry();
+        let (reg, _, _, _) = registry();
         reg.call("anim.demo", json!({})).unwrap();
         reg.call("anim.select", json!({ "clip": 1, "channel": 0 }))
             .unwrap();
@@ -798,7 +1033,7 @@ mod tests {
 
     #[test]
     fn rotations_kanal_verlangt_vier_komponenten() {
-        let (reg, _, _) = registry();
+        let (reg, _, _, _) = registry();
         reg.call("anim.demo", json!({})).unwrap();
         // Clip 0 = Rotation: drei Komponenten müssen ablehnen.
         let err = reg.call(
@@ -815,7 +1050,7 @@ mod tests {
 
     #[test]
     fn dokument_rundreise_ist_verlustfrei() {
-        let (reg, _, ws) = registry();
+        let (reg, _, ws, _) = registry();
         reg.call("anim.demo", json!({})).unwrap();
         reg.call(
             "anim.key.set",
@@ -838,7 +1073,10 @@ mod tests {
             let mut reg2 = CapabilityRegistry::new();
             let doc2: SharedAnimDoc = Arc::new(Mutex::new(AnimDoc::new()));
             let ws2 = Arc::new(Workspace::new(std::env::temp_dir()));
-            register_anim_tools(&mut reg2, Arc::clone(&doc2), ws2.clone());
+            let p2: SharedProjectDoc = Arc::new(Mutex::new(ProjectDoc::new_empty()));
+            // Die Häut-Bindung verweist auf Projekt-Skelette, nicht aufs
+            // Dokument — sie bleibt bewusst außerhalb der Rundreise.
+            register_anim_tools(&mut reg2, Arc::clone(&doc2), ws2.clone(), p2);
             (reg2, doc2, ws2)
         };
         reg2.call("anim.load", json!({ "path": &name })).unwrap();
@@ -857,7 +1095,7 @@ mod tests {
     /// exakt der PoseSystem-Weg (Parität, kein Zweit-Evaluator).
     #[test]
     fn bones_sind_der_pose_system_weg() {
-        let (reg, doc, _) = registry();
+        let (reg, doc, _, _) = registry();
         reg.call("anim.demo", json!({})).unwrap();
         reg.call("anim.seek", json!({ "t": 0.5 })).unwrap();
         let geliefert = reg.call("anim.get", json!({})).unwrap()["bones"].clone();
@@ -871,5 +1109,114 @@ mod tests {
             .map(|m| m.to_cols_array_2d())
             .collect::<Vec<_>>());
         assert_eq!(geliefert, json_direkt);
+    }
+
+    /// M8 Editor-Häutung: Projekt-Animation ins Dokument übernehmen,
+    /// über die Registry scrubben — die gelieferten Bone-Matrizen sind
+    /// Zug um Zug der direkte Kernweg; `skin_bind` verbindet den
+    /// Viewport mit dem Projekt-Skelett, Lösen häutet nicht mehr.
+    #[test]
+    fn szenen_import_häutet_auf_dem_pose_system_weg() {
+        use re_core::id::MeshId;
+        use re_core::mesh::{Mesh, Skin};
+        let (reg, doc, _, project) = registry();
+        let mut p = Project::new("geladen");
+        let mut skel = Skeleton::new("figur");
+        skel.add_joint("root", None, Transform::default());
+        skel.add_joint(
+            "arm",
+            Some(0),
+            Transform {
+                translation: [0.4, 0.0, 0.0],
+                ..Transform::default()
+            },
+        );
+        p.library.skeletons.insert(SkeletonId(3), skel.clone());
+        let mut winken = Animation::new("winken");
+        let mut arm = re_core::animation::Channel {
+            target: Target::Joint("arm".into()),
+            path: ChannelPath::Rotation,
+            interpolation: Interpolation::Linear,
+            space: Space::Absolute,
+            keys: Vec::new(),
+        };
+        arm.set_key(0.0, KeyValue::Quat([0.0, 0.0, 0.0, 1.0]));
+        arm.set_key(
+            1.0,
+            KeyValue::Quat(glam::Quat::from_rotation_z(0.8).to_array()),
+        );
+        winken.channels.push(arm);
+        p.library.animations.insert(AnimationId(2), winken.clone());
+        p.library.meshes.insert(
+            MeshId(1),
+            Mesh {
+                name: "körper".into(),
+                skin: Some(Skin {
+                    skeleton: SkeletonId(3),
+                    joints: Vec::new(),
+                    weights: Vec::new(),
+                }),
+                ..Default::default()
+            },
+        );
+        *project.lock().unwrap() = ProjectDoc {
+            project: Some(p.clone()),
+            path: None,
+            dirty: false,
+        };
+        let übersicht = reg.call("anim.scene", json!({})).unwrap();
+        assert_eq!(übersicht["skelette"].as_array().unwrap().len(), 1);
+        assert_eq!(übersicht["häute"][0]["skelett"], json!(3));
+        let angelegt = reg
+            .call("anim.scene.import", json!({ "animation": 2 }))
+            .unwrap();
+        assert_eq!(
+            angelegt["gelenke"],
+            json!(2),
+            "Auto-Skelett aus dem Projekt"
+        );
+        reg.call("anim.seek", json!({ "t": 0.5 })).unwrap();
+        let geliefert = reg.call("anim.get", json!({})).unwrap();
+        assert_eq!(geliefert["skin_bind"], json!(3));
+        // Parität: Registry-Bones == Kernweg (apply_clip direkt bei t=0.5).
+        let expected = {
+            let mut pose = Pose::bind(&skel);
+            let anim = p.library.animations.get(&AnimationId(2)).unwrap();
+            pose.apply_clip(&skel, anim, 0.5);
+            PoseSystem::bone_matrices(&skel, &pose)
+        };
+        let gegeben = doc.lock().unwrap().skin_bones().expect("gebundene Haut");
+        assert_eq!(gegeben.0, SkeletonId(3));
+        assert_eq!(gegeben.1.len(), expected.len());
+        for (a, b) in gegeben.1.iter().zip(&expected) {
+            assert_eq!(a.to_cols_array_2d(), b.to_cols_array_2d());
+        }
+        // Lösen: Dokumentinhalt bleibt, der Viewport häutet nicht mehr.
+        reg.call("anim.scene.clear", json!({})).unwrap();
+        assert!(doc.lock().unwrap().skin_bones().is_none());
+        assert_eq!(
+            reg.call("anim.get", json!({})).unwrap()["skin_bind"],
+            Value::Null
+        );
+    }
+
+    /// Der Takt schiebt die Zeit nur beim Spiel — im Idle bleibt der
+    /// Editor-Rahmen stehen (Idle-Bild darf nicht driften).
+    #[test]
+    fn tick_zaehlt_nur_beim_spielen() {
+        let (reg, _, _, _) = registry();
+        reg.call("anim.demo", json!({})).unwrap();
+        let still = reg.call("anim.tick", json!({ "dt": 0.1 })).unwrap();
+        assert_eq!(still["time"], json!(0.0));
+        assert_eq!(still["playing"], json!(false));
+        reg.call("anim.play", json!({})).unwrap();
+        let gelaufen = reg.call("anim.tick", json!({ "dt": 0.1 })).unwrap();
+        assert!(
+            (gelaufen["time"].as_f64().unwrap() - 0.1).abs() < 1e-6,
+            "Takt schiebt: {gelaufen}"
+        );
+        reg.call("anim.pause", json!({})).unwrap();
+        let stehend = reg.call("anim.tick", json!({ "dt": 0.5 })).unwrap();
+        assert_eq!(stehend["time"], gelaufen["time"], "nach Pause kein Drift");
     }
 }

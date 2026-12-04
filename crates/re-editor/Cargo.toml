@@ -35,5 +35,10 @@ path = "src/bin/editor.rs"
 name = "re-offline"
 path = "src/bin/offline.rs"
 
+[dev-dependencies]
+# GPU-Tore der Szenen-Häutung: der Viewport-Weg wird gegen den echten
+# Shader bewiesen (Software-Adapter genügt, ohne Adapter wird übersprungen).
+re-wgpu.workspace = true
+
 [lints]
 workspace = true
