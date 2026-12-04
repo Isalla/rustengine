@@ -48,39 +48,20 @@ func NewServer(cell float64) *Server {
 	return &Server{Cell: cell, ents: map[uint64]interest.Entity{}, obs: map[uint64]interest.Observer{}}
 }
 
-type entityJSON struct {
-	ID     uint64     `json:"id"`
-	Pos    [3]float64 `json:"pos"`
-	Radius float64    `json:"radius"`
-	Layer  uint32     `json:"layer"`
-	Team   uint8      `json:"team"`
-	Alive  bool       `json:"alive"`
-	Kind   uint16     `json:"kind"`
-}
-
-type observerJSON struct {
-	ID         uint64     `json:"id"`
-	Pos        [3]float64 `json:"pos"`
-	Range      float64    `json:"range"`
-	Layers     uint32     `json:"layers"`
-	Team       uint8      `json:"team"`
-	TeamVision bool       `json:"team_vision"`
-	Max        int        `json:"max"`
-}
-
+// Die Kernstrukturen des interest-Pakets tragen die JSON-Namen des
+// Vertrags (docs/netcode.md §5) — Steuerebene, Zustandsdump und
+// Weltmodell teilen exakt einen Typ, keine Spiegel.
 type command struct {
-	Cmd      string        `json:"cmd"`
-	ID       uint64        `json:"id"`
-	Pos      [3]float64    `json:"pos"`
-	Entity   *entityJSON   `json:"entity"`
-	Observer *observerJSON `json:"observer"`
+	Cmd      string             `json:"cmd"`
+	ID       uint64             `json:"id"`
+	Pos      [3]float64         `json:"pos"`
+	Entity   *interest.Entity   `json:"entity"`
+	Observer *interest.Observer `json:"observer"`
 }
 
 // Run bedient den Stream, bis er endet. Fehler in einer Zeile
 // beantworten nur diese Zeile — der Kanal bleibt offen.
 func (s *Server) Run(r io.Reader, w io.Writer) error {
-	enc := json.NewEncoder(w)
-	emit := func(v any) error { return enc.Encode(v) }
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for sc.Scan() {
@@ -88,19 +69,71 @@ func (s *Server) Run(r io.Reader, w io.Writer) error {
 		if len(line) == 0 {
 			continue
 		}
-		var c command
-		if err := json.Unmarshal(line, &c); err != nil {
-			if e := emit(map[string]any{"event": "error", "why": "ungültiges json: " + err.Error(), "seq": s.seq}); e != nil {
-				return e
-			}
-			s.seq++
-			continue
-		}
-		if err := s.handle(&c, emit); err != nil {
+		if err := s.HandleLine(line, w); err != nil {
 			return err
 		}
 	}
 	return sc.Err()
+}
+
+// HandleLine verarbeitet eine einzelne Steuerzeile und antwortet nach
+// w. Der UDP-Hub und der Stdio-Modus teilen sich genau diesen Weg —
+// ein Weltzustand, eine Serialisierung (ADR: doppelte Adressierbarkeit).
+func (s *Server) HandleLine(line []byte, w io.Writer) error {
+	enc := json.NewEncoder(w)
+	emit := func(v any) error { return enc.Encode(v) }
+	var c command
+	if err := json.Unmarshal(line, &c); err != nil {
+		return emit(map[string]any{"event": "error", "why": "ungültiges json: " + err.Error(), "seq": s.seq})
+	}
+	return s.handle(&c, emit)
+}
+
+// ── Öffentliche Zustands-Operationen (vom UDP-Hub genutzt) ──────────
+
+// Entities liefert die Tabelle aufsteigend nach ID.
+func (s *Server) Entities() []interest.Entity { return s.entityList() }
+
+// Observers liefert die Beobachter aufsteigend nach ID.
+func (s *Server) Observers() []interest.Observer { return s.observerList() }
+
+// AddEntity setzt oder überschreibt eine Einheit.
+func (s *Server) AddEntity(e interest.Entity) { s.ents[e.ID] = e }
+
+// RemoveEntity nimmt eine Einheit aus der Welt.
+func (s *Server) RemoveEntity(id uint64) { delete(s.ents, id) }
+
+// MoveEntity verschiebt eine vorhandene Einheit; ok, wenn sie existierte.
+func (s *Server) MoveEntity(id uint64, pos [3]float64) bool {
+	e, ok := s.ents[id]
+	if !ok {
+		return false
+	}
+	e.Pos = pos
+	s.ents[id] = e
+	return true
+}
+
+// AddObserver setzt oder überschreibt einen Sichtkanal.
+func (s *Server) AddObserver(o interest.Observer) { s.obs[o.ID] = o }
+
+// RemoveObserver schließt einen Sichtkanal.
+func (s *Server) RemoveObserver(id uint64) { delete(s.obs, id) }
+
+// Tick schiebt den Weltzähler und gibt ihn zurück.
+func (s *Server) Tick() uint64 { s.tick++; return s.tick }
+
+// NextID reserviert die nächste freie ID für Sitzungen.
+func (s *Server) NextID() uint64 {
+	var id uint64
+	for {
+		if _, ok := s.ents[id]; !ok {
+			if _, ok := s.obs[id]; !ok {
+				return id
+			}
+		}
+		id++
+	}
 }
 
 func (s *Server) handle(c *command, emit func(any) error) error {
@@ -115,7 +148,7 @@ func (s *Server) handle(c *command, emit func(any) error) error {
 		if c.Entity == nil {
 			return emit(map[string]any{"event": "error", "why": "entity fehlt", "seq": s.seq})
 		}
-		e := c.Entity.toCore()
+		e := *c.Entity
 		s.ents[e.ID] = e
 		return emit(map[string]any{"event": "ok", "cmd": c.Cmd, "id": e.ID, "seq": s.seq})
 	case "entity_move":
@@ -133,11 +166,7 @@ func (s *Server) handle(c *command, emit func(any) error) error {
 		if c.Observer == nil {
 			return emit(map[string]any{"event": "error", "why": "observer fehlt", "seq": s.seq})
 		}
-		o := interest.Observer{
-			ID: c.Observer.ID, Pos: c.Observer.Pos, Range: c.Observer.Range,
-			Layers: c.Observer.Layers, Team: c.Observer.Team,
-			TeamVision: c.Observer.TeamVision, Max: c.Observer.Max,
-		}
+		o := *c.Observer
 		s.obs[o.ID] = o
 		return emit(map[string]any{"event": "ok", "cmd": c.Cmd, "id": o.ID, "seq": s.seq})
 	case "observer_remove":
@@ -191,9 +220,4 @@ func (s *Server) observerList() []interest.Observer {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
-}
-
-// core-Helfer: JSON-Form → Kernform (bewusst explizit, kein Alias).
-func (e entityJSON) toCore() interest.Entity {
-	return interest.Entity{ID: e.ID, Pos: e.Pos, Radius: e.Radius, Layer: e.Layer, Team: e.Team, Alive: e.Alive, Kind: e.Kind}
 }

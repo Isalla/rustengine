@@ -68,8 +68,9 @@ the word "telemetry" inside this repo means local performance counters
 
 Planned: DLSS upscalers in `re-native` (M7). Landing now under
 `services/` (M9): `netd`, the Go netcode service — server-side
-interest law, snapshot/delta wire contract and JSONL control plane,
-stdlib-only (ADR-0006, docs/netcode.md).
+interest law, snapshot/delta wire contract, JSONL control plane and
+a UDP frame plane (hello/snapshot/delta), stdlib-only
+(ADR-0006, docs/netcode.md).
 
 ## Quick start
 

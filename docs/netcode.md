@@ -95,10 +95,36 @@ Entity JSON: `{"id":1,"pos":[x,y,z],"radius":0,"layer":1,"team":0,
 "alive":true,"kind":0}`; observer JSON adds
 `"range","layers","team_vision","max"`.
 
-## 6. Frame plane (Box B)
+## 6. Frame plane (UDP)
 
-UDP, one socket per session, length-prefixed frames around §2/§3.
-The Box B amendment will document handshake, sequencing, fragment
-reassembly and the per-tick fan-out (snapshot on join, deltas after,
-computed per observer with the §4 law). Until then this file
-specifies planes 1–5 only.
+One socket per session; default bind `127.0.0.1`, endpoint always
+supplied by a human (ADR-0004). Every datagram is one frame:
+
+```
+"W" "B" | type u8 | flags u8 | seq varint | ack varint | body
+```
+
+`seq` numbers the sender's own outgoing direction; `ack` is the
+highest seq seen contiguously from the peer. Bodies are the §2/§3
+wire frames or small JSON (hello/move). A datagram payload never
+exceeds **1200 B**; larger bodies split into parts sharing one seq —
+all but the last clear flag `1` (`last`), and a receiver that opens
+assembly for a new seq while parts are pending signals a **gap**.
+
+| type | name | direction | body |
+|---|---|---|---|
+| 0x01 | hello | client → service | JSON `{observer, entity?}` (observer fields §5; `entity` asks for an owned avatar at the observer's pos) |
+| 0x02 | welcome | service → client | JSON `{session, tick_ms}` — session id doubles as observer & avatar id |
+| 0x03 | snapshot | service → client | §2 frame, flag `2` (full) set |
+| 0x04 | delta | service → client | §3 frame |
+| 0x05 | move | client → service | JSON `{pos}` — only the client's own avatar moves |
+| 0x06 / 0x07 | ping / pong | both | body echoed |
+| 0x08 | bye | client → service | closes the session, scrubs observer & avatar |
+| 0x09 | fullreq | client → service | "my view is stale" — next frame is a full snapshot |
+
+Flow: `hello → welcome | snapshot`, then one delta (or snapshot) per
+server tick when the observer's visible set changed; a silent world
+sends nothing. Lost datagrams are not retransmitted — a gap or
+`fullreq` costs exactly one extra snapshot. A client silent for 600
+ticks is dropped. Frames that fail to decode, and anything before
+`hello`, are discarded without reply (no reflection amplifier).

@@ -491,7 +491,11 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 
 ## M9 — Online: die Go-Seite ⬜
 
-- [ ] Netcode-Dienst (Go) mit serverseitigem Interest-Management
+- [x] Netcode-Dienst (Go) mit serverseitigem Interest-Management
+      (`services/netd`: deterministisches Interest-Gesetz,
+      `WBN1`/`WBD1`-Leitungsformat, JSONL-Steuerung und UDP-Frame-
+      Ebene — ADR-0006, docs/netcode.de.md; Golden-Fixtures nageln
+      das Byte-Format für den Rust-Spiegel fest)
 - [ ] Dedicated Server
 - [ ] Buildfarm & Launcher-Werkzeuge
 - [ ] WebGPU-Web-Build der Runtime

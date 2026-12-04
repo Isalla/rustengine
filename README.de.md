@@ -69,7 +69,8 @@ steht, sind lokale Leistungszähler gemeint
 
 Geplant: DLSS-Upscaler in `re-native` (M7). Neu unter `services/`
 (M9): `netd`, der Go-Netcode-Dienst — serverseitiges Interest-Gesetz,
-Schnappschuss-/Delta-Leitungsformat und JSONL-Steuerung, rein mit
+Schnappschuss-/Delta-Leitungsformat, JSONL-Steuerung und eine
+UDP-Frame-Ebene (Hello/Schnappschuss/Delta), rein mit
 Standardbibliothek (ADR-0006, docs/netcode.de.md).
 
 ## Schnellstart

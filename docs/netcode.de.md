@@ -101,10 +101,39 @@ Entity-JSON: `{"id":1,"pos":[x,y,z],"radius":0,"layer":1,"team":0,
 "alive":true,"kind":0}`; Beobachter-JSON ergänzt
 `"range","layers","team_vision","max"`.
 
-## 6. Frame-Ebene (Schachtel B)
+## 6. Frame-Ebene (UDP)
 
-UDP, ein Socket pro Sitzung, längenvorbelegte Rahmen um §2/§3.
-Die Schachtel-B-Ergänzung dokumentiert Handshake, Sequenznummern,
-Fragment-Zusammensetzung und den Tick-Fächer (Schnappschuss beim
-Beitreten, danach Deltas, pro Beobachter nach dem §4-Gesetz
-berechnet). Bis dahin spezifiziert diese Datei nur die Ebenen 1–5.
+Ein Socket pro Sitzung; Vorgabe-Bind `127.0.0.1`, den Endpunkt nennt
+immer ein Mensch (ADR-0004). Jeder Datagramm-Inhalt ist ein Rahmen:
+
+```
+"W" "B" | typ u8 | flags u8 | seq varint | ack varint | körper
+```
+
+`seq` durchnummeriert die eigene Sende-Richtung; `ack` ist die
+höchste lückenlos gehaltene seq der Gegenrichtung. Körper sind die
+Rahmen aus §2/§3 oder kleines JSON (hello/move). Ein Datagramm
+überschreitet nie **1200 B**; größere Körper werden in Teilstücke mit
+derselben seq zerlegt — alle außer dem letzten lassen Flag `1`
+(„last") aus, und ein Empfänger, der zu einer neuen seq Stückwerk
+öffnet, während noch Teilstücke fehlen, meldet eine **Lücke**.
+
+| typ | name | richtung | körper |
+|---|---|---|---|
+| 0x01 | hello | kunde → dienst | JSON `{observer, entity?}` (Felder wie §5; `entity` erbittet einen eigenen Avatar an der Beobachterposition) |
+| 0x02 | welcome | dienst → kunde | JSON `{session, tick_ms}` — die Sitzungs-ID ist zugleich Beobachter- und Avatar-ID |
+| 0x03 | schnappschuss | dienst → kunde | §2-Rahmen, Flag `2` (voll) gesetzt |
+| 0x04 | delta | dienst → kunde | §3-Rahmen |
+| 0x05 | move | kunde → dienst | JSON `{pos}` — nur der eigene Avatar darf wandern |
+| 0x06 / 0x07 | ping / pong | beide | körper wird zurückgespiegelt |
+| 0x08 | bye | kunde → dienst | schließt die Sitzung, räumt beobachter & avatar |
+| 0x09 | fullreq | kunde → dienst | „meine sicht ist veraltet" — der nächste rahmen ist ein voller schnappschuss |
+
+Ablauf: `hello → welcome | schnappschuss`, danach pro Dienst-Tick ein
+Delta (oder Schnappschuss), sobald sich die Sichtmenge des
+Beobachters ändert; in einer stillen Welt geht nichts raus.
+Verlorene Datagramme werden nicht wiederholt — eine Lücke oder ein
+`fullreq` kostet genau einen zusätzlichen Schnappschuss. Ein Kunde,
+der 600 Ticks schweigt, fällt. Rahmen, die beim Dekodieren scheitern,
+und alles vor dem `hello` werden ohne Antwort verworfen (kein
+Reflexionsverstärker).

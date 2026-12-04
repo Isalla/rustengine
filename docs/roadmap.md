@@ -458,7 +458,11 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 
 ## M9 — Online: the Go side ⬜
 
-- [ ] Netcode service (Go) with server-side interest management
+- [x] Netcode service (Go) with server-side interest management
+      (`services/netd`: deterministic interest law, `WBN1`/`WBD1`
+      wire contract, JSONL control plane and UDP frame plane —
+      ADR-0006, docs/netcode.md; goldens pin the byte layout for the
+      Rust mirror)
 - [ ] Dedicated server
 - [ ] Build farm & launcher tooling
 - [ ] WebGPU web build of the runtime

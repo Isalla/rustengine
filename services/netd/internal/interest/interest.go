@@ -11,31 +11,33 @@ import (
 	"sort"
 )
 
-// Entity ist eine simulierte Einheit der Weltwahrheit.
+// Entity ist eine simulierte Einheit der Weltwahrheit. Die JSON-Namen
+// sind Teil des Leitungsvertrags (docs/netcode.md §5) — dieselbe
+// Struktur dekodieren und ausgeben, kein Spiegel-Typ.
 type Entity struct {
-	ID     uint64
-	Pos    [3]float64
-	Radius float64
-	Layer  uint32
-	Team   uint8
-	Alive  bool
-	Kind   uint16
+	ID     uint64     `json:"id"`
+	Pos    [3]float64 `json:"pos"`
+	Radius float64    `json:"radius"`
+	Layer  uint32     `json:"layer"`
+	Team   uint8      `json:"team"`
+	Alive  bool       `json:"alive"`
+	Kind   uint16     `json:"kind"`
 }
 
 // Observer ist ein Sichtkanal (ein Kunde) mit eigenem Interest:
 // Radius, Ebenenmaske, Teamzugehörigkeit und Größenbegrenzung.
 type Observer struct {
-	ID     uint64
-	Pos    [3]float64
-	Range  float64
-	Layers uint32
-	Team   uint8
+	ID     uint64     `json:"id"`
+	Pos    [3]float64 `json:"pos"`
+	Range  float64    `json:"range"`
+	Layers uint32     `json:"layers"`
+	Team   uint8      `json:"team"`
 	// TeamVision zeigt verbündete Einheiten auch im Tod (Geistersicht).
 	// Feinde bleiben trotzdem an Distanz und Ebenenmaske gebunden.
-	TeamVision bool
+	TeamVision bool `json:"team_vision"`
 	// Max begrenzt die Sichtmenge auf die N nächsten Einheiten
 	// (0 = unbegrenzt). Das ist das Bandbreiten-Korsett pro Kunde.
-	Max int
+	Max int `json:"max"`
 }
 
 // DefaultCell ist die Standard-Kantenlänge des Interest-Gitters.
