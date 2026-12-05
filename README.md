@@ -73,7 +73,11 @@ interest law, snapshot/delta wire contract, JSONL control plane and
 a UDP frame plane (hello/snapshot/delta), stdlib-only
 (ADR-0006, docs/netcode.md). `crates/re-net` mirrors that contract on
 the Rust side and end-to-end gates prove both halves speak it over a
-real UDP line.
+real UDP line. `services/buildkit` adds the build-farm and launcher
+file tools (M9): deterministic manifest/plan/verify/diff JSONL — same
+tree, same bytes, offline (docs/buildfarm.md). The runtime also runs
+in the browser: the `web` feature builds `web-demo` to
+wasm32-unknown-unknown with WEBGPU (docs/web.md).
 
 ## Quick start
 

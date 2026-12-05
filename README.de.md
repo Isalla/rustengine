@@ -75,6 +75,11 @@ UDP-Frame-Ebene (Hello/Schnappschuss/Delta), rein mit
 Standardbibliothek (ADR-0006, docs/netcode.de.md). `crates/re-net`
 spiegelt diesen Vertrag auf der Rust-Seite; End-zu-End-Tore beweisen,
 dass beide Hälften ihn über eine echte UDP-Leitung sprechen.
+`services/buildkit` liefert die Buildfarm- und Launcher-Werkzeuge (M9):
+deterministische Manifest/Plan/Prüf/Diff-JSONL — gleicher Baum,
+gleiche Bytes, offline (docs/buildfarm.de.md). Die Runtime läuft zudem
+im Browser: das `web`-Feature baut `web-demo` auf
+wasm32-unknown-unknown mit WEBGPU (docs/web.de.md).
 
 ## Schnellstart
 

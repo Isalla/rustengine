@@ -468,7 +468,9 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       byte-identical to `netd` via cross-language goldens — plus the
       headless `re-dedicated` binary; end-to-end gates drive a real
       Rust client against a real `netd` process, CI job `e2e-netcode`)
-- [ ] Build farm & launcher tooling
+- [x] Build farm & launcher tooling (`services/buildkit`:
+      deterministic manifest/plan/verify/diff JSONL over the asset
+      cache — stdlib-only, offline; docs/buildfarm.md)
 - [x] WebGPU web build of the runtime (`web` feature in `re-wgpu`,
       `web-demo` bin on wasm32-unknown-unknown, Trunk bundle under
       `web/`, CI job `web` — see `docs/web.md`)

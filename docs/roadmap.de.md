@@ -503,7 +503,10 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       `re-dedicated`-Bin; End-zu-End-Tore treiben einen echten
       Rust-Kunden gegen einen echten `netd`-Prozess, CI-Job
       `e2e-netcode`)
-- [ ] Buildfarm & Launcher-Werkzeuge
+- [x] Buildfarm & Launcher-Werkzeuge (`services/buildkit`:
+      deterministische Manifest/Plan/Prüf/Diff-JSONL auf dem
+      Asset-Cache — nur Standardbibliothek, offline;
+      docs/buildfarm.de.md)
 - [x] WebGPU-Web-Build der Runtime (`web`-Feature in `re-wgpu`,
       `web-demo`-Bin auf wasm32-unknown-unknown, Trunk-Bündel unter
       `web/`, CI-Job `web` — siehe `docs/web.de.md`)

@@ -48,15 +48,16 @@ jobs:
           go-version: "1.27"
       - name: gofmt
         run: test -z "$(gofmt -l services)" || { gofmt -l services; exit 1; }
-      - name: vet
-        working-directory: services/netd
-        run: go vet ./...
-      - name: test (offline, stdlib only)
-        working-directory: services/netd
+      - name: vet + test (offline, stdlib only) — every module
         env:
           GOPROXY: "off"
           GOTOOLCHAIN: local
-        run: go test ./...
+        run: |
+          for m in services/*/go.mod; do
+            d=$(dirname "$m")
+            echo "== $d"
+            (cd "$d" && go vet ./... && go test ./...)
+          done
 
   # M9 Box D: the routed line must carry across languages in
   # operation, not just in golden bytes — a real re-net client (UDP,
