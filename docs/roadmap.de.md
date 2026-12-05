@@ -514,7 +514,14 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 ## M10 — Konsolen & Release ⬜
 
 - [ ] NDA-SDK-Backends an die offenen Traits andocken (private Repos)
-- [ ] Zertifizierungs-Helfer, Veröffentlichungs-Pipeline
+- [x] Zertifizierungs-Helfer, Veröffentlichungs-Pipeline (`re-pack`-
+      Seite: gesiegelte Pakete — `.rpak` + Seitenwagen-Manifest im
+      buildkit-Vertrag, das `buildkit verify` unverändert akzeptiert;
+      `release.toml`-Auslage mit Namens-/Semver-Toren, `release.info`
+      und `launcher.manifest.jsonl`; `doctor`-Prüfung auf UTF-8,
+      Pfad-Lecks und Manifest-Ehrlichkeit; docs/packagefs.de.md. Der
+      NDA-pflichtige Teil — TRC-Checklisten, Kit-Ablieferung — bleibt
+      bei den privaten SDK-Backends)
 - [x] Paket-Dateisystem: mountbare komprimierte Spieldaten-Archive
       (MPQE/.pak-Art) — pro Datei oder Block mit Zstd, Suchtabellen
       für Zufallslesen, Patches als Overlay-Archive (`crates/re-pack`:

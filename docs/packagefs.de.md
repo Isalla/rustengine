@@ -83,17 +83,64 @@ ein Patch trägt keine unveränderte Last.
 ## Werkzeug
 
 ```
-re-pack create  <baum> -o <out.rpak> [-stored] [-block <bytes>]
-re-pack list    <archiv.rpak>...
-re-pack extract <archiv.rpak>... -o <verzeichnis>
-re-pack verify  <archiv.rpak>...          # Exit 1 bei jedem Schaden
-re-pack patch   <baum> -base <basis.rpak> -o <patch.rpak> [-stored] [-block <bytes>]
+re-pack create   <baum> -o <out.rpak> [-stored] [-block <bytes>]
+re-pack list     <archiv.rpak>...
+re-pack extract  <archiv.rpak>... -o <verzeichnis>
+re-pack verify   <archiv.rpak>...          # Exit 1 bei jedem Schaden
+re-pack patch    <baum> -base <basis.rpak> -o <patch.rpak> [-stored] [-block <bytes>]
+re-pack seal     <archiv.rpak>...          # Seitenwagen-Manifest
+re-pack check    <archiv.rpak>...          # Seitenwagen nachprüfen (Exit 1 bei Drift)
+re-pack assemble <release.toml> -o <auslage> # Release-Auslage bauen
+re-pack doctor   <auslage> [-strict]       # Abnahme-Hygieneprüfung
 ```
 
 Mehrere Archive bei `list`/`extract`/`verify` sind ein
 Overlay-Stapel (das letzte gewinnt). `-stored` schreibt Methode 0
 (Golden-Tests, Kleinstdaten), `-block` setzt die klare Blockgröße
 (Standard 1 MiB).
+
+## Zertifizierungs-Helfer & Veröffentlichungs-Pipeline (M10)
+
+Der NDA-Pflichtteil der Konsolen-Zertifizierung (SDK-vorgegebene
+TRCs, Kit-Ablieferung) liegt in privaten Repos. Alles, was kein NDA
+braucht, landet hier:
+
+**Gesiegelte Pakete.** `re-pack seal` schreibt den Seitenwagen
+`<name>.rpak.manifest.jsonl` — eine Datensatzzeile plus Fußzeile,
+exakt der Manifest-JSONL-Vertrag aus `docs/buildfarm.de.md`, sodass
+`buildkit verify` ihn unverändert akzeptiert (Werkzeugübergreifendes
+Tor: Go verifiziert die Rust-Auslagenmanifeste). `re-pack check`
+liest den Seitenwagen erneut und verlässt mit 1, wenn das Archiv
+gedriftet oder getauscht ist. Der Launcher prüft ein Paket vor dem
+Mount; der Mount selbst prüft danach ohnehin Datei für Datei.
+
+**Release-Auslage.** Eine `release.toml` beschreibt den
+Auslieferungs-Baum flach:
+
+```toml
+name = "unser-spiel"        # klein [a-z0-9.-], Segmente auf . und -
+version = "1.4.2-rc.1"      # Semver 2.0, keine führenden Nullen
+file = readme.txt -> readme.txt
+file = core.rpak -> packages/core.rpak
+```
+
+`re-pack assemble` kopiert jede Quelle an ihr Ziel (Ziele müssen
+relativ, Schrägstrich-getrennt, ausstiegfrei und ohne Duplikate
+sein), siegelt jede `.rpak`, schreibt `release.info`
+(`<name> <version>`) und legt `launcher.manifest.jsonl` über den
+sichtbaren Dateibestand (nicht das Manifest selbst, nicht die
+Seitenwagen). Der Bau ist deterministisch: gleiche Quellen,
+byte-identische Auslage.
+
+**Arzt.** `re-pack doctor` prüft die Auslage so, wie der
+Abnahmetag prüft: jede Datei muss UTF-8-Text sein außer `.rpak`,
+keine Datei darf absolute Baumaschinen-Pfade verraten
+(NAS-Laufwerkswurzeln, `nas/`-Projektwurzeln, Unix- oder
+Windows-Heimverzeichnisse — die Muster werden zur Laufzeit
+zusammengebaut, damit dieses Repository sie nie trägt), Manifeste
+müssen dem Leser-Vertrag standhalten, Archive müssen verifizieren.
+Befunde erscheinen als `<pfad>: <grund>`; `-strict` verlässt mit 1
+bei jedem Befund.
 
 ## Was die Tore festnageln
 
@@ -102,3 +149,12 @@ unkomprimiertes Archiv (Layout-Änderungen rutschen nicht durch),
 byte-identisches Doppelpacken, Bereichslesungen über Block- und
 Dateiende-Grenzen, Overlay-Vorrang, SHA-Fund bei gedrehtem
 Datenbyte, abgewehrte Footer-Manipulation, leere Bäume.
+
+`crates/re-pack/tests/release.rs`: der von Hand aus dem
+Vertragstext nachgerechnete Ketten-Hash (sprachneutrales Golden),
+ein Manifest-Leser der lügende Fußzeilen und Datensätze verwirft,
+Siegeln/Prüfen-Rundgang samt Tausch-Erkennung, deterministische
+Auslage deren Datensätze und Fußzeile die Byte-für-Byte-Bäume
+treffen, release.toml das falsche Namen, falsches Semver und
+aussteigende Ziele abwehrt, und der Arzt der Pfad-Lecks,
+Binär-Eindringlinge und manipulierte Manifeste findet.

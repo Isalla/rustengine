@@ -13,6 +13,11 @@
 //! Determinismus (Paritäts-Doktrin): Sortierung nach Pfad, feste
 //! Blockgrößen, kein Zeitstempel — derselbe Baum ergibt byte-identische
 //! Archive (der Schreiber `zstd` ist versionsfixiert im Lock).
+//!
+//! Die Release-Seite (Siegeln, `release.toml`, Auslage, Arzt) lebt in
+//! [`release`].
+
+pub mod release;
 
 use std::collections::BTreeMap;
 use std::fs::File;

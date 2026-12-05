@@ -79,16 +79,60 @@ carries no unchanged baggage.
 ## Tool
 
 ```
-re-pack create  <tree> -o <out.rpak> [-stored] [-block <bytes>]
-re-pack list    <archive.rpak>...
-re-pack extract <archive.rpak>... -o <dir>
-re-pack verify  <archive.rpak>...          # exit 1 on any damage
-re-pack patch   <tree> -base <base.rpak> -o <patch.rpak> [-stored] [-block <bytes>]
+re-pack create   <tree> -o <out.rpak> [-stored] [-block <bytes>]
+re-pack list     <archive.rpak>...
+re-pack extract  <archive.rpak>... -o <dir>
+re-pack verify   <archive.rpak>...          # exit 1 on any damage
+re-pack patch    <tree> -base <base.rpak> -o <patch.rpak> [-stored] [-block <bytes>]
+re-pack seal     <archive.rpak>...          # sidecar manifest
+re-pack check    <archive.rpak>...          # recheck sidecars (exit 1 on drift)
+re-pack assemble <release.toml> -o <staging># build the release staging tree
+re-pack doctor   <staging> [-strict]        # certification hygiene audit
 ```
 
 Multiple archives at `list`/`extract`/`verify` are one overlay stack
 (last wins). `-stored` writes method 0 (golden tests, tiny data),
 `-block` sets the plain block size (default 1 MiB).
+
+## Certification helpers & publishing pipeline (M10)
+
+The NDA part of console certification (SDK-required TRCs, kit
+delivery) lives in private repos. Everything that does not need an
+NDA ships here:
+
+**Sealed packages.** `re-pack seal` writes a sidecar
+`<name>.rpak.manifest.jsonl` — one record line plus footer, exactly
+the manifest JSONL contract from `docs/buildfarm.md`, so
+`buildkit verify` accepts it unchanged (cross-tool gate: Go verifies
+Rust's staging manifests). `re-pack check` re-reads the sidecar and
+exits 1 if the archive drifted or was swapped. The launcher verifies
+a package before mounting; the mount itself then re-checks per file.
+
+**Release staging.** A `release.toml` is a flat description of the
+shipping tree:
+
+```toml
+name = "unser-spiel"        # lowercase [a-z0-9.-], segments on . and -
+version = "1.4.2-rc.1"      # Semver 2.0, no leading zeros
+file = readme.txt -> readme.txt
+file = core.rpak -> packages/core.rpak
+```
+
+`re-pack assemble` copies each source to its destination (targets
+must be relative, slash-separated, no escapes, no duplicates), seals
+every `.rpak`, writes `release.info` (`<name> <version>`) and emits
+`launcher.manifest.jsonl` over the visible file set (not the
+manifest itself, not the sidecars). The build is deterministic: same
+sources, byte-identical staging.
+
+**Doctor.** `re-pack doctor` audits a staging tree the way
+certification day does: every file must be UTF-8 text unless it is a
+`.rpak`, no file may leak absolute build-machine paths (NAS device
+roots, `nas/`-project roots, Unix or Windows home directories — the
+patterns are assembled at runtime so this repository never carries
+them), manifests must withstand the reader contract, archives must
+verify. Findings print as `<path>: <reason>`; `-strict` exits 1 on
+any finding.
 
 ## Guarantees the tests pin
 
@@ -97,3 +141,11 @@ archive (layout changes cannot slip in unnoticed), byte-identical
 double packing, range reads across block and EOF boundaries, overlay
 precedence, SHA detection of a flipped data byte, footer tamper
 rejection, empty trees.
+
+`crates/re-pack/tests/release.rs`: the chain digest re-derived by
+hand from the contract text (language-neutral golden), a manifest
+reader rejecting lying footers and records, seal/check round trip
+plus swap detection, deterministic staging whose records and footer
+match the tree byte-for-byte, release.toml rejecting bad names, bad
+Semver and escaping targets, doctor finding path leaks, binary
+intruders and tampered manifests.

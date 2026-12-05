@@ -478,7 +478,13 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 ## M10 — Consoles & shipping ⬜
 
 - [ ] NDA SDK backends docked to the public traits (private repos)
-- [ ] Certification helpers, publishing pipeline
+- [x] Certification helpers, publishing pipeline (`re-pack` side:
+      sealed packages — `.rpak` + buildkit-conform sidecar manifest
+      that `buildkit verify` accepts; `release.toml` staging with
+      Semver/name gates, `release.info` and `launcher.manifest.jsonl`;
+      `doctor` audit for UTF-8, path leaks and manifest honesty;
+      docs/packagefs.md. The NDA-bound part — TRC checklists, kit
+      delivery — stays with the private SDK backends)
 - [x] Package filesystem: mountable compressed game-data archives
       (MPQE/.pak style) — per-file or per-block zstd, seek tables for
       random reads, patches as overlay archives (`crates/re-pack`:
