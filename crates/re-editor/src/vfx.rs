@@ -14,7 +14,10 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use re_agent::capability::{CapabilityRegistry, ToolSpec};
+use re_agent::capability::ToolSpec;
+use re_plugin::{
+    EnginePlugin, PanelSpec, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
+};
 use re_vfx::{ColorKey, ColorRamp, Curve, Emitter, FxGraph, FxWorld, Key, Module};
 use serde_json::{json, Value};
 
@@ -412,21 +415,73 @@ pub fn modul_aus_args(args: &Value) -> Result<Module, String> {
 
 /// Hängt die VFX-Werkzeuge an die Registry — Panel, Agentin und MCP
 /// teilen exakt diesen Weg.
-pub fn register_vfx_tools(
-    reg: &mut CapabilityRegistry,
+/// Die selbstauskunftende Naht für dieses Plugin (ADR-0007): Id,
+/// Eigen-Präfix `vfx.`, Mindest-API.
+pub fn vfx_descriptor() -> PluginDescriptor {
+    PluginDescriptor {
+        id: "re-vfx".into(),
+        major: 1,
+        min_api: PLUGIN_API_VERSION,
+        tool_prefix: "vfx.".into(),
+        summary: "VFX-Graph-Editor: Effekte als Knoten, Vorschau pixelgleich zur Engine".into(),
+    }
+}
+
+/// Stufe-1-Plugin (In-Tree, ADR-0007): wirft die `vfx.*`-Werkzeuge und
+/// das VFX-Panel über die Naht auf die Docks des Gastgebers.
+pub struct VfxPlugin {
+    desc: PluginDescriptor,
     doc: SharedVfxDoc,
     workspace: Arc<Workspace>,
-) {
+}
+
+impl VfxPlugin {
+    pub fn new(doc: SharedVfxDoc, workspace: Arc<Workspace>) -> Self {
+        Self {
+            desc: vfx_descriptor(),
+            doc,
+            workspace,
+        }
+    }
+}
+
+impl EnginePlugin for VfxPlugin {
+    fn descriptor(&self) -> &PluginDescriptor {
+        &self.desc
+    }
+
+    fn register(&self, host: &mut PluginHost<'_>) -> Result<(), PluginError> {
+        let PluginHost {
+            capabilities,
+            panels,
+        } = host;
+        let mut seam = Seam::new(*capabilities, self.desc.clone());
+        register_vfx_tools(&mut seam, self.doc.clone(), self.workspace.clone());
+        panels.add_panel(
+            &self.desc,
+            PanelSpec {
+                id: "vfx".into(),
+                title: "VFX-Graph".into(),
+                capabilities: vec!["vfx.get".into(), "vfx.play".into()],
+                default_visible: true,
+            },
+        )
+    }
+}
+
+/// Alle Editier-Werkzeuge des VFX-Panels an die Naht anmelden
+/// (doppelte Adressierbarkeit: was das Panel malt, ruft die Agentin).
+pub fn register_vfx_tools(seam: &mut Seam, doc: SharedVfxDoc, workspace: Arc<Workspace>) {
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::simple("vfx.get", "Graph, Auswahl und Vorschau-Stand"),
             move |_| Ok(lock(&d)?.zustand()),
         );
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "vfx.node.add",
                 "Knoten anhängen: 'typ' plus Felder oder volles 'modul'-Objekt",
@@ -441,7 +496,7 @@ pub fn register_vfx_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "vfx.node.set",
                 "Knoten ersetzen (Id bleibt, Kanten bleiben)",
@@ -460,7 +515,7 @@ pub fn register_vfx_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "vfx.node.remove",
                 "Knoten und seine Kanten löschen",
@@ -478,7 +533,7 @@ pub fn register_vfx_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "vfx.link",
                 "Pin an Pin knüpfen (from → to)",
@@ -502,7 +557,7 @@ pub fn register_vfx_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "vfx.unlink",
                 "Kante lösen",
@@ -526,7 +581,7 @@ pub fn register_vfx_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "vfx.select",
                 "Knoten auswählen (ohne Id: Auswahl leeren)",
@@ -541,7 +596,7 @@ pub fn register_vfx_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::simple("vfx.validate", "Graph kompilieren, ohne zu spielen"),
             move |_| match lock(&d)?.validieren() {
                 Ok(lenge) => Ok(json!({ "ok": true, "kette": lenge })),
@@ -551,7 +606,7 @@ pub fn register_vfx_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::simple("vfx.play", "Graph in der Vorschau abspielen"),
             move |_| {
                 let platz = lock(&d)?.abspielen()?;
@@ -561,7 +616,7 @@ pub fn register_vfx_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "vfx.stop",
                 "Vorschau-Platz stillstellen (ohne Id: alle)",
@@ -576,7 +631,7 @@ pub fn register_vfx_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "vfx.step",
                 "Vorschau einen festen Takt weiterschalten",
@@ -596,7 +651,7 @@ pub fn register_vfx_tools(
     {
         let d = Arc::clone(&doc);
         let ws = Arc::clone(&workspace);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "vfx.save",
                 "Graph als JSON-Dokument in den Workspace schreiben",
@@ -617,7 +672,7 @@ pub fn register_vfx_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "vfx.load",
                 "Graph-Dokument laden (nur gültige Graphen ersetzen den Stand)",
@@ -651,7 +706,12 @@ mod tests {
         let mut reg = CapabilityRegistry::new();
         let doc: SharedVfxDoc = Arc::new(Mutex::new(VfxDoc::new()));
         let ws = Arc::new(Workspace::new(std::env::temp_dir()));
-        register_vfx_tools(&mut reg, Arc::clone(&doc), ws.clone());
+        {
+            use re_plugin::DirectDock;
+            let mut dock = DirectDock(&mut reg);
+            let mut seam = Seam::new(&mut dock, vfx_descriptor());
+            register_vfx_tools(&mut seam, Arc::clone(&doc), ws.clone());
+        }
         (reg, doc, ws)
     }
 

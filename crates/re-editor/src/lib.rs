@@ -22,13 +22,17 @@ pub mod import;
 pub mod layout;
 pub mod outliner;
 pub mod panels;
+pub mod plugin;
 pub mod project;
 pub mod scene_view;
 pub mod undo;
 pub mod vfx;
 pub mod workspace;
 
-pub use anim::{komponenten_zahl, register_anim_tools, AnimDoc, SharedAnimDoc, KURVE_SAMPLES};
+pub use anim::{
+    anim_descriptor, komponenten_zahl, register_anim_tools, AnimDoc, AnimPlugin, SharedAnimDoc,
+    KURVE_SAMPLES,
+};
 pub use context::EditorContext;
 pub use import::{import_gltf, import_summary, register_import_tools, ImportResult};
 pub use layout::{activate_tab, Command as LayoutCommand, LayoutManifest, Menu, Preset, Shortcut};
@@ -36,12 +40,17 @@ pub use outliner::{
     register_outliner_tools, ComponentRegistry, Name, Outliner, SharedRegistry, Visible,
 };
 pub use panels::PanelState;
+pub use plugin::{
+    builtin_panels, registry_audit, AuditReport, EditorCapabilityDock, EditorPanelDock,
+};
 pub use project::{register_project_tools, ProjectDoc, SharedProjectDoc};
 pub use undo::{
     register_undo_tools, Command, CommandStack, SetCameraCommand, SetSelectionCommand,
     SetViewModeCommand, SharedCommandStack,
 };
-pub use vfx::{register_vfx_tools, AnzeigeKnoten, SharedVfxDoc, VfxDoc, VORSCHAU_DT};
+pub use vfx::{
+    register_vfx_tools, vfx_descriptor, AnzeigeKnoten, SharedVfxDoc, VfxDoc, VfxPlugin, VORSCHAU_DT,
+};
 pub use workspace::Workspace;
 
 use std::sync::{Arc, Mutex, MutexGuard};

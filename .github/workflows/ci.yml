@@ -31,6 +31,12 @@ jobs:
           RUSTDOCFLAGS: "-D warnings"
         run: cargo doc --workspace --no-deps
 
+      # M11/ADR-0007: the double-addressability audit is a gate, not a
+      # log line — every live panel must have a callable door and every
+      # preset must bind only existing capabilities. Red audit, red CI.
+      - name: Registry audit (ADR-0007)
+        run: cargo run -q -p re-editor --bin re-editor -- --registry-audit
+
       - name: Headless backend build
         run: cargo build -p re-wgpu --no-default-features
 

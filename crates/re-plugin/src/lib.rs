@@ -162,6 +162,58 @@ pub struct PluginHost<'a> {
     pub panels: &'a mut dyn PanelDock,
 }
 
+/// Bequemer Griff für In-Tree-Codes (Stufe 1), der dieselben
+/// Anmeldezeilen schreibt wie früher: `seam.register(spec, laufwerk)`
+/// — nur daß jede Anmeldung jetzt über die Naht läuft und damit
+/// präfixgeprüft, protokolliert und auditierbar ist. Ein Abweisungs-
+/// fehler ist hier ein Programmierfehler (In-Tree darf alles anmelden,
+/// Duplikate meldet der Gastgeber): er wird geloggt und das Audit hebt
+/// die fehlende Tür ohnehin.
+pub struct Seam<'a> {
+    dock: &'a mut dyn CapabilityDock,
+    desc: PluginDescriptor,
+}
+
+impl<'a> Seam<'a> {
+    pub fn new(dock: &'a mut dyn CapabilityDock, desc: PluginDescriptor) -> Self {
+        Self { dock, desc }
+    }
+
+    pub fn register<F>(&mut self, spec: ToolSpec, f: F)
+    where
+        F: Fn(re_agent::capability::Json) -> Result<re_agent::capability::Json, String>
+            + Send
+            + 'static,
+    {
+        if let Err(e) = self
+            .dock
+            .register(&self.desc, Tier::Static, spec.clone(), Box::new(f))
+        {
+            tracing::error!(tool = %spec.name, error = %e, "Naht: Anmeldung abgewiesen");
+        }
+    }
+}
+
+/// Der einfachste ehrliche Gastgeber: schreibt alles direkt in die
+/// `CapabilityRegistry` (Präfixregeln prüft der echte Editor-Dock;
+/// dieses Dock ist für Tests und Werkzeuge ohne Plugin-Gastgeber).
+pub struct DirectDock<'a>(pub &'a mut re_agent::CapabilityRegistry);
+
+impl CapabilityDock for DirectDock<'_> {
+    fn register(
+        &mut self,
+        _desc: &PluginDescriptor,
+        _tier: Tier,
+        spec: ToolSpec,
+        runner: Box<
+            dyn Fn(re_agent::capability::Json) -> Result<re_agent::capability::Json, String> + Send,
+        >,
+    ) -> Result<(), PluginError> {
+        self.0.register_boxed(spec, runner);
+        Ok(())
+    }
+}
+
 /// Ein Plugin: Selbstauskunft plus Anmeldung an den Docks.
 pub trait EnginePlugin {
     fn descriptor(&self) -> &PluginDescriptor;

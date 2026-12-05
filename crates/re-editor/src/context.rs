@@ -11,15 +11,21 @@ use std::sync::{Arc, Mutex};
 
 use glam::Vec3;
 use re_agent::capability::CapabilityRegistry;
+use re_agent::ToolSpec;
 use re_core::transform::Transform;
 use re_ecs::World;
+use re_plugin::{PanelSpec, PluginHost, PluginSet};
 use serde_json::Value;
 
-use crate::anim::{register_anim_tools, SharedAnimDoc};
+use crate::anim::{AnimPlugin, SharedAnimDoc};
+use crate::layout::LayoutManifest;
 use crate::outliner::SharedWorld;
+use crate::plugin::{
+    builtin_panels, registry_audit, AuditReport, EditorCapabilityDock, EditorPanelDock,
+};
 use crate::project::ProjectDoc;
 use crate::scene_view::BoneTable;
-use crate::vfx::{register_vfx_tools, SharedVfxDoc};
+use crate::vfx::{SharedVfxDoc, VfxPlugin};
 use crate::workspace::Workspace;
 use crate::{
     register_editor_tools, register_import_tools, register_outliner_tools, register_project_tools,
@@ -41,6 +47,9 @@ pub struct EditorContext {
     pub anim: SharedAnimDoc,
     pub workspace: Arc<Workspace>,
     pub capabilities: CapabilityRegistry,
+    /// Panel-Katalog: Kern-Panels plus die der Stufen-1-Plugins.
+    /// Jedes Eintrag nennt mindestens eine Capability-Tür (ADR-0007).
+    pub panels: Vec<PanelSpec>,
 }
 
 impl EditorContext {
@@ -63,18 +72,67 @@ impl EditorContext {
 
         let mut capabilities = CapabilityRegistry::new();
         let workspace = Arc::new(Workspace::from_env_or_cwd());
+        // Das Audit-Werkzeug meldet sich zuerst an — sein Lesezeichen
+        // füllt sich am Boot-Ende. So kennt das Audit (und das
+        // Konsole-Panel) seine eigene Tür.
+        let audit: Arc<Mutex<AuditReport>> = Arc::new(Mutex::new(AuditReport::default()));
+        {
+            let a = Arc::clone(&audit);
+            capabilities.register(
+                ToolSpec::simple(
+                    "editor.registry.audit",
+                    "Audit der doppelten Adressierbarkeit: Panel-Türen und Preset-Bindungen (ADR-0007)",
+                ),
+                move |_| {
+                    Ok(a.lock()
+                        .map(|r| r.to_value())
+                        .unwrap_or_else(|_| serde_json::json!({ "probleme": ["Audit-Schloss defekt"] })))
+                },
+            );
+        }
         register_editor_tools(&mut capabilities, state.clone());
         register_undo_tools(&mut capabilities, state.clone(), undo.clone());
         register_project_tools(&mut capabilities, project.clone(), workspace.clone());
         register_import_tools(&mut capabilities, project.clone(), workspace.clone());
         register_outliner_tools(&mut capabilities, world.clone(), registry.clone());
-        register_vfx_tools(&mut capabilities, vfx.clone(), workspace.clone());
-        register_anim_tools(
-            &mut capabilities,
-            anim.clone(),
-            workspace.clone(),
-            project.clone(),
-        );
+        // Stufen-1-Plugins (ADR-0007): VFX und Animation erscheinen als
+        // Plugins über die Naht — Deskriptor-Prüfung, Präfixregel und
+        // Panel-Anmeldung laufen durch die Docks des Gastgebers.
+        let mut panel_dock = EditorPanelDock::default();
+        {
+            let mut caps_dock = EditorCapabilityDock {
+                reg: &mut capabilities,
+            };
+            let mut host = PluginHost {
+                capabilities: &mut caps_dock,
+                panels: &mut panel_dock,
+            };
+            let angemeldet = PluginSet::new()
+                .with_plugin(AnimPlugin::new(
+                    anim.clone(),
+                    workspace.clone(),
+                    project.clone(),
+                ))
+                .with_plugin(VfxPlugin::new(vfx.clone(), workspace.clone()))
+                .install(&mut host)
+                .expect("Stufe-1-Plugins müssen sich an der Naht anmelden");
+            tracing::info!(plugins = ?angemeldet, "Naht-Plugins angemeldet");
+        }
+        // Panel-Katalog: Kern-Panels plus Plugin-Panels; dann das Audit
+        // über alles, was die Registry und die Presets jetzt wissen.
+        let mut panels = builtin_panels();
+        panels.extend(panel_dock.specs);
+        let presets: Vec<LayoutManifest> = ["default", "ue5", "vfx", "anim"]
+            .iter()
+            .filter_map(|n| LayoutManifest::embedded_named(n).ok())
+            .collect();
+        let report = registry_audit(&capabilities, &panels, &presets);
+        for p in &report.problems {
+            tracing::error!(problem = %p, "Registry-Audit");
+        }
+        if let Ok(mut a) = audit.lock() {
+            *a = report;
+        }
 
         Self {
             state,
@@ -86,6 +144,7 @@ impl EditorContext {
             anim,
             workspace,
             capabilities,
+            panels,
         }
     }
 
@@ -201,5 +260,28 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&json!("Name")));
+    }
+
+    #[test]
+    fn boot_haelt_das_registry_audit_gruen() {
+        // ADR-0007, Entscheidung 4: der Boot meldet sich nur, wenn jedes
+        // gelebte Panel eine Tür hat und jedes Preset nur existente
+        // Capabilities bindet. Ein rotes Audit beim Boot ist ein Kernfehler.
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "probleme: {report}");
+        let panels = report["panels"].as_array().unwrap();
+        for p in ["vfx", "timeline", "outliner", "inspector", "console"] {
+            assert!(panels.contains(&json!(p)), "Panel fehlt im Katalog: {p}");
+        }
+        // Die Plugin-Panels melden sich über die Naht an, nicht über den
+        // Kern-Katalog: ihre Türen stammen aus vfx.*/anim.*.
+        assert!(report["werkzeuge"].as_u64().unwrap() >= 40);
+        // Der Panel-Katalog im Kontext ist dieselbe Liste, die das Audit prüft.
+        assert_eq!(
+            ctx.panels.len() as u64,
+            panels.len() as u64,
+            "Katalog und Audit berichten verschiedene Panel-Zahlen"
+        );
     }
 }

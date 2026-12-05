@@ -41,4 +41,20 @@ exactly what the editor does — no second scripting API to keep in sync,
 no "automation layer" that drifts from the UI. The M4 editor consumes
 the same registry for its own panels.
 
+## The extension seam (M11)
+
+Since M11, editor panels and tools arrive over one plug-in seam
+(`re-plugin`, ADR-0007): a plug-in hands the host a `PluginDescriptor`
+(id, minimum API version, own tool prefix) and registers through the
+host's docks — `CapabilityDock` for tools, `PanelDock` for panels, with
+every panel spec required to name the capabilities it is driven by.
+Tier-1 (in-tree) plug-ins may serve `editor.*`/`world.*` doors; dynamic
+plug-ins are restricted to their own prefix. VFX and animation ship as
+the reference plug-ins.
+
+The seam's bookkeeping is itself addressable: `editor.registry.audit`
+reports whether every live panel has a callable door and every preset
+binds only existing capabilities — `re-editor --registry-audit` turns
+the same report into a CI gate.
+
 Rustdoc: [`re_agent`](../../rustdoc/re_agent/index.html).

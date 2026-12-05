@@ -18,13 +18,16 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use re_agent::capability::{CapabilityRegistry, ToolSpec};
+use re_agent::capability::ToolSpec;
 use re_core::anim::Pose;
 use re_core::animation::{Animation, ChannelPath, Interpolation, KeyValue, Space, Target};
 use re_core::id::{AnimationId, SkeletonId};
 use re_core::project::Project;
 use re_core::skeleton::Skeleton;
 use re_core::transform::Transform;
+use re_plugin::{
+    EnginePlugin, PanelSpec, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
+};
 use re_world::pose::PoseSystem;
 use serde_json::{json, Value};
 
@@ -484,26 +487,87 @@ fn args_f32(args: &Value, key: &str) -> Option<f32> {
     args.get(key).and_then(|v| v.as_f64()).map(|v| v as f32)
 }
 
-/// Hängt die Animations-Werkzeuge an die Registry — Panel, Agentin und
+/// Die selbstauskunftende Naht für dieses Plugin (ADR-0007): Id,
+/// Eigen-Präfix `anim.`, Mindest-API.
+pub fn anim_descriptor() -> PluginDescriptor {
+    PluginDescriptor {
+        id: "re-anim".into(),
+        major: 1,
+        min_api: PLUGIN_API_VERSION,
+        tool_prefix: "anim.".into(),
+        summary: "Animations-Timeline und Kurven-Editor mit Szenen-Häutung".into(),
+    }
+}
+
+/// Stufe-1-Plugin (In-Tree, ADR-0007): wirft die `anim.*`-Werkzeuge
+/// und das Timeline-Panel über die Naht auf die Docks des Gastgebers.
+pub struct AnimPlugin {
+    desc: PluginDescriptor,
+    doc: SharedAnimDoc,
+    workspace: Arc<Workspace>,
+    project: SharedProjectDoc,
+}
+
+impl AnimPlugin {
+    pub fn new(doc: SharedAnimDoc, workspace: Arc<Workspace>, project: SharedProjectDoc) -> Self {
+        Self {
+            desc: anim_descriptor(),
+            doc,
+            workspace,
+            project,
+        }
+    }
+}
+
+impl EnginePlugin for AnimPlugin {
+    fn descriptor(&self) -> &PluginDescriptor {
+        &self.desc
+    }
+
+    fn register(&self, host: &mut PluginHost<'_>) -> Result<(), PluginError> {
+        let PluginHost {
+            capabilities,
+            panels,
+        } = host;
+        let mut seam = Seam::new(*capabilities, self.desc.clone());
+        register_anim_tools(
+            &mut seam,
+            self.doc.clone(),
+            self.workspace.clone(),
+            self.project.clone(),
+        );
+        panels.add_panel(
+            &self.desc,
+            PanelSpec {
+                id: "timeline".into(),
+                title: "Timeline".into(),
+                capabilities: vec!["anim.get".into(), "anim.demo".into()],
+                default_visible: true,
+            },
+        )
+    }
+}
+
+/// Hängt die Animations-Werkzeuge an die Naht — Panel, Agentin und
 /// MCP teilen exakt diesen Weg. Das Projekt-Dokument liefert die
 /// Schiene für die Szenen-Werkzeuge (`anim.scene*`); die Häut-Bindung
 /// selbst bleibt reines Animations-Dokument.
 pub fn register_anim_tools(
-    reg: &mut CapabilityRegistry,
+    seam: &mut Seam,
     doc: SharedAnimDoc,
     workspace: Arc<Workspace>,
     project: SharedProjectDoc,
 ) {
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::simple("anim.get", "Skelett, Clips, Zeit, Pose und Bone-Matrizen"),
             move |_| Ok(lock(&d)?.zustand()),
         );
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::simple("anim.demo", "Vorführ-Puppe laden (überschreibt den Stand)"),
             move |_| {
                 let (g, c) = lock(&d)?.demo();
@@ -513,7 +577,7 @@ pub fn register_anim_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "anim.clip.add",
                 "Leeren Clip anhängen und aktivieren",
@@ -532,7 +596,7 @@ pub fn register_anim_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "anim.select",
                 "Clip und/oder Kanal wählen (ohne Feld: Auswahl leeren)",
@@ -557,7 +621,7 @@ pub fn register_anim_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "anim.play",
                 "Aktiven Clip abspielen (optional umschalten), Clip-Wechsel springt auf 0",
@@ -592,7 +656,7 @@ pub fn register_anim_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::simple("anim.pause", "Wiedergabe anhalten (Zeit bleibt)"),
             move |_| {
                 let mut doc = lock(&d)?;
@@ -603,7 +667,7 @@ pub fn register_anim_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "anim.seek",
                 "Scrubben: Pose frisch aus dem reinen Auswerter",
@@ -625,7 +689,7 @@ pub fn register_anim_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "anim.step",
                 "Zeit einen Takt weiterschalten (Loop wrappt wie der Kern)",
@@ -641,7 +705,7 @@ pub fn register_anim_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "anim.tick",
                 "Wiedergabe-Takt des Editor-Rahmens (schiebt nur beim Spiel)",
@@ -657,7 +721,7 @@ pub fn register_anim_tools(
     }
     {
         let p = Arc::clone(&project);
-        reg.register(
+        seam.register(
             ToolSpec::simple("anim.scene", "Projekt-Seite: Skelette, Animationen, Häute"),
             move |_| {
                 // Nur die Projekt-Sperre, kurz und ohne Dokument-Nest.
@@ -672,7 +736,7 @@ pub fn register_anim_tools(
     {
         let d = Arc::clone(&doc);
         let p = Arc::clone(&project);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "anim.scene.import",
                 "Projekt-Animation ins Dokument übernehmen und Haut binden",
@@ -725,7 +789,7 @@ pub fn register_anim_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::simple("anim.scene.clear", "Häut-Bindung lösen (Dokument bleibt)"),
             move |_| {
                 let mut doc = lock(&d)?;
@@ -736,7 +800,7 @@ pub fn register_anim_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "anim.key.set",
                 "Taste im aktiven Clip setzen: 'channel', 't', 'wert' (3 oder 4 Komponenten)",
@@ -758,7 +822,7 @@ pub fn register_anim_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "anim.key.capture",
                 "Kernwert des Kanals JETZT als Taste schreiben (Panel-Knopf + Key)",
@@ -778,7 +842,7 @@ pub fn register_anim_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "anim.key.remove",
                 "Taste im aktiven Clip löschen (Zeit muss treffen)",
@@ -799,7 +863,7 @@ pub fn register_anim_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "anim.curve",
                 "Kanal gleichmäßig abtasten (Kurven-Lane malt den Kern)",
@@ -823,7 +887,7 @@ pub fn register_anim_tools(
     {
         let d = Arc::clone(&doc);
         let ws = Arc::clone(&workspace);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "anim.save",
                 "Skelett und Clips als JSON-Dokument in den Workspace schreiben",
@@ -848,7 +912,7 @@ pub fn register_anim_tools(
     }
     {
         let d = Arc::clone(&doc);
-        reg.register(
+        seam.register(
             ToolSpec::new(
                 "anim.load",
                 "Animations-Dokument laden (ersetzt den Stand nur bei gültiger Datei)",
@@ -900,7 +964,12 @@ mod tests {
         let doc: SharedAnimDoc = Arc::new(Mutex::new(AnimDoc::new()));
         let ws = Arc::new(Workspace::new(std::env::temp_dir()));
         let project: SharedProjectDoc = Arc::new(Mutex::new(ProjectDoc::new_empty()));
-        register_anim_tools(&mut reg, Arc::clone(&doc), ws.clone(), project.clone());
+        {
+            use re_plugin::DirectDock;
+            let mut dock = DirectDock(&mut reg);
+            let mut seam = Seam::new(&mut dock, anim_descriptor());
+            register_anim_tools(&mut seam, Arc::clone(&doc), ws.clone(), project.clone());
+        }
         (reg, doc, ws, project)
     }
 
@@ -1076,7 +1145,12 @@ mod tests {
             let p2: SharedProjectDoc = Arc::new(Mutex::new(ProjectDoc::new_empty()));
             // Die Häut-Bindung verweist auf Projekt-Skelette, nicht aufs
             // Dokument — sie bleibt bewusst außerhalb der Rundreise.
-            register_anim_tools(&mut reg2, Arc::clone(&doc2), ws2.clone(), p2);
+            {
+                use re_plugin::DirectDock;
+                let mut dock = DirectDock(&mut reg2);
+                let mut seam = Seam::new(&mut dock, anim_descriptor());
+                register_anim_tools(&mut seam, Arc::clone(&doc2), ws2.clone(), p2);
+            }
             (reg2, doc2, ws2)
         };
         reg2.call("anim.load", json!({ "path": &name })).unwrap();

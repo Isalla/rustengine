@@ -46,6 +46,11 @@ pub enum CapabilityError {
 
 type Runner = Box<dyn Fn(Json) -> Result<Json, String> + Send>;
 
+/// Kasten für die Lauf-API der Naht (`re-plugin`): ein Gastgeber, der
+/// die Registry nur über die Naht füttert, liefert den Runner bereits
+/// boxed an [`CapabilityRegistry::register_boxed`] an.
+pub type BoxedRunner = Runner;
+
 pub struct Capability {
     pub spec: ToolSpec,
     runner: Runner,
@@ -68,15 +73,15 @@ impl CapabilityRegistry {
     where
         F: Fn(Json) -> Result<Json, String> + Send + 'static,
     {
+        self.register_boxed(spec, Box::new(f));
+    }
+
+    /// Box-Variante von [`register`](Self::register) — für Gastgeber,
+    /// die Werkzeug-Läufer über eine Naht (re-plugin) gereicht bekommen.
+    pub fn register_boxed(&mut self, spec: ToolSpec, runner: BoxedRunner) {
         let name = spec.name.clone();
         tracing::debug!(tool = %name, "Capability registriert");
-        self.tools.insert(
-            name,
-            Capability {
-                spec,
-                runner: Box::new(f),
-            },
-        );
+        self.tools.insert(name, Capability { spec, runner });
     }
 
     pub fn remove(&mut self, name: &str) -> Option<ToolSpec> {
@@ -93,6 +98,13 @@ impl CapabilityRegistry {
 
     pub fn specs(&self) -> Vec<ToolSpec> {
         self.tools.values().map(|c| c.spec.clone()).collect()
+    }
+
+    /// Alle Werkzeug-Namen, sortiert (Reports, Audit, Kommando-Palette).
+    pub fn names(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.tools.keys().cloned().collect();
+        out.sort();
+        out
     }
 
     pub fn has(&self, name: &str) -> bool {

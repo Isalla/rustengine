@@ -1238,6 +1238,23 @@ fn main() -> Result<()> {
             .context("--scene-time braucht eine Zahl")?;
         argv.drain(i..i + 2);
     }
+    // `--registry-audit` (M11 Box K, ADR-0007): Boot den Kompositions-
+    // wurzel, frage das Audit der doppelten Adressierbarkeit ab und
+    // melde Probleme als Exit-Fehler — der CI-Kanal für das Naht-Tor.
+    if argv.first().map(|s| s.as_str()) == Some("--registry-audit") {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let report = ctx
+            .call("editor.registry.audit", serde_json::json!({}))
+            .map_err(|e| anyhow::anyhow!("audit-Werkzeug: {e}"))?;
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).context("audit-JSON")?
+        );
+        if report["ok"] != serde_json::json!(true) {
+            anyhow::bail!("registry-audit rot — Panel-Türen oder Preset-Bindungen fehlen");
+        }
+        return Ok(());
+    }
     if argv.first().map(|s| s.as_str()) == Some("--ui-png") {
         let out = PathBuf::from(
             argv.get(1)

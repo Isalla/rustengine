@@ -129,6 +129,28 @@ impl LayoutManifest {
         out
     }
 
+    /// Alle Panel-Ids, die der Dock-Baum referenziert (sortiert,
+    /// entdupliziert) — das Audit prüft damit: jedes gelebte Panel hat
+    /// eine registrierte Tür (ADR-0007, Entscheidung 4).
+    pub fn panel_ids(&self) -> Vec<String> {
+        fn walk(node: &re_render::ui::DockNode, out: &mut Vec<String>) {
+            use re_render::ui::DockNode;
+            match node {
+                DockNode::Leaf { panel } => out.push(panel.clone()),
+                DockNode::Tabs { panels, .. } => out.extend(panels.iter().cloned()),
+                DockNode::Split { first, second, .. } => {
+                    walk(first, out);
+                    walk(second, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.dock, &mut out);
+        out.sort();
+        out.dedup();
+        out
+    }
+
     /// Prüft, dass jede gebundene Capability in der Registry existiert
     /// (`has` kommt vom `EditorContext`). Ein Preset, das ins Leere
     /// bindet, ist ein Datenfehler — er soll früh sichtbar werden.

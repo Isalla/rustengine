@@ -2051,12 +2051,14 @@ dependencies = [
  "re-ecs",
  "re-io",
  "re-platform",
+ "re-plugin",
  "re-render",
  "re-vfx",
  "re-wgpu",
  "re-world",
  "serde",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]

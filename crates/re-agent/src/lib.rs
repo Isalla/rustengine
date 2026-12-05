@@ -29,7 +29,7 @@ pub mod provider;
 pub mod world;
 
 pub use agent::{run_agent, AgentError};
-pub use capability::{CapabilityError, CapabilityRegistry, ToolSpec};
+pub use capability::{BoxedRunner, CapabilityError, CapabilityRegistry, ToolSpec};
 pub use context::SceneDigest;
 pub use provider::{
     AiProvider, AssistantTurn, ChatMessage, ChatRequest, ProviderConfig, ProviderKind, Role,

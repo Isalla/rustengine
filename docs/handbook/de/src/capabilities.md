@@ -43,4 +43,21 @@ synchron gehalten werden muss, keine „Automatisierungs-Schicht“, die
 von der UI wegdiftet. Der M4-Editor verwendet dieselbe Registry für
 seine Panels.
 
+## Die Erweiterungs-Naht (M11)
+
+Seit M11 melden sich Editor-Werkzeuge und Panels über eine einzige
+Plugin-Naht (`re-plugin`, ADR-0007): Ein Plugin übergibt dem Gastgeber
+einen `PluginDescriptor` (Id, Mindest-API-Version, Eigen-Präfix) und
+registriert über die Docks des Gastgebers — `CapabilityDock` für
+Werkzeuge, `PanelDock` für Panels; jede Panel-Anmeldung muss die
+Capabilities nennen, die sie antreiben. Stufen-1-Plugins (In-Tree)
+dürfen `editor.*`/`world.*`-Türen bedienen, dynamische Plugins sind auf
+ihr Eigen-Präfix beschränkt. VFX und Animation liefern die
+Referenz-Plugins.
+
+Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
+meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
+Preset nur existente Capabilities bindet — `re-editor
+--registry-audit` macht denselben Bericht zum CI-Tor.
+
 Rustdoc: [`re_agent`](../../rustdoc/re_agent/index.html).
