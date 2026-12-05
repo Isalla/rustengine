@@ -2112,6 +2112,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "re-plugin"
+version = "0.2.0"
+dependencies = [
+ "re-agent",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "re-render"
 version = "0.2.0"
 dependencies = [

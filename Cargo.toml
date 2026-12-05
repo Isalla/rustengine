@@ -16,6 +16,7 @@ members = [
     "crates/re-agent",
     "crates/re-editor",
     "crates/re-native",
+    "crates/re-plugin",
 ]
 
 [workspace.package]
@@ -44,6 +45,7 @@ re-wgpu = { path = "crates/re-wgpu" }
 re-world = { path = "crates/re-world" }
 re-agent = { path = "crates/re-agent" }
 re-native = { path = "crates/re-native" }
+re-plugin = { path = "crates/re-plugin" }
 # cpal: Geräteausgabe hinter dem Feature `device` (M8 Box B); hound:
 # reiner WAV-Codec für Import/Export (ebenfalls Box B). Beide nur
 # erklärt — ohne Feature-Benutzung baut und testet der Kern ohne
