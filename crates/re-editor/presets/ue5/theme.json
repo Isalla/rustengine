@@ -47,6 +47,8 @@
     "level.action.dup": "Duplizieren",
     "level.action.array": "Reihe x5",
     "level.action.delete": "Löschen",
+    "level.action.pick": "Spitze wählen",
+    "level.action.pickrect": "Fach wählen",
     "panel.seq": "Sequencer",
     "seq.action.demo": "Demo-Fahrt",
     "seq.action.start": "Bei 0",

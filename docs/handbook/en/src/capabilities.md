@@ -51,7 +51,8 @@ every panel spec required to name the capabilities it is driven by.
 Tier-1 (in-tree) plug-ins may serve `editor.*`/`world.*` doors; dynamic
 plug-ins are restricted to their own prefix. VFX, animation, the level
 editor (`level.*`: snapping, undo-safe transforms, duplicate/array with
-yaw step) and the sequencer (`seq.*`: camera/property/anim/fx tracks,
+yaw step, `level.pick*` selection via `PickBox` shells) and the
+sequencer (`seq.*`: camera/property/anim/fx tracks,
 text recipes, CPU sampling) all ship over this seam.
 
 The seam's bookkeeping is itself addressable: `editor.registry.audit`

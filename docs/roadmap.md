@@ -534,8 +534,11 @@ one sentence can drive what used to take a hundred clicks.*
 - [ ] Level editor: snapping and modular kit assembly shipped as the
       `re-level` stage-1 plugin — `level.*` tools (snap grid, undo-safe
       transform set/nudge, duplicate and array with yaw step, delete
-      with component snapshot) plus a `level` panel; in-viewport
-      transform gizmos and mouse picking are open: they need one shared
+      with component snapshot) plus a `level` panel; spatial selection
+      arrived as `level.pick` / `level.pick.rect` (ray vs axis-aligned
+      `PickBox` shells, CPU kernel — shells are assignable through the
+      general `ecs.entity.set` door); in-viewport transform gizmos and
+      click-through mouse picking remain open: they need one shared
       scene document (ECS world and project scene are separate today)
 - [ ] Landscape & scatter: sculpting, paint layers, foliage/procedural
       generation (PCG-style graph, deterministic seeds)
@@ -611,7 +614,46 @@ way around. No seed lottery.*
       over the generated base; a bake step exports any region to
       static cells for shipping
 
+## M14 — Water: rivers, ocean, storms ⬜
+
+*Work order: lands **before** M13 — playable content comes first, so the engine can be explored early; M13 closes the roadmap afterwards.*
+
+*A separate milestone on purpose: water touches world generation
+(M12), rendering, VFX and physics at once — it lands as its own
+stack once the media basics are through. Plan details:
+[rendering.md](rendering.md) section 7.*
+
+- [ ] River splines as world features: authored centrelines
+      (Catmull-Rom, arc-length resampled, per-node width/depth/flow),
+      cell grid as pure streaming index; continuous terrain carving
+      by exact distance to the curve — flow around any bend, no 90°
+      stair-stepping; water ribbon geometry with flow-direction UV;
+      deterministic under M12's description-first rule (curve
+      parameters are authoring input, seed derives from them)
+- [ ] FFT ocean (Phillips/Tessendorf): scrolling spectral patch
+      around the camera in the clipmap streamer, height + normals via
+      inverse transform; storms as a parameter set (wind, significant
+      wave height `Hs`) — high swell when the weather turns bad
+- [ ] Breaking waves: whitecaps from the displacement-Jacobian trace
+      (crest fold ⇒ foam + spray), shore break via a shallow-water
+      heightfield/flow solver on a coarse local coastal map; foam
+      feeds the M8 particle path, wetness feeds materials
+- [ ] Two-tier physics coupling: on open-ocean FFT water bodies only
+      read (buoyancy from submersion, drift from the flow field);
+      where the shallow-water/river solver runs, displacement-capable
+      bodies write source terms — a ship's hull drives a bow wave
+      and wake that reaches and breaks at the bank, a wading person
+      only makes small ripples that dissipate; source energy capped,
+      Pi tier keeps the read-only downgrade path (Gerstner without
+      FFT, no solver)
+- [ ] Weather integration and registry tools: M12 weather maps drive
+      the storm parameter set; authoring a curve, carving a bank,
+      setting a storm are registry tools for humans and agents (M11
+      double addressability)
+
 ## M13 — Device profiles & auto-downgrade ⬜
+
+*Work order: the **last** milestone of this roadmap — it lands after M14, so the profile checker and the downgrade chain measure against the complete feature set (water included).*
 
 *Primary target is the modern desktop PC with 8–16 GB VRAM
 ([ADR-0005](adr/0005-primary-target-desktop.md)). The Pi test case
@@ -648,41 +690,6 @@ alike.*
       harness — frame time, memory, bandwidth measured per tier; the
       roadmap box flips only when a real project passes on real Pi
       hardware
-
-## M14 — Water: rivers, ocean, storms ⬜
-
-*A separate milestone on purpose: water touches world generation
-(M12), rendering, VFX and physics at once — it lands as its own
-stack once the media basics are through. Plan details:
-[rendering.md](rendering.md) section 7.*
-
-- [ ] River splines as world features: authored centrelines
-      (Catmull-Rom, arc-length resampled, per-node width/depth/flow),
-      cell grid as pure streaming index; continuous terrain carving
-      by exact distance to the curve — flow around any bend, no 90°
-      stair-stepping; water ribbon geometry with flow-direction UV;
-      deterministic under M12's description-first rule (curve
-      parameters are authoring input, seed derives from them)
-- [ ] FFT ocean (Phillips/Tessendorf): scrolling spectral patch
-      around the camera in the clipmap streamer, height + normals via
-      inverse transform; storms as a parameter set (wind, significant
-      wave height `Hs`) — high swell when the weather turns bad
-- [ ] Breaking waves: whitecaps from the displacement-Jacobian trace
-      (crest fold ⇒ foam + spray), shore break via a shallow-water
-      heightfield/flow solver on a coarse local coastal map; foam
-      feeds the M8 particle path, wetness feeds materials
-- [ ] Two-tier physics coupling: on open-ocean FFT water bodies only
-      read (buoyancy from submersion, drift from the flow field);
-      where the shallow-water/river solver runs, displacement-capable
-      bodies write source terms — a ship's hull drives a bow wave
-      and wake that reaches and breaks at the bank, a wading person
-      only makes small ripples that dissipate; source energy capped,
-      Pi tier keeps the read-only downgrade path (Gerstner without
-      FFT, no solver)
-- [ ] Weather integration and registry tools: M12 weather maps drive
-      the storm parameter set; authoring a curve, carving a bank,
-      setting a storm are registry tools for humans and agents (M11
-      double addressability)
 
 ## Wiki — documentation in three layers 🟡
 

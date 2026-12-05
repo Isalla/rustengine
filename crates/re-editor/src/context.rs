@@ -73,6 +73,9 @@ impl EditorContext {
         reg.register::<Transform>("Transform");
         reg.register::<Name>("Name");
         reg.register::<Visible>("Visible");
+        // PickBox (Box O): ueber ecs.entity.set konfigurierbar, von
+        // level.pick/level.pick.rect ausgewertet.
+        reg.register::<crate::level::PickBox>("PickBox");
         let registry: SharedRegistry = Arc::new(reg);
 
         let mut capabilities = CapabilityRegistry::new();

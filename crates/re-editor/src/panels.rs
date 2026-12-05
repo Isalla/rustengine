@@ -940,7 +940,7 @@ pub fn draw_level(
     let line_h = atlas.measure(0, "Ag", 0.0)[1];
     let data = ctx.call("level.get", json!({})).unwrap_or(Value::Null);
 
-    let acts: [(&str, &str, Value); 6] = [
+    let acts: [(&str, &str, Value); 8] = [
         ("level.snap.off", "level.snap.set", json!({ "pos": 0.0 })),
         ("level.snap.half", "level.snap.set", json!({ "pos": 0.5 })),
         ("level.snap.one", "level.snap.set", json!({ "pos": 1.0 })),
@@ -951,6 +951,8 @@ pub fn draw_level(
             json!({ "anzahl": 5, "delta": [1.0, 0.0, 0.0] }),
         ),
         ("level.action.delete", "level.delete", json!({})),
+        ("level.action.pick", "level.pick", json!({})),
+        ("level.action.pickrect", "level.pick.rect", json!({})),
     ];
     let mut ax = body.x + pad;
     let ay = body.y + pad;

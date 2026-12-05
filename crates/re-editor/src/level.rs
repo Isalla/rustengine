@@ -20,6 +20,7 @@ use re_ecs::{Entity, World};
 use re_plugin::{
     EnginePlugin, PanelSpec, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::outliner::{Name, SharedRegistry, SharedWorld};
@@ -47,6 +48,29 @@ impl Default for LevelSettings {
 
 /// Shared-Handle fuer Panel und Werkzeuge derselben Sitzung.
 pub type SharedLevelSettings = Arc<Mutex<LevelSettings>>;
+
+/// Grob-Huelle fuer die raeumliche Auswahl (Box O): achsparalleler
+/// Kasten relativ zum Transform-Mittelpunkt. Diese Componente ist der
+/// einzige Treffer-Grund — der Viewport malt Projekt-Batches, die
+/// ECS-Welt kennt keine Mesh-Grenzen; eine Agentin oder ein Baukasten
+/// vergibt die Huellen bewusst (doppelte Adressierbarkeit).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PickBox {
+    /// Mittelpunkt der Huelle in Objekt-Koordinaten.
+    pub center: [f32; 3],
+    /// Halbe Ausdehnung entlang jeder Achse.
+    pub extent: [f32; 3],
+}
+
+impl PickBox {
+    /// Wuerfel mit gegebener halber Kantenlaenge.
+    pub fn wuerfel(haelfte: f32) -> Self {
+        Self {
+            center: [0.0; 3],
+            extent: [haelfte; 3],
+        }
+    }
+}
 
 /// Bericht-Kanal: welche Entity-Ids ein Duplizier-/Reihen-Befehl
 /// erzeugt hat (das Werkzeug antwortet damit, der Befehl haelt sie
@@ -76,6 +100,125 @@ pub fn snap(v: f32, grid: f32) -> f32 {
     } else {
         (v / grid).round() * grid
     }
+}
+
+/// Slab-Test: schneidet der Strahl `ursprung + t*richtung` (t >= 0)
+/// den achsparallelen Kasten? Liefert den Eintrittsparameter (0 im
+/// Inneren) — CPU-Kern-Arithmetik, dieselbe fuer Punkt- und
+/// Rechteck-Auswahl.
+pub fn ray_aabb(
+    ursprung: [f32; 3],
+    richtung: [f32; 3],
+    min: [f32; 3],
+    max: [f32; 3],
+) -> Option<f32> {
+    let mut t_min = 0.0f32;
+    let mut t_max = f32::INFINITY;
+    for achse in 0..3 {
+        let (o, r) = (ursprung[achse], richtung[achse]);
+        let (lo, hi) = (min[achse], max[achse]);
+        if r.abs() < 1e-8 {
+            if o < lo || o > hi {
+                return None;
+            }
+        } else {
+            let t1 = (lo - o) / r;
+            let t2 = (hi - o) / r;
+            t_min = t_min.max(t1.min(t2));
+            t_max = t_max.min(t1.max(t2));
+            if t_min > t_max {
+                return None;
+            }
+        }
+    }
+    Some(t_min)
+}
+
+/// Ein Picking-Treffer: Entity-Id, Treffer-Entfernung, Name.
+#[derive(Debug)]
+pub struct PickTreffer {
+    pub id: u32,
+    pub entfernung: f32,
+    pub name: Option<String>,
+}
+
+/// Sammle alle Treffer-Ziele: Entities mit `PickBox`-Huelle und
+/// Transform. Welt-Sperre haelt der Aufrufer — hier wird nichts
+/// zweites gesperrt. Die Huelle ist achsparallel zur Welt (Rotation
+/// wird bewusst nicht mitgenommen: Referenz-Kern ohne Trafo-Kette).
+fn pick_ziele(w: &World) -> Vec<(u32, PickBox, [f32; 3], Option<String>)> {
+    let mut ziele = Vec::new();
+    for e in w.entities() {
+        let (Some(h), Some(tf)) = (w.get::<PickBox>(e), w.get::<Transform>(e)) else {
+            continue;
+        };
+        ziele.push((
+            e.index(),
+            *h,
+            tf.translation,
+            w.get::<Name>(e).map(|n| n.value.clone()),
+        ));
+    }
+    ziele
+}
+
+/// Ein Strahl gegen alle Ziele: der naechste Treffer gewinnt.
+fn triff_strahl(
+    ursprung: [f32; 3],
+    richtung: [f32; 3],
+    ziele: &[(u32, PickBox, [f32; 3], Option<String>)],
+) -> Option<PickTreffer> {
+    let mut best: Option<PickTreffer> = None;
+    for (id, h, mitte, name) in ziele {
+        let mut min = [0.0f32; 3];
+        let mut max = [0.0f32; 3];
+        for achse in 0..3 {
+            let c = mitte[achse] + h.center[achse];
+            min[achse] = c - h.extent[achse];
+            max[achse] = c + h.extent[achse];
+        }
+        if let Some(t) = ray_aabb(ursprung, richtung, min, max) {
+            if best.as_ref().is_none_or(|b| t < b.entfernung) {
+                best = Some(PickTreffer {
+                    id: *id,
+                    entfernung: t,
+                    name: name.clone(),
+                });
+            }
+        }
+    }
+    best
+}
+
+/// Richtungs-Faecher fuer die Rechteck-Auswahl: ein `raster`*`raster`-
+/// Gitter ueber die angegebene Voll-Ausdehnung in Grad, Zentrrichtung
+/// `vor` mit den Seitenachsen `rechts`/`hoch` (orthonormales Fach).
+fn strahlen_faeler(
+    vor: [f32; 3],
+    rechts: [f32; 3],
+    hoch: [f32; 3],
+    breite: f32,
+    hoehe: f32,
+    raster: usize,
+) -> Vec<[f32; 3]> {
+    let n = raster.clamp(2, 8);
+    let mut out = Vec::with_capacity(n * n);
+    for zeile in 0..n {
+        for spalte in 0..n {
+            let u = (spalte as f32 + 0.5) / n as f32 * 2.0 - 1.0;
+            let v = (zeile as f32 + 0.5) / n as f32 * 2.0 - 1.0;
+            let b = (breite.to_radians() * 0.5) * u;
+            let h = (hoehe.to_radians() * 0.5) * v;
+            let r = glam::Vec3::from_array(vor)
+                + glam::Vec3::from_array(rechts) * b
+                + glam::Vec3::from_array(hoch) * h;
+            let r = r.normalize_or_zero();
+            if r.length_squared() > 0.0 {
+                out.push(r.to_array());
+            }
+        }
+    }
+    out
 }
 
 fn ent_by_index(w: &World, id: u32) -> Result<Entity, String> {
@@ -337,6 +480,8 @@ impl EnginePlugin for LevelPlugin {
                     "level.transform.set".into(),
                     "level.duplicate".into(),
                     "level.delete".into(),
+                    "level.pick".into(),
+                    "level.pick.rect".into(),
                 ],
                 default_visible: true,
             },
@@ -685,6 +830,171 @@ pub fn register_level_tools(
             },
         );
     }
+    {
+        // Punkt-Auswahl (Box O): ein Strahl, der naechste Treffer in
+        // einer PickBox-Huelle gewinnt. Kamera-Stand erst lesen und
+        // freigeben, dann die Welt — nie verschachtelt.
+        let (w, st) = (world.clone(), state.clone());
+        seam.register(
+            ToolSpec::new(
+                "level.pick",
+                "Punkt-Auswahl per Strahl: 'ursprung'/'richtung' optional (Kamera gilt), 'additiv' — naechste PickBox-Huelle",
+                json!({ "typ": "object", "felder": {
+                    "ursprung": { "typ": "array" },
+                    "richtung": { "typ": "array" },
+                    "additiv": { "typ": "boolean" }
+                } }),
+            ),
+            move |args| {
+                let (pos, vor) = {
+                    let s = crate::lock(&st)?;
+                    (
+                        s.camera.position.to_array(),
+                        s.camera.forward().normalize_or_zero().to_array(),
+                    )
+                };
+                let ursprung = args
+                    .get("ursprung")
+                    .map(vec3)
+                    .transpose()?
+                    .unwrap_or(pos);
+                let richtung = args
+                    .get("richtung")
+                    .map(vec3)
+                    .transpose()?
+                    .unwrap_or(vor);
+                if richtung.iter().all(|c| *c == 0.0) {
+                    return Err("Blickrichtung ist zu kurz".into());
+                }
+                let treffer = {
+                    let welt = lock_world(&w)?;
+                    let ziele = pick_ziele(&welt);
+                    triff_strahl(ursprung, richtung, &ziele)
+                };
+                let additiv = args
+                    .get("additiv")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let auswahl = {
+                    let mut s = crate::lock(&st)?;
+                    if !additiv {
+                        s.selection.clear();
+                    }
+                    if let Some(t) = &treffer {
+                        s.selection.add(t.id as usize);
+                    }
+                    s.selection
+                        .ids()
+                        .into_iter()
+                        .map(|i| i as u32)
+                        .collect::<Vec<u32>>()
+                };
+                Ok(json!({
+                    "treffer": treffer.as_ref().map(|t| json!({
+                        "entity": t.id, "name": t.name, "entfernung": t.entfernung,
+                    })),
+                    "auswahl": auswahl,
+                }))
+            },
+        );
+    }
+    {
+        // Rechteck-Auswahl: ein Strahlen-Faecher um die Blickrichtung
+        // sammelt alle Huellen im Fach — dasselbe ray_aabb wie beim
+        // Punkt-Strahl, nur mehrfach abgetastet.
+        let (w, st) = (world.clone(), state.clone());
+        seam.register(
+            ToolSpec::new(
+                "level.pick.rect",
+                "Rechteck-Auswahl um die Blickrichtung: 'breite'/'hoehe' in Grad (30/20), 'raster' (4), 'additiv' — alle Huellen im Fach",
+                json!({ "typ": "object", "felder": {
+                    "ursprung": { "typ": "array" },
+                    "breite": { "typ": "number" },
+                    "hoehe": { "typ": "number" },
+                    "raster": { "typ": "integer" },
+                    "additiv": { "typ": "boolean" }
+                } }),
+            ),
+            move |args| {
+                let (pos, vor, rechts) = {
+                    let s = crate::lock(&st)?;
+                    let vor = s.camera.forward().normalize_or_zero();
+                    (
+                        s.camera.position.to_array(),
+                        vor.to_array(),
+                        s.camera.right().to_array(),
+                    )
+                };
+                if vor.iter().all(|c| *c == 0.0) {
+                    return Err("Blickrichtung ist zu kurz".into());
+                }
+                // Orthonormales Fach: hoch = rechts x vor.
+                let hoch = glam::Vec3::from_array(rechts)
+                    .cross(glam::Vec3::from_array(vor))
+                    .normalize_or_zero()
+                    .to_array();
+                let ursprung = args
+                    .get("ursprung")
+                    .map(vec3)
+                    .transpose()?
+                    .unwrap_or(pos);
+                let breite = args
+                    .get("breite")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(30.0)
+                    .clamp(1.0, 120.0) as f32;
+                let hoehe = args
+                    .get("hoehe")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(20.0)
+                    .clamp(1.0, 120.0) as f32;
+                let raster = args
+                    .get("raster")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(4) as usize;
+                let strahlen = strahlen_faeler(vor, rechts, hoch, breite, hoehe, raster);
+                let treffer = {
+                    let welt = lock_world(&w)?;
+                    let ziele = pick_ziele(&welt);
+                    let mut funde: Vec<PickTreffer> = Vec::new();
+                    for r in &strahlen {
+                        if let Some(t) = triff_strahl(ursprung, *r, &ziele) {
+                            if !funde.iter().any(|f| f.id == t.id) {
+                                funde.push(t);
+                            }
+                        }
+                    }
+                    funde.sort_by(|a, b| a.entfernung.total_cmp(&b.entfernung));
+                    funde
+                };
+                let additiv = args
+                    .get("additiv")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let auswahl = {
+                    let mut s = crate::lock(&st)?;
+                    if !additiv {
+                        s.selection.clear();
+                    }
+                    for t in &treffer {
+                        s.selection.add(t.id as usize);
+                    }
+                    s.selection
+                        .ids()
+                        .into_iter()
+                        .map(|i| i as u32)
+                        .collect::<Vec<u32>>()
+                };
+                Ok(json!({
+                    "treffer": treffer.iter().map(|t| json!({
+                        "entity": t.id, "name": t.name, "entfernung": t.entfernung,
+                    })).collect::<Vec<_>>(),
+                    "anzahl": treffer.len(),
+                    "auswahl": auswahl,
+                }))
+            },
+        );
+    }
 }
 
 /// Gemeinsamer Kern von `level.duplicate` und `level.array`.
@@ -939,5 +1249,108 @@ mod tests {
             .is_err());
         let hist = ctx.call("editor.history", json!({})).unwrap();
         assert_eq!(hist["anzahl"], json!(0));
+    }
+
+    // ── Box O: raeumliche Auswahl ──────────────────────────────────────
+
+    fn korper(ctx: &EditorContext, name: &str, wo: [f32; 3], halbe: f32) -> u32 {
+        let id = {
+            let mut w = ctx.world.lock().unwrap();
+            let e = w.spawn();
+            w.insert(
+                e,
+                Transform {
+                    translation: wo,
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                    scale: [1.0, 1.0, 1.0],
+                },
+            );
+            w.insert(e, Name::new(name));
+            e.index()
+        };
+        // Die Huelle kommt durch die allgemeine ECS-Tuer — genau der
+        // Weg, den eine Agentin oder ein Baukasten nehmen wuerde.
+        ctx.call(
+            "ecs.entity.set",
+            json!({ "entity": id, "component": "PickBox",
+                "wert": { "center": [0.0, 0.0, 0.0], "extent": [halbe, halbe, halbe] } }),
+        )
+        .unwrap();
+        id
+    }
+
+    #[test]
+    fn ray_aabb_sitzt_fuer_trefferin_und_verfehlerin() {
+        let (o, r) = ([0.0, 0.0, -1.0], [0.0, 0.0, 1.0]);
+        let (min, max) = ([-1.0, -1.0, 4.0], [1.0, 1.0, 6.0]);
+        assert_eq!(ray_aabb(o, r, min, max), Some(5.0));
+        assert_eq!(ray_aabb([5.0, 0.0, -1.0], r, min, max), None);
+        // Start im Kasten: Eintritt bei 0.
+        assert_eq!(ray_aabb([0.0, 0.0, 5.0], r, min, max), Some(0.0));
+        // Rueckwaerts zaehlt nicht (t >= 0).
+        assert_eq!(ray_aabb(o, [0.0, 0.0, -1.0], min, max), None);
+    }
+
+    #[test]
+    fn pick_trifft_die_naechste_huelle_und_waehlt() {
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        let nah = korper(&ctx, "Nah", [0.0, 0.0, 5.0], 1.0);
+        let fern = korper(&ctx, "Fern", [0.0, 0.0, 10.0], 3.0);
+        // Kamera schaut auf +Z: die vordere Huelle (Eintritt t=4) gewinnt.
+        let out = ctx.call("level.pick", json!({})).unwrap();
+        assert_eq!(out["treffer"]["entity"], json!(nah));
+        assert_eq!(out["treffer"]["name"], json!("Nah"));
+        assert!((out["treffer"]["entfernung"].as_f64().unwrap() - 4.0).abs() < 1e-5);
+        assert_eq!(out["auswahl"], json!([nah]));
+        assert_ne!(out["treffer"]["entity"], json!(fern));
+        // Ins Leere treffen leert die Auswahl (ohne additiv).
+        let out = ctx
+            .call("level.pick", json!({ "richtung": [0.0, 1.0, 0.0] }))
+            .unwrap();
+        assert_eq!(out["treffer"], serde_json::Value::Null);
+        assert_eq!(out["auswahl"], json!([]));
+    }
+
+    #[test]
+    fn pick_additiv_sammelt_zwei_treffer() {
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        let a = korper(&ctx, "A", [0.0, 0.0, 5.0], 1.0);
+        let c = korper(&ctx, "C", [3.0, 0.0, 10.0], 1.0);
+        ctx.call("level.pick", json!({})).unwrap();
+        // Diagonale Richtung trifft nur C (bei z=4..6 ist x=1.2..1.8 > 1).
+        let out = ctx
+            .call(
+                "level.pick",
+                json!({ "richtung": [0.287, 0.0, 0.957], "additiv": true }),
+            )
+            .unwrap();
+        assert_eq!(out["treffer"]["entity"], json!(c));
+        let auswahl = out["auswahl"].as_array().unwrap();
+        assert!(auswahl.contains(&json!(a)) && auswahl.contains(&json!(c)));
+    }
+
+    #[test]
+    fn rechteck_waehlt_alle_huellen_im_fach() {
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        let links = korper(&ctx, "Links", [-2.0, 0.0, 8.0], 1.0);
+        let rechts = korper(&ctx, "Rechts", [2.0, 0.0, 8.0], 1.0);
+        let draussen = korper(&ctx, "Draussen", [15.0, 0.0, 8.0], 1.0);
+        let out = ctx
+            .call("level.pick.rect", json!({ "breite": 90.0, "hoehe": 60.0 }))
+            .unwrap();
+        assert_eq!(out["anzahl"], json!(2), "{out}");
+        let auswahl = out["auswahl"].as_array().unwrap();
+        assert!(auswahl.contains(&json!(links)) && auswahl.contains(&json!(rechts)));
+        assert!(!auswahl.contains(&json!(draussen)));
+    }
+
+    #[test]
+    fn pick_werkzeuge_sind_adressierbar_und_audit_gruen() {
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        for name in ["level.pick", "level.pick.rect"] {
+            assert!(ctx.has(name), "fehlt: {name}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
     }
 }

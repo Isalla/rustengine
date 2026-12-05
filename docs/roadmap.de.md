@@ -572,9 +572,12 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
 - [ ] Level-Editor: Snapping und modulare Baukasten-Montage sind mit dem
       `re-level`-Plugin der Stufe 1 geliefert — `level.*`-Werkzeuge
       (Raster, undo-sicheres Transform-Setzen/Schieben, Duplizieren und
-      Reihe mit Gier-Schritt, Loeschen mit Componenten-Snapshot) plus ein
-      `level`-Panel; Transform-Gizmos und Maus-Picking im Viewport stehen
-      noch aus: sie brauchen ein gemeinsames Szenen-Dokument (ECS-Welt und
+      Reihe mit Gier-Schritt, Löschen mit Componenten-Snapshot) plus ein
+      `level`-Panel; die räumliche Auswahl kam als `level.pick` /
+      `level.pick.rect` (Strahl gegen achsparallele `PickBox`-Hüllen,
+      CPU-Kern — Hüllen über die allgemeine Tür `ecs.entity.set` setzbar);
+      Transform-Gizmos und Durchklick-Picking im Viewport stehen noch
+      aus: sie brauchen ein gemeinsames Szenen-Dokument (ECS-Welt und
       Projekt-Szene sind heute getrennt)
 - [ ] Landscape & Scatter: Sculpting, Farblayer, Vegetation/PCG-artige
       Graphen mit deterministischen Seeds
@@ -655,7 +658,49 @@ Kein Seed-Glücksspiel.*
       Delta-/Override-Regionen über der generierten Basis liegen; ein
       Bake-Schritt exportiert jede Region zu statischen Zellen
 
+## M14 — Wasser: Flüsse, Meer, Sturm ⬜
+
+*Reihenfolge: landet **vor** M13 — spielbarer Inhalt kommt zuerst, damit die Engine früh anfassbar ist; M13 schließt danach ab.*
+
+*Bewusst ein eigener Meilenstein: Wasser greift Weltgenerierung (M12),
+Rendering, VFX und Physik zugleich — es landet als eigener Stack,
+sobald die Medien-Grundlagen durch sind. Plan details:
+[rendering.de.md](rendering.de.md) Abschnitt 7.*
+
+- [ ] Fluss-Splines als Welt-Features: authorisierte Mittellinien
+      (Catmull-Rom, bogengleich resampelt, Breite/Tiefe/Strömung je
+      Knoten), Zellenraster nur als Streaming-Index; kontinuier-
+      liches Grabenziehen über exakte Distanz zur Kurve — Fließen um
+      jede Biegung, kein 90°-Treppenmuster; Wasseroberfläche als Band
+      entlang der Spline mit UV in Fließrichtung; deterministisch
+      nach der M12-Regel (Kurvenparameter sind Autoren-Input, der
+      Seed leitet sich daraus ab)
+- [ ] FFT-Meer (Phillips/Tessendorf): mitschiebendes Spektralfeld um
+      die Kamera im Clipmap-Streamer, Höhe + Normalen über die
+      Rücktransformation; Sturm als Parametersatz (Wind, signifikante
+      Wellenhöhe `Hs`) — hohe Dünung bei schlechtem Wetter
+- [ ] Brechende Wellen: Weiße Hauben aus der Spur des
+      Verschiebungs-Jacobians (Kammfaltung ⇒ Schaum + Gischt),
+      Brandung über einen Flachwasser-Höhenfeld-/Strömungslöser auf
+      einer groben lokalen Küstenkarte; Schaum speist den
+      M8-Partikelpfad, Nässe speist die Materialien
+- [ ] Physik-Kopplung in zwei Stufen: auf dem Offensee-FFT-Wasser
+      lesen Körper nur (Auftrieb aus Überflutungstiefe, Drift aus
+      dem Strömungsfeld); wo der Flachwasser-/Flusslöser läuft,
+      schreiben verdrängungsfähige Körper Quellterme — ein
+      Schiffsrumpf treibt Kielwelle und Nachlauf, die das Ufer
+      erreichen und dort brechen; eine watende Person macht nur
+      kleine Kreise, die zerfallen; Quellenergie gekapselt, die
+      Pi-Stufe behält den Lese-Downgrade-Pfad (Gerstner ohne FFT,
+      ohne Löser)
+- [ ] Wetterintegration und Registry-Werkzeuge: M12-Wetterkarten
+      treiben den Sturm-Parametersatz; Kurve authorn, Ufer ziehn,
+      Sturm setzen sind Registry-Werkzeuge für Menschen und Agenten
+      (M11-doppelte Adressierbarkeit)
+
 ## M13 — Geräte-Profile & Auto-Downgrade ⬜
+
+*Reihenfolge: der **letzte** Punkt dieser Roadmap — landet nach M14, damit Profil-Prüfer und Downgrade-Kette gegen den vollständigen Funktionsstand messen (Wasser eingeschlossen).*
 
 *Primäres Ziel ist der aktuelle Desktop-PC mit 8–16 GB VRAM
 ([ADR-0005](adr/0005-primary-target-desktop.de.md)). Der Pi-Testfall
@@ -693,44 +738,6 @@ Adressierbarkeit, M11), das Mensch und Agent gleich aufrufen.*
       laufen lassen — Frame-Zeit, Speicher, Bandbreite pro Tier
       gemessen; der Roadmap-Kasten erst sichert sich, wenn ein echtes
       Projekt auf echter Pi-Hardware besteht
-
-## M14 — Wasser: Flüsse, Meer, Sturm ⬜
-
-*Bewusst ein eigener Meilenstein: Wasser greift Weltgenerierung (M12),
-Rendering, VFX und Physik zugleich — es landet als eigener Stack,
-sobald die Medien-Grundlagen durch sind. Plan details:
-[rendering.de.md](rendering.de.md) Abschnitt 7.*
-
-- [ ] Fluss-Splines als Welt-Features: authorisierte Mittellinien
-      (Catmull-Rom, bogengleich resampelt, Breite/Tiefe/Strömung je
-      Knoten), Zellenraster nur als Streaming-Index; kontinuier-
-      liches Grabenziehen über exakte Distanz zur Kurve — Fließen um
-      jede Biegung, kein 90°-Treppenmuster; Wasseroberfläche als Band
-      entlang der Spline mit UV in Fließrichtung; deterministisch
-      nach der M12-Regel (Kurvenparameter sind Autoren-Input, der
-      Seed leitet sich daraus ab)
-- [ ] FFT-Meer (Phillips/Tessendorf): mitschiebendes Spektralfeld um
-      die Kamera im Clipmap-Streamer, Höhe + Normalen über die
-      Rücktransformation; Sturm als Parametersatz (Wind, signifikante
-      Wellenhöhe `Hs`) — hohe Dünung bei schlechtem Wetter
-- [ ] Brechende Wellen: Weiße Hauben aus der Spur des
-      Verschiebungs-Jacobians (Kammfaltung ⇒ Schaum + Gischt),
-      Brandung über einen Flachwasser-Höhenfeld-/Strömungslöser auf
-      einer groben lokalen Küstenkarte; Schaum speist den
-      M8-Partikelpfad, Nässe speist die Materialien
-- [ ] Physik-Kopplung in zwei Stufen: auf dem Offensee-FFT-Wasser
-      lesen Körper nur (Auftrieb aus Überflutungstiefe, Drift aus
-      dem Strömungsfeld); wo der Flachwasser-/Flusslöser läuft,
-      schreiben verdrängungsfähige Körper Quellterme — ein
-      Schiffsrumpf treibt Kielwelle und Nachlauf, die das Ufer
-      erreichen und dort brechen; eine watende Person macht nur
-      kleine Kreise, die zerfallen; Quellenergie gekapselt, die
-      Pi-Stufe behält den Lese-Downgrade-Pfad (Gerstner ohne FFT,
-      ohne Löser)
-- [ ] Wetterintegration und Registry-Werkzeuge: M12-Wetterkarten
-      treiben den Sturm-Parametersatz; Kurve authorn, Ufer ziehn,
-      Sturm setzen sind Registry-Werkzeuge für Menschen und Agenten
-      (M11-doppelte Adressierbarkeit)
 
 ## Wiki — Doku in drei Stufen 🟡
 
