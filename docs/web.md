@@ -71,14 +71,21 @@ no hardware needed). wgpu was built with the `webgl` feature, so the
 runtime uses WEBGPU when the browser exposes it and falls back to
 WebGL2 otherwise; either path is a real browser raster. It waits out a
 virtual-time budget so wasm boots and renders, then takes a
-screenshot. Two independent proofs must hold:
+screenshot. SwiftShader compiles shaders in *real* time while the
+virtual clock can outrun it, so the job drives up to three honest
+attempts — each a full boot with
+`--run-all-compositor-stages-before-draw` — and only fails the gate
+when all three do. Three independent proofs must hold in one attempt:
 
 1. the Chrome console log contains `web-demo:` (boot, including the
    backend path `webgpu` or `webgl`) and no `WEBGPU nicht` (German
    failure line);
-2. `tools/webproof -png shot.png` classifies the screenshot and finds
+2. the log contains `frame 1 gemalt` — the runtime reports its first
+   presented frame;
+3. `tools/webproof -png shot.png` classifies the screenshot and finds
    at least 5% painted pixels — page background and sky do not
    count, the brick/floor/metal tones of the scene do.
 
-The PNG and the Chrome log upload as the `web-pixel-proof` artifact:
-the evidence survives the run, the gate stays honest.
+The winning attempt's PNG and Chrome log upload as the
+`web-pixel-proof` artifact (numbered siblings keep the other
+attempts): the evidence survives the run, the gate stays honest.

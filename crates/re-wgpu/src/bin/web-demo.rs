@@ -137,6 +137,7 @@ fn main() {
         ));
         fit_canvas(&window, &canvas, &mut backend);
         let mut last = now();
+        let mut erst_gemalt = false;
         loop {
             let t = now();
             let dt = (t - last).max(0.0);
@@ -153,6 +154,13 @@ fn main() {
                 return versage(&format!("render: {e}"));
             }
             next_frame().await;
+            // Beweis-Anker für den CI-Pixelbeweis: ab hier ist
+            // mindestens ein Rahmen gemalt und am Compositor vorbei —
+            // der Screenshot-Lauf weiß dann, daß Malen möglich ist.
+            if !erst_gemalt {
+                erst_gemalt = true;
+                log("web-demo: frame 1 gemalt");
+            }
         }
     });
 }

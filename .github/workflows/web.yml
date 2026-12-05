@@ -86,28 +86,60 @@ jobs:
           CHROME=$(command -v google-chrome-stable || command -v google-chrome || command -v chromium-browser || command -v chromium)
           echo "chrome: $CHROME ($("$CHROME" --version))"
           # Console-Ausgaben gehen nach stderr (--enable-logging=stderr).
-          set +e
-          timeout 120 "$CHROME" --headless=new --no-sandbox \
-            --use-angle=swiftshader --enable-unsafe-swiftshader \
-            --virtual-time-budget=20000 --window-size=1280,720 \
-            --enable-logging=stderr \
-            --screenshot="$RUNNER_TEMP/webproof.png" \
-            http://127.0.0.1:8123/ >"$RUNNER_TEMP/chrome.log" 2>&1
-          CHROME_EXIT=$?
-          set -e
-          echo "chrome exit: $CHROME_EXIT"
-          test -s "$RUNNER_TEMP/webproof.png"
-          # Beweis 1: das Boot-Log (Konsole). Umlaute koennen im Log
-          # anders ankommen, daher ASCII-Rumpf.
-          grep -a "web-demo: " "$RUNNER_TEMP/chrome.log" || {
-            echo "CONSOLE-LOG FEHLT — web-demo ist nicht gelaufen"; tail -40 "$RUNNER_TEMP/chrome.log"; exit 1; }
-          ! grep -aq "WEBGPU nicht" "$RUNNER_TEMP/chrome.log" || {
-            echo "WEBGPU NICHT VERFUEGBAR im Headless-Browser"; exit 1; }
-          # Beweis 2: gemalte Pixel im Screenshot.
-          "$RUNNER_TEMP/webproof" -png "$RUNNER_TEMP/webproof.png"
-          # Beweismittel in den Arbeitsbaum holen (Artefakt-Pfade sind
-          # relativ, $RUNNER_TEMP wird in action-inputs nicht gescort).
-          cp "$RUNNER_TEMP/webproof.png" "$RUNNER_TEMP/chrome.log" web/
+          # Der Screenshot-Wettlauf: SwiftShader kompiliert Shaders in
+          # ECHTER Zeit, das Virtual-Time-Budget kann ablaufen, ehe der
+          # erste Rahmen composite (Run 47511854087: Boot ok, PNG leer).
+          # Darum bis zu drei ehrliche Versuche — jeder ein kompletter
+          # Boot; bewiesen wird nur durch Console-Log UND webproof.
+          BEWIES=""
+          for versuch in 1 2 3; do
+            echo "== pixel-versuch $versuch =="
+            set +e
+            timeout 120 "$CHROME" --headless=new --no-sandbox \
+              --use-angle=swiftshader --enable-unsafe-swiftshader \
+              --run-all-compositor-stages-before-draw \
+              --virtual-time-budget=30000 --window-size=1280,720 \
+              --enable-logging=stderr \
+              --screenshot="$RUNNER_TEMP/webproof-$versuch.png" \
+              http://127.0.0.1:8123/ >"$RUNNER_TEMP/chrome-$versuch.log" 2>&1
+            CHROME_EXIT=$?
+            set -e
+            echo "chrome exit ($versuch): $CHROME_EXIT"
+            # Beweismittel je Versuch sichern (Artefakt-Pfade relativ).
+            cp "$RUNNER_TEMP/webproof-$versuch.png" "web/webproof-$versuch.png" 2>/dev/null || true
+            cp "$RUNNER_TEMP/chrome-$versuch.log" "web/chrome-$versuch.log" 2>/dev/null || true
+            if [ "$CHROME_EXIT" -ne 0 ] || [ ! -s "$RUNNER_TEMP/webproof-$versuch.png" ]; then
+              echo "versuch $versuch: chrome-fehler oder png fehlt"
+              continue
+            fi
+            # Beweis 1a: das Boot-Log (Konsole). Umlaute koennen im
+            # Log anders ankommen, daher ASCII-Rumpf.
+            if ! grep -aq "web-demo: " "$RUNNER_TEMP/chrome-$versuch.log"; then
+              echo "versuch $versuch: CONSOLE-LOG FEHLT — web-demo ist nicht gelaufen"
+              tail -20 "$RUNNER_TEMP/chrome-$versuch.log"
+              continue
+            fi
+            if grep -aq "WEBGPU nicht" "$RUNNER_TEMP/chrome-$versuch.log"; then
+              echo "WEBGPU NICHT VERFUEGBAR im Headless-Browser"; exit 1
+            fi
+            # Beweis 1b: mindestens ein Rahmen ist gemalt.
+            if ! grep -aq "frame 1 gemalt" "$RUNNER_TEMP/chrome-$versuch.log"; then
+              echo "versuch $versuch: kein gemalter Rahmen im Log"
+              continue
+            fi
+            # Beweis 2: gemalte Pixel im Screenshot.
+            if "$RUNNER_TEMP/webproof" -png "$RUNNER_TEMP/webproof-$versuch.png"; then
+              BEWIES=$versuch
+              break
+            fi
+            echo "versuch $versuch: webproof ohne Geometrie-Beweis"
+          done
+          if [ -z "$BEWIES" ]; then
+            echo "KEIN PIXELBEWEIS in drei Versuchen"; exit 1
+          fi
+          echo "pixelbeweis erbracht in versuch $BEWIES"
+          cp "$RUNNER_TEMP/webproof-$BEWIES.png" web/webproof.png
+          cp "$RUNNER_TEMP/chrome-$BEWIES.log" web/chrome.log
 
       - name: Keep the evidence
         if: always()
@@ -117,4 +149,6 @@ jobs:
           path: |
             web/webproof.png
             web/chrome.log
+            web/webproof-*.png
+            web/chrome-*.log
           if-no-files-found: warn
