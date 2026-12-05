@@ -28,8 +28,9 @@
         pointer-events: none;
       }
     </style>
-    <!-- Trunk setzt hier den wasm-Bin-Lader (web-demo) ein. -->
-    <link data-trunk rel="rust" data-bin="web-demo" />
+    <!-- Trunk baut das web-demo-Bin des Crates und setzt den
+         wasm-Lader hier ein. -->
+    <link data-trunk rel="rust" href="../crates/re-wgpu/Cargo.toml" data-bin="web-demo" />
   </head>
   <body>
     <canvas id="canvas"></canvas>

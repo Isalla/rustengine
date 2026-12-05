@@ -31,9 +31,9 @@ jobs:
 
       - name: Install trunk (latest release)
         run: |
-          VER=$(gh api repos/trunk-io/trunk/releases/latest --jq .tag_name)
+          VER=$(gh api repos/trunk-rs/trunk/releases/latest --jq .tag_name)
           curl -sSL -o trunk.tgz \
-            "https://github.com/trunk-io/trunk/releases/download/${VER}/trunk-x86_64-unknown-linux-gnu.tar.gz"
+            "https://github.com/trunk-rs/trunk/releases/download/${VER}/trunk-x86_64-unknown-linux-gnu.tar.gz"
           tar xzf trunk.tgz && sudo install -m 0755 trunk /usr/local/bin/trunk
           trunk --version
         env:
