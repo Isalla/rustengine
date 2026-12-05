@@ -478,7 +478,9 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       `web-pixel-proof`: headless Chrome with a software GPU
       (SwiftShader) paints the bundle, the console log proves the
       boot and `tools/webproof` measures painted geometry — PNG and
-      log stay as artifacts; docs/web.md)
+      log stay as artifacts. First green run proved the honest
+      fallback: no WebGPU adapter headless, so the runtime booted
+      "über webgl" and painted 45.9% scene pixels; docs/web.md)
 
 ## M10 — Consoles & shipping ⬜
 

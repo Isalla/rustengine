@@ -513,8 +513,10 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 - [x] Browser-Pixelbeweis des Web-Baus (CI-Job `web-pixel-proof`:
       ein Headless-Chrome mit Software-GPU (SwiftShader) malt das
       Bündel, das Console-Log beweist den Boot und `tools/webproof`
-      misst gemalte Geometrie — PNG und Log bleiben als Artefakte;
-      docs/web.de.md)
+      misst gemalte Geometrie — PNG und Log bleiben als Artefakte.
+      Der erste grüne Lauf bewies den ehrlichen Fallback: headless
+      gab es keinen WebGPU-Adapter, darum bootete die Runtime „über
+      webgl" und malte 45,9 % Szenen-Pixel; docs/web.de.md)
 
 ## M10 — Konsolen & Release ⬜
 
