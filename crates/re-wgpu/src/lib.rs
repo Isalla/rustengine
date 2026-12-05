@@ -621,7 +621,17 @@ impl WgpuBackend {
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("re-device"),
                 required_features,
-                required_limits: wgpu::Limits::downlevel_defaults(),
+                // downlevel ist der Boden, der Adapter die Decke: Der
+                // WebGL-Pfad meldet null Compute-Workgroups pro
+                // Dimension — das Limit wird auf das machbare Minimum
+                // geklemmt, damit der Fallback-Adapter nicht an einem
+                // Limit scheitert, das er per Definition nicht kann.
+                required_limits: wgpu::Limits {
+                    max_compute_workgroups_per_dimension: wgpu::Limits::downlevel_defaults()
+                        .max_compute_workgroups_per_dimension
+                        .min(adapter.limits().max_compute_workgroups_per_dimension),
+                    ..wgpu::Limits::downlevel_defaults()
+                },
                 ..Default::default()
             })
             .await
