@@ -475,10 +475,10 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       `web-demo` bin on wasm32-unknown-unknown, Trunk bundle under
       `web/`, CI job `web` — see `docs/web.md`)
 - [x] Browser pixel proof of the web build (CI job
-      `web-pixel-proof`: headless Chrome with software WEBGPU paints
-      the bundle, the console log proves the boot and `tools/webproof`
-      measures painted geometry — PNG and log stay as artifacts;
-      docs/web.md)
+      `web-pixel-proof`: headless Chrome with a software GPU
+      (SwiftShader) paints the bundle, the console log proves the
+      boot and `tools/webproof` measures painted geometry — PNG and
+      log stay as artifacts; docs/web.md)
 
 ## M10 — Consoles & shipping ⬜
 

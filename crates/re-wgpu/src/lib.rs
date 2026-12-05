@@ -454,6 +454,10 @@ struct Prepared {
 pub struct WgpuBackend {
     inner: Option<Inner>,
     frames: u64,
+    /// Der echte Backend-Pfad nach init (z. B. `webgpu`/`webgl`), als
+    /// owneder String fürs Browser-Boot-Log; nativ `None`.
+    #[cfg(feature = "web")]
+    adapter_name: Option<String>,
     /// Deferred-Zustand (M5): lazy in der aktuellen Zielgröße erzeugt.
     deferred: Option<Deferred>,
     /// UI-Pass-Zustand (M4 P1): Pipelines, lazy für RGBA16F-Ziele.
@@ -521,6 +525,13 @@ impl WgpuBackend {
         self.init_inner().await
     }
 
+    /// Der tatsächlich getroffene Backend-Pfad (nach `init_async`):
+    /// `webgpu` oder `webgl` (Fallback) — fürs Boot-Log des Demos.
+    #[cfg(feature = "web")]
+    pub fn adapter_name(&self) -> &str {
+        self.adapter_name.as_deref().unwrap_or("webgpu")
+    }
+
     pub fn rendered_frames(&self) -> u64 {
         self.frames
     }
@@ -571,6 +582,12 @@ impl WgpuBackend {
             })
             .await
             .map_err(|e| GfxError::Device(format!("adapter: {e}")))?;
+        // Der Adapter verrät, über welches Tor wir wirklich fahren —
+        // im Browser kann das WEBGPU oder der WebGL-Fallback sein.
+        #[cfg(feature = "web")]
+        {
+            self.adapter_name = Some(format!("{:?}", adapter.get_info().backend).to_lowercase());
+        }
 
         // downlevel_defaults = lowest common denominator (Vulkan…WebGPU).
         // Optional erlaubte Extra-Features: der Getrieben-Pfad (Box 3)

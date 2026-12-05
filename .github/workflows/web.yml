@@ -55,8 +55,9 @@ jobs:
           name: web-bundle
           path: web/dist
 
-  # Box I: echter Pixelbeweis. Ein headless Chrome (SwiftShader-WEBGPU,
-  # software) faehrt das Gebuendel, der Console-Log beweist das Boot,
+  # Box I: echter Pixelbeweis. Ein headless Chrome (SwiftShader als
+  # Software-GPU; wgpu faehrt WEBGPU oder seinen WebGL-Fallback)
+  # faehrt das Gebuendel, der Console-Log beweist das Boot,
   # tools/webproof beweist gemalte Geometrie im Screenshot. Die Artefakte
   # (PNG + Log) bleiben als Beweis liegen.
   web-pixel-proof:
@@ -86,7 +87,7 @@ jobs:
           echo "chrome: $CHROME ($("$CHROME" --version))"
           # Console-Ausgaben gehen nach stderr (--enable-logging=stderr).
           set +e
-          timeout 120 "$CHROME" --headless=new --no-sandbox --disable-gpu \
+          timeout 120 "$CHROME" --headless=new --no-sandbox \
             --use-angle=swiftshader --enable-unsafe-swiftshader \
             --virtual-time-budget=20000 --window-size=1280,720 \
             --enable-logging=stderr \

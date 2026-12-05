@@ -130,7 +130,11 @@ fn main() {
             Err(e) => return versage(&format!("WEBGPU nicht verfügbar: {e}")),
         }
         let batches = scene();
-        log(&format!("web-demo: {} läuft", backend.name()));
+        log(&format!(
+            "web-demo: {} über {} läuft",
+            backend.name(),
+            backend.adapter_name()
+        ));
         fit_canvas(&window, &canvas, &mut backend);
         let mut last = now();
         loop {

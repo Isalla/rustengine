@@ -27,11 +27,12 @@ batches — it never fakes a result.
   netcode demos — all out of scope for the browser binary.
 - A fake pixel gate: a screenshot only counts when a browser really
   painted. Since M10 the `web-pixel-proof` CI job runs a headless
-  Chrome with software WEBGPU (SwiftShader), greps the console boot
-  log and measures painted geometry with `tools/webproof`; the PNG
-  and the Chrome log stay as artifact evidence. For hardware WEBGPU
-  evidence, open `trunk serve` in a real browser (Chrome/Edge ≥ 113,
-  Firefox ≥ 141, Safari ≥ 18).
+  Chrome with a software GPU (SwiftShader; the runtime rides WEBGPU
+  or its WebGL fallback), greps the console boot log and measures
+  painted geometry with `tools/webproof`; the PNG and the Chrome log
+  stay as artifact evidence. For hardware WEBGPU evidence, open
+  `trunk serve` in a real browser (Chrome/Edge ≥ 113, Firefox ≥ 141,
+  Safari ≥ 18).
 
 ## Building locally
 
@@ -65,13 +66,16 @@ console and into the hint line — a missing picture beats a fake one.
 
 The `web` workflow's `web-pixel-proof` job serves the `web-bundle`
 artifact, drives headless Chrome with
-`--use-angle=swiftshader --enable-unsafe-swiftshader` (software
-WEBGPU — no GPU needed), waits out a virtual-time budget so wasm
-boots and renders, then takes a screenshot. Two independent proofs
-must hold:
+`--use-angle=swiftshader --enable-unsafe-swiftshader` (software GPU —
+no hardware needed). wgpu was built with the `webgl` feature, so the
+runtime uses WEBGPU when the browser exposes it and falls back to
+WebGL2 otherwise; either path is a real browser raster. It waits out a
+virtual-time budget so wasm boots and renders, then takes a
+screenshot. Two independent proofs must hold:
 
-1. the Chrome console log contains `web-demo:` (boot) and no
-   `WEBGPU nicht` (German failure line);
+1. the Chrome console log contains `web-demo:` (boot, including the
+   backend path `webgpu` or `webgl`) and no `WEBGPU nicht` (German
+   failure line);
 2. `tools/webproof -png shot.png` classifies the screenshot and finds
    at least 5% painted pixels — page background and sky do not
    count, the brick/floor/metal tones of the scene do.

@@ -28,8 +28,9 @@ Draw-Batches erzeugen muss — er fälscht nie ein Ergebnis.
   Netcode-Demos — außerhalb des Browser-Bins.
 - Ein gefälschter Pixelbeweis: ein Screenshot zählt nur, wenn ein
   Browser wirklich gemalt hat. Seit M10 fährt der CI-Job
-  `web-pixel-proof` einen Headless-Chrome mit Software-WEBGPU
-  (SwiftShader), liest das Boot-Log der Konsole und misst gemalte
+  `web-pixel-proof` einen Headless-Chrome mit Software-GPU
+  (SwiftShader; die Runtime reitet WEBGPU oder ihren WebGL-Fallback),
+  liest das Boot-Log der Konsole und misst gemalte
   Geometrie mit `tools/webproof`; PNG und Chrome-Log bleiben als
   Artefakt-Beweis liegen. Für Hardware-Beweise `trunk serve` in
   einem echten Browser öffnen (Chrome/Edge ≥ 113, Firefox ≥ 141,
@@ -68,12 +69,16 @@ Hinweiszeile — kein Bild ist ehrlicher als ein gefälschtes.
 Der Job `web-pixel-proof` im `web`-Workflow liefert das Artefakt
 `web-bundle` aus, bedient einen Headless-Chrome mit
 `--use-angle=swiftshader --enable-unsafe-swiftshader`
-(Software-WEBGPU — keine GPU nötig), wartet per Virtual-Time-Budget
+(Software-GPU — keine Hardware nötig). wgpu ist mit dem Feature
+`webgl` gebaut, darum fährt die Runtime über WEBGPU, wenn der Browser
+es hergibt, und sonst über den WebGL2-Fallback; beide Wege sind
+echtes Browser-Raster. Per Virtual-Time-Budget wartet der Job
 wasm-Boot und erste Frames ab und macht dann einen Screenshot. Zwei
 unabhängige Beweise müssen halten:
 
-1. das Chrome-Console-Log enthält `web-demo:` (Boot) und kein
-   `WEBGPU nicht` (Fehlerzeile);
+1. das Chrome-Console-Log enthält `web-demo:` (Boot, samt
+   Backend-Pfad `webgpu` oder `webgl`) und kein `WEBGPU nicht`
+   (Fehlerzeile);
 2. `tools/webproof -png shot.png` klassifiziert den Screenshot und
    findet mindestens 5 Prozent gemalte Pixel — Seitenhintergrund
    und Himmel zählen nicht, die Ziegel-/Boden-/Metalltöne der Szene
