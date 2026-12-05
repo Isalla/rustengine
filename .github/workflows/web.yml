@@ -22,6 +22,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+      - name: Ensure wasm target (rust-toolchain.toml pins minimal profile)
+        run: rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
 
       - name: Wasm build (web feature, no window stack)
