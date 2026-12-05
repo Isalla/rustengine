@@ -25,10 +25,13 @@ batches — it never fakes a result.
   feature (winit/X11) stays out of the wasm build.
 - Editor, audio (`cpal`), native backend (`re-native`/Vulkan),
   netcode demos — all out of scope for the browser binary.
-- A live browser screenshot gate: headless browsers with WEBGPU are not
-  part of CI. The CI job proves *build and bundle*; pixel evidence comes
-  from a real WEBGPU browser (Chrome/Edge ≥ 113, Firefox ≥ 141,
-  Safari ≥ 18) opened on `web/dist` or `trunk serve`.
+- A fake pixel gate: a screenshot only counts when a browser really
+  painted. Since M10 the `web-pixel-proof` CI job runs a headless
+  Chrome with software WEBGPU (SwiftShader), greps the console boot
+  log and measures painted geometry with `tools/webproof`; the PNG
+  and the Chrome log stay as artifact evidence. For hardware WEBGPU
+  evidence, open `trunk serve` in a real browser (Chrome/Edge ≥ 113,
+  Firefox ≥ 141, Safari ≥ 18).
 
 ## Building locally
 
@@ -57,3 +60,21 @@ Anything that serves static files works, e.g. `python3 -m http.server`
 inside `web/dist`. WEBGPU requires a secure context: localhost or
 HTTPS. If the browser has no WEBGPU, `web-demo` logs the reason to the
 console and into the hint line — a missing picture beats a fake one.
+
+## Pixel proof (M10)
+
+The `web` workflow's `web-pixel-proof` job serves the `web-bundle`
+artifact, drives headless Chrome with
+`--use-angle=swiftshader --enable-unsafe-swiftshader` (software
+WEBGPU — no GPU needed), waits out a virtual-time budget so wasm
+boots and renders, then takes a screenshot. Two independent proofs
+must hold:
+
+1. the Chrome console log contains `web-demo:` (boot) and no
+   `WEBGPU nicht` (German failure line);
+2. `tools/webproof -png shot.png` classifies the screenshot and finds
+   at least 5% painted pixels — page background and sky do not
+   count, the brick/floor/metal tones of the scene do.
+
+The PNG and the Chrome log upload as the `web-pixel-proof` artifact:
+the evidence survives the run, the gate stays honest.

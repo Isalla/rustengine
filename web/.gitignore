@@ -1,2 +1,5 @@
 # Trunk-Ausgabe des Web-Baus (lokal gebaut; im Repo liegt nur die Quelle)
 dist/
+# Beweismittel aus dem CI-Pixelbeweis (landern nur im Arbeitsbaum des Laufes)
+webproof.png
+chrome.log

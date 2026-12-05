@@ -54,3 +54,66 @@ jobs:
         with:
           name: web-bundle
           path: web/dist
+
+  # Box I: echter Pixelbeweis. Ein headless Chrome (SwiftShader-WEBGPU,
+  # software) faehrt das Gebuendel, der Console-Log beweist das Boot,
+  # tools/webproof beweist gemalte Geometrie im Screenshot. Die Artefakte
+  # (PNG + Log) bleiben als Beweis liegen.
+  web-pixel-proof:
+    runs-on: ubuntu-24.04
+    needs: web-build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-bundle
+          path: web/dist
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Build pixel gatekeeper (webproof)
+        run: cd tools/webproof && go build -o "$RUNNER_TEMP/webproof" .
+
+      - name: Serve bundle and screenshot with headless Chrome (WEBGPU)
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8123 --directory web/dist >/dev/null 2>&1 &
+          SERVER=$!
+          trap 'kill $SERVER' EXIT
+          sleep 1
+          CHROME=$(command -v google-chrome-stable || command -v google-chrome || command -v chromium-browser || command -v chromium)
+          echo "chrome: $CHROME ($("$CHROME" --version))"
+          # Console-Ausgaben gehen nach stderr (--enable-logging=stderr).
+          set +e
+          timeout 120 "$CHROME" --headless=new --no-sandbox --disable-gpu \
+            --use-angle=swiftshader --enable-unsafe-swiftshader \
+            --virtual-time-budget=20000 --window-size=1280,720 \
+            --enable-logging=stderr \
+            --screenshot="$RUNNER_TEMP/webproof.png" \
+            http://127.0.0.1:8123/ >"$RUNNER_TEMP/chrome.log" 2>&1
+          CHROME_EXIT=$?
+          set -e
+          echo "chrome exit: $CHROME_EXIT"
+          test -s "$RUNNER_TEMP/webproof.png"
+          # Beweis 1: das Boot-Log (Konsole). Umlaute koennen im Log
+          # anders ankommen, daher ASCII-Rumpf.
+          grep -a "web-demo: " "$RUNNER_TEMP/chrome.log" || {
+            echo "CONSOLE-LOG FEHLT — web-demo ist nicht gelaufen"; tail -40 "$RUNNER_TEMP/chrome.log"; exit 1; }
+          ! grep -aq "WEBGPU nicht" "$RUNNER_TEMP/chrome.log" || {
+            echo "WEBGPU NICHT VERFUEGBAR im Headless-Browser"; exit 1; }
+          # Beweis 2: gemalte Pixel im Screenshot.
+          "$RUNNER_TEMP/webproof" -png "$RUNNER_TEMP/webproof.png"
+          # Beweismittel in den Arbeitsbaum holen (Artefakt-Pfade sind
+          # relativ, $RUNNER_TEMP wird in action-inputs nicht gescort).
+          cp "$RUNNER_TEMP/webproof.png" "$RUNNER_TEMP/chrome.log" web/
+
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-pixel-proof
+          path: |
+            web/webproof.png
+            web/chrome.log
+          if-no-files-found: warn

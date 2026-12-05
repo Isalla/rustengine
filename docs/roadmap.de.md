@@ -510,6 +510,10 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 - [x] WebGPU-Web-Build der Runtime (`web`-Feature in `re-wgpu`,
       `web-demo`-Bin auf wasm32-unknown-unknown, Trunk-Bündel unter
       `web/`, CI-Job `web` — siehe `docs/web.de.md`)
+- [x] Browser-Pixelbeweis des Web-Baus (CI-Job `web-pixel-proof`:
+      ein Headless-Chrome mit Software-WEBGPU malt das Bündel, das
+      Console-Log beweist den Boot und `tools/webproof` misst gemalte
+      Geometrie — PNG und Log bleiben als Artefakte; docs/web.de.md)
 
 ## M10 — Konsolen & Release ⬜
 

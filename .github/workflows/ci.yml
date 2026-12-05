@@ -47,13 +47,13 @@ jobs:
         with:
           go-version: "1.27"
       - name: gofmt
-        run: test -z "$(gofmt -l services)" || { gofmt -l services; exit 1; }
+        run: test -z "$(gofmt -l services tools)" || { gofmt -l services tools; exit 1; }
       - name: vet + test (offline, stdlib only) — every module
         env:
           GOPROXY: "off"
           GOTOOLCHAIN: local
         run: |
-          for m in services/*/go.mod; do
+          for m in services/*/go.mod tools/*/go.mod; do
             d=$(dirname "$m")
             echo "== $d"
             (cd "$d" && go vet ./... && go test ./...)

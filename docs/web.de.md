@@ -21,15 +21,19 @@ Draw-Batches erzeugen muss — er fälscht nie ein Ergebnis.
 
 ## Was (noch) nicht liefert
 
-- **Fenster über winit**: winitWeb-Loop lässt sich nur `spawn`en, darum
+- **Fenster über winit**: winit-Web-Loop lässt sich nur `spawn`en, darum
   steuert das Web-Bin DOM und rAF selbst. Das `window`-Feature
   (winit/X11) bleibt aus dem wasm-Bau draußen.
 - Editor, Audio (`cpal`), natives Backend (`re-native`/Vulkan),
   Netcode-Demos — außerhalb des Browser-Bins.
-- Ein lebender Browser-Bildbeweis: Headless-Browser mit WEBGPU sind
-  nicht Teil der CI. Der CI-Job beweist *Bau und Bündel*; Pixelbeweise
-  liefert ein echter WEBGPU-Browser (Chrome/Edge ≥ 113, Firefox ≥ 141,
-  Safari ≥ 18) auf `web/dist` oder `trunk serve`.
+- Ein gefälschter Pixelbeweis: ein Screenshot zählt nur, wenn ein
+  Browser wirklich gemalt hat. Seit M10 fährt der CI-Job
+  `web-pixel-proof` einen Headless-Chrome mit Software-WEBGPU
+  (SwiftShader), liest das Boot-Log der Konsole und misst gemalte
+  Geometrie mit `tools/webproof`; PNG und Chrome-Log bleiben als
+  Artefakt-Beweis liegen. Für Hardware-Beweise `trunk serve` in
+  einem echten Browser öffnen (Chrome/Edge ≥ 113, Firefox ≥ 141,
+  Safari ≥ 18).
 
 ## Lokal bauen
 
@@ -58,3 +62,22 @@ Ein beliebiger Static-Host genügt, z. B. `python3 -m http.server` in
 `web/dist`. WEBGPU verlangt einen sicheren Kontext: localhost oder
 HTTPS. Ohne WEBGPU meldet `web-demo` den Grund in Konsole und
 Hinweiszeile — kein Bild ist ehrlicher als ein gefälschtes.
+
+## Pixelbeweis (M10)
+
+Der Job `web-pixel-proof` im `web`-Workflow liefert das Artefakt
+`web-bundle` aus, bedient einen Headless-Chrome mit
+`--use-angle=swiftshader --enable-unsafe-swiftshader`
+(Software-WEBGPU — keine GPU nötig), wartet per Virtual-Time-Budget
+wasm-Boot und erste Frames ab und macht dann einen Screenshot. Zwei
+unabhängige Beweise müssen halten:
+
+1. das Chrome-Console-Log enthält `web-demo:` (Boot) und kein
+   `WEBGPU nicht` (Fehlerzeile);
+2. `tools/webproof -png shot.png` klassifiziert den Screenshot und
+   findet mindestens 5 Prozent gemalte Pixel — Seitenhintergrund
+   und Himmel zählen nicht, die Ziegel-/Boden-/Metalltöne der Szene
+   tun es.
+
+PNG und Chrome-Log laden als Artefakt `web-pixel-proof` hoch: der
+Beweis überlebt den Lauf, das Tor bleibt ehrlich.
