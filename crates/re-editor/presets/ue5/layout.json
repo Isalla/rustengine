@@ -22,7 +22,7 @@
       "second": {
         "Tabs": {
           "active": 0,
-          "panels": ["console", "assistant", "level", "seq"]
+          "panels": ["console", "assistant", "level", "seq", "audio"]
         }
       }
     }

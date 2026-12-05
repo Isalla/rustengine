@@ -548,15 +548,19 @@ one sentence can drive what used to take a hundred clicks.*
       keys (undo-safe) by hand or from a compact text recipe, a CPU
       kernel samples linear values and step switches, and `seq.apply`
       drives the editor camera, the animation doc, entity transforms
-      and the VFX preview; audio tracks wait, honestly, for an audio
-      milestone
+      and the VFX preview; audio tracks landed as step switches
+      (`ereignis <name> an|aus`) that start and stop live `re-audio`
+      events on the shared editor mixer
 - [x] VFX editor over `re-vfx` graphs — the `vfx` panel docks in the
       new `vfx` preset: node boxes with links as elbow runs, add/
       validate/play/stop/save buttons, fixed-step preview loop; every
       action is a `vfx.*` capability (agent & MCP share the path),
       documents round-trip loss-free through the workspace sandbox
-- [ ] Audio editor over `re-audio` events; navigation & AI tools
-      (navmesh, behavior graphs)
+- [ ] Audio editor over `re-audio` events — the `audio` panel and
+      `audio.*` tools (buses, undo-safe sound events, deterministic
+      sine/sweep/noise synthesis, offline mix with peak/RMS stats, live
+      playback on a virtual clock, WAV export) shipped; navigation & AI
+      tools (navmesh, behavior graphs) remain open
 - [ ] Profiler & frame debugger reading the render/GPU telemetry
       (per-pass GPU timing via wgpu timestamp queries)
 

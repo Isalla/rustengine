@@ -55,8 +55,12 @@ dürfen `editor.*`/`world.*`-Türen bedienen, dynamische Plugins sind auf
 ihr Eigen-Präfix beschränkt. Über diese Naht liefern: VFX, Animation,
 der Level-Editor (`level.*`: Snapping, undo-sichere Transforms,
 Duplizieren/Reihe mit Gier-Schritt, `level.pick*`-Auswahl über
-`PickBox`-Hüllen) und der Sequencer (`seq.*`:
-Kamera-/Eigenschafts-/Anim-/FX-Spuren, Text-Rezepturen, CPU-Abtastung).
+`PickBox`-Hüllen), der Sequencer (`seq.*`:
+Kamera-/Eigenschafts-/Anim-/FX-/Audio-Spuren, Text-Rezepturen,
+CPU-Abtastung) und der Audio-Editor (`audio.*`: Busse, undo-sichere
+Klang-Ereignisse über deterministische Sinus-/Sweep-/Rausch-Synthese,
+Offline-Mix mit Peak/RMS, Live-Wiedergabe auf virtueller Uhr,
+WAV-Ausgabe).
 
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes

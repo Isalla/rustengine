@@ -1116,6 +1116,122 @@ pub fn draw_seq(
     }
 }
 
+/// Audio-Panel (Box Q): Demo, Misch- und Stop-Knopf plus klickbare
+/// Ereignis-Zeilen — jede Tat geht durch eine `audio.*`-Capability,
+/// dieselbe Tür wie für die Agentin (ADR-0001, ADR-0007).
+pub fn draw_audio(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let data = ctx.call("audio.get", json!({})).unwrap_or(Value::Null);
+
+    let acts: [(&str, &str, Value); 3] = [
+        ("audio.action.demo", "audio.demo", json!({})),
+        ("audio.action.mix", "audio.mix", json!({})),
+        ("audio.action.stop", "audio.stop", json!({})),
+    ];
+    let mut ax = body.x + pad;
+    let ay = body.y + pad;
+    for (key, cap, args) in &acts {
+        let label = theme.label(key);
+        let w = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+        if ax + w > body.right() - pad {
+            break;
+        }
+        if ui.button(key, Rect::new(ax, ay, w, row), label) {
+            match ctx.call(cap, args.clone()) {
+                Ok(v) => st.log(format!("{cap} → {}", summarize(&v))),
+                Err(e) => st.log(format!("{cap} FEHLER: {e}")),
+            }
+        }
+        ax += w + pad * 0.5;
+    }
+
+    // Statuszeile: Busse, Ereignisse, Stimmen, letzte Mix-Zahlen.
+    let busse = data["busse"].as_array().map(|a| a.len()).unwrap_or(0);
+    let ereignisse = data["ereignisse"].as_array().map(|a| a.len()).unwrap_or(0);
+    let stimmen = data["stimmen"].as_u64().unwrap_or(0);
+    let mix = &data["letzter_mix"];
+    let mixtext = if mix.is_null() {
+        "kein Mix".to_string()
+    } else {
+        format!(
+            "Peak {} · RMS {}",
+            trim_real(mix["peak"].as_f64().unwrap_or(0.0)),
+            trim_real(mix["rms"].as_f64().unwrap_or(0.0))
+        )
+    };
+    let stats = format!("Busse {busse} · Ereignisse {ereignisse} · Stimmen {stimmen} · {mixtext}");
+    let stats_y = ay + row + pad * 0.5;
+    ui.draw.text(
+        atlas,
+        0,
+        &stats,
+        body.x + pad,
+        stats_y,
+        line_h,
+        theme.colors.text_dim,
+    );
+
+    // Ereignis-Zeilen: ein Klick wirft das Ereignis live an
+    // (audio.play — dieselbe Tür wie für die Agentin).
+    let liste_y = stats_y + line_h + pad * 0.5;
+    if ereignisse == 0 {
+        ui.draw.text(
+            atlas,
+            0,
+            theme.label("audio.empty"),
+            body.x + pad,
+            liste_y,
+            line_h,
+            theme.colors.text_dim,
+        );
+        return;
+    }
+    for (i, ev) in data["ereignisse"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .take(6)
+        .enumerate()
+    {
+        let y = liste_y + i as f32 * (row + 2.0);
+        if y + row > body.bottom() - pad {
+            break;
+        }
+        let name = ev["name"].as_str().unwrap_or("?");
+        let dauer = ev["dauer"].as_f64().unwrap_or(0.0);
+        let text = format!(
+            "{} · {}{} · {}",
+            name,
+            trim_real(dauer),
+            theme.label("audio.unit.s"),
+            ev["art"].as_str().unwrap_or("?")
+        );
+        let id = format!("audio.zeile/{name}");
+        if ui.selectable(
+            &id,
+            Rect::new(body.x + pad, y, body.w - pad * 2.0, row),
+            &text,
+            false,
+        ) {
+            match ctx.call("audio.play", json!({ "name": name })) {
+                Ok(v) => st.log(format!("audio.play → {}", summarize(&v))),
+                Err(e) => st.log(format!("audio.play FEHLER: {e}")),
+            }
+        }
+    }
+}
+
 /// Viewport-Rahmen: die Szene malt durch dieses Panel durch — hier gibt
 /// es nur eine feine Kontur und ein kleines Label.
 pub fn draw_viewport_frame(ui: &mut Ui, pl: &PanelPlacement, theme: &Theme, atlas: &FontAtlas) {
@@ -1830,6 +1946,7 @@ pub fn draw_panel(
         "timeline" => draw_timeline(ui, pl, theme, atlas, input, ctx, st),
         "level" => draw_level(ui, pl, theme, atlas, ctx, st),
         "seq" => draw_seq(ui, pl, theme, atlas, ctx, st),
+        "audio" => draw_audio(ui, pl, theme, atlas, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
 }

@@ -17,6 +17,7 @@
 //! schaltet einen festen Vorschau-Takt pro Frame.
 
 pub mod anim;
+pub mod audio;
 pub mod context;
 pub mod import;
 pub mod layout;
@@ -34,6 +35,10 @@ pub mod workspace;
 pub use anim::{
     anim_descriptor, komponenten_zahl, register_anim_tools, AnimDoc, AnimPlugin, SharedAnimDoc,
     KURVE_SAMPLES,
+};
+pub use audio::{
+    audio_descriptor, register_audio_tools, AudioDoc, AudioEngine, AudioPlugin, SharedAudioDoc,
+    SharedAudioEngine, SoundEvent, SoundForm,
 };
 pub use context::EditorContext;
 pub use import::{import_gltf, import_summary, register_import_tools, ImportResult};

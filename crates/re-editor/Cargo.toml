@@ -19,6 +19,7 @@ re-world.workspace = true
 re-agent.workspace = true
 re-io.workspace = true
 re-plugin.workspace = true
+re-audio.workspace = true
 re-vfx.workspace = true
 re-wgpu = { workspace = true, optional = true }
 re-platform = { workspace = true, optional = true }

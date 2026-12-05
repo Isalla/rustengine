@@ -55,6 +55,10 @@ pub struct EditorContext {
     pub level: crate::level::SharedLevelSettings,
     /// Sequenzer-Dokument (Spuren fuer Kamera, Eigenschaft, Anim, FX).
     pub seq: crate::seq::SharedSeqDoc,
+    /// Audio-Dokument (Busse und Klang-Ereignisse des Audio-Editors).
+    pub audio: crate::audio::SharedAudioDoc,
+    /// Live-Mischer des Editors (Stimmen, Takt, letzte Mix-Statistik).
+    pub audio_engine: crate::audio::SharedAudioEngine,
 }
 
 impl EditorContext {
@@ -110,6 +114,10 @@ impl EditorContext {
         let level: crate::level::SharedLevelSettings =
             Arc::new(Mutex::new(crate::level::LevelSettings::default()));
         let seq: crate::seq::SharedSeqDoc = Arc::new(Mutex::new(crate::seq::SeqDoc::default()));
+        let audio_doc: crate::audio::SharedAudioDoc =
+            Arc::new(Mutex::new(crate::audio::AudioDoc::default()));
+        let audio_engine: crate::audio::SharedAudioEngine =
+            Arc::new(Mutex::new(crate::audio::AudioEngine::new()));
         let mut panel_dock = EditorPanelDock::default();
         {
             let mut caps_dock = EditorCapabilityDock {
@@ -137,6 +145,15 @@ impl EditorContext {
                     world.clone(),
                     anim.clone(),
                     vfx.clone(),
+                    audio_doc.clone(),
+                    audio_engine.clone(),
+                    state.clone(),
+                    undo.clone(),
+                ))
+                .with_plugin(crate::audio::AudioPlugin::new(
+                    audio_doc.clone(),
+                    audio_engine.clone(),
+                    workspace.clone(),
                     state.clone(),
                     undo.clone(),
                 ))
@@ -174,6 +191,8 @@ impl EditorContext {
             panels,
             level,
             seq,
+            audio: audio_doc,
+            audio_engine,
         }
     }
 

@@ -588,15 +588,21 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       schlanken Text-Rezeptur, ein CPU-Kern tastet linear interpolierte
       Werte und Stufenschalter ab, und `seq.apply` treibt Editor-Kamera,
       Animations-Doc, Entity-Transforms und die VFX-Vorschau; Audio-
-      Spuren warten ehrlich auf einen Audio-Meilenstein
+      Spuren sind als Stufenschalter (`ereignis <name> an|aus`) da und
+      starten/stoppen lebende `re-audio`-Ereignisse auf dem geteilten
+      Editor-Mischer
 - [x] VFX-Editor auf `re-vfx`-Graphen — das Panel `vfx` dockt im neuen
       Preset `vfx`: Knoten-Kästen mit Kanten als Ellbogen-Züge,
       Knöpfe zum Anlegen/Prüfen/Abspielen/Stoppen/Speichern,
       Vorschau-Loop mit festem Takt; jede Aktion ist eine
       `vfx.*`-Capability (Agentin & MCP teilen denselben Weg),
       Dokumente wandern verlustfrei durch die Workspace-Sandbox
-- [ ] Audio-Editor auf `re-audio`-Events; Navigations- &
-      KI-Werkzeuge (Navmesh, Verhaltensgraphen)
+- [ ] Audio-Editor auf `re-audio`-Events — Panel `audio` und
+      `audio.*`-Werkzeuge (Busse, undo-sichere Klang-Ereignisse,
+      deterministische Sinus-/Sweep-/Rausch-Synthese, Offline-Mix mit
+      Peak/RMS, Live-Wiedergabe auf virtueller Uhr, WAV-Ausgabe) sind
+      geliefert; Navigations- & KI-Werkzeuge (Navmesh, Verhaltens-
+      graphen) stehen noch aus
 - [ ] Profiler & Frame-Debugger auf der Render-/GPU-Telemetrie
       (GPU-Zeit je Pass über wgpu-Timestamp-Queries)
 

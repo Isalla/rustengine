@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::anim::SharedAnimDoc;
+use crate::audio::{SharedAudioDoc, SharedAudioEngine};
 use crate::outliner::SharedWorld;
 use crate::undo::{Command, CommandStack, SharedCommandStack};
 use crate::vfx::SharedVfxDoc;
@@ -40,14 +41,17 @@ use crate::{EditorState, SharedEditorState};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TrackKind {
-    /// Kamerafahrt: `position` \[x,y,z\], `yaw`, `pitch` (linear).
+    /// Kamerafahrt: `position` \\[x,y,z\\], `yaw`, `pitch` (linear).
     Camera,
-    /// Eigenschaft: `translation` \[x,y,z\] einer Entity (linear).
+    /// Eigenschaft: `translation` \\[x,y,z\\] einer Entity (linear).
     Property,
     /// Animations-Koppler: `zeit` (linear) — sucht das Anim-Doc.
     Anim,
     /// Effekt-Schalter: `an` (Stufe) — startet/stoppt die Vorschau.
     Fx,
+    /// Audio-Schalter: `event` + `an` (Stufe) — wirft ein
+    /// Audio-Ereignis an oder stoppt es in der Editor-Wiedergabe.
+    Audio,
 }
 
 impl TrackKind {
@@ -57,8 +61,9 @@ impl TrackKind {
             "property" => Ok(Self::Property),
             "anim" => Ok(Self::Anim),
             "fx" => Ok(Self::Fx),
+            "audio" => Ok(Self::Audio),
             other => Err(format!(
-                "unbekannte Spur-Art '{other}' (camera|property|anim|fx)"
+                "unbekannte Spur-Art '{other}' (camera|property|anim|fx|audio)"
             )),
         }
     }
@@ -69,12 +74,13 @@ impl TrackKind {
             Self::Property => "property",
             Self::Anim => "anim",
             Self::Fx => "fx",
+            Self::Audio => "audio",
         }
     }
 
-    /// Effekt-Spuren schalten, alles andere interpoliert linear.
+    /// Effekt- und Audio-Spuren schalten, alles andere interpoliert linear.
     fn stufe(self) -> bool {
-        self == Self::Fx
+        matches!(self, Self::Fx | Self::Audio)
     }
 }
 
@@ -319,6 +325,17 @@ fn key_value(kind: TrackKind, teile: &[&str]) -> Result<Value, String> {
             Some("aus") => Ok(json!({ "an": false })),
             _ => Err("'an' oder 'aus' verlangt".into()),
         },
+        TrackKind::Audio => {
+            if teile.first() != Some(&"ereignis") || teile.len() < 3 {
+                return Err("'ereignis <name> an|aus' verlangt".into());
+            }
+            let an = match teile[2] {
+                "an" => true,
+                "aus" => false,
+                other => return Err(format!("'an' oder 'aus' erwartet, fand '{other}'")),
+            };
+            Ok(json!({ "event": teile[1], "an": an }))
+        }
     }
 }
 
@@ -426,16 +443,21 @@ pub struct SeqPlugin {
     world: SharedWorld,
     anim: SharedAnimDoc,
     vfx: SharedVfxDoc,
+    audio_doc: SharedAudioDoc,
+    audio_engine: SharedAudioEngine,
     state: SharedEditorState,
     stack: SharedCommandStack<EditorState>,
 }
 
 impl SeqPlugin {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         doc: SharedSeqDoc,
         world: SharedWorld,
         anim: SharedAnimDoc,
         vfx: SharedVfxDoc,
+        audio_doc: SharedAudioDoc,
+        audio_engine: SharedAudioEngine,
         state: SharedEditorState,
         stack: SharedCommandStack<EditorState>,
     ) -> Self {
@@ -445,6 +467,8 @@ impl SeqPlugin {
             world,
             anim,
             vfx,
+            audio_doc,
+            audio_engine,
             state,
             stack,
         }
@@ -468,6 +492,8 @@ impl EnginePlugin for SeqPlugin {
             self.world.clone(),
             self.anim.clone(),
             self.vfx.clone(),
+            self.audio_doc.clone(),
+            self.audio_engine.clone(),
             self.state.clone(),
             self.stack.clone(),
         );
@@ -524,11 +550,14 @@ fn edit(
 const DEMO_REZEPT: &str = "\
 spur fahrt camera
 spur clip anim
+spur klang audio
 key fahrt 0.0 pos -4 2 6 yaw 0.6 pitch -0.15
 key fahrt 2.0 pos 0 2 4 yaw 0.0 pitch -0.2
 key fahrt 4.0 pos 4 2 6 yaw -0.6 pitch -0.15
 key clip 0.0 zeit 0.0
 key clip 4.0 zeit 2.0
+key klang 0.0 ereignis tick aus
+key klang 1.0 ereignis tick an
 ";
 
 /// Haengt die Sequenzer-Werkzeuge an die Naht.
@@ -539,6 +568,8 @@ pub fn register_seq_tools(
     world: SharedWorld,
     anim: SharedAnimDoc,
     vfx: SharedVfxDoc,
+    audio_doc: SharedAudioDoc,
+    audio_engine: SharedAudioEngine,
     state: SharedEditorState,
     stack: SharedCommandStack<EditorState>,
 ) {
@@ -554,7 +585,7 @@ pub fn register_seq_tools(
         seam.register(
             ToolSpec::new(
                 "seq.track.add",
-                "Spur anlegen: 'spur' (Name), 'art' (camera|property|anim|fx), 'entity' (bei property)",
+                "Spur anlegen: 'spur' (Name), 'art' (camera|property|anim|fx|audio), 'entity' (bei property)",
                 json!({ "typ": "object", "felder": {
                     "spur": { "typ": "string" },
                     "art": { "typ": "string" },
@@ -721,17 +752,19 @@ pub fn register_seq_tools(
         );
     }
     {
-        let (d, w, a, v, st) = (
+        let (d, w, a, v, st, ad, ae) = (
             doc.clone(),
             world.clone(),
             anim.clone(),
             vfx.clone(),
             state.clone(),
+            audio_doc.clone(),
+            audio_engine.clone(),
         );
         seam.register(
             ToolSpec::new(
                 "seq.apply",
-                "Folge zur Zeit 't' anwenden: Kamera, Anim-Koppler, Eigenschaften, Effekt-Schalter (Wiedergabe, kein Historien-Eintrag)",
+                "Folge zur Zeit 't' anwenden: Kamera, Anim-Koppler, Eigenschaften, Effekt- und Audio-Schalter (Wiedergabe, kein Historien-Eintrag)",
                 json!({ "typ": "object", "felder": { "t": { "typ": "number" } } }),
             ),
             move |args| {
@@ -755,6 +788,14 @@ pub fn register_seq_tools(
                             }],
                             TrackKind::Anim => vec![Plan::Anim(wert)],
                             TrackKind::Fx => vec![Plan::Effekt(bool_wert(&wert))],
+                            TrackKind::Audio => vec![Plan::Audio {
+                                event: wert
+                                    .get("event")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or_default()
+                                    .to_string(),
+                                an: bool_wert(&wert),
+                            }],
                         });
                     }
                     p
@@ -814,6 +855,43 @@ pub fn register_seq_tools(
                                 json!({ "spur": "effekt", "an": false })
                             };
                             drop(v);
+                            gewirkt.push(wirkung);
+                        }
+                        Plan::Audio { event, an } => {
+                            // Audio-Keys sind Schalter: Die Definitions-
+                            // sperre des Audio-Dokuments ist frei, ehe
+                            // die Engine-Sperre nimmt. Fehlt das
+                            // Ereignis, meldet die Spur ihren Fehler —
+                            // die Wiedergabe der übrigen Spuren laeuft
+                            // ehrlich weiter.
+                            let wirkung = if an {
+                                let ereignis = {
+                                    let adoc = ad
+                                        .lock()
+                                        .map_err(|_| "Audio-Sperre vergiftet".to_string())?;
+                                    match adoc.events.iter().find(|e| e.name == event) {
+                                        Some(e) => e.clone(),
+                                        None => {
+                                            gewirkt.push(json!({
+                                                "spur": "audio",
+                                                "fehler": format!("Ereignis '{event}' existiert nicht"),
+                                            }));
+                                            continue;
+                                        }
+                                    }
+                                };
+                                let stimme = ae
+                                    .lock()
+                                    .map_err(|_| "Audio-Engine-Sperre vergiftet".to_string())?
+                                    .spielen(&ereignis);
+                                json!({ "spur": "audio", "event": event, "an": true, "stimme": stimme })
+                            } else {
+                                let anzahl = ae
+                                    .lock()
+                                    .map_err(|_| "Audio-Engine-Sperre vergiftet".to_string())?
+                                    .stoppen(Some(&event));
+                                json!({ "spur": "audio", "event": event, "an": false, "gestoppt": anzahl })
+                            };
                             gewirkt.push(wirkung);
                         }
                     }
@@ -892,6 +970,20 @@ fn pruefe_form(art: TrackKind, wert: &Value) -> Result<(), String> {
             }
             Ok(())
         }
+        TrackKind::Audio => {
+            if wert
+                .get("event")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .is_empty()
+            {
+                return Err("audio-Wert braucht 'event' (Name)".into());
+            }
+            if wert.get("an").and_then(|v| v.as_bool()).is_none() {
+                return Err("audio-Wert braucht 'an' (true/false)".into());
+            }
+            Ok(())
+        }
     }
 }
 
@@ -919,6 +1011,7 @@ enum Plan {
     Eigenschaft { entity: u32, wert: Value },
     Anim(Value),
     Effekt(bool),
+    Audio { event: String, an: bool },
 }
 
 #[cfg(test)]
@@ -1107,6 +1200,45 @@ mod tests {
         assert_eq!(out["spuren"].as_array().unwrap().len(), 0);
         let hist = ctx.call("editor.history", json!({})).unwrap();
         assert_eq!(hist["anzahl"], json!(0));
+    }
+
+    #[test]
+    fn audio_spur_schaltet_die_lebende_engine() {
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        // Ereignis und Audio-Spur anlegen.
+        ctx.call("audio.demo", json!({})).unwrap();
+        ctx.call("seq.track.add", json!({ "spur": "klang", "art": "audio" }))
+            .unwrap();
+        ctx.call(
+            "seq.key.set",
+            json!({ "spur": "klang", "t": 0.5, "wert": { "event": "tick", "an": true } }),
+        )
+        .unwrap();
+        ctx.call(
+            "seq.key.set",
+            json!({ "spur": "klang", "t": 1.5, "wert": { "event": "tick", "an": false } }),
+        )
+        .unwrap();
+        // Vor t=0.5 keine Stimme; bei 0.6 startet der Takt eine Stimme.
+        assert_eq!(
+            ctx.call("audio.get", json!({})).unwrap()["stimmen"],
+            json!(0)
+        );
+        ctx.call("seq.apply", json!({ "t": 0.6 })).unwrap();
+        assert_eq!(
+            ctx.call("audio.get", json!({})).unwrap()["stimmen"],
+            json!(1)
+        );
+        // Spur aus bei t=1.6 stoppt die Stimme wieder.
+        ctx.call("seq.apply", json!({ "t": 1.6 })).unwrap();
+        assert_eq!(
+            ctx.call("audio.get", json!({})).unwrap()["stimmen"],
+            json!(0)
+        );
+        // Die Wiedergabe schrieb nie Historie — nur Demo-Edit, Spur und
+        // zwei Keys zaehlen (seq.apply ist Wiedergabe, kein Edit).
+        let hist = ctx.call("editor.history", json!({})).unwrap();
+        assert_eq!(hist["anzahl"], json!(4), "{hist}");
     }
 
     #[test]
