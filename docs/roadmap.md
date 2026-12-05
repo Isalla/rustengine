@@ -463,7 +463,11 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       wire contract, JSONL control plane and UDP frame plane —
       ADR-0006, docs/netcode.md; goldens pin the byte layout for the
       Rust mirror)
-- [ ] Dedicated server
+- [x] Dedicated server (`crates/re-net`: mirrored wire codec, UDP
+      frame layer, interest law, client view and hub host — std-only,
+      byte-identical to `netd` via cross-language goldens — plus the
+      headless `re-dedicated` binary; end-to-end gates drive a real
+      Rust client against a real `netd` process, CI job `e2e-netcode`)
 - [ ] Build farm & launcher tooling
 - [ ] WebGPU web build of the runtime
 

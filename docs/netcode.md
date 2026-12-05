@@ -128,3 +128,22 @@ sends nothing. Lost datagrams are not retransmitted — a gap or
 `fullreq` costs exactly one extra snapshot. A client silent for 600
 ticks is dropped. Frames that fail to decode, and anything before
 `hello`, are discarded without reply (no reflection amplifier).
+
+## 7. Rust attachment
+
+`crates/re-net` mirrors this contract on the client and host side,
+std-only (ADR-0006 — no transport crates): `varint`/`codec` re-encode
+§1–§3 byte-for-byte, `frame` re-implements §6 including splitting and
+reassembly, `interest` is the brute-force reference law of §4, and
+`host` mirrors the socket-free session hub. The parity gates replay
+the shared goldens under `services/netd/testdata/`
+(`snapshot.hex`, `delta.hex`, `interest.txt`), so a drift between the
+two languages fails loudly.
+
+End-to-end gates (`tests/e2e_netd.rs`, `tests/e2e_dedicated.rs`) drive
+a real `re_net` client over UDP against a real `netd` process and
+against the headless `re-dedicated` server: handshake, movement
+deltas, ping/pong, MTU splitting of a large snapshot, and the gap →
+snapshot recovery of `fullreq`. The `netd` gates need `NETD_BIN`
+(the CI job builds it first); without it they skip cleanly —
+skipping is never faking.

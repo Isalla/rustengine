@@ -57,3 +57,27 @@ jobs:
           GOPROXY: "off"
           GOTOOLCHAIN: local
         run: go test ./...
+
+  # M9 Box D: the routed line must carry across languages in
+  # operation, not just in golden bytes — a real re-net client (UDP,
+  # frames, codec) talks to a real netd process, and the headless
+  # re-dedicated host serves a real client too.
+  e2e-netcode:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build netd (stdlib only)
+        working-directory: services/netd
+        env:
+          GOPROXY: "off"
+          GOTOOLCHAIN: local
+        run: go build -o "$GITHUB_WORKSPACE/netd" ./cmd/netd
+      - name: Rust end-to-end against the real services
+        env:
+          NETD_BIN: ${{ github.workspace }}/netd
+        run: cargo test -p re-net --test e2e_netd --test e2e_dedicated

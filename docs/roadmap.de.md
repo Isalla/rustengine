@@ -496,7 +496,13 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       `WBN1`/`WBD1`-Leitungsformat, JSONL-Steuerung und UDP-Frame-
       Ebene — ADR-0006, docs/netcode.de.md; Golden-Fixtures nageln
       das Byte-Format für den Rust-Spiegel fest)
-- [ ] Dedicated Server
+- [x] Dedicated Server (`crates/re-net`: gespiegelter Leitungs-Codec,
+      UDP-Frame-Ebene, Interest-Gesetz, Kunden-Ansicht und
+      Hub-Gastgeber — nur Standardbibliothek, über sprachübergreifende
+      Golden-Fixtures byte-identisch zu `netd` — plus der kopflose
+      `re-dedicated`-Bin; End-zu-End-Tore treiben einen echten
+      Rust-Kunden gegen einen echten `netd`-Prozess, CI-Job
+      `e2e-netcode`)
 - [ ] Buildfarm & Launcher-Werkzeuge
 - [ ] WebGPU-Web-Build der Runtime
 

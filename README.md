@@ -65,12 +65,15 @@ the word "telemetry" inside this repo means local performance counters
 | `re-vfx` | Effect chains & particle sim (M8): deterministic CPU core — SoA pools per play, emitters with rate/burst & spread cone, gravity/drag/swirl modules, life gradients, splitmix64 spawn noise, hard particle budget; splat raster core mirrors pixel-exact on the GPU (`re_wgpu::fx`); effect graphs as Serde documents with a chain compiler, curve gradients | CPU core, GPU docking, graph/curve documents & editor panel landed (M8) |
 | `re-agent` | Capability registry + AI provider bindings (Ollama, llama.cpp, OpenAI-compatible, Anthropic) + agent-facing world tools | in progress |
 | `re-editor` | Editor: scene view, undo/redo, outliner & live inspector, docking UI, import pipelines, project loader, capability console + RPC bridge, VFX graph panel (`vfx` preset), animation timeline & curve panel (`anim` preset), scene viewport rendering the loaded project (meshes, tilemaps) with glTF skin playback driven by the timeline (`--scene`) — all as capabilities | done (M4); VFX & animation editing and the scene viewport landed (M8) |
+| `re-net` | Netcode mirror of `services/netd` (M9): varint, `WBN1`/`WBD1` wire codec, UDP frame layer, interest law, client view and hub host — std-only, byte-identical via cross-language goldens; ships the headless `re-dedicated` server | landed (M9) |
 
 Planned: DLSS upscalers in `re-native` (M7). Landing now under
 `services/` (M9): `netd`, the Go netcode service — server-side
 interest law, snapshot/delta wire contract, JSONL control plane and
 a UDP frame plane (hello/snapshot/delta), stdlib-only
-(ADR-0006, docs/netcode.md).
+(ADR-0006, docs/netcode.md). `crates/re-net` mirrors that contract on
+the Rust side and end-to-end gates prove both halves speak it over a
+real UDP line.
 
 ## Quick start
 

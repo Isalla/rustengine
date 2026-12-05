@@ -137,3 +137,23 @@ Verlorene Datagramme werden nicht wiederholt — eine Lücke oder ein
 der 600 Ticks schweigt, fällt. Rahmen, die beim Dekodieren scheitern,
 und alles vor dem `hello` werden ohne Antwort verworfen (kein
 Reflexionsverstärker).
+
+## 7. Rust-Anschluss
+
+`crates/re-net` spiegelt diesen Vertrag auf Kunden- und Gastgeberseite,
+nur mit der Standardbibliothek (ADR-0006 — keine Transport-Crates):
+`varint`/`codec` bauen §1–§3 Byte für Byte nach, `frame` spiegelt §6
+ samt Teilen und Zusammensetzen, `interest` ist das
+BruteForce-Referenzgesetz aus §4, und `host` spiegelt den socketfreien
+Sitzungs-Hub. Die Paritäts-Tore spielen die gemeinsamen Golden-Fixtures
+unter `services/netd/testdata/` (`snapshot.hex`, `delta.hex`,
+`interest.txt`) ab — eine Drift zwischen den Sprachen fällt dort laut
+auf.
+
+Die End-zu-End-Tore (`tests/e2e_netd.rs`, `tests/e2e_dedicated.rs`)
+treiben einen echten `re_net`-Kunden über UDP gegen einen echten
+`netd`-Prozess und gegen den kopflosen `re-dedicated`-Server:
+Begrüßungstanz, Bewegungs-Deltas, Ping/Pong, MTU-Aufteilung eines
+großen Schnappschusses und die Lücken-Heilung über `fullreq`. Die
+`netd`-Tore brauchen `NETD_BIN` (der CI-Job baut ihn vorher); ohne
+diese Variable skippen sie sauber — skippen ist nie fälschen.

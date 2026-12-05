@@ -66,12 +66,15 @@ steht, sind lokale Leistungszähler gemeint
 | `re-vfx` | Effekt-Ketten & Teilchen-Simulation (M8): deterministischer CPU-Kern — SoA-Pools pro Platz, Emittenten mit Rate/Burst & Streukegel, Schwerkraft/Dämpfung/Wirbel, Lebens-Gradienten, Splitmix64-Spawn-Zufall, hartes Teilchen-Budget; der Splat-Rasterkern spiegelt pixelgenau auf der GPU (`re_wgpu::fx`); Effekt-Graphen als Serde-Dokumente mit Ketten-Compiler, Kurven-Gradienten | CPU-Kern, GPU-Andockung, Graph-/Kurven-Dokumente & Editor-Panel gelandet (M8) |
 | `re-agent` | Capability-Registry + Anbindung von KI-Providern (Ollama, llama.cpp, OpenAI-kompatibel, Anthropic) + Welt-Werkzeuge für Agenten | in Arbeit |
 | `re-editor` | Editor: Szenen-Ansicht, Undo/Redo, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines, Projekt-Loader, Capability-Konsole + RPC-Brücke, VFX-Graph-Panel (`vfx`-Preset), Animations-Timeline- & Kurven-Panel (`anim`-Preset), Szenen-Viewport mit Darstellung des geladenen Projekts (Meshes, Tilemaps) und glTF-Haut-Wiedergabe entlang der Timeline (`--scene`) — alles als Capabilities | fertig (M4); VFX- & Animations-Editor und Szenen-Viewport gelandet (M8) |
+| `re-net` | Netcode-Spiegel von `services/netd` (M9): Varint, `WBN1`/`WBD1`-Leitungsformat, UDP-Frame-Ebene, Interest-Gesetz, Kunden-Ansicht und Hub-Gastgeber — nur Standardbibliothek, über sprachübergreifende Golden-Fixtures byte-identisch; liefert den kopflosen `re-dedicated`-Server | gelandet (M9) |
 
 Geplant: DLSS-Upscaler in `re-native` (M7). Neu unter `services/`
 (M9): `netd`, der Go-Netcode-Dienst — serverseitiges Interest-Gesetz,
 Schnappschuss-/Delta-Leitungsformat, JSONL-Steuerung und eine
 UDP-Frame-Ebene (Hello/Schnappschuss/Delta), rein mit
-Standardbibliothek (ADR-0006, docs/netcode.de.md).
+Standardbibliothek (ADR-0006, docs/netcode.de.md). `crates/re-net`
+spiegelt diesen Vertrag auf der Rust-Seite; End-zu-End-Tore beweisen,
+dass beide Hälften ihn über eine echte UDP-Leitung sprechen.
 
 ## Schnellstart
 
