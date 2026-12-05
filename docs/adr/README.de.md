@@ -17,3 +17,4 @@ Konsequenzen fest — das beständige „Warum“ neben dem „Wie“ im
 | [0005](0005-primary-target-desktop.de.md) | Primäre Zielplattform — aktueller Desktop-PC (8–16 GB VRAM) | Angenommen |
 | [0006](0006-m9-netcode-transport-stdlib-only.de.md) | M9-Spieltransport — nur Standardbibliotheks-Sockets (ändert ADR-0004 Regel 5) | Angenommen |
 | [0007](0007-plugin-architecture.de.md) | Plugin-Architektur — Engine- und Editor-Funktionen als Erweiterungen über einer beständigen Naht | Angenommen |
+| [0008](0008-scripting-layer.de.md) | Skripting-Ebene — Lua auf der Capability-Naht, nie daneben | Angenommen |

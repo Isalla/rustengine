@@ -77,5 +77,4 @@ Box J lands the `re-plugin` crate (seam, descriptor, host docks),
 migrates the VFX and animation panels as Tier-1 reference plugins and
 ships `editor.registry.audit` as a tool. Box K lands the CI gate over
 the audit and closes the "no panel without a door" rule. The scripting
-layer (embedded Lua or hot-loaded Rust) gets its own ADR when
-scheduled.
+layer is decided separately in [ADR-0008](0008-scripting-layer.md).

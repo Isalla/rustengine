@@ -525,7 +525,9 @@ one sentence can drive what used to take a hundred clicks.*
       [ADR-0007](adr/0007-plugin-architecture.md), gating CI via
       `editor.registry.audit` / `re-editor --registry-audit`
 - [ ] Scripting layer: embedded scripting (e.g. Lua or Rust hot-load)
-      for game logic and editor automation, also exposed as tools
+      for game logic and editor automation, also exposed as tools —
+      decided as Lua on the capability seam in
+      [ADR-0008](adr/0008-scripting-layer.md)
 
 **Editor breadth (each item = UI panel + registry tools + plugin)**
 

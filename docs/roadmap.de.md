@@ -564,7 +564,8 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       der CI greift
 - [ ] Skripting-Ebene: eingebettete Skriptsprache (z. B. Lua oder
       Rust-Hot-Load) für Spiellogik und Editor-Automatisierung, ebenso
-      als Werkzeuge exponiert
+      als Werkzeuge exponiert — entschieden als Lua auf der
+      Capability-Naht in [ADR-0008](adr/0008-scripting-layer.de.md)
 
 **Editor-Breite (je Punkt: UI-Panel + Registry-Werkzeuge + Plugin)**
 

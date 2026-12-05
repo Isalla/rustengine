@@ -16,3 +16,4 @@ durable "why", alongside the "how" in the [architecture paper](../architecture.m
 | [0005](0005-primary-target-desktop.md) | Primary target platform — modern desktop PCs (8–16 GB VRAM) | Accepted |
 | [0006](0006-m9-netcode-transport-stdlib-only.md) | M9 game transport — stdlib sockets only (amends ADR-0004 rule 5) | Accepted |
 | [0007](0007-plugin-architecture.md) | Plugin architecture — engine and editor features are extensions over one stable seam | Accepted |
+| [0008](0008-scripting-layer.md) | Scripting layer — Lua on the capability seam, never beside it | Accepted |

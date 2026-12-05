@@ -83,5 +83,5 @@ Box J landet den Crate `re-plugin` (Naht, Deskriptor, Host-Docks),
 wandert die VFX- und Animations-Panels als Stufe-1-Referenz-Plugins um
 und liefert `editor.registry.audit` als Werkzeug. Box K landet das
 CI-Tor über dem Audit und schließt die Regel „kein Panel ohne Tür“.
-Der Skripting-Layer (eingebettetes Lua oder heiß geladenes Rust)
-bekommt bei Planung ein eigenes ADR.
+Der Skripting-Layer ist separat in
+[ADR-0008](0008-scripting-layer.de.md) entschieden.
