@@ -52,8 +52,10 @@ registriert über die Docks des Gastgebers — `CapabilityDock` für
 Werkzeuge, `PanelDock` für Panels; jede Panel-Anmeldung muss die
 Capabilities nennen, die sie antreiben. Stufen-1-Plugins (In-Tree)
 dürfen `editor.*`/`world.*`-Türen bedienen, dynamische Plugins sind auf
-ihr Eigen-Präfix beschränkt. VFX und Animation liefern die
-Referenz-Plugins.
+ihr Eigen-Präfix beschränkt. Über diese Naht liefern: VFX, Animation,
+der Level-Editor (`level.*`: Snapping, undo-sichere Transforms,
+Duplizieren/Reihe mit Gier-Schritt) und der Sequencer (`seq.*`:
+Kamera-/Eigenschafts-/Anim-/FX-Spuren, Text-Rezepturen, CPU-Abtastung).
 
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes

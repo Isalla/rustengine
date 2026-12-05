@@ -40,9 +40,9 @@ use crate::{EditorState, SharedEditorState};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TrackKind {
-    /// Kamerafahrt: `position` [x,y,z], `yaw`, `pitch` (linear).
+    /// Kamerafahrt: `position` \[x,y,z\], `yaw`, `pitch` (linear).
     Camera,
-    /// Eigenschaft: `translation` [x,y,z] einer Entity (linear).
+    /// Eigenschaft: `translation` \[x,y,z\] einer Entity (linear).
     Property,
     /// Animations-Koppler: `zeit` (linear) — sucht das Anim-Doc.
     Anim,
