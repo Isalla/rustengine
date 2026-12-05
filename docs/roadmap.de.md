@@ -601,8 +601,15 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       `audio.*`-Werkzeuge (Busse, undo-sichere Klang-Ereignisse,
       deterministische Sinus-/Sweep-/Rausch-Synthese, Offline-Mix mit
       Peak/RMS, Live-Wiedergabe auf virtueller Uhr, WAV-Ausgabe) sind
-      geliefert; Navigations- & KI-Werkzeuge (Navmesh, Verhaltens-
-      graphen) stehen noch aus
+      geliefert; Navigationswerkzeuge (Navmesh)
+      stehen noch aus
+- [ ] Verhaltensgraph-Editor: `behavior.*`-Werkzeuge und das Panel
+      `behavior` entwerfen endliche Zustandsmaschinen (Zustände,
+      Eintrittswirkungen, überwachte Übergänge, ein benanntes
+      Zahlen-Blackboard) als Dokument über die `re-plugin`-Naht —
+      undo-sichere Editen plus ein deterministischer CPU-Simulator
+      (`reset`/`step`/`run`, Wiedergabe ohne Historie); ein Zustand, der
+      eine reale Entity in der Welt treibt, ist der offene Folgeschritt
 - [ ] Profiler & Frame-Debugger auf der Render-/GPU-Telemetrie
       (GPU-Zeit je Pass über wgpu-Timestamp-Queries)
 

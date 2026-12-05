@@ -1116,6 +1116,108 @@ pub fn draw_seq(
     }
 }
 
+/// Verhalten-Panel (Box R): Demo/Prüfen/Reset/Schritt plus Zustands-
+/// zeilen — jede Tat geht durch eine `behavior.*`-Capability, dieselbe
+/// Tür wie für die Agentin (ADR-0001, ADR-0007). Ein Klick auf einen
+/// Zustand wirft einen Simulations-Schritt an.
+pub fn draw_behavior(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let data = ctx.call("behavior.get", json!({})).unwrap_or(Value::Null);
+
+    let acts: [(&str, &str, Value); 4] = [
+        ("behavior.action.demo", "behavior.demo", json!({})),
+        ("behavior.action.validate", "behavior.validate", json!({})),
+        ("behavior.action.reset", "behavior.reset", json!({})),
+        ("behavior.action.step", "behavior.step", json!({})),
+    ];
+    let mut ax = body.x + pad;
+    let ay = body.y + pad;
+    for (key, cap, args) in &acts {
+        let label = theme.label(key);
+        let w = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+        if ax + w > body.right() - pad {
+            break;
+        }
+        if ui.button(key, Rect::new(ax, ay, w, row), label) {
+            match ctx.call(cap, args.clone()) {
+                Ok(v) => st.log(format!("{cap} → {}", summarize(&v))),
+                Err(e) => st.log(format!("{cap} FEHLER: {e}")),
+            }
+        }
+        ax += w + pad * 0.5;
+    }
+
+    // Statuszeile: Position, Takt, Zahl der Zustände.
+    let zustaende = data["zustaende"].as_array().map(|a| a.len()).unwrap_or(0);
+    let aktuell = data["aktuell"].as_str().unwrap_or("—");
+    let takt = data["takt"].as_u64().unwrap_or(0);
+    let stats = format!("Zustände {zustaende} · Position {aktuell} · Takt {takt}");
+    let stats_y = ay + row + pad * 0.5;
+    ui.draw.text(
+        atlas,
+        0,
+        &stats,
+        body.x + pad,
+        stats_y,
+        line_h,
+        theme.colors.text_dim,
+    );
+
+    // Zustands-Zeilen: ein Klick schreitet die Simulation einen Takt.
+    let liste_y = stats_y + line_h + pad * 0.5;
+    if zustaende == 0 {
+        ui.draw.text(
+            atlas,
+            0,
+            theme.label("behavior.empty"),
+            body.x + pad,
+            liste_y,
+            line_h,
+            theme.colors.text_dim,
+        );
+        return;
+    }
+    for (i, z) in data["zustaende"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .take(8)
+        .enumerate()
+    {
+        let y = liste_y + i as f32 * (row + 2.0);
+        if y + row > body.bottom() - pad {
+            break;
+        }
+        let name = z["name"].as_str().unwrap_or("?");
+        let ue = z["uebergaenge"].as_array().map(|a| a.len()).unwrap_or(0);
+        let text = format!("{name} · {ue} Übergang");
+        let id = format!("behavior.zeile/{name}");
+        let aktiv = data["aktuell"].as_str() == Some(name);
+        if ui.selectable(
+            &id,
+            Rect::new(body.x + pad, y, body.w - pad * 2.0, row),
+            &text,
+            aktiv,
+        ) {
+            match ctx.call("behavior.step", json!({})) {
+                Ok(v) => st.log(format!("behavior.step → {}", summarize(&v))),
+                Err(e) => st.log(format!("behavior.step FEHLER: {e}")),
+            }
+        }
+    }
+}
+
 /// Audio-Panel (Box Q): Demo, Misch- und Stop-Knopf plus klickbare
 /// Ereignis-Zeilen — jede Tat geht durch eine `audio.*`-Capability,
 /// dieselbe Tür wie für die Agentin (ADR-0001, ADR-0007).
@@ -1947,6 +2049,7 @@ pub fn draw_panel(
         "level" => draw_level(ui, pl, theme, atlas, ctx, st),
         "seq" => draw_seq(ui, pl, theme, atlas, ctx, st),
         "audio" => draw_audio(ui, pl, theme, atlas, ctx, st),
+        "behavior" => draw_behavior(ui, pl, theme, atlas, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
 }

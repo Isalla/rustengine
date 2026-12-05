@@ -18,6 +18,7 @@
 
 pub mod anim;
 pub mod audio;
+pub mod behavior;
 pub mod context;
 pub mod import;
 pub mod layout;
@@ -39,6 +40,10 @@ pub use anim::{
 pub use audio::{
     audio_descriptor, register_audio_tools, AudioDoc, AudioEngine, AudioPlugin, SharedAudioDoc,
     SharedAudioEngine, SoundEvent, SoundForm,
+};
+pub use behavior::{
+    behavior_descriptor, register_behavior_tools, BehaviorDoc, BehaviorPlugin, BehaviorSim,
+    SharedBehaviorDoc, SharedBehaviorSim,
 };
 pub use context::EditorContext;
 pub use import::{import_gltf, import_summary, register_import_tools, ImportResult};

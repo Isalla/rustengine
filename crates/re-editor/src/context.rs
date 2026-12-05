@@ -59,6 +59,10 @@ pub struct EditorContext {
     pub audio: crate::audio::SharedAudioDoc,
     /// Live-Mischer des Editors (Stimmen, Takt, letzte Mix-Statistik).
     pub audio_engine: crate::audio::SharedAudioEngine,
+    /// Verhaltens-Dokument (Zustandsmaschine des Verhalten-Editors).
+    pub behavior: crate::behavior::SharedBehaviorDoc,
+    /// Lebender Simulator (Position, Blackboard, Spur, Takt).
+    pub behavior_sim: crate::behavior::SharedBehaviorSim,
 }
 
 impl EditorContext {
@@ -118,6 +122,10 @@ impl EditorContext {
             Arc::new(Mutex::new(crate::audio::AudioDoc::default()));
         let audio_engine: crate::audio::SharedAudioEngine =
             Arc::new(Mutex::new(crate::audio::AudioEngine::new()));
+        let behavior_doc: crate::behavior::SharedBehaviorDoc =
+            Arc::new(Mutex::new(crate::behavior::BehaviorDoc::default()));
+        let behavior_sim: crate::behavior::SharedBehaviorSim =
+            Arc::new(Mutex::new(crate::behavior::BehaviorSim::default()));
         let mut panel_dock = EditorPanelDock::default();
         {
             let mut caps_dock = EditorCapabilityDock {
@@ -153,6 +161,13 @@ impl EditorContext {
                 .with_plugin(crate::audio::AudioPlugin::new(
                     audio_doc.clone(),
                     audio_engine.clone(),
+                    workspace.clone(),
+                    state.clone(),
+                    undo.clone(),
+                ))
+                .with_plugin(crate::behavior::BehaviorPlugin::new(
+                    behavior_doc.clone(),
+                    behavior_sim.clone(),
                     workspace.clone(),
                     state.clone(),
                     undo.clone(),
@@ -193,6 +208,8 @@ impl EditorContext {
             seq,
             audio: audio_doc,
             audio_engine,
+            behavior: behavior_doc,
+            behavior_sim,
         }
     }
 

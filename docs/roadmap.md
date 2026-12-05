@@ -559,8 +559,9 @@ one sentence can drive what used to take a hundred clicks.*
 - [ ] Audio editor over `re-audio` events — the `audio` panel and
       `audio.*` tools (buses, undo-safe sound events, deterministic
       sine/sweep/noise synthesis, offline mix with peak/RMS stats, live
-      playback on a virtual clock, WAV export) shipped; navigation & AI
-      tools (navmesh, behavior graphs) remain open
+      playback on a virtual clock, WAV export) shipped; navigation
+      tools (navmesh) remain open
+- [ ] Behavior graph editor: `behavior.*` tools and the `behavior` panel author finite state machines (states, entry actions, guarded transitions, a named numeric blackboard) as a document over the `re-plugin` seam — undo-safe edits plus a deterministic CPU simulator (`reset`/`step`/`run`, no history for playback); binding a state to drive a real entity in the world is the open follow-up
 - [ ] Profiler & frame debugger reading the render/GPU telemetry
       (per-pass GPU timing via wgpu timestamp queries)
 
