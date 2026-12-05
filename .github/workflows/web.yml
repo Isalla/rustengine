@@ -1,0 +1,54 @@
+name: web
+
+# M9 Web-Build: die wasm-Runtime (Ziel wasm32-unknown-unknown, Feature
+# `web`) muss sich bauen und zu einer statischen Seite bündeln lassen.
+# Der Browser selbst wird hier nicht gefahren — das Bündel (index.html,
+# JS, .wasm) landet als Artefakt; echte Bildbeweise liefert ein
+# WEBGPU-Browser außerhalb (docs/web.md).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  web-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Wasm build (web feature, no window stack)
+        run: >
+          cargo build --release --target wasm32-unknown-unknown
+          -p re-wgpu --no-default-features --features web --bin web-demo
+
+      - name: Install trunk (latest release)
+        run: |
+          VER=$(gh api repos/trunk-io/trunk/releases/latest --jq .tag_name)
+          curl -sSL -o trunk.tgz \
+            "https://github.com/trunk-io/trunk/releases/download/${VER}/trunk-x86_64-unknown-linux-gnu.tar.gz"
+          tar xzf trunk.tgz && sudo install -m 0755 trunk /usr/local/bin/trunk
+          trunk --version
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Bundle static page
+        run: cd web && trunk build --release
+
+      - name: Assert the bundle holds a wasm and a canvas
+        run: |
+          test -s web/dist/index.html
+          grep -q "canvas" web/dist/index.html
+          ls web/dist/*.wasm | grep -q .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-bundle
+          path: web/dist

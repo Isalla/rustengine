@@ -16,6 +16,12 @@ window = ["dep:winit", "dep:re-platform"]
 # Kette selbst bleibt frei von Vulkan; ohne Adapter aendert sich am
 # Bild bitgenau nichts.
 rthw = ["dep:re-native"]
+# Web = die Runtime im Browser (Ziel wasm32-unknown-unknown): Canvas als
+# Zeichenziel, WEBGPU über wgpu, Boot über `init_async`. Kein winit —
+# dessen Web-Loop lässt sich nur `spawn`en; die RAF-Schleife und die
+# dunste DOM-Ansteuerung wohnen im `web-demo`-Bin. Der Feature-Zweig
+# kompiliert auch nativ (unerwähnt), benutzt wird er nur auf wasm.
+web = ["dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys"]
 
 [dependencies]
 re-core.workspace = true
@@ -30,10 +36,26 @@ wgpu = "30"
 winit = { workspace = true, optional = true }
 re-platform = { workspace = true, optional = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Web-Zeug (Feature `web`): nur auf wasm sinnvoll, aber zielunabhängig
+# auflösbar — die Tore unten bleiben davon unberührt.
+js-sys = { version = "0.3", optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+web-sys = { version = "0.3", optional = true, features = [
+    "console", "Document", "Element", "Event", "EventTarget", "HtmlCanvasElement",
+    "MouseEvent", "WheelEvent", "Window",
+] }
 
 [[bin]]
 name = "re-demo"
 path = "src/bin/re-demo.rs"
+
+# M9 Web-Build: Runtime im Browser (docs/web.md). Nur mit Feature `web`
+# auf wasm32-unknown-unknown gebaut — nativ bleibt es still.
+[[bin]]
+name = "web-demo"
+path = "src/bin/web-demo.rs"
+required-features = ["web"]
 
 # M3c-Demo: Welt-Streaming (FileStore → Async-IO → Streamer → Handoff)
 # durchs wgpu-Backend, ohne Projektdatei — die Welt entsteht per Formel.

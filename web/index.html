@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>rustengine — WebGPU</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #10151c;
+        color: #dfe7f2;
+        font: 14px/1.45 system-ui, sans-serif;
+      }
+      canvas#canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      #hint {
+        position: fixed;
+        left: 12px;
+        bottom: 10px;
+        padding: 4px 10px;
+        border-radius: 6px;
+        background: rgba(16, 21, 28, 0.72);
+        pointer-events: none;
+      }
+    </style>
+    <!-- Trunk setzt hier den wasm-Bin-Lader (web-demo) ein. -->
+    <link data-trunk rel="rust" data-bin="web-demo" />
+  </head>
+  <body>
+    <canvas id="canvas"></canvas>
+    <div id="hint">rustengine · WEBGPU — Ziehen = Orbit, Rad = Zoom</div>
+  </body>
+</html>

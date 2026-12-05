@@ -469,7 +469,9 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       headless `re-dedicated` binary; end-to-end gates drive a real
       Rust client against a real `netd` process, CI job `e2e-netcode`)
 - [ ] Build farm & launcher tooling
-- [ ] WebGPU web build of the runtime
+- [x] WebGPU web build of the runtime (`web` feature in `re-wgpu`,
+      `web-demo` bin on wasm32-unknown-unknown, Trunk bundle under
+      `web/`, CI job `web` — see `docs/web.md`)
 
 ## M10 — Consoles & shipping ⬜
 

@@ -504,7 +504,9 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Rust-Kunden gegen einen echten `netd`-Prozess, CI-Job
       `e2e-netcode`)
 - [ ] Buildfarm & Launcher-Werkzeuge
-- [ ] WebGPU-Web-Build der Runtime
+- [x] WebGPU-Web-Build der Runtime (`web`-Feature in `re-wgpu`,
+      `web-demo`-Bin auf wasm32-unknown-unknown, Trunk-Bündel unter
+      `web/`, CI-Job `web` — siehe `docs/web.de.md`)
 
 ## M10 — Konsolen & Release ⬜
 

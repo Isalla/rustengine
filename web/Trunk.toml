@@ -1,0 +1,12 @@
+# M9 Web-Build: Trunk bündelt das `web-demo`-Bin (Feature `web`) mit
+# diesem index.html zu einer statischen Seite (docs/web.md).
+#
+# Das Ziel-Crate liegt im Workspace; gebaut wird explizit nur das
+# web-Bin ohne Default-Features — das window-Feature (winit/X11) hat
+# im Browser nichts zu suchen.
+
+[build]
+target = "../crates/re-wgpu/Cargo.toml"
+bin = "web-demo"
+no_default_features = true
+features = "web"

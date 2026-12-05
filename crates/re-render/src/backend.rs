@@ -61,9 +61,25 @@ pub struct DrawBatch<'a> {
     pub bones: Option<&'a [Mat4]>,
 }
 
+/// Marker-Supertrait von [`GfxBackend`]: auf nativen Plattformen
+/// verlangt es `Send`, weil Renderfäden das Backend übergeben. Auf dem
+/// Web läuft die ganze Runtime auf einem Faden, und wgpu-Typen für
+/// Browser-WEBGPU sind ohne atomics-Target nicht `Send` (sie tragen
+/// `Rc`). Der Grundsatz bleibt unverletzt: Was der Fadenwechsel
+/// verlangen kann, verlangt er nativ — auf wasm entfällt die Schranke,
+/// ohne dass die Trait-Methoden sich unterscheiden.
+#[cfg(not(target_arch = "wasm32"))]
+pub trait GfxBackendSend: Send {}
+#[cfg(not(target_arch = "wasm32"))]
+impl<T: Send> GfxBackendSend for T {}
+#[cfg(target_arch = "wasm32")]
+pub trait GfxBackendSend {}
+#[cfg(target_arch = "wasm32")]
+impl<T> GfxBackendSend for T {}
+
 /// Lebenszyklus pro Frame: `init` einmal, dann `resize` bei Bedarf,
 /// `render` + `present` pro Frame.
-pub trait GfxBackend: Send {
+pub trait GfxBackend: GfxBackendSend {
     /// Stabil, menschenlesbar ("wgpu-vulkan", "software", …).
     fn name(&self) -> &'static str;
 

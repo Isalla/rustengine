@@ -63,7 +63,7 @@ pub mod temporal;
 pub mod tupscale;
 pub mod ui;
 
-pub use backend::{DrawBatch, GfxBackend, GfxError, NullBackend, Sprite};
+pub use backend::{DrawBatch, GfxBackend, GfxBackendSend, GfxError, NullBackend, Sprite};
 pub use billboard::{billboard_matrix, unit_quad, uv_rect};
 pub use camera::Camera;
 pub use cluster::{

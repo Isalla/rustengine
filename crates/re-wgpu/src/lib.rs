@@ -461,6 +461,9 @@ pub struct WgpuBackend {
     /// Vor `init` gesetztes Fenster-Ziel (Feature `window`).
     #[cfg(feature = "window")]
     window_src: Option<std::sync::Arc<winit::window::Window>>,
+    /// Vor `init_async` gesetztes Canvas-Ziel (Feature `web`).
+    #[cfg(feature = "web")]
+    canvas: Option<web_sys::HtmlCanvasElement>,
 }
 
 impl WgpuBackend {
@@ -491,6 +494,33 @@ impl WgpuBackend {
         self.inner.as_ref().is_some_and(|i| i.surface.is_some())
     }
 
+    /// Web-Modus (Feature `web`): die Leinwand der Seite als Zeichenziel
+    /// übernehmen. Muss vor [`Self::init_async`] aufgerufen werden.
+    /// wgpu holt den WEBGPU-Kontext direkt aus dem Canvas — kein winit,
+    /// denn dessen Web-Loop lässt sich nur `spawn`en; die RAF-Schleife
+    /// wohnt im Web-Bin selbst.
+    #[cfg(feature = "web")]
+    pub fn attach_canvas(&mut self, canvas: web_sys::HtmlCanvasElement) -> Result<(), GfxError> {
+        if self.inner.is_some() {
+            return Err(GfxError::Surface("attach_canvas nur vor init_async".into()));
+        }
+        self.canvas = Some(canvas);
+        Ok(())
+    }
+
+    /// Web-Boot: Browser-Promises kommen nur voran, wenn der Event-Loop
+    /// den Stab zurückbekommt — Adapter-/Device-Rufschaft darf hier
+    /// nicht spin-pollend erzwungen werden, sondern wird erwartet.
+    /// Das sync [`GfxBackend::init`] ist auf wasm ein klarer Wächter
+    /// (nichts Gefälschtes): es verweist auf diesen Weg.
+    #[cfg(feature = "web")]
+    pub async fn init_async(&mut self) -> Result<(), GfxError> {
+        if self.inner.is_some() {
+            return Ok(());
+        }
+        self.init_inner().await
+    }
+
     pub fn rendered_frames(&self) -> u64 {
         self.frames
     }
@@ -505,7 +535,7 @@ impl WgpuBackend {
 
     // ---------- Setup ----------
 
-    fn init_inner(&mut self) -> Result<(), GfxError> {
+    async fn init_inner(&mut self) -> Result<(), GfxError> {
         let instance = wgpu::Instance::default();
 
         // Fenster-Ziel (Feature `window`): Surface aus dem winit-Handle.
@@ -518,16 +548,29 @@ impl WgpuBackend {
             ),
             None => None,
         };
-        #[cfg(not(feature = "window"))]
+        // Canvas-Ziel (Feature `web`): Surface direkt aus der Leinwand;
+        // winit hat auf wasm nichts zu melden (kein Display-Handle).
+        #[cfg(all(feature = "web", not(feature = "window")))]
+        let surface = match &self.canvas {
+            Some(canvas) => Some(
+                instance
+                    .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
+                    .map_err(|e| GfxError::Surface(e.to_string()))?,
+            ),
+            None => None,
+        };
+        #[cfg(not(any(feature = "window", feature = "web")))]
         let surface: Option<wgpu::Surface<'static>> = None;
 
-        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: surface.as_ref(),
-            apply_limit_buckets: false,
-        }))
-        .map_err(|e| GfxError::Device(format!("adapter: {e}")))?;
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                force_fallback_adapter: false,
+                compatible_surface: surface.as_ref(),
+                apply_limit_buckets: false,
+            })
+            .await
+            .map_err(|e| GfxError::Device(format!("adapter: {e}")))?;
 
         // downlevel_defaults = lowest common denominator (Vulkan…WebGPU).
         // Optional erlaubte Extra-Features: der Getrieben-Pfad (Box 3)
@@ -538,13 +581,15 @@ impl WgpuBackend {
         let required_features = adapter.features().intersection(
             wgpu::Features::MULTI_DRAW_INDIRECT_COUNT | wgpu::Features::INDIRECT_FIRST_INSTANCE,
         );
-        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("re-device"),
-            required_features,
-            required_limits: wgpu::Limits::downlevel_defaults(),
-            ..Default::default()
-        }))
-        .map_err(|e| GfxError::Device(e.to_string()))?;
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("re-device"),
+                required_features,
+                required_limits: wgpu::Limits::downlevel_defaults(),
+                ..Default::default()
+            })
+            .await
+            .map_err(|e| GfxError::Device(e.to_string()))?;
 
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("re-shader"),
@@ -679,7 +724,12 @@ impl WgpuBackend {
                     let sz = w.inner_size();
                     (sz.width.max(1), sz.height.max(1))
                 };
-                #[cfg(not(feature = "window"))]
+                #[cfg(all(feature = "web", not(feature = "window")))]
+                let (cw, ch) = match &self.canvas {
+                    Some(c) => (c.width().max(1), c.height().max(1)),
+                    None => (1280u32, 720u32),
+                };
+                #[cfg(not(any(feature = "window", feature = "web")))]
                 let (cw, ch) = (1280u32, 720u32);
                 let cfg = s.get_default_config(&adapter, cw, ch).ok_or_else(|| {
                     GfxError::Surface("Surface-Konfiguration nicht verfügbar".into())
@@ -1499,7 +1549,20 @@ impl GfxBackend for WgpuBackend {
         if self.inner.is_some() {
             return Ok(());
         }
-        self.init_inner()
+        // Nativ: der Spin-Poll-Blocker treibt die wgpu-Futures selbst.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            block_on(self.init_inner())
+        }
+        // Web: Sync-Init würde den Browser-Loop erspinpen — klarer
+        // Wächter statt Hänger; der Weg heißt `init_async`.
+        #[cfg(target_arch = "wasm32")]
+        {
+            Err(GfxError::Device(
+                "web: sync init blockiert den Browser-Loop — WgpuBackend::init_async().await"
+                    .into(),
+            ))
+        }
     }
 
     fn resize(&mut self, width: u32, height: u32) {

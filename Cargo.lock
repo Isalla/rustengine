@@ -2082,6 +2082,7 @@ dependencies = [
  "anyhow",
  "glam",
  "image",
+ "js-sys",
  "re-core",
  "re-io",
  "re-native",
@@ -2089,6 +2090,9 @@ dependencies = [
  "re-render",
  "re-vfx",
  "re-world",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "wgpu",
  "winit",
 ]
