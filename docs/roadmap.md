@@ -516,9 +516,11 @@ one sentence can drive what used to take a hundred clicks.*
       against a stable extension API (panels, importers, ECS systems,
       render passes, registry tools); dynamic loading, versioned,
       sandboxed third-party plugins opt-in (native `.so` or Wasm)
+      — decided in [ADR-0007](adr/0007-plugin-architecture.md)
 - [ ] Double addressability rule: no editor feature ships without a
       capability-registry tool; the UI is a client of the same tools
-      (undo-safe, batchable by the agent)
+      (undo-safe, batchable by the agent) — machine-checked audit per
+      [ADR-0007](adr/0007-plugin-architecture.md)
 - [ ] Scripting layer: embedded scripting (e.g. Lua or Rust hot-load)
       for game logic and editor automation, also exposed as tools
 

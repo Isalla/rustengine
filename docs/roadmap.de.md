@@ -553,9 +553,11 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Plugins auf einer stabilen Erweiterungs-API (Panels, Importer,
       ECS-Systeme, Render-Pässe, Registry-Werkzeuge); dynamisches Laden,
       versioniert, fremde Plugins sandboxed (natives `.so` oder Wasm)
+      — entschieden in [ADR-0007](adr/0007-plugin-architecture.de.md)
 - [ ] Regel der doppelten Adressierbarkeit: keine Editor-Funktion ohne
       Registry-Werkzeug; die UI ist Kunde derselben Werkzeuge
-      (undo-sicher, von der Agentin stapelbar)
+      (undo-sicher, von der Agentin stapelbar) — maschinengeprüftes
+      Audit gemäß [ADR-0007](adr/0007-plugin-architecture.de.md)
 - [ ] Skripting-Ebene: eingebettete Skriptsprache (z. B. Lua oder
       Rust-Hot-Load) für Spiellogik und Editor-Automatisierung, ebenso
       als Werkzeuge exponiert
