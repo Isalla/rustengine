@@ -40,8 +40,14 @@ distance field and surface cache, plus hardware ray tracing as an
 optional quality switch. Path tracing (M7) is complete: a
 progressive path tracer, the ray-reconstruction denoiser, and the
 offline and bake modes (CPU reference cores plus tap-for-tap WGSL
-mirrors, CLI `re-offline`);
-audio/physics follow milestone by milestone (see below).
+mirrors, CLI `re-offline`). The media stack (M8: audio, VFX,
+physics, animation), the online side (M9: the Go netcode service and
+its Rust mirror speaking over a real UDP line, the headless dedicated
+server, the build farm, and the WEBGPU web build with a CI pixel
+proof) and the shipping tooling (M10: package filesystem, sealed
+release staging, certification helpers) are landed — see the
+milestone list below. The NDA-bound console SDK backends stay in
+private repos (Consoles).
 
 **Privacy:** no telemetry, no phone-home, no update checks. Engine
 binaries only ever contact endpoints a human explicitly supplied, and
@@ -68,7 +74,7 @@ the word "telemetry" inside this repo means local performance counters
 | `re-net` | Netcode mirror of `services/netd` (M9): varint, `WBN1`/`WBD1` wire codec, UDP frame layer, interest law, client view and hub host — std-only, byte-identical via cross-language goldens; ships the headless `re-dedicated` server | landed (M9) |
 | `re-pack` | Package filesystem (M10): mountable compressed game-data archives (`RPAK1`, MPQE/.pak style) — seek table with per-file SHA-256, per-block zstd, range reads that decompress only touched blocks, patches as overlay archives; certification helpers: sealed packages (buildkit-conform sidecars), `release.toml` staging with Semver gates, `doctor` audit; ships the `re-pack` tool | landed (M10) |
 
-Planned: DLSS upscalers in `re-native` (M7). Landing now under
+Planned: DLSS upscalers in `re-native` (M7). Landed under
 `services/` (M9): `netd`, the Go netcode service — server-side
 interest law, snapshot/delta wire contract, JSONL control plane and
 a UDP frame plane (hello/snapshot/delta), stdlib-only
@@ -78,7 +84,9 @@ real UDP line. `services/buildkit` adds the build-farm and launcher
 file tools (M9): deterministic manifest/plan/verify/diff JSONL — same
 tree, same bytes, offline (docs/buildfarm.md). The runtime also runs
 in the browser: the `web` feature builds `web-demo` to
-wasm32-unknown-unknown with WEBGPU (docs/web.md). `crates/re-pack` is
+wasm32-unknown-unknown with WEBGPU and an honest WebGL2 fallback, and
+the CI job `web-pixel-proof` proves a headless browser really paints
+the scene (docs/web.md). `crates/re-pack` is
 the package filesystem (M10): mountable compressed game-data archives
 (`RPAK1`) with a seek table, per-block zstd and patch overlays —
 random reads without unpacking (docs/packagefs.md).
@@ -136,8 +144,8 @@ log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 - **M6** — dynamic GI and reflections ✅: Lumen-style software ray-tracing path (analytic SDF, baked mesh distance fields, radiance cascades, world clipmap + surface cache), hardware RT as an optional quality switch
 - **M7** — path tracing and ray reconstruction ✅: progressive path tracer, à-Trous ray reconstruction, and offline & bake modes (CPU reference cores + tap-for-tap WGSL mirrors over the shared SDF core, deterministic CLI `re-offline`)
 - **M8** — media stack ✅: audio (spatial output, AI-voice rail, immersive seam & BWF/FLAC interchange), VFX (GPU particles, effect graph documents + panel), physics, animation (CPU pose kernel, GPU skinning incl. skinned shadows, timeline & curve panel, scene-viewport skin playback)
-- **M9** — Go services (netcode, dedicated server, build farm) + WebGPU build
-- **M10** — console backends (private SDK modules), publishing
+- **M9** — online: the Go side ✅: netcode service `netd` + Rust mirror `re-net` over a live UDP line, headless dedicated server, build farm & launcher tools, WebGPU web build with a browser pixel proof in CI ([docs/netcode.md](docs/netcode.md), [docs/buildfarm.md](docs/buildfarm.md), [docs/web.md](docs/web.md))
+- **M10** — consoles & shipping 🟡: package filesystem `RPAK1` ✅, sealed releases + certification helpers ✅ (sidecars `buildkit verify` accepts, [docs/packagefs.md](docs/packagefs.md)); the NDA-bound console SDK backends stay in private repos by design (Consoles)
 - **M11** — AI-native editor: one assistant panel (passive/live/chat), every editor capability a registry tool for humans and agents alike ([docs/ki-integration.md](docs/ki-integration.md), ADR-0002)
 - **M12** — procedural worlds: authored description first, seed derived from it (content address); runtime chunk gen through the same `CellSource`, PCG graphs as ECS schedules, generate → author deltas
 - **M13** — device profiles & auto-downgrade: profiles as data (Pi 3/4/5 → desktop), profile checker, reversible downgrade tool chain (mip caps, LODs, sprite-bake, forward fallback) ([docs/roadmap.md](docs/roadmap.md))

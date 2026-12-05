@@ -489,7 +489,7 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Interpolations-Implementierung; das Panel bietet die volle
       Editier-Fläche, auf der der Sequencer-Box aufbauen kann
 
-## M9 — Online: die Go-Seite ⬜
+## M9 — Online: die Go-Seite ✅
 
 - [x] Netcode-Dienst (Go) mit serverseitigem Interest-Management
       (`services/netd`: deterministisches Interest-Gesetz,
@@ -518,7 +518,7 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       gab es keinen WebGPU-Adapter, darum bootete die Runtime „über
       webgl" und malte 45,9 % Szenen-Pixel; docs/web.de.md)
 
-## M10 — Konsolen & Release ⬜
+## M10 — Konsolen & Release 🟡
 
 - [ ] NDA-SDK-Backends an die offenen Traits andocken (private Repos)
 - [x] Zertifizierungs-Helfer, Veröffentlichungs-Pipeline (`re-pack`-

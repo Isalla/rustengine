@@ -456,7 +456,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       implementation; the panel offers the full edit surface for the
       sequencer box to build on
 
-## M9 — Online: the Go side ⬜
+## M9 — Online: the Go side ✅
 
 - [x] Netcode service (Go) with server-side interest management
       (`services/netd`: deterministic interest law, `WBN1`/`WBD1`
@@ -482,7 +482,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       fallback: no WebGPU adapter headless, so the runtime booted
       "über webgl" and painted 45.9% scene pixels; docs/web.md)
 
-## M10 — Consoles & shipping ⬜
+## M10 — Consoles & shipping 🟡
 
 - [ ] NDA SDK backends docked to the public traits (private repos)
 - [x] Certification helpers, publishing pipeline (`re-pack` side:

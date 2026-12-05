@@ -40,8 +40,15 @@ Software-Raytracing-Pfad mit Welt-Distanzfeld und Surface-Cache, plus
 Hardware-Raytracing als optionaler Qualitätsschalter. Path-Tracing
 (M7) ist komplett: der progressive Path-Tracer, die Ray-Reconstruction
 zum Entrauschen sowie die Offline- und Bake-Modi
-(CPU-Referenzkerne plus Zug-für-Zug-WGSL-Spiegel, CLI `re-offline`);
-Audio/Physik folgen Meilenstein für Meilenstein (siehe unten).
+(CPU-Referenzkerne plus Zug-für-Zug-WGSL-Spiegel, CLI `re-offline`).
+Der Medien-Stack (M8: Audio, VFX, Physik, Animation), die Online-Seite
+(M9: der Go-Netcode-Dienst und sein Rust-Spiegel über eine echte
+UDP-Leitung, der kopflose dedizierte Server, die Buildfarm und der
+WebGPU-Web-Build mit Browser-Pixelbeweis in der CI) und die
+Versand-Werkzeuge (M10: Paket-Dateisystem, gesiegelte
+Release-Auslage, Zertifizierungs-Helfer) sind gelandet — siehe die
+Meilenstein-Liste unten. Die NDA-pflichtigen Konsolen-SDK-Backends
+bleiben in privaten Repos (Konsolen).
 
 **Privatsphäre:** keine Telemetrie, kein Phone-Home, keine
 Update-Checks. Engine-Binaries kontaktieren ausschließlich Endpunkte,
@@ -69,7 +76,7 @@ steht, sind lokale Leistungszähler gemeint
 | `re-net` | Netcode-Spiegel von `services/netd` (M9): Varint, `WBN1`/`WBD1`-Leitungsformat, UDP-Frame-Ebene, Interest-Gesetz, Kunden-Ansicht und Hub-Gastgeber — nur Standardbibliothek, über sprachübergreifende Golden-Fixtures byte-identisch; liefert den kopflosen `re-dedicated`-Server | gelandet (M9) |
 | `re-pack` | Paket-Dateisystem (M10): montierbare komprimierte Spieldaten-Archive (`RPAK1`, MPQE/.pak-Stil) — Seek-Tabelle mit SHA-256 je Datei, zstd je Block, Bereichslesungen die nur berührte Blöcke entpacken, Patches als Overlay-Archive; Zertifizierungs-Helfer: gesiegelte Pakete (Seitenwagen im buildkit-Vertrag), `release.toml`-Auslage mit Semver-Toren, `doctor`-Prüfung; liefert das Werkzeug `re-pack` | gelandet (M10) |
 
-Geplant: DLSS-Upscaler in `re-native` (M7). Neu unter `services/`
+Geplant: DLSS-Upscaler in `re-native` (M7). Gelandet unter `services/`
 (M9): `netd`, der Go-Netcode-Dienst — serverseitiges Interest-Gesetz,
 Schnappschuss-/Delta-Leitungsformat, JSONL-Steuerung und eine
 UDP-Frame-Ebene (Hello/Schnappschuss/Delta), rein mit
@@ -80,7 +87,9 @@ dass beide Hälften ihn über eine echte UDP-Leitung sprechen.
 deterministische Manifest/Plan/Prüf/Diff-JSONL — gleicher Baum,
 gleiche Bytes, offline (docs/buildfarm.de.md). Die Runtime läuft zudem
 im Browser: das `web`-Feature baut `web-demo` auf
-wasm32-unknown-unknown mit WEBGPU (docs/web.de.md). `crates/re-pack`
+wasm32-unknown-unknown mit WEBGPU und ehrlichem WebGL2-Fallback, und
+der CI-Job `web-pixel-proof` beweist, dass ein Headless-Browser die
+Szene wirklich malt (docs/web.de.md). `crates/re-pack`
 ist das Paket-Dateisystem (M10): montierbare komprimierte
 Spieldaten-Archive (`RPAK1`) mit Seek-Tabelle, Block-zu-Block-zstd
 und Patch-Overlays — Zufallslesungen ohne Entpacken
@@ -138,8 +147,8 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 - **M6** — Dynamische GI und Reflexionen ✅: Lumen-artiger Software-Raytracing-Pfad (analytische SDFs, gebackene Mesh-Distanzfelder, Radiance-Cascades, Welt-Clipmap + Surface-Cache), Hardware-RT als optionaler Qualitätsschalter
 - **M7** — Path-Tracing und Ray-Reconstruction ✅: progressiver Path-Tracer, À-Trous-Ray-Reconstruction sowie Offline- und Bake-Modi (CPU-Referenzkerne + Zug-für-Zug-WGSL-Spiegel über dem geteilten SDF-Kern, deterministisches CLI `re-offline`)
 - **M8** — Medien-Stack ✅: Audio (räumliche Ausgabe, KI-Stimmen-Schiene, Immersive-Nahtstelle & Austausch-Träger BWF/FLAC), VFX (GPU-Partikel, Effekt-Graph-Dokumente + Panel), Physik, Animation (Pose-Kern, GPU-Skinning inkl. häuteter Schatten, Timeline- & Kurven-Panel, Szenen-Viewport-Wiedergabe)
-- **M9** — Go-Dienste (Netcode, dedizierter Server, Buildfarm) + WebGPU-Build
-- **M10** — Konsolen-Backends (private SDK-Module), Publishing
+- **M9** — Online, die Go-Seite ✅: Netcode-Dienst `netd` + Rust-Spiegel `re-net` über eine echte UDP-Leitung, kopfloser dedizierter Server, Buildfarm- & Launcher-Werkzeuge, WebGPU-Web-Build mit Browser-Pixelbeweis in der CI ([docs/netcode.de.md](docs/netcode.de.md), [docs/buildfarm.de.md](docs/buildfarm.de.md), [docs/web.de.md](docs/web.de.md))
+- **M10** — Konsolen & Versand 🟡: Paket-Dateisystem `RPAK1` ✅, gesiegelte Releases + Zertifizierungs-Helfer ✅ (Seitenwagen, die `buildkit verify` akzeptiert, [docs/packagefs.de.md](docs/packagefs.de.md)); die NDA-pflichtigen Konsolen-SDK-Backends bleiben per Design in privaten Repos (Konsolen)
 - **M11** — KI-nativer Editor: ein Assistenten-Panel (Passiv/Live/Chat), jede Editor-Fähigkeit ein Registry-Tool für Menschen und Agenten gleichermaßen ([docs/ki-integration.de.md](docs/ki-integration.de.md), ADR-0002)
 - **M12** — Prozedurale Welten: Autoren-Beschreibung zuerst, Seed daraus abgeleitet (Content-Adresse); Runtime-Chunk-Gen über denselben `CellSource`, PCG-Graphen als ECS-Schedules, Erzeugen → Nachbearbeiten
 - **M13** — Geräte-Profile & Auto-Downgrade: Profile als Daten (Pi 3/4/5 → Desktop), Profil-Prüfer, rückholbare Downgrade-Werkzeugkette (Mip-Kappung, LODs, Sprite-Backen, Vorwärts-Fallback) ([docs/roadmap.de.md](docs/roadmap.de.md))
