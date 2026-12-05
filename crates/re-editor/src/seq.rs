@@ -1,0 +1,1131 @@
+//! Sequencer (M11 Breite, Box N): Spuren fuer Kamera, Eigenschaft,
+//! Animation und Effekt — von Hand oder aus einer Text-Rezeptur
+//! editierbar, als Stufe-1-Plugin ueber die Naht (ADR-0007).
+//!
+//! Doppelte Adressierbarkeit: Was das Sequenzer-Panel knopft, ist als
+//! `seq.*`-Werkzeug adressierbar — Panel, Konsole und Agentin nutzen
+//! denselben Weg durch die Registry. Strukturelle Editen (Spur/Key
+//! setzen, entfernen, Rezeptur) laufen durch den Historien-Stapel und
+//! sind undo-sicher; `seq.apply` ist Wiedergabe (ein Seek) und ruft
+//! bewusst keinen Historien-Eintrag auf — Editieren und Abspielen
+//! sind verschiedene Taten.
+//!
+//! Auswertung ist CPU-Kern-Arithmetik (Paritaets-Doktrin): linear
+//! interpolierte Zahlen, Stufenschalter fuer Effekt-Spuren. Audio-
+//! Spuren warten ehrlich auf einen Audio-Meilenstein.
+//!
+//! Sperr-Disziplin wie in [`crate::level`]: die Dokument-Sperre wird
+//! immer losgelassen, ehe Welt-, Anim-, Vfx- oder Ziel-Sperre genommen
+//! werden — die Reihenfolge bildet keinen Zyklus.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use re_agent::capability::ToolSpec;
+use re_core::transform::Transform;
+use re_ecs::World;
+use re_plugin::{
+    EnginePlugin, PanelSpec, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::anim::SharedAnimDoc;
+use crate::outliner::SharedWorld;
+use crate::undo::{Command, CommandStack, SharedCommandStack};
+use crate::vfx::SharedVfxDoc;
+use crate::{EditorState, SharedEditorState};
+
+/// Spur-Arten des Sequenzers. Eigenschafts-Spuren benoetigen eine
+/// Ziel-Entity (sie schieben deren Transform-Translation).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrackKind {
+    /// Kamerafahrt: `position` [x,y,z], `yaw`, `pitch` (linear).
+    Camera,
+    /// Eigenschaft: `translation` [x,y,z] einer Entity (linear).
+    Property,
+    /// Animations-Koppler: `zeit` (linear) — sucht das Anim-Doc.
+    Anim,
+    /// Effekt-Schalter: `an` (Stufe) — startet/stoppt die Vorschau.
+    Fx,
+}
+
+impl TrackKind {
+    fn parse(s: &str) -> Result<Self, String> {
+        match s {
+            "camera" => Ok(Self::Camera),
+            "property" => Ok(Self::Property),
+            "anim" => Ok(Self::Anim),
+            "fx" => Ok(Self::Fx),
+            other => Err(format!(
+                "unbekannte Spur-Art '{other}' (camera|property|anim|fx)"
+            )),
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Camera => "camera",
+            Self::Property => "property",
+            Self::Anim => "anim",
+            Self::Fx => "fx",
+        }
+    }
+
+    /// Effekt-Spuren schalten, alles andere interpoliert linear.
+    fn stufe(self) -> bool {
+        self == Self::Fx
+    }
+}
+
+/// Ein Keyframe: Zeitstempel + Wert als JSON (Form je nach Spur-Art).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Key {
+    pub t: f64,
+    pub wert: Value,
+}
+
+/// Eine Spur mit sortierten Keys und (bei Eigenschaft) Ziel-Entity.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Track {
+    pub name: String,
+    pub kind: TrackKind,
+    pub entity: Option<u32>,
+    pub keys: Vec<Key>,
+}
+
+impl Track {
+    /// Key einfuegen oder am gleichen Zeitstempel (1e-6) ersetzen;
+    /// die Sortierung nach `t` bleibt erhalten.
+    fn set_key(&mut self, t: f64, wert: Value) {
+        match self.keys.iter_mut().find(|k| (k.t - t).abs() <= 1e-6) {
+            Some(k) => k.wert = wert,
+            None => {
+                self.keys.push(Key { t, wert });
+                self.keys.sort_by(|a, b| a.t.total_cmp(&b.t));
+            }
+        }
+    }
+
+    fn remove_key(&mut self, t: f64) -> bool {
+        if let Some(i) = self.keys.iter().position(|k| (k.t - t).abs() <= 1e-6) {
+            self.keys.remove(i);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Das Sequenzer-Dokument: rein datenhaltig, klonbar fuer Undo.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SeqDoc {
+    pub tracks: Vec<Track>,
+}
+
+impl SeqDoc {
+    fn track(&self, name: &str) -> Result<&Track, String> {
+        self.tracks
+            .iter()
+            .find(|t| t.name == name)
+            .ok_or_else(|| format!("Spur '{name}' existiert nicht"))
+    }
+
+    fn track_mut(&mut self, name: &str) -> Result<&mut Track, String> {
+        self.tracks
+            .iter_mut()
+            .find(|t| t.name == name)
+            .ok_or_else(|| format!("Spur '{name}' existiert nicht"))
+    }
+
+    /// Spaetestes Key-Zeit ueber alle Spuren (0 ohne Keys).
+    pub fn dauer(&self) -> f64 {
+        self.tracks
+            .iter()
+            .flat_map(|t| t.keys.iter().map(|k| k.t))
+            .fold(0.0_f64, f64::max)
+    }
+
+    fn summary(&self) -> Value {
+        json!({
+            "spuren": self.tracks.iter().map(|t| json!({
+                "name": t.name,
+                "art": t.kind.as_str(),
+                "entity": t.entity,
+                "keys": t.keys.len(),
+            })).collect::<Vec<_>>(),
+            "dauer": self.dauer(),
+        })
+    }
+
+    /// Wert einer Spur zur Zeit t: linear zwischen den Nachbar-Keys,
+    /// ausserhalb der Key-Zeit geklemmt; Effekt-Spuren als Stufe.
+    pub fn sample(&self, name: &str, t: f64) -> Result<Value, String> {
+        let track = self.track(name)?;
+        let (ein, aus) = match (track.keys.first(), track.keys.last()) {
+            (Some(a), Some(b)) => (a, b),
+            _ => return Err(format!("Spur '{}' hat keine Keys", track.name)),
+        };
+        if t <= ein.t {
+            return Ok(ein.wert.clone());
+        }
+        if t >= aus.t {
+            return Ok(aus.wert.clone());
+        }
+        // Fenster [a, b] mit a.t <= t < b.t finden.
+        let idx = track
+            .keys
+            .windows(2)
+            .position(|w| w[0].t <= t && t < w[1].t)
+            .expect("t liegt laut Randpruefung zwischen zwei Keys");
+        let a = &track.keys[idx];
+        let b = &track.keys[idx + 1];
+        if track.kind.stufe() {
+            return Ok(a.wert.clone());
+        }
+        let span = b.t - a.t;
+        let f = if span <= 0.0 { 0.0 } else { (t - a.t) / span };
+        lerp_value(&a.wert, &b.wert, f)
+            .ok_or_else(|| format!("Spur '{}': Werte sind nicht mischbar", track.name))
+    }
+
+    /// Text-Rezeptur (absichtlich klein, die Agentin schreibt sie):
+    ///
+    /// ```text
+    /// # Kommentar
+    /// spur kamera camera
+    /// spur tor property entity=3
+    /// key kamera 0.0 pos 1 2 3 yaw 0.25 pitch -0.1
+    /// key kamera 2.0 pos 4 2 3 yaw 0.75 pitch -0.2
+    /// key tor 1.0 pos 0 2 0
+    /// key clip 0.5 zeit 1.25
+    /// key funkel 1.0 an
+    /// ```
+    pub fn from_text(text: &str) -> Result<Self, String> {
+        let mut doc = Self::default();
+        for (nr, roh) in text.lines().enumerate() {
+            let zeile = roh.trim();
+            if zeile.is_empty() || zeile.starts_with('#') {
+                continue;
+            }
+            let zeile_nr = nr + 1;
+            let f: Vec<&str> = zeile.split_whitespace().collect();
+            match f.first().copied() {
+                Some("spur") => {
+                    if f.len() < 3 {
+                        return Err(format!("Zeile {zeile_nr}: 'spur <name> <art>' verlangt"));
+                    }
+                    let kind =
+                        TrackKind::parse(f[2]).map_err(|e| format!("Zeile {zeile_nr}: {e}"))?;
+                    let mut entity = None;
+                    for ta in &f[3..] {
+                        if let Some(rest) = ta.strip_prefix("entity=") {
+                            entity =
+                                Some(rest.parse::<u32>().map_err(|_| {
+                                    format!("Zeile {zeile_nr}: entity-Zahl erwartet")
+                                })?);
+                        } else {
+                            return Err(format!("Zeile {zeile_nr}: unbekanntes Attribut '{ta}'"));
+                        }
+                    }
+                    if kind == TrackKind::Property && entity.is_none() {
+                        return Err(format!(
+                            "Zeile {zeile_nr}: Eigenschafts-Spur braucht 'entity=<id>'"
+                        ));
+                    }
+                    if doc.tracks.iter().any(|t| t.name == f[1]) {
+                        return Err(format!("Zeile {zeile_nr}: Spur '{}' doppelt", f[1]));
+                    }
+                    doc.tracks.push(Track {
+                        name: f[1].into(),
+                        kind,
+                        entity,
+                        keys: Vec::new(),
+                    });
+                }
+                Some("key") => {
+                    if f.len() < 4 {
+                        return Err(format!("Zeile {zeile_nr}: 'key <spur> <t> …' verlangt"));
+                    }
+                    let track = doc
+                        .tracks
+                        .iter()
+                        .position(|t| t.name == f[1])
+                        .ok_or_else(|| format!("Zeile {zeile_nr}: Spur '{}' fehlt", f[1]))?;
+                    let t = f[2]
+                        .parse::<f64>()
+                        .map_err(|_| format!("Zeile {zeile_nr}: Zeitzahl erwartet"))?;
+                    let wert = key_value(doc.tracks[track].kind, &f[3..])
+                        .map_err(|e| format!("Zeile {zeile_nr}: {e}"))?;
+                    doc.tracks[track].set_key(t, wert);
+                }
+                Some(other) => return Err(format!("Zeile {zeile_nr}: unbekanntes Wort '{other}'")),
+                None => unreachable!("leere Zeile wurde uebersprungen"),
+            }
+        }
+        Ok(doc)
+    }
+}
+
+/// Key-Wert aus Rezeptur-Teilen bauen (Form je Spur-Art).
+fn key_value(kind: TrackKind, teile: &[&str]) -> Result<Value, String> {
+    fn zahl(s: &str) -> Result<f64, String> {
+        s.parse::<f64>()
+            .map_err(|_| format!("Zahl erwartet, fand '{s}'"))
+    }
+    match kind {
+        TrackKind::Camera => {
+            let (mut pos, mut yaw, mut pitch) = ([0.0; 3], 0.0_f64, 0.0_f64);
+            let mut i = 0;
+            while i < teile.len() {
+                match teile[i] {
+                    "pos" => {
+                        if i + 3 >= teile.len() {
+                            return Err("'pos' braucht drei Zahlen".into());
+                        }
+                        for achse in 0..3 {
+                            pos[achse] = zahl(teile[i + 1 + achse])?;
+                        }
+                        i += 4;
+                    }
+                    "yaw" => {
+                        yaw = zahl(teile.get(i + 1).ok_or("'yaw' braucht eine Zahl")?)?;
+                        i += 2;
+                    }
+                    "pitch" => {
+                        pitch = zahl(teile.get(i + 1).ok_or("'pitch' braucht eine Zahl")?)?;
+                        i += 2;
+                    }
+                    other => return Err(format!("unbekanntes Feld '{other}'")),
+                }
+            }
+            Ok(json!({ "position": pos, "yaw": yaw, "pitch": pitch }))
+        }
+        TrackKind::Property => {
+            if teile.first() != Some(&"pos") || teile.len() < 4 {
+                return Err("'pos x y z' verlangt".into());
+            }
+            Ok(json!({ "translation": [zahl(teile[1])?, zahl(teile[2])?, zahl(teile[3])?] }))
+        }
+        TrackKind::Anim => {
+            if teile.first() != Some(&"zeit") || teile.len() < 2 {
+                return Err("'zeit <t>' verlangt".into());
+            }
+            Ok(json!({ "zeit": zahl(teile[1])? }))
+        }
+        TrackKind::Fx => match teile.first().copied() {
+            Some("an") => Ok(json!({ "an": true })),
+            Some("aus") => Ok(json!({ "an": false })),
+            _ => Err("'an' oder 'aus' verlangt".into()),
+        },
+    }
+}
+
+/// Zahlen-treues Mischen zweier Werte (gleiche Struktur verlangt).
+fn lerp_value(a: &Value, b: &Value, f: f64) -> Option<Value> {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => {
+            let (x, y) = (x.as_f64()?, y.as_f64()?);
+            Some(json!(x + (y - x) * f))
+        }
+        (Value::Array(xs), Value::Array(ys)) if xs.len() == ys.len() => {
+            let gemischt: Option<Vec<Value>> = xs
+                .iter()
+                .zip(ys)
+                .map(|(x, y)| lerp_value(x, y, f))
+                .collect();
+            Some(Value::Array(gemischt?))
+        }
+        (Value::Object(xs), Value::Object(ys)) => {
+            let mut out = serde_json::Map::new();
+            for (k, xv) in xs {
+                let yv = ys.get(k)?;
+                out.insert(k.clone(), lerp_value(xv, yv, f)?);
+            }
+            Some(Value::Object(out))
+        }
+        _ => None,
+    }
+}
+
+/// Shared-Handle fuer Panel, Werkzeuge und Wiedergabe.
+pub type SharedSeqDoc = Arc<Mutex<SeqDoc>>;
+
+fn lock_doc(d: &SharedSeqDoc) -> Result<MutexGuard<'_, SeqDoc>, String> {
+    d.lock()
+        .map_err(|_| "Sequenzer-Sperre vergiftet".to_string())
+}
+
+fn lock_world(w: &SharedWorld) -> Result<MutexGuard<'_, World>, String> {
+    w.lock().map_err(|_| "ECS-Sperre vergiftet".to_string())
+}
+
+fn lock_stack(
+    k: &SharedCommandStack<EditorState>,
+) -> Result<MutexGuard<'_, CommandStack<EditorState>>, String> {
+    k.lock()
+        .map_err(|_| "Historien-Sperre vergiftet".to_string())
+}
+
+/// Zahl aus einem JSON-Wert-Pfad ziehen.
+fn pfad_f64(v: &Value, pfad: &[&str]) -> Option<f64> {
+    let mut cur = v;
+    for p in pfad {
+        cur = cur.get(*p)?;
+    }
+    cur.as_f64()
+}
+
+// ── Undo-Befehle ───────────────────────────────────────────────────────
+// Strukturelle Editen snapshots das (kleine) Dokument — ehrlich und
+// robust; Wiedergabe (seq.apply) erscheint hier bewusst nie.
+
+/// Dokument von `vorher` auf `nachher` setzen (und zurueck).
+pub struct SeqEditCommand {
+    doc: SharedSeqDoc,
+    vorher: Box<SeqDoc>,
+    nachher: Box<SeqDoc>,
+    beschreibung: String,
+}
+
+impl Command<EditorState> for SeqEditCommand {
+    fn apply(&mut self, _t: &mut EditorState) -> Result<(), String> {
+        *lock_doc(&self.doc)? = (*self.nachher).clone();
+        Ok(())
+    }
+    fn undo(&mut self, _t: &mut EditorState) -> Result<(), String> {
+        *lock_doc(&self.doc)? = (*self.vorher).clone();
+        Ok(())
+    }
+    fn description(&self) -> &str {
+        &self.beschreibung
+    }
+}
+
+// ── Plugin und Werkzeuge ───────────────────────────────────────────────
+
+/// Die selbstauskunftende Naht fuer dieses Plugin (ADR-0007).
+pub fn seq_descriptor() -> PluginDescriptor {
+    PluginDescriptor {
+        id: "re-seq".into(),
+        major: 1,
+        min_api: PLUGIN_API_VERSION,
+        tool_prefix: "seq.".into(),
+        summary: "Sequencer: Spuren (Kamera, Eigenschaft, Anim, FX), \
+                  CPU-Auswertung, Text-Rezeptur"
+            .into(),
+    }
+}
+
+/// Stufe-1-Plugin (In-Tree, ADR-0007): `seq.*`-Werkzeuge und das
+/// Sequenzer-Panel ueber die Naht.
+pub struct SeqPlugin {
+    desc: PluginDescriptor,
+    doc: SharedSeqDoc,
+    world: SharedWorld,
+    anim: SharedAnimDoc,
+    vfx: SharedVfxDoc,
+    state: SharedEditorState,
+    stack: SharedCommandStack<EditorState>,
+}
+
+impl SeqPlugin {
+    pub fn new(
+        doc: SharedSeqDoc,
+        world: SharedWorld,
+        anim: SharedAnimDoc,
+        vfx: SharedVfxDoc,
+        state: SharedEditorState,
+        stack: SharedCommandStack<EditorState>,
+    ) -> Self {
+        Self {
+            desc: seq_descriptor(),
+            doc,
+            world,
+            anim,
+            vfx,
+            state,
+            stack,
+        }
+    }
+}
+
+impl EnginePlugin for SeqPlugin {
+    fn descriptor(&self) -> &PluginDescriptor {
+        &self.desc
+    }
+
+    fn register(&self, host: &mut PluginHost<'_>) -> Result<(), PluginError> {
+        let PluginHost {
+            capabilities,
+            panels,
+        } = host;
+        let mut seam = Seam::new(*capabilities, self.desc.clone());
+        register_seq_tools(
+            &mut seam,
+            self.doc.clone(),
+            self.world.clone(),
+            self.anim.clone(),
+            self.vfx.clone(),
+            self.state.clone(),
+            self.stack.clone(),
+        );
+        panels.add_panel(
+            &self.desc,
+            PanelSpec {
+                id: "seq".into(),
+                title: "Sequencer".into(),
+                capabilities: vec!["seq.get".into(), "seq.demo".into(), "seq.apply".into()],
+                default_visible: true,
+            },
+        )
+    }
+}
+
+/// Befehl ausfuehren und in die Historie eintragen.
+fn execute(
+    stack: &SharedCommandStack<EditorState>,
+    state: &SharedEditorState,
+    cmd: impl Command<EditorState> + 'static,
+) -> Result<(), String> {
+    let mut k = lock_stack(stack)?;
+    let mut st = crate::lock(state)?;
+    k.execute(Box::new(cmd), &mut st)
+}
+
+/// Strukturelles Edit: Vorher-Stand klonen, Aenderung auf dem
+/// Nachbau anwenden, beide Stände als Historien-Befehl ausfuehren.
+/// Die Dokument-Sperre ist langst frei, ehe Stapel und Ziel taken.
+fn edit(
+    doc: &SharedSeqDoc,
+    state: &SharedEditorState,
+    stack: &SharedCommandStack<EditorState>,
+    beschreibung: &str,
+    was: impl FnOnce(&mut SeqDoc) -> Result<Value, String>,
+) -> Result<Value, String> {
+    let vorher = lock_doc(doc)?.clone();
+    let mut nachher = vorher.clone();
+    let ergebnis = was(&mut nachher)?;
+    execute(
+        stack,
+        state,
+        SeqEditCommand {
+            doc: doc.clone(),
+            vorher: Box::new(vorher),
+            nachher: Box::new(nachher),
+            beschreibung: beschreibung.into(),
+        },
+    )?;
+    Ok(ergebnis)
+}
+
+/// Demo-Rezeptur fuer Panel-Knopf und Tests.
+const DEMO_REZEPT: &str = "\
+spur fahrt camera
+spur clip anim
+key fahrt 0.0 pos -4 2 6 yaw 0.6 pitch -0.15
+key fahrt 2.0 pos 0 2 4 yaw 0.0 pitch -0.2
+key fahrt 4.0 pos 4 2 6 yaw -0.6 pitch -0.15
+key clip 0.0 zeit 0.0
+key clip 4.0 zeit 2.0
+";
+
+/// Haengt die Sequenzer-Werkzeuge an die Naht.
+#[allow(clippy::too_many_arguments)]
+pub fn register_seq_tools(
+    seam: &mut Seam,
+    doc: SharedSeqDoc,
+    world: SharedWorld,
+    anim: SharedAnimDoc,
+    vfx: SharedVfxDoc,
+    state: SharedEditorState,
+    stack: SharedCommandStack<EditorState>,
+) {
+    {
+        let d = doc.clone();
+        seam.register(
+            ToolSpec::simple("seq.get", "Spuren, Key-Zahlen und Dauer"),
+            move |_| Ok(lock_doc(&d)?.summary()),
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "seq.track.add",
+                "Spur anlegen: 'spur' (Name), 'art' (camera|property|anim|fx), 'entity' (bei property)",
+                json!({ "typ": "object", "felder": {
+                    "spur": { "typ": "string" },
+                    "art": { "typ": "string" },
+                    "entity": { "typ": "integer" }
+                } }),
+            ),
+            move |args| {
+                let name = args
+                    .get("spur")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'spur' fehlt")?
+                    .to_string();
+                let art = args
+                    .get("art")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'art' fehlt")?;
+                let kind = TrackKind::parse(art)?;
+                let entity = args.get("entity").and_then(|v| v.as_u64()).map(|v| v as u32);
+                if kind == TrackKind::Property && entity.is_none() {
+                    return Err("Eigenschafts-Spur braucht 'entity'".into());
+                }
+                let spur = name.clone();
+                edit(&d, &st, &k, &format!("Spur '{name}' anlegen"), move |doc| {
+                    if doc.tracks.iter().any(|t| t.name == spur) {
+                        return Err(format!("Spur '{spur}' existiert schon"));
+                    }
+                    doc.tracks.push(Track {
+                        name: spur.clone(),
+                        kind,
+                        entity,
+                        keys: Vec::new(),
+                    });
+                    Ok(json!({ "spur": spur, "spuren": doc.tracks.len() }))
+                })
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "seq.track.remove",
+                "Spur mitsamt Keys entfernen",
+                json!({ "typ": "object", "felder": { "spur": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let name = args
+                    .get("spur")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'spur' fehlt")?
+                    .to_string();
+                edit(&d, &st, &k, &format!("Spur '{name}' entfernen"), |doc| {
+                    let i = doc
+                        .tracks
+                        .iter()
+                        .position(|t| t.name == name)
+                        .ok_or_else(|| format!("Spur '{name}' existiert nicht"))?;
+                    doc.tracks.remove(i);
+                    Ok(json!({ "entfernt": name }))
+                })
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "seq.key.set",
+                "Key setzen oder ersetzen: 'spur', 't', 'wert' (Form je Spur-Art)",
+                json!({ "typ": "object", "felder": {
+                    "spur": { "typ": "string" },
+                    "t": { "typ": "number" },
+                    "wert": {}
+                } }),
+            ),
+            move |args| {
+                let spur = args
+                    .get("spur")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'spur' fehlt")?
+                    .to_string();
+                let t = args
+                    .get("t")
+                    .and_then(|v| v.as_f64())
+                    .filter(|v| v.is_finite() && *v >= 0.0)
+                    .ok_or("'t' muss eine Zahl >= 0 sein")?;
+                let wert = args
+                    .get("wert")
+                    .filter(|v| !v.is_null())
+                    .cloned()
+                    .ok_or("Parameter 'wert' fehlt")?;
+                let art = { lock_doc(&d)?.track(&spur)?.kind };
+                pruefe_form(art, &wert)?;
+                edit(
+                    &d,
+                    &st,
+                    &k,
+                    &format!("Key {t} auf Spur '{spur}'"),
+                    move |doc| {
+                        doc.track_mut(&spur)?.set_key(t, wert.clone());
+                        Ok(json!({ "spur": spur, "t": t }))
+                    },
+                )
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "seq.key.remove",
+                "Key am Zeitstempel entfernen",
+                json!({ "typ": "object", "felder": {
+                    "spur": { "typ": "string" }, "t": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                let spur = args
+                    .get("spur")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'spur' fehlt")?
+                    .to_string();
+                let t = args
+                    .get("t")
+                    .and_then(|v| v.as_f64())
+                    .ok_or("Parameter 't' fehlt")?;
+                edit(
+                    &d,
+                    &st,
+                    &k,
+                    &format!("Key {t} von Spur '{spur}'"),
+                    move |doc| {
+                        if !doc.track_mut(&spur)?.remove_key(t) {
+                            return Err(format!("Kein Key bei t={t} auf Spur '{spur}'"));
+                        }
+                        Ok(json!({ "spur": spur, "entfernt_bei": t }))
+                    },
+                )
+            },
+        );
+    }
+    {
+        let d = doc.clone();
+        seam.register(
+            ToolSpec::new(
+                "seq.sample",
+                "Interpolierten Wert einer Spur zur Zeit 't' lesen",
+                json!({ "typ": "object", "felder": {
+                    "spur": { "typ": "string" }, "t": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                let spur = args
+                    .get("spur")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'spur' fehlt")?;
+                let t = args
+                    .get("t")
+                    .and_then(|v| v.as_f64())
+                    .ok_or("Parameter 't' fehlt")?;
+                let wert = lock_doc(&d)?.sample(spur, t)?;
+                Ok(json!({ "spur": spur, "t": t, "wert": wert }))
+            },
+        );
+    }
+    {
+        let (d, w, a, v, st) = (
+            doc.clone(),
+            world.clone(),
+            anim.clone(),
+            vfx.clone(),
+            state.clone(),
+        );
+        seam.register(
+            ToolSpec::new(
+                "seq.apply",
+                "Folge zur Zeit 't' anwenden: Kamera, Anim-Koppler, Eigenschaften, Effekt-Schalter (Wiedergabe, kein Historien-Eintrag)",
+                json!({ "typ": "object", "felder": { "t": { "typ": "number" } } }),
+            ),
+            move |args| {
+                let t = args
+                    .get("t")
+                    .and_then(|v| v.as_f64())
+                    .filter(|v| v.is_finite() && *v >= 0.0)
+                    .ok_or("'t' muss eine Zahl >= 0 sein")?;
+                // Erst alles aus dem Dokument sampling-technisch holen
+                // und die Dokument-Sperre freigeben, dann wirken.
+                let plane: Vec<Plan> = {
+                    let doc = lock_doc(&d)?;
+                    let mut p = Vec::new();
+                    for tr in &doc.tracks {
+                        let wert = doc.sample(&tr.name, t)?;
+                        p.append(&mut match tr.kind {
+                            TrackKind::Camera => vec![Plan::Camera(wert)],
+                            TrackKind::Property => vec![Plan::Eigenschaft {
+                                entity: tr.entity.ok_or("Eigenschafts-Spur ohne Ziel")?,
+                                wert,
+                            }],
+                            TrackKind::Anim => vec![Plan::Anim(wert)],
+                            TrackKind::Fx => vec![Plan::Effekt(bool_wert(&wert))],
+                        });
+                    }
+                    p
+                };
+                let mut gewirkt = Vec::new();
+                for p in plane {
+                    match p {
+                        Plan::Camera(wert) => {
+                            let pos = arr3(&wert, "position").ok_or("camera: 'position' fehlt")?;
+                            let yaw = pfad_f64(&wert, &["yaw"]).unwrap_or(0.0) as f32;
+                            let pitch = pfad_f64(&wert, &["pitch"]).unwrap_or(0.0) as f32;
+                            let mut stg = crate::lock(&st)?;
+                            stg.camera.position = glam::Vec3::from_array(pos);
+                            stg.camera.yaw = yaw;
+                            stg.camera.pitch = pitch;
+                            drop(stg);
+                            gewirkt.push(json!({ "spur": "kamera", "position": pos }));
+                        }
+                        Plan::Eigenschaft { entity, wert } => {
+                            let ziel = arr3(&wert, "translation").ok_or("property: 'translation' fehlt")?;
+                            let mut w = lock_world(&w)?;
+                            let e = w
+                                .entities()
+                                .into_iter()
+                                .find(|e| e.index() == entity)
+                                .ok_or_else(|| format!("Entity {entity} existiert nicht"))?;
+                            let alt = *w.get::<Transform>(e).ok_or("Transform fehlt")?;
+                            *w.get_mut::<Transform>(e).expect("vorher gelesen") = Transform {
+                                translation: ziel,
+                                ..alt
+                            };
+                            drop(w);
+                            gewirkt.push(json!({ "spur": "eigenschaft", "entity": entity }));
+                        }
+                        Plan::Anim(wert) => {
+                            let zeit = pfad_f64(&wert, &["zeit"]).ok_or("anim: 'zeit' fehlt")?;
+                            let mut a = a.lock().map_err(|_| "Anim-Sperre vergiftet".to_string())?;
+                            a.seek(zeit as f32);
+                            drop(a);
+                            gewirkt.push(json!({ "spur": "anim", "zeit": zeit }));
+                        }
+                        Plan::Effekt(an) => {
+                            // Effekt-Glanz ist Inhalt: scheitert die
+                            // Vorschau (z. B. Graph ohne Emitter), meldet
+                            // die Spur ihren Fehler — die Wiedergabe der
+                            // übrigen Spuren läuft ehrlich weiter.
+                            let mut v = v
+                                .lock()
+                                .map_err(|_| "Vfx-Sperre vergiftet".to_string())?;
+                            let wirkung = if an {
+                                match v.abspielen() {
+                                    Ok(platz) => json!({ "spur": "effekt", "an": true, "platz": platz }),
+                                    Err(e) => json!({ "spur": "effekt", "fehler": e }),
+                                }
+                            } else {
+                                v.stoppen(None);
+                                json!({ "spur": "effekt", "an": false })
+                            };
+                            drop(v);
+                            gewirkt.push(wirkung);
+                        }
+                    }
+                }
+                Ok(json!({ "t": t, "spuren": gewirkt }))
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "seq.from_text",
+                "Dokument aus einer Text-Rezeptur ersetzen ('spur …'/'key …'-Zeilen, # Kommentare)",
+                json!({ "typ": "object", "felder": { "text": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let text = args
+                    .get("text")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'text' fehlt")?;
+                let neuer = SeqDoc::from_text(text)?;
+                let summary = neuer.summary();
+                edit(&d, &st, &k, "Rezeptur uebernehmen", move |doc| {
+                    *doc = neuer.clone();
+                    Ok(json!({ "akzeptiert": true }))
+                })?;
+                Ok(summary)
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::simple(
+                "seq.demo",
+                "Beispiel-Kamerafahrt als Rezeptur einsetzen (Demo-Knopf)",
+            ),
+            move |_| {
+                let neuer = SeqDoc::from_text(DEMO_REZEPT)?;
+                let summary = neuer.summary();
+                edit(&d, &st, &k, "Demo-Sequenz einsetzen", move |doc| {
+                    *doc = neuer.clone();
+                    Ok(json!({ "akzeptiert": true }))
+                })?;
+                Ok(summary)
+            },
+        );
+    }
+}
+
+/// Formpruefung eines von aussen gesetzten Werts (Spur-Art genuegend).
+fn pruefe_form(art: TrackKind, wert: &Value) -> Result<(), String> {
+    match art {
+        TrackKind::Camera => {
+            if arr3(wert, "position").is_none() {
+                return Err("camera-Wert braucht 'position' [x,y,z]".into());
+            }
+            Ok(())
+        }
+        TrackKind::Property => {
+            if arr3(wert, "translation").is_none() {
+                return Err("property-Wert braucht 'translation' [x,y,z]".into());
+            }
+            Ok(())
+        }
+        TrackKind::Anim => {
+            if pfad_f64(wert, &["zeit"]).is_none() {
+                return Err("anim-Wert braucht 'zeit'".into());
+            }
+            Ok(())
+        }
+        TrackKind::Fx => {
+            if wert.get("an").and_then(|v| v.as_bool()).is_none() {
+                return Err("fx-Wert braucht 'an' (true/false)".into());
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Drei-Zahlen-Feld lesen.
+fn arr3(v: &Value, feld: &str) -> Option<[f32; 3]> {
+    let a = v.get(feld)?.as_array()?;
+    if a.len() != 3 {
+        return None;
+    }
+    let mut out = [0.0f32; 3];
+    for (slot, x) in out.iter_mut().zip(a) {
+        *slot = x.as_f64()? as f32;
+    }
+    Some(out)
+}
+
+/// Bool-Wert eines Effekt-Keys lesen.
+fn bool_wert(v: &Value) -> bool {
+    v.get("an").and_then(|x| x.as_bool()).unwrap_or(false)
+}
+
+/// Vorgemerkte Wirkung aus dem Dokument (Sperre frei, ehe sie wirkt).
+enum Plan {
+    Camera(Value),
+    Eigenschaft { entity: u32, wert: Value },
+    Anim(Value),
+    Effekt(bool),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::outliner::Name;
+    use crate::EditorContext;
+
+    fn welt() -> (EditorContext, u32) {
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        let id = {
+            let mut w = ctx.world.lock().unwrap();
+            let e = w.spawn();
+            w.insert(
+                e,
+                Transform {
+                    translation: [0.0, 0.0, 0.0],
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                    scale: [1.0, 1.0, 1.0],
+                },
+            );
+            w.insert(e, Name::new("Tor"));
+            e.index()
+        };
+        (ctx, id)
+    }
+
+    fn rezept(entity: u32) -> String {
+        format!(
+            "spur fahrt camera\n\
+             spur tor property entity={entity}\n\
+             spur clip anim\n\
+             spur funkel fx\n\
+             key fahrt 0.0 pos -4 2 6 yaw 0.6 pitch 0\n\
+             key fahrt 2.0 pos 4 2 6 yaw -0.6 pitch 0\n\
+             key tor 0.0 pos 0 0 0\n\
+             key tor 2.0 pos 0 3 0\n\
+             key clip 0.0 zeit 0.25\n\
+             key clip 2.0 zeit 0.75\n\
+             key funkel 0.0 aus\n\
+             key funkel 1.0 an\n"
+        )
+    }
+
+    #[test]
+    fn seq_werkzeuge_sind_alle_da_und_audit_gruen() {
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        for name in [
+            "seq.get",
+            "seq.track.add",
+            "seq.track.remove",
+            "seq.key.set",
+            "seq.key.remove",
+            "seq.sample",
+            "seq.apply",
+            "seq.from_text",
+            "seq.demo",
+        ] {
+            assert!(ctx.has(name), "fehlt: {name}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+        assert!(report["panels"].as_array().unwrap().contains(&json!("seq")));
+    }
+
+    #[test]
+    fn rezept_baut_spuren_und_auswertung_sitzt() {
+        let (ctx, id) = welt();
+        let out = ctx
+            .call("seq.from_text", json!({ "text": rezept(id) }))
+            .unwrap();
+        assert_eq!(out["spuren"].as_array().unwrap().len(), 4);
+        assert_eq!(out["dauer"], json!(2.0));
+        // Kamera mittig zwischen den Keys: linear.
+        let s = ctx
+            .call("seq.sample", json!({ "spur": "fahrt", "t": 1.0 }))
+            .unwrap();
+        assert_eq!(s["wert"]["position"], json!([0.0, 2.0, 6.0]));
+        assert_eq!(s["wert"]["yaw"], json!(0.0));
+        // Rand klemmt: vor dem ersten Key liegt der erste Wert.
+        let s = ctx
+            .call("seq.sample", json!({ "spur": "fahrt", "t": -5.0 }))
+            .unwrap();
+        assert_eq!(s["wert"]["position"], json!([-4.0, 2.0, 6.0]));
+        // FX schaltet stufenweise: vor 1.0 aus, ab 1.0 an.
+        let s = ctx
+            .call("seq.sample", json!({ "spur": "funkel", "t": 0.5 }))
+            .unwrap();
+        assert_eq!(s["wert"]["an"], json!(false));
+        let s = ctx
+            .call("seq.sample", json!({ "spur": "funkel", "t": 1.5 }))
+            .unwrap();
+        assert_eq!(s["wert"]["an"], json!(true));
+    }
+
+    #[test]
+    fn apply_wirkt_auf_kamera_eigenschaft_und_anim() {
+        let (ctx, id) = welt();
+        // Emitter vorab: die Effekt-Spur soll ehrlich abspielen koennen.
+        ctx.call("vfx.node.add", json!({ "typ": "emit" })).unwrap();
+        // Clip vorab (Demo, Dauer 1.0): ohne Clip klemmt seek auf 0 —
+        // der Anim-Koppler soll seine Zeit wirklich treffen.
+        ctx.call("anim.demo", json!({})).unwrap();
+        ctx.call("seq.from_text", json!({ "text": rezept(id) }))
+            .unwrap();
+        let out = ctx.call("seq.apply", json!({ "t": 1.0 })).unwrap();
+        assert_eq!(out["spuren"].as_array().unwrap().len(), 4);
+        let cam = ctx.call("editor.camera.get", json!({})).unwrap();
+        assert_eq!(cam["position"]["x"], json!(0.0));
+        let tf = ctx
+            .call(
+                "ecs.entity.get",
+                json!({ "entity": id, "component": "Transform" }),
+            )
+            .unwrap();
+        assert_eq!(tf["wert"]["translation"], json!([0.0, 1.5, 0.0]));
+        let anim = ctx.call("anim.get", json!({})).unwrap();
+        assert!(
+            (anim["time"].as_f64().unwrap() - 0.5).abs() < 1e-4,
+            "{anim}"
+        );
+        let effekt = out["spuren"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["spur"] == json!("effekt"))
+            .expect("effekt-Spur gemeldet");
+        assert_eq!(effekt["an"], json!(true), "{effekt}");
+        // Wiedergabe schreibt KEINEN Historien-Eintrag — nur die
+        // Rezeptur-Edit-Zaehlt (eine).
+        let hist = ctx.call("editor.history", json!({})).unwrap();
+        assert_eq!(hist["anzahl"], json!(1), "{hist}");
+    }
+
+    #[test]
+    fn editen_sind_undo_sicher() {
+        let (ctx, id) = welt();
+        ctx.call("seq.from_text", json!({ "text": rezept(id) }))
+            .unwrap();
+        // Key setzen ersetzt mittig, undo bringt den alten Wert zurueck.
+        ctx.call(
+            "seq.key.set",
+            json!({ "spur": "fahrt", "t": 2.0, "wert": { "position": [9.0, 2.0, 6.0], "yaw": 0.0, "pitch": 0.0 } }),
+        )
+        .unwrap();
+        let s = ctx
+            .call("seq.sample", json!({ "spur": "fahrt", "t": 2.0 }))
+            .unwrap();
+        assert_eq!(s["wert"]["position"][0], json!(9.0));
+        ctx.call("editor.undo", json!({})).unwrap();
+        let s = ctx
+            .call("seq.sample", json!({ "spur": "fahrt", "t": 2.0 }))
+            .unwrap();
+        assert_eq!(s["wert"]["position"][0], json!(4.0));
+        // Spur entfernen und zurueck.
+        ctx.call("seq.track.remove", json!({ "spur": "clip" }))
+            .unwrap();
+        assert!(ctx
+            .call("seq.sample", json!({ "spur": "clip", "t": 0.0 }))
+            .is_err());
+        ctx.call("editor.undo", json!({})).unwrap();
+        let s = ctx
+            .call("seq.sample", json!({ "spur": "clip", "t": 0.0 }))
+            .unwrap();
+        assert_eq!(s["wert"]["zeit"], json!(0.25));
+    }
+
+    #[test]
+    fn fehlerhafte_rezepturen_verwerfen_sauber() {
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        // Unbekanntes Wort, fehlende Spur, Eigenschaft ohne Entity.
+        assert!(ctx
+            .call("seq.from_text", json!({ "text": "blubb camera" }))
+            .is_err());
+        assert!(ctx
+            .call(
+                "seq.from_text",
+                json!({ "text": "key fehlt 0.0 pos 1 2 3" })
+            )
+            .is_err());
+        assert!(ctx
+            .call("seq.from_text", json!({ "text": "spur tor property" }))
+            .is_err());
+        // Nichts davon hat das Dokument angefasst oder Historie gefuellt.
+        let out = ctx.call("seq.get", json!({})).unwrap();
+        assert_eq!(out["spuren"].as_array().unwrap().len(), 0);
+        let hist = ctx.call("editor.history", json!({})).unwrap();
+        assert_eq!(hist["anzahl"], json!(0));
+    }
+
+    #[test]
+    fn formpruefung_halt_falsche_werte_ab() {
+        let (ctx, id) = welt();
+        ctx.call("seq.track.add", json!({ "spur": "s", "art": "camera" }))
+            .unwrap();
+        // Kamera-Wert ohne position: Fehler, kein Historien-Eintrag.
+        assert!(ctx
+            .call(
+                "seq.key.set",
+                json!({ "spur": "s", "t": 1.0, "wert": { "yaw": 1.0 } })
+            )
+            .is_err());
+        ctx.call("seq.key.set", json!({ "spur": "s", "t": 1.0, "wert": { "position": [1.0, 2.0, 3.0], "yaw": 0.0, "pitch": 0.0 } }))
+            .unwrap();
+        let s = ctx
+            .call("seq.sample", json!({ "spur": "s", "t": 9.0 }))
+            .unwrap();
+        assert_eq!(s["wert"]["position"], json!([1.0, 2.0, 3.0]));
+        let _ = id;
+    }
+}

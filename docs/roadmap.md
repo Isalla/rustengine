@@ -540,8 +540,13 @@ one sentence can drive what used to take a hundred clicks.*
 - [ ] Landscape & scatter: sculpting, paint layers, foliage/procedural
       generation (PCG-style graph, deterministic seeds)
 - [ ] Material editor: node graph compiling to WGSL variants
-- [ ] Sequencer: tracks for camera, animation, audio, FX, properties —
-      timeline editable by hand or from a text description
+- [ ] Sequencer: camera, animation, effect and property tracks shipped
+      as the `re-seq` stage-1 plugin — `seq.*` tools edit tracks and
+      keys (undo-safe) by hand or from a compact text recipe, a CPU
+      kernel samples linear values and step switches, and `seq.apply`
+      drives the editor camera, the animation doc, entity transforms
+      and the VFX preview; audio tracks wait, honestly, for an audio
+      milestone
 - [x] VFX editor over `re-vfx` graphs — the `vfx` panel docks in the
       new `vfx` preset: node boxes with links as elbow runs, add/
       validate/play/stop/save buttons, fixed-step preview loop; every

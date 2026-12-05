@@ -579,8 +579,13 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
 - [ ] Landscape & Scatter: Sculpting, Farblayer, Vegetation/PCG-artige
       Graphen mit deterministischen Seeds
 - [ ] Material-Editor: Node-Graph, kompiliert zu WGSL-Varianten
-- [ ] Sequencer: Spuren für Kamera, Animation, Audio, FX, Eigenschaften —
-      Timeline von Hand oder aus einer Textbeschreibung editierbar
+- [ ] Sequencer: Spuren für Kamera, Animation, Effekt und Eigenschaften
+      sind als `re-seq`-Plugin der Stufe 1 geliefert — `seq.*`-Werkzeuge
+      editieren Spuren und Keys undo-sicher von Hand oder aus einer
+      schlanken Text-Rezeptur, ein CPU-Kern tastet linear interpolierte
+      Werte und Stufenschalter ab, und `seq.apply` treibt Editor-Kamera,
+      Animations-Doc, Entity-Transforms und die VFX-Vorschau; Audio-
+      Spuren warten ehrlich auf einen Audio-Meilenstein
 - [x] VFX-Editor auf `re-vfx`-Graphen — das Panel `vfx` dockt im neuen
       Preset `vfx`: Knoten-Kästen mit Kanten als Ellbogen-Züge,
       Knöpfe zum Anlegen/Prüfen/Abspielen/Stoppen/Speichern,

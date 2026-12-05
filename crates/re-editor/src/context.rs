@@ -53,6 +53,8 @@ pub struct EditorContext {
     /// Raster-Einstellungen des Level-Editors (Panel und Werkzeuge
     /// teilen denselben Stand).
     pub level: crate::level::SharedLevelSettings,
+    /// Sequenzer-Dokument (Spuren fuer Kamera, Eigenschaft, Anim, FX).
+    pub seq: crate::seq::SharedSeqDoc,
 }
 
 impl EditorContext {
@@ -104,6 +106,7 @@ impl EditorContext {
         // durch die Docks des Gastgebers.
         let level: crate::level::SharedLevelSettings =
             Arc::new(Mutex::new(crate::level::LevelSettings::default()));
+        let seq: crate::seq::SharedSeqDoc = Arc::new(Mutex::new(crate::seq::SeqDoc::default()));
         let mut panel_dock = EditorPanelDock::default();
         {
             let mut caps_dock = EditorCapabilityDock {
@@ -123,6 +126,14 @@ impl EditorContext {
                     world.clone(),
                     registry.clone(),
                     level.clone(),
+                    state.clone(),
+                    undo.clone(),
+                ))
+                .with_plugin(crate::seq::SeqPlugin::new(
+                    seq.clone(),
+                    world.clone(),
+                    anim.clone(),
+                    vfx.clone(),
                     state.clone(),
                     undo.clone(),
                 ))
@@ -159,6 +170,7 @@ impl EditorContext {
             capabilities,
             panels,
             level,
+            seq,
         }
     }
 
