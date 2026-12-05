@@ -547,6 +547,20 @@ impl WgpuBackend {
     // ---------- Setup ----------
 
     async fn init_inner(&mut self) -> Result<(), GfxError> {
+        // Backend-Kontext (nur Web-Bau): wgpu 30 entscheidet beim
+        // Instance-Bau, ob es über WEBGPU oder WebGL2 fährt. Die bloße
+        // navigator.gpu-Prüfung reicht nicht — manche Browser (z. B.
+        // Headless-Chrome mit SwiftShader) stellen das Objekt bereit,
+        // liefern aber keinen Adapter. wgpus offizielle Sonde
+        // `new_instance_with_webgpu_detection` fragt wirklich einen
+        // Adapter ab und schaltet das WEBGPU-Tor ab, wenn keiner kommt;
+        // danach fährt wgpu-core über WebGL2 (Feature `webgl`).
+        #[cfg(all(feature = "web", not(feature = "window")))]
+        let instance = wgpu::util::new_instance_with_webgpu_detection(
+            wgpu::InstanceDescriptor::new_without_display_handle(),
+        )
+        .await;
+        #[cfg(not(all(feature = "web", not(feature = "window"))))]
         let instance = wgpu::Instance::default();
 
         // Fenster-Ziel (Feature `window`): Surface aus dem winit-Handle.
@@ -561,6 +575,7 @@ impl WgpuBackend {
         };
         // Canvas-Ziel (Feature `web`): Surface direkt aus der Leinwand;
         // winit hat auf wasm nichts zu melden (kein Display-Handle).
+        // Auf dem WebGL2-Pfad ist die Surface zwingend kompatibel.
         #[cfg(all(feature = "web", not(feature = "window")))]
         let surface = match &self.canvas {
             Some(canvas) => Some(
@@ -586,7 +601,11 @@ impl WgpuBackend {
         // im Browser kann das WEBGPU oder der WebGL-Fallback sein.
         #[cfg(feature = "web")]
         {
-            self.adapter_name = Some(format!("{:?}", adapter.get_info().backend).to_lowercase());
+            self.adapter_name = Some(match adapter.get_info().backend {
+                wgpu::Backend::BrowserWebGpu => "webgpu".into(),
+                wgpu::Backend::Gl => "webgl".into(),
+                other => format!("{other:?}").to_lowercase(),
+            });
         }
 
         // downlevel_defaults = lowest common denominator (Vulkan…WebGPU).
