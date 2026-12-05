@@ -67,6 +67,7 @@ steht, sind lokale Leistungszähler gemeint
 | `re-agent` | Capability-Registry + Anbindung von KI-Providern (Ollama, llama.cpp, OpenAI-kompatibel, Anthropic) + Welt-Werkzeuge für Agenten | in Arbeit |
 | `re-editor` | Editor: Szenen-Ansicht, Undo/Redo, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines, Projekt-Loader, Capability-Konsole + RPC-Brücke, VFX-Graph-Panel (`vfx`-Preset), Animations-Timeline- & Kurven-Panel (`anim`-Preset), Szenen-Viewport mit Darstellung des geladenen Projekts (Meshes, Tilemaps) und glTF-Haut-Wiedergabe entlang der Timeline (`--scene`) — alles als Capabilities | fertig (M4); VFX- & Animations-Editor und Szenen-Viewport gelandet (M8) |
 | `re-net` | Netcode-Spiegel von `services/netd` (M9): Varint, `WBN1`/`WBD1`-Leitungsformat, UDP-Frame-Ebene, Interest-Gesetz, Kunden-Ansicht und Hub-Gastgeber — nur Standardbibliothek, über sprachübergreifende Golden-Fixtures byte-identisch; liefert den kopflosen `re-dedicated`-Server | gelandet (M9) |
+| `re-pack` | Paket-Dateisystem (M10): montierbare komprimierte Spieldaten-Archive (`RPAK1`, MPQE/.pak-Stil) — Seek-Tabelle mit SHA-256 je Datei, zstd je Block, Bereichslesungen die nur berührte Blöcke entpacken, Patches als Overlay-Archive; liefert das Werkzeug `re-pack` | gelandet (M10) |
 
 Geplant: DLSS-Upscaler in `re-native` (M7). Neu unter `services/`
 (M9): `netd`, der Go-Netcode-Dienst — serverseitiges Interest-Gesetz,
@@ -79,7 +80,11 @@ dass beide Hälften ihn über eine echte UDP-Leitung sprechen.
 deterministische Manifest/Plan/Prüf/Diff-JSONL — gleicher Baum,
 gleiche Bytes, offline (docs/buildfarm.de.md). Die Runtime läuft zudem
 im Browser: das `web`-Feature baut `web-demo` auf
-wasm32-unknown-unknown mit WEBGPU (docs/web.de.md).
+wasm32-unknown-unknown mit WEBGPU (docs/web.de.md). `crates/re-pack`
+ist das Paket-Dateisystem (M10): montierbare komprimierte
+Spieldaten-Archive (`RPAK1`) mit Seek-Tabelle, Block-zu-Block-zstd
+und Patch-Overlays — Zufallslesungen ohne Entpacken
+(docs/packagefs.de.md).
 
 ## Schnellstart
 

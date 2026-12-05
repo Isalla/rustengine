@@ -66,6 +66,7 @@ the word "telemetry" inside this repo means local performance counters
 | `re-agent` | Capability registry + AI provider bindings (Ollama, llama.cpp, OpenAI-compatible, Anthropic) + agent-facing world tools | in progress |
 | `re-editor` | Editor: scene view, undo/redo, outliner & live inspector, docking UI, import pipelines, project loader, capability console + RPC bridge, VFX graph panel (`vfx` preset), animation timeline & curve panel (`anim` preset), scene viewport rendering the loaded project (meshes, tilemaps) with glTF skin playback driven by the timeline (`--scene`) — all as capabilities | done (M4); VFX & animation editing and the scene viewport landed (M8) |
 | `re-net` | Netcode mirror of `services/netd` (M9): varint, `WBN1`/`WBD1` wire codec, UDP frame layer, interest law, client view and hub host — std-only, byte-identical via cross-language goldens; ships the headless `re-dedicated` server | landed (M9) |
+| `re-pack` | Package filesystem (M10): mountable compressed game-data archives (`RPAK1`, MPQE/.pak style) — seek table with per-file SHA-256, per-block zstd, range reads that decompress only touched blocks, patches as overlay archives; ships the `re-pack` tool | landed (M10) |
 
 Planned: DLSS upscalers in `re-native` (M7). Landing now under
 `services/` (M9): `netd`, the Go netcode service — server-side
@@ -77,7 +78,10 @@ real UDP line. `services/buildkit` adds the build-farm and launcher
 file tools (M9): deterministic manifest/plan/verify/diff JSONL — same
 tree, same bytes, offline (docs/buildfarm.md). The runtime also runs
 in the browser: the `web` feature builds `web-demo` to
-wasm32-unknown-unknown with WEBGPU (docs/web.md).
+wasm32-unknown-unknown with WEBGPU (docs/web.md). `crates/re-pack` is
+the package filesystem (M10): mountable compressed game-data archives
+(`RPAK1`) with a seek table, per-block zstd and patch overlays —
+random reads without unpacking (docs/packagefs.md).
 
 ## Quick start
 

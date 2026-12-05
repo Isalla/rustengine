@@ -479,10 +479,13 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 
 - [ ] NDA SDK backends docked to the public traits (private repos)
 - [ ] Certification helpers, publishing pipeline
-- [ ] Package filesystem: mountable compressed game-data archives
-      (MPQE/.pak style) — a virtual layer over project assets and
-      streamed cells, per-file or per-block zstd, seek tables for
-      random reads, patches as overlay archives
+- [x] Package filesystem: mountable compressed game-data archives
+      (MPQE/.pak style) — per-file or per-block zstd, seek tables for
+      random reads, patches as overlay archives (`crates/re-pack`:
+      `RPAK1` format — seek table with per-file SHA-256, range reads
+      that decompress only touched blocks, overlay mounts, golden
+      byte tests; `re-pack` tool with create/list/extract/verify/patch;
+      docs/packagefs.md)
 
 ## M11 — AI-native editor: UE5 breadth, plugin open ⬜
 

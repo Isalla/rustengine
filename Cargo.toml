@@ -12,6 +12,7 @@ members = [
     "crates/re-wgpu",
     "crates/re-world",
     "crates/re-net",
+    "crates/re-pack",
     "crates/re-agent",
     "crates/re-editor",
     "crates/re-native",
@@ -68,6 +69,14 @@ raw-window-handle = "0.6"
 # runtime (system loader via `loaded`, ADR-0004 allows this), no linked
 # Vulkan SDK; `debug` off — no validation-layer plumbing needed here.
 ash = { version = "0.38", default-features = false, features = ["std", "loaded"] }
+# Package-Dateisystem (M10, re-pack): sha2 für Inhalts-Hashen im
+# Seek-Table, zstd als Schreiber (der Leser im Kern bleibt der reine
+# Rust-Decoder `ruzstd` über re-io). Beide nur von re-pack benutzt.
+sha2 = "0.10"
+zstd = { version = "0.13", default-features = false }
+# Leser im re-pack ist derselbe reine Rust-Decoder wie im Kern (re-io).
+ruzstd = "0.9.1"
+re-pack = { path = "crates/re-pack" }
 
 [profile.release]
 lto = "thin"

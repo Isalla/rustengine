@@ -515,10 +515,13 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 
 - [ ] NDA-SDK-Backends an die offenen Traits andocken (private Repos)
 - [ ] Zertifizierungs-Helfer, Veröffentlichungs-Pipeline
-- [ ] Paket-Dateisystem: mountbare komprimierte Spieldaten-Archive
-      (MPQE/.pak-Art) — eine virtuelle Schicht über Projekt-Assets und
-      gestreamten Zellen, pro Datei oder Block mit Zstd, Suchtabellen
-      für Zufallslesen, Patches als Overlay-Archive
+- [x] Paket-Dateisystem: mountbare komprimierte Spieldaten-Archive
+      (MPQE/.pak-Art) — pro Datei oder Block mit Zstd, Suchtabellen
+      für Zufallslesen, Patches als Overlay-Archive (`crates/re-pack`:
+      Format `RPAK1` — Seek-Tabelle mit SHA-256 je Datei,
+      Bereichslesungen die nur berührte Blöcke entpacken,
+      Overlay-Mounts, Goldene-Bytes-Tore; Werkzeug `re-pack` mit
+      create/list/extract/verify/patch; docs/packagefs.de.md)
 
 ## M11 — KI-nativer Editor: UE5-Breite, Plugin-Offenheit ⬜
 
