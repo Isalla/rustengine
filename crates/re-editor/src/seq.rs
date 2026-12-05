@@ -153,6 +153,7 @@ impl SeqDoc {
                 "art": t.kind.as_str(),
                 "entity": t.entity,
                 "keys": t.keys.len(),
+                "zeiten": t.keys.iter().map(|k| k.t).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
             "dauer": self.dauer(),
         })

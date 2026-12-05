@@ -1047,15 +1047,71 @@ pub fn draw_seq(
         })
         .unwrap_or(0);
     let stats = format!("Spuren {spuren} · Keys {keys} · Dauer {}", trim_real(dauer));
+    let stats_y = ay + row + pad * 0.5;
     ui.draw.text(
         atlas,
         0,
         &stats,
         body.x + pad,
-        ay + row + pad * 0.5,
+        stats_y,
         line_h,
         theme.colors.text_dim,
     );
+
+    // Keys-Streifen: bis zu vier Spur-Reihen, jeder Key ein Klickpunkt
+    // — ein Klick wirkt die Folge zu dieser Zeit (wieder seq.apply,
+    // dieselbe Tür). Ohne Spuren steht der Weg in die Rezeptur.
+    let streifen_y = stats_y + line_h + pad * 0.5;
+    if spuren == 0 {
+        ui.draw.text(
+            atlas,
+            0,
+            theme.label("seq.strip.empty"),
+            body.x + pad,
+            streifen_y,
+            line_h,
+            theme.colors.text_dim,
+        );
+        return;
+    }
+    let dauer = if dauer > 0.0 { dauer } else { 1.0 };
+    let name_w = 78.0f32;
+    let lane_x = body.x + pad + name_w;
+    let lane_w = (body.right() - pad - lane_x).max(1.0);
+    let h = row * 0.75;
+    let tracks = data["spuren"].as_array().cloned().unwrap_or_default();
+    for (ti, tr) in tracks.iter().take(4).enumerate() {
+        let y = streifen_y + ti as f32 * (h + 2.0);
+        if y + h > body.bottom() - pad {
+            break;
+        }
+        let name = tr["name"].as_str().unwrap_or("?");
+        ui.draw.text(
+            atlas,
+            0,
+            name,
+            body.x + pad,
+            y + (h - line_h) * 0.5,
+            line_h,
+            theme.colors.text_dim,
+        );
+        ui.draw.rect(
+            Rect::new(lane_x, y + h * 0.5 - 1.0, lane_w, 2.0),
+            theme.colors.border,
+        );
+        let zeiten = tr["zeiten"].as_array().cloned().unwrap_or_default();
+        for (ki, zt) in zeiten.iter().take(24).enumerate() {
+            let t = zt.as_f64().unwrap_or(0.0);
+            let qx = lane_x + (t / dauer).clamp(0.0, 1.0) as f32 * (lane_w - 8.0);
+            let id = format!("seq.streifen/{name}/{ki}");
+            if ui.button(&id, Rect::new(qx, y + h * 0.5 - 4.0, 8.0, 8.0), "") {
+                match ctx.call("seq.apply", json!({ "t": t })) {
+                    Ok(v) => st.log(format!("seq.apply → {}", summarize(&v))),
+                    Err(e) => st.log(format!("seq.apply FEHLER: {e}")),
+                }
+            }
+        }
+    }
 }
 
 /// Viewport-Rahmen: die Szene malt durch dieses Panel durch — hier gibt

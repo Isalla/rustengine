@@ -52,6 +52,7 @@
     "seq.action.start": "Bei 0",
     "seq.action.mid": "Mitte",
     "seq.action.end": "Ende",
+    "seq.strip.empty": "Keine Spuren — lade seq.demo oder seq.from_text",
     "project.new": "Neues Projekt",
     "project.load": "Öffnen…",
     "project.save": "Projekt speichern",
