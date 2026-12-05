@@ -50,6 +50,9 @@ pub struct EditorContext {
     /// Panel-Katalog: Kern-Panels plus die der Stufen-1-Plugins.
     /// Jedes Eintrag nennt mindestens eine Capability-Tür (ADR-0007).
     pub panels: Vec<PanelSpec>,
+    /// Raster-Einstellungen des Level-Editors (Panel und Werkzeuge
+    /// teilen denselben Stand).
+    pub level: crate::level::SharedLevelSettings,
 }
 
 impl EditorContext {
@@ -95,9 +98,12 @@ impl EditorContext {
         register_project_tools(&mut capabilities, project.clone(), workspace.clone());
         register_import_tools(&mut capabilities, project.clone(), workspace.clone());
         register_outliner_tools(&mut capabilities, world.clone(), registry.clone());
-        // Stufen-1-Plugins (ADR-0007): VFX und Animation erscheinen als
-        // Plugins über die Naht — Deskriptor-Prüfung, Präfixregel und
-        // Panel-Anmeldung laufen durch die Docks des Gastgebers.
+        // Stufen-1-Plugins (ADR-0007): VFX, Animation und der neue
+        // Level-Editor erscheinen als Plugins über die Naht —
+        // Deskriptor-Prüfung, Präfixregel und Panel-Anmeldung laufen
+        // durch die Docks des Gastgebers.
+        let level: crate::level::SharedLevelSettings =
+            Arc::new(Mutex::new(crate::level::LevelSettings::default()));
         let mut panel_dock = EditorPanelDock::default();
         {
             let mut caps_dock = EditorCapabilityDock {
@@ -112,6 +118,13 @@ impl EditorContext {
                     anim.clone(),
                     workspace.clone(),
                     project.clone(),
+                ))
+                .with_plugin(crate::level::LevelPlugin::new(
+                    world.clone(),
+                    registry.clone(),
+                    level.clone(),
+                    state.clone(),
+                    undo.clone(),
                 ))
                 .with_plugin(VfxPlugin::new(vfx.clone(), workspace.clone()))
                 .install(&mut host)
@@ -145,6 +158,7 @@ impl EditorContext {
             workspace,
             capabilities,
             panels,
+            level,
         }
     }
 

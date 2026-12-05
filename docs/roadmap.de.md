@@ -569,8 +569,13 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
 
 **Editor-Breite (je Punkt: UI-Panel + Registry-Werkzeuge + Plugin)**
 
-- [ ] Level-Editor: Transform-Gizmos, Snapping, modulare Baukasten-
-      montage
+- [ ] Level-Editor: Snapping und modulare Baukasten-Montage sind mit dem
+      `re-level`-Plugin der Stufe 1 geliefert — `level.*`-Werkzeuge
+      (Raster, undo-sicheres Transform-Setzen/Schieben, Duplizieren und
+      Reihe mit Gier-Schritt, Loeschen mit Componenten-Snapshot) plus ein
+      `level`-Panel; Transform-Gizmos und Maus-Picking im Viewport stehen
+      noch aus: sie brauchen ein gemeinsames Szenen-Dokument (ECS-Welt und
+      Projekt-Szene sind heute getrennt)
 - [ ] Landscape & Scatter: Sculpting, Farblayer, Vegetation/PCG-artige
       Graphen mit deterministischen Seeds
 - [ ] Material-Editor: Node-Graph, kompiliert zu WGSL-Varianten

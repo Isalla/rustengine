@@ -915,6 +915,85 @@ pub fn draw_assistant(
     st.assistant_line = buf;
 }
 
+/// Level-Panel (Box M): Raster-Knöpfe und Szenen-Aktionen — jede Tat
+/// geht durch eine `level.*`-Capability, dieselbe Tür wie für die
+/// Agentin (ADR-0001, ADR-0007).
+fn trim_real(v: f64) -> String {
+    if v == v.trunc() {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
+}
+
+pub fn draw_level(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let data = ctx.call("level.get", json!({})).unwrap_or(Value::Null);
+
+    let acts: [(&str, &str, Value); 6] = [
+        ("level.snap.off", "level.snap.set", json!({ "pos": 0.0 })),
+        ("level.snap.half", "level.snap.set", json!({ "pos": 0.5 })),
+        ("level.snap.one", "level.snap.set", json!({ "pos": 1.0 })),
+        ("level.action.dup", "level.duplicate", json!({})),
+        (
+            "level.action.array",
+            "level.array",
+            json!({ "anzahl": 5, "delta": [1.0, 0.0, 0.0] }),
+        ),
+        ("level.action.delete", "level.delete", json!({})),
+    ];
+    let mut ax = body.x + pad;
+    let ay = body.y + pad;
+    for (key, cap, args) in &acts {
+        let label = theme.label(key);
+        let w = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+        if ax + w > body.right() - pad {
+            break;
+        }
+        if ui.button(key, Rect::new(ax, ay, w, row), label) {
+            match ctx.call(cap, args.clone()) {
+                Ok(v) => st.log(format!("{cap} → {}", summarize(&v))),
+                Err(e) => st.log(format!("{cap} FEHLER: {e}")),
+            }
+        }
+        ax += w + pad * 0.5;
+    }
+
+    // Statuszeile: Raster, Auswahl, Entities — Zahlen aus der Registry.
+    let grid = data.get("snap_pos").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let rot = data.get("snap_rot").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let auswahl = data
+        .get("ausgewählt")
+        .and_then(Value::as_array)
+        .map(|a| a.len())
+        .unwrap_or(0);
+    let ents = data.get("entitäten").and_then(|v| v.as_u64()).unwrap_or(0);
+    let stats = format!(
+        "Raster {} × {}° · Auswahl {auswahl} · Entitäten {ents}",
+        trim_real(grid),
+        trim_real(rot)
+    );
+    ui.draw.text(
+        atlas,
+        0,
+        &stats,
+        body.x + pad,
+        ay + row + pad * 0.5,
+        line_h,
+        theme.colors.text_dim,
+    );
+}
+
 /// Viewport-Rahmen: die Szene malt durch dieses Panel durch — hier gibt
 /// es nur eine feine Kontur und ein kleines Label.
 pub fn draw_viewport_frame(ui: &mut Ui, pl: &PanelPlacement, theme: &Theme, atlas: &FontAtlas) {
@@ -1627,6 +1706,7 @@ pub fn draw_panel(
         "viewport" => draw_viewport_frame(ui, pl, theme, atlas),
         "vfx" => draw_vfx(ui, pl, theme, atlas, input, ctx, st),
         "timeline" => draw_timeline(ui, pl, theme, atlas, input, ctx, st),
+        "level" => draw_level(ui, pl, theme, atlas, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
 }

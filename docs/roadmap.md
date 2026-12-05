@@ -531,7 +531,12 @@ one sentence can drive what used to take a hundred clicks.*
 
 **Editor breadth (each item = UI panel + registry tools + plugin)**
 
-- [ ] Level editor: transform gizmos, snapping, modular kit assembly
+- [ ] Level editor: snapping and modular kit assembly shipped as the
+      `re-level` stage-1 plugin — `level.*` tools (snap grid, undo-safe
+      transform set/nudge, duplicate and array with yaw step, delete
+      with component snapshot) plus a `level` panel; in-viewport
+      transform gizmos and mouse picking are open: they need one shared
+      scene document (ECS world and project scene are separate today)
 - [ ] Landscape & scatter: sculpting, paint layers, foliage/procedural
       generation (PCG-style graph, deterministic seeds)
 - [ ] Material editor: node graph compiling to WGSL variants

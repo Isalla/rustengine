@@ -20,6 +20,7 @@ pub mod anim;
 pub mod context;
 pub mod import;
 pub mod layout;
+pub mod level;
 pub mod outliner;
 pub mod panels;
 pub mod plugin;
@@ -36,6 +37,9 @@ pub use anim::{
 pub use context::EditorContext;
 pub use import::{import_gltf, import_summary, register_import_tools, ImportResult};
 pub use layout::{activate_tab, Command as LayoutCommand, LayoutManifest, Menu, Preset, Shortcut};
+pub use level::{
+    level_descriptor, register_level_tools, LevelPlugin, LevelSettings, SharedLevelSettings,
+};
 pub use outliner::{
     register_outliner_tools, ComponentRegistry, Name, Outliner, SharedRegistry, Visible,
 };
