@@ -549,7 +549,7 @@ one sentence can drive what used to take a hundred clicks.*
 - [ ] Landscape & scatter (rest): paint layers, foliage/procedural
       generation (PCG-style graph) and viewport meshing of the relief
 - [ ] Material editor: node graph compiling to WGSL variants
-- [ ] Sequencer: camera, animation, effect and property tracks shipped
+- [x] Sequencer: camera, animation, effect and property tracks shipped
       as the `re-seq` stage-1 plugin — `seq.*` tools edit tracks and
       keys (undo-safe) by hand or from a compact text recipe, a CPU
       kernel samples linear values and step switches, and `seq.apply`
@@ -562,16 +562,19 @@ one sentence can drive what used to take a hundred clicks.*
       validate/play/stop/save buttons, fixed-step preview loop; every
       action is a `vfx.*` capability (agent & MCP share the path),
       documents round-trip loss-free through the workspace sandbox
-- [ ] Audio editor over `re-audio` events — the `audio` panel and
+- [x] Audio editor over `re-audio` events — the `audio` panel and
       `audio.*` tools (buses, undo-safe sound events, deterministic
       sine/sweep/noise synthesis, offline mix with peak/RMS stats, live
       playback on a virtual clock, WAV export) shipped
-- [ ] Navigation tools: the `nav` panel and `nav.*` tools author a
+- [x] Navigation tools: the `nav` panel and `nav.*` tools author a
       walkability grid over the XZ plane — undo-safe block/unblock
       rects, world collision shells as obstacles (`nav.build.world`),
       and a deterministic A* kernel (integer costs, no corner cuts,
-      line-of-sight smoothing) with lossless save/load; an agent
-      system that follows the path and 3D navmesh baking remain open
+      line-of-sight smoothing) with lossless save/load; path
+      following landed as the behavior world hook — `behavior.tick`
+      walks a bound entity along the planned grid routes
+- [ ] Navmesh baking (rest): 3D obstacle volumes and jump links over
+      today's 2D walkability grid
 - [x] Behavior graph editor: `behavior.*` tools and the `behavior` panel
       author finite state machines (states, entry actions, guarded
       transitions, a named numeric blackboard) as a document over the

@@ -589,7 +589,7 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
 - [ ] Landscape & Scatter (Rest): Farblayer, Vegetation/PCG-artige
       Graphen und die Viewport-Vermaschung des Reliefs
 - [ ] Material-Editor: Node-Graph, kompiliert zu WGSL-Varianten
-- [ ] Sequencer: Spuren für Kamera, Animation, Effekt und Eigenschaften
+- [x] Sequencer: Spuren für Kamera, Animation, Effekt und Eigenschaften
       sind als `re-seq`-Plugin der Stufe 1 geliefert — `seq.*`-Werkzeuge
       editieren Spuren und Keys undo-sicher von Hand oder aus einer
       schlanken Text-Rezeptur, ein CPU-Kern tastet linear interpolierte
@@ -604,19 +604,22 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Vorschau-Loop mit festem Takt; jede Aktion ist eine
       `vfx.*`-Capability (Agentin & MCP teilen denselben Weg),
       Dokumente wandern verlustfrei durch die Workspace-Sandbox
-- [ ] Audio-Editor auf `re-audio`-Events — Panel `audio` und
+- [x] Audio-Editor auf `re-audio`-Events — Panel `audio` und
       `audio.*`-Werkzeuge (Busse, undo-sichere Klang-Ereignisse,
       deterministische Sinus-/Sweep-/Rausch-Synthese, Offline-Mix mit
       Peak/RMS, Live-Wiedergabe auf virtueller Uhr, WAV-Ausgabe) sind
       geliefert
-- [ ] Navigationswerkzeuge: Panel `nav` und `nav.*`-Werkzeuge entwerfen
+- [x] Navigationswerkzeuge: Panel `nav` und `nav.*`-Werkzeuge entwerfen
       ein Begehbarkeits-Raster über der XZ-Ebene — undo-sichere
       Block-/Auflös-Rechtecke, Kollisions-Hüllen der Welt als
       Hindernisse (`nav.build.world`) und ein deterministischer
       A*-Kern (Ganzzahl-Kosten, keine Eckensprünge,
-      Sichtlinien-Glättung) mit verlustfreiem Speichern/Laden; ein
-      Agenten-System, das dem Pfad folgt, und 3D-Navmesh-Backen
-      stehen noch aus
+      Sichtlinien-Glättung) mit verlustfreiem Speichern/Laden; dem
+      Pfad folgen landete als Verhaltens-Weltanbindung —
+      `behavior.tick` läuft einer gebundenen Entity entlang der
+      geplanten Raster-Pfade nach
+- [ ] Navmesh-Backen (Rest): 3D-Hinderungsvolumina und
+      Sprungverbindungen über dem heutigen 2D-Begehbarkeits-Raster
 - [x] Verhaltensgraph-Editor: `behavior.*`-Werkzeuge und das Panel
       `behavior` entwerfen endliche Zustandsmaschinen (Zustände,
       Eintrittswirkungen, überwachte Übergänge, ein benanntes
