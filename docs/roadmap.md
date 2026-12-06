@@ -579,8 +579,15 @@ one sentence can drive what used to take a hundred clicks.*
       cycle and type errors, and a code generator compiles it to a
       byte-stable WGSL variant — the generated program mirrors the
       interpreter's formulas, not WGSL's `mix`
-- [ ] Material binding: wiring compiled variants into the viewport
-      renderer (pipeline variants, texture inputs as graph nodes)
+- [x] Material binding: the viewport renderer now draws compiled
+      graphs — the backend splices the document's WGSL program
+      between shader markers and caches pipeline variants per program
+      stamp; while a graph is bound every lit mesh batch rides it
+      (sprites keep the unlit route), an empty or invalid document
+      unbinds, and unbound rendering stays bit-identical to the base
+      pipeline
+- [ ] Material texture inputs: sampled textures as graph nodes
+      (graph-bound textures with CPU reference samples)
 - [x] Sequencer: camera, animation, effect and property tracks shipped
       as the `re-seq` stage-1 plugin — `seq.*` tools edit tracks and
       keys (undo-safe) by hand or from a compact text recipe, a CPU

@@ -423,6 +423,15 @@ struct Inner {
     bone_identity: wgpu::Buffer,
     pipe_opaque: wgpu::RenderPipeline,
     pipe_blend: wgpu::RenderPipeline,
+    /// Bindungs-Layout der Kamera — brauchen die Varianten-Pipelines
+    /// (Box AD) zum Nachbauen.
+    g0: wgpu::BindGroupLayout,
+    /// Box AD: Pipeline-Varianten des kompilierten Materialgraphs,
+    /// nach FNV-Stempel des Programmtextes.
+    pipe_graph: HashMap<u64, MaterialVariant>,
+    /// Box AD: aktiv gebundenes Programm (Stempel + Text); `None` =
+    /// Basis-Pipeline — Bild bitgleich zur Zeit vor Box AD.
+    graph_text: Option<(u64, String)>,
     /// TODO(M1c): Key durch stabile Asset-IDs ersetzen; Zeiger-Keys sind
     /// nur für den Offscreen-Demo-Pfad okay.
     mesh_cache: HashMap<usize, MeshGpu>,
@@ -444,6 +453,9 @@ struct Inner {
 /// Für den Render-Pass vorbereitete Draw-Ressourcen (alle Handles owned).
 struct Prepared {
     blend: bool,
+    /// Box AD: Batch zeichnet durch die Material-Variante
+    /// (gebundener Graph, kein Sprite).
+    graph: bool,
     vbuf: wgpu::Buffer,
     ibuf: Option<wgpu::Buffer>,
     n_vertices: u32,
@@ -592,12 +604,57 @@ impl GpuClock {
     }
 }
 
+/// Pipeline-Variante eines kompilierten Materialgraphs (Box AD):
+/// opakes und blendendes Duo aus demselben Varianten-Modul.
+#[derive(Clone)]
+struct MaterialVariant {
+    opaque: wgpu::RenderPipeline,
+    blend: wgpu::RenderPipeline,
+}
+
+/// Shader-Marken des austauschbaren Graph-Blocks.
+const GRAPH_VON: &str = "// graph:von\n";
+const GRAPH_BIS: &str = "// graph:bis";
+
+/// Setzt das kompilierte Materialprogramm des Dokuments zwischen die
+/// Graph-Marken des Shader-Texts (Box AD). Der Generator aus re-editor
+/// liefert struct und Funktion als ein Stück; die Basisfunktion `fs`
+/// bleibt dabei Bit für Bit unangetastet.
+pub fn graph_quelle(text: &str) -> String {
+    let vor = SHADER.find(GRAPH_VON).expect("Shader-Marke graph:von");
+    let bis = SHADER.find(GRAPH_BIS).expect("Shader-Marke graph:bis");
+    let mut aus = String::with_capacity(SHADER.len() + text.len() + 2);
+    aus.push_str(&SHADER[..vor + GRAPH_VON.len()]);
+    aus.push('\n');
+    aus.push_str(text);
+    if !text.ends_with('\n') {
+        aus.push('\n');
+    }
+    aus.push('\n');
+    aus.push_str(&SHADER[bis..]);
+    aus
+}
+
+/// FNV-1a (64 Bit) — Stempel über Programmtexte, Zug um Zug wie der
+/// Dokumentstempel der Terrain-Anzeige: gleiche Quelle, gleicher
+/// Stempel; jede Änderung kostet genau eine neue Variante.
+fn fnv64(text: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in text.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
 /// wgpu-Backend — erst `init()`, dann pro Frame `render()`; `readback_rgba`
 /// holt das Ergebnis als RGBA8 (PNG-Export/Tests).
 #[derive(Default)]
 pub struct WgpuBackend {
     inner: Option<Inner>,
     frames: u64,
+    /// Box AD: vor `init` gesetztes Materialprogramm (init baut es).
+    graph_pending: Option<String>,
     /// Der echte Backend-Pfad nach init (z. B. `webgpu`/`webgl`), als
     /// owneder String fürs Browser-Boot-Log; nativ `None`.
     #[cfg(feature = "web")]
@@ -626,6 +683,24 @@ impl WgpuBackend {
     /// ist, kommt insgesamt `None`. Werte hängen ~1 Frame nach.
     pub fn gpu_pass_ms(&self) -> Option<(f64, Option<f64>)> {
         self.inner.as_ref()?.clock.last
+    }
+
+    /// Box AD: Bindet das kompilierte Materialprogramm als
+    /// Viewport-Variante — alle leuchtenden Mesh-Batches (nie
+    /// Sprites) zeichnen dann durch `fs_graph`. `None` löst die
+    /// Bindung; dann malt alles wieder bitgleich durch die
+    /// Basis-Pipeline. Vor `init` gesetzte Programme baut der init.
+    pub fn bind_material_graph(&mut self, text: Option<&str>) {
+        let Some(inner) = self.inner.as_mut() else {
+            self.graph_pending = text.map(|s| s.to_string());
+            return;
+        };
+        inner.set_graph(text);
+    }
+
+    /// Box AD: Ist aktuell eine Material-Variante gebunden?
+    pub fn material_graph_bound(&self) -> bool {
+        self.inner.as_ref().is_some_and(|i| i.graph_text.is_some())
     }
 
     pub fn new() -> Self {
@@ -971,8 +1046,8 @@ impl WgpuBackend {
             }),
         );
 
-        let pipe_opaque = make_pipeline(&device, &module, &g0, &g1, false, format);
-        let pipe_blend = make_pipeline(&device, &module, &g0, &g1, true, format);
+        let pipe_opaque = make_pipeline(&device, &module, &g0, &g1, false, format, "fs");
+        let pipe_blend = make_pipeline(&device, &module, &g0, &g1, true, format, "fs");
 
         let mut inner = Inner {
             device,
@@ -994,6 +1069,9 @@ impl WgpuBackend {
             bone_identity,
             pipe_opaque,
             pipe_blend,
+            g0,
+            pipe_graph: HashMap::new(),
+            graph_text: None,
             mesh_cache: HashMap::new(),
             cell_cache: HashMap::new(),
             tex_cache: HashMap::new(),
@@ -1001,6 +1079,10 @@ impl WgpuBackend {
             ui_over: None,
             clock,
         };
+        // Box AD: vor init gesetzte Materialbindung jetzt bauen.
+        if let Some(text) = self.graph_pending.take() {
+            inner.set_graph(Some(&text));
+        }
         inner.make_target(1280, 720);
         self.inner = Some(inner);
         Ok(())
@@ -1695,6 +1777,59 @@ impl Inner {
     }
 }
 
+impl Inner {
+    /// Box AD: Materialprogramm binden (`Some`) oder lösen (`None`).
+    /// Pro Stempel baut das Duo genau einmal; der Cache hält
+    /// höchstens acht Programme — ehrliche Verjüngung statt
+    /// unbegrenztem Wachsen.
+    fn set_graph(&mut self, text: Option<&str>) {
+        let Some(text) = text else {
+            self.graph_text = None;
+            return;
+        };
+        let stamp = fnv64(text);
+        if self.graph_text.as_ref().is_some_and(|(s, _)| *s == stamp) {
+            return;
+        }
+        if !self.pipe_graph.contains_key(&stamp) {
+            if self.pipe_graph.len() >= 8 {
+                self.pipe_graph.clear();
+            }
+            let quelle = graph_quelle(text);
+            let module = self
+                .device
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("re-material"),
+                    source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Owned(quelle)),
+                });
+            self.pipe_graph.insert(
+                stamp,
+                MaterialVariant {
+                    opaque: make_pipeline(
+                        &self.device,
+                        &module,
+                        &self.g0,
+                        &self.g1,
+                        false,
+                        self.format,
+                        "fs_graph",
+                    ),
+                    blend: make_pipeline(
+                        &self.device,
+                        &module,
+                        &self.g0,
+                        &self.g1,
+                        true,
+                        self.format,
+                        "fs_graph",
+                    ),
+                },
+            );
+        }
+        self.graph_text = Some((stamp, text.to_string()));
+    }
+}
+
 fn make_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
@@ -1702,6 +1837,8 @@ fn make_pipeline(
     g1: &wgpu::BindGroupLayout,
     blend: bool,
     format: wgpu::TextureFormat,
+    // Fragment-Einstieg: "fs" (Basis) oder "fs_graph" (Variante).
+    fs_eintrag: &str,
 ) -> wgpu::RenderPipeline {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("re-layout"),
@@ -1740,7 +1877,7 @@ fn make_pipeline(
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module,
-            entry_point: Some("fs"),
+            entry_point: Some(fs_eintrag),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
@@ -2021,6 +2158,7 @@ impl WgpuBackend {
 
                 prepared.push(Prepared {
                     blend: transparent,
+                    graph: inner.graph_text.is_some() && b.sprite.is_none(),
                     vbuf,
                     ibuf,
                     n_vertices,
@@ -2066,6 +2204,11 @@ impl WgpuBackend {
         let cam_bind = inner.cam_bind.clone();
         let pipe_opaque = inner.pipe_opaque.clone();
         let pipe_blend = inner.pipe_blend.clone();
+        let graph = inner
+            .graph_text
+            .as_ref()
+            .and_then(|(s, _)| inner.pipe_graph.get(s))
+            .map(|v| (v.opaque.clone(), v.blend.clone()));
 
         // Box AC: heimgelaufene Runde abholen, Griffe für eine neue
         // Messrunde leihen (None = Uhr schweigt oder Runde unterwegs).
@@ -2107,12 +2250,17 @@ impl WgpuBackend {
                 ..Default::default()
             });
 
-            let mut current_blend: Option<bool> = None;
+            let mut current_pipe: Option<(bool, bool)> = None;
             for p in &prepared {
-                if current_blend != Some(p.blend) {
-                    pass.set_pipeline(if p.blend { &pipe_blend } else { &pipe_opaque });
+                let key = (p.blend, p.graph && graph.is_some());
+                if current_pipe != Some(key) {
+                    let (op, bl) = match &graph {
+                        Some((go, gb)) if key.1 => (go, gb),
+                        _ => (&pipe_opaque, &pipe_blend),
+                    };
+                    pass.set_pipeline(if key.0 { bl } else { op });
                     pass.set_bind_group(0, &cam_bind, &[]);
-                    current_blend = Some(p.blend);
+                    current_pipe = Some(key);
                 }
                 pass.set_bind_group(1, &p.bind, &[]);
                 pass.set_vertex_buffer(0, p.vbuf.slice(..));
@@ -2195,7 +2343,34 @@ impl WgpuBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::ticks_nach_ms;
+    use super::{fnv64, graph_quelle, ticks_nach_ms, SHADER};
+
+    #[test]
+    fn graphsplice_setzt_kompilat_zwischen_die_marken() {
+        // Basis-Shader: genau eine Default-Graph-Funktion.
+        assert_eq!(SHADER.matches("fn material_graph").count(), 1);
+        let kompilat = concat!(
+            "struct MaterialAus {\n    basis: vec4<f32>,\n}\n",
+            "fn material_graph() -> MaterialAus {\n",
+            "    return MaterialAus(vec4<f32>(1.0, 0.0, 0.0, 1.0));\n}\n",
+        );
+        let quelle = graph_quelle(kompilat);
+        assert_eq!(quelle.matches("struct MaterialAus").count(), 1);
+        assert_eq!(quelle.matches("fn material_graph").count(), 1);
+        assert!(quelle.contains("return MaterialAus(vec4<f32>(1.0, 0.0, 0.0, 1.0));"));
+        // Basis- und Graph-Einstieg bleiben beide erhalten.
+        assert!(quelle.contains("fn fs(i : VsOut)"));
+        assert!(quelle.contains("fn fs_graph(i : VsOut)"));
+        // Zweiter Anlauf mit gleichem Text: Bit für Bit dasselbe.
+        assert_eq!(graph_quelle(kompilat), quelle);
+    }
+
+    #[test]
+    fn fnv_stempelt_stabil_und_unterscheidet() {
+        assert_eq!(fnv64("hallo"), fnv64("hallo"));
+        assert_ne!(fnv64("hallo"), fnv64("hallo!"));
+        assert_eq!(fnv64(""), 0xcbf2_9ce4_8422_2325);
+    }
 
     #[test]
     fn uhr_rechnet_ticks_und_verweigert_rueckwaerts() {

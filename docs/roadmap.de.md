@@ -623,8 +623,15 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Typfehlern, und ein Generator kompiliert ihn zu einem byte-treuen
       WGSL-Variant: Das Programm spiegelt exakt die Interpreter-
       Formeln, nicht WGSLs `mix`
-- [ ] Material-Bindung: die Kompilate in den Viewport-Renderer
-      verdrahten (Pipeline-Varianten, Textur-Eingänge als Graphknoten)
+- [x] Material-Bindung: die Viewport-Pipeline zeichnet Kompilate —
+      das Backend setzt das WGSL-Programm des Dokuments zwischen
+      Shader-Marken und hält Varianten pro Programmstempel bereit;
+      solange ein Graph gebunden ist, reitet jeder leuchtende
+      Mesh-Batch auf ihm (Sprites bleiben unlit), ein leerer oder
+      ungültiger Graph löst die Bindung, und ungebundenes Rendering
+      bleibt bitgleich zur Basis-Pipeline
+- [ ] Material-Textur-Eingänge: getastete Texturen als Graphknoten
+      (graph-eigene Texturbindung mit CPU-Referenz-Tastwerten)
 - [x] Sequencer: Spuren für Kamera, Animation, Effekt und Eigenschaften
       sind als `re-seq`-Plugin der Stufe 1 geliefert — `seq.*`-Werkzeuge
       editieren Spuren und Keys undo-sicher von Hand oder aus einer

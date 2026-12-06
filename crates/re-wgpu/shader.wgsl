@@ -101,3 +101,46 @@ fn fs(i : VsOut) -> @location(0) vec4<f32> {
     let light = select(0.35 + 0.75 * ndl, 1.0, batch.has_texture.y != 0u);
     return vec4<f32>(c.rgb * light, c.a);
 }
+
+// ── Material-Bindung (Box AD) ─────────────────────────────────────────────
+// Der Block zwischen den Marken erhaelt im Varianten-Pipeline-Modul das
+// kompilierte Programm des Materialdokuments (Generator aus re-editor,
+// formelgleich zum CPU-Interpreter). Im Basis-Modul liegt unten der
+// ehrliche Neutralwert — identisch zu den Default-Literalen des
+// Generators. Die Basis-Pipeline (`fs`) ruehrt daran nie.
+
+// graph:von
+struct MaterialAus {
+    basis : vec4<f32>,
+    metallisch : f32,
+    rauh : f32,
+    emissiv : vec4<f32>,
+};
+
+fn material_graph() -> MaterialAus {
+    return MaterialAus(
+        vec4<f32>(1.0, 1.0, 1.0, 1.0),
+        0.0,
+        0.5,
+        vec4<f32>(0.0, 0.0, 0.0, 1.0),
+    );
+}
+// graph:bis
+
+@fragment
+fn fs_graph(i : VsOut) -> @location(0) vec4<f32> {
+    let m = material_graph();
+    // Die Variante ersetzt das Batch-Material: Basisfarbe aus dem
+    // Graph, eine gebundene Albedo-Textur multipliziert wie bisher.
+    var c = m.basis;
+    if (batch.has_texture.x != 0u) {
+        c = c * textureSampleLevel(albedo, samp, i.uv, 0.0);
+    }
+    let ndl = max(dot(normalize(i.nrm), normalize(cam.light_dir_time.xyz)), 0.0);
+    // Viewport-Naeherung (ehrlich dokumentiert): Rauhigkeit maessigt
+    // den Lambert-Anteil, Metallik daempft ihn, Emissiv addiert.
+    // Die Kanalwerte selbst liefert das Kompilat — CPU-paritaetisch.
+    let licht = 0.35 + 0.75 * ndl * mix(1.0, 0.35, m.rauh) * (1.0 - 0.6 * m.metallisch);
+    let leuchten = m.emissiv.rgb * m.emissiv.a;
+    return vec4<f32>(c.rgb * licht + leuchten, c.a);
+}

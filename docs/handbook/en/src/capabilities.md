@@ -89,7 +89,10 @@ frame behind, silently skipped on drivers without the feature.
 The material editor (`material.*`) authors a node graph whose channels
 a deterministic CPU interpreter evaluates — and that a generator
 compiles to a byte-stable WGSL variant, mirroring the interpreter
-formula for formula.
+formula for formula. The viewport draws those compiled graphs too:
+bind one and every lit mesh batch rides its pipeline variant — with
+an empty or invalid document the image stays bit-identical to the
+base path.
 
 The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset

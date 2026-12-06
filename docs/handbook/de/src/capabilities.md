@@ -96,7 +96,10 @@ aufgelöst, auf Treibern ohne diese Fähigkeit ehrlich stumm. Der Material-Edito
 (`material.*`) entwirft einen Knoten-Graphen, dessen Kanäle ein
 deterministischer CPU-Interpreter auswertet — und den ein Generator zu
 einem byte-treuen WGSL-Variant kompiliert, Formel für Formel
-spiegelgleich.
+spiegelgleich. Der Viewport zeichnet diese Kompilate: ist ein Graph
+gebunden, reitet jeder leuchtende Mesh-Batch auf seiner
+Pipeline-Variante — ohne Bindung oder bei ungültigem Graph bleibt
+das Bild bitgleich zum Basispfad.
 
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes

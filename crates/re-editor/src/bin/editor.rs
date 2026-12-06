@@ -821,6 +821,9 @@ mod live {
         gizmo_modus: GizmoModus,
         /// Box AC: Treiber-Meldung der GPU-Uhr (loggt genau einmal).
         gpu_gemeldet: bool,
+        /// Box AD: gebundenes Materialprogramm des Spiegels — aendert
+        /// es sich, wird die Viewport-Variante neu gesetzt.
+        material_text: Option<String>,
         /// Box AB: Stempel des Terrain-Dokuments, den die Anzeige
         /// zuletzt spiegelt — ändert er sich, wird neu gebaut.
         terrain_stempel: Option<u64>,
@@ -911,6 +914,7 @@ mod live {
                 gizmo_zug: None,
                 gizmo_modus: GizmoModus::Schieben,
                 gpu_gemeldet: false,
+                material_text: None,
                 terrain_stempel: None,
                 terrain_anzeige: None,
             })
@@ -1264,6 +1268,31 @@ mod live {
                         } else {
                             "gpu-takt: treiber ohne timestamp-abfragen".into()
                         });
+                    }
+                    // Box AD: Material-Spiegel — ein leeres Dokument
+                    // laesst die Basis-Pipeline (Bild bitgleich zur
+                    // Zeit vor Box AD), jedes gefuellte gueltige
+                    // Dokument kompiliert zur Viewport-Variante, ein
+                    // ungueltiges loest ehrlich die Bindung. Gesehen
+                    // wird durch denselben Kern wie material.compile.
+                    {
+                        let kompilat = {
+                            let doc = self.ui.ctx.material.lock().expect("Material-Sperre");
+                            if doc.knoten.is_empty() {
+                                None
+                            } else {
+                                doc.wgsl().ok()
+                            }
+                        };
+                        if kompilat != self.material_text {
+                            self.exec.backend.bind_material_graph(kompilat.as_deref());
+                            self.ui.log(if kompilat.is_some() {
+                                "material: variante gebunden".into()
+                            } else {
+                                "material: variante geloest".into()
+                            });
+                            self.material_text = kompilat;
+                        }
                     }
 
                     let materials = &MATERIALS;
