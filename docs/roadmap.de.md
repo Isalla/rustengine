@@ -607,8 +607,14 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Streuregeln (Höhenband, Neigungsgrenze, Same je Regel,
       Skala-Streuung) senken sich deterministisch auf die bilineare
       Höhenfläche
-- [ ] Landscape-Vermaschung: eine Viewport-Vermaschung des Reliefs
-      mit den Farblayer-Farben und Instanzen der Streuung
+- [x] Landscape-Vermaschung: Das Fenster spiegelt das Terrain-Dokument
+      als Viewport-Mesh — `gelaende_mesh` vernetzt das Relief (zwei
+      Dreiecke je Zelle, Normalen aus zentralen Differenzen, UVs auf
+      Texel-Mitten), `gelaende_textur` bäckt die gemischten Farblayer
+      in ein sRGB-Farbblatt, das das Mesh abzastet, und `streu_buendel`
+      fasert Streupunkte zu einem Blatt-Mesh je Regel; `terrain.mesh`
+      meldet genau die Zahlen, die der Renderer zeichnet, und ein
+      FNV-Dokumentstempel baut den Spiegel nur bei sichtbarer Änderung
 - [x] Material-Editor: Panel `material` und `material.*`-Werkzeuge
       editieren (undo-sicher) einen Knoten-Graphen — Farb-/Zahl-
       Konstanten, Multiplikation, Mischung mit verknüpften oder

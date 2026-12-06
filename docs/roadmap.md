@@ -564,8 +564,14 @@ one sentence can drive what used to take a hundred clicks.*
       own mix formula; PCG-style scatter rules (height band, slope
       cap, per-rule seed, scale jitter) rejection-sample deterministic
       placement sets over the bilinear height field
-- [ ] Landscape meshing: a viewport mesh of the relief carrying the
-      paint-layer colors and scatter instancing
+- [x] Landscape meshing: the window mirrors the terrain document as a
+      viewport mesh — `gelaende_mesh` triangulates the relief (two
+      triangles per cell, central-difference normals, texel-center UVs),
+      `gelaende_textur` bakes the blended paint layers into an sRGB
+      color sheet the mesh samples, and `streu_buendel` gathers
+      scattered points into one leaf mesh per rule; `terrain.mesh`
+      reports the very counts the renderer draws and an FNV document
+      stamp rebuilds the mirror only when something visible changes
 - [x] Material editor: the `material` panel and `material.*` tools edit
       a node graph (color/number constants, multiply, mix with linked or
       constant inputs, four PBR-ish channel outputs) with undo-safe

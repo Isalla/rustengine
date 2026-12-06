@@ -16,10 +16,11 @@
 //! Zufallsbibliothek. Gleicher Seed, gleiche Landschaft; das ist das
 //! Versprechen der PCG-Seite (deterministic seeds).
 //!
-//! Die Viewport-Darstellung der Hoehentabelle und die Streu-Seite
-//! (Foliage/PCG-Graph) sind bewusst noch offen und als eigene Schritte
-//! gemerkt; dieser Kasten liefert das entwerfbare,
-//! agentin-adressierbare Relief und seinen ehrlichen Kern.
+//! Die Viewport-Darstellung kam in Box AB nach: Dieselbe Hoehentabelle
+//! vernetzt das Fenster als Relief-Mesh mit Farbblatt aus den
+//! Farblayern (`gelaende_mesh`/`gelaende_textur`/`streu_buendel` —
+//! Kerne, die `terrain.mesh` abliest); ein PCG-Graph fuer die Streu
+//! (Regel-Knoten, LOD) bleibt als eigener Schritt gemerkt.
 //!
 //! Sperr-Disziplin wie in [`crate::audio`] und [`crate::nav`]:
 //! Dokument-Sperre immer frei, ehe Stapel-Sperre genommen wird — die
@@ -771,6 +772,213 @@ fn pinsel(
     Ok(beruehrt)
 }
 
+// ── Box AB: Viewport-Meshing (Relief → Mesh, Farbblatt, Streu-Bündel) ──
+//
+// Reine CPU-Referenz (Paritaets-Doktrin): Das Fenster baut aus genau
+// diesen Funktionen seinen Landscape-Batch — was die Agentin per
+// `terrain.mesh` abliest, steht bitgleich auf der Grafikkarte.
+
+/// Linearen 0..=1-Wert in sRGB-Bytes wandeln (Standard-Transferkurve).
+/// Das Farbblatt liegt als `Rgba8UnormSrgb` auf der GPU und wird beim
+/// Abtasten wieder dekodiert — gemischt wird linear, gespeichert hier.
+pub fn linear_nach_srgb(c: f32) -> u8 {
+    let c = c.clamp(0.0, 1.0);
+    let s = if c <= 0.0031308 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0 + 0.5) as u8
+}
+
+/// Höhenfeld → indiziertes Dreiecksraster. Stützpunkt (x, z) liegt bei
+/// Welt-(x·masche, höhe, z·masche); zwei Dreiecke je Zelle in derselben
+/// Windung wie die Stream-Chunks des Fensters. Die UVs stehen auf
+/// Texel-Mitten, damit die bilinear abgetastete Farbblatt-Textur an
+/// jedem Scheitel exakt [`TerrainDoc::mische_farbe`] zeigt und zwischen
+/// zwei Stützpunkten deren Mittel. Normalen aus zentralen Differenzen —
+/// flaches Land zeigt kerzengerade nach +Y. `None` ohne Raster (unter
+/// 2×2 oder mit fehlenden Stützpunkten).
+pub fn gelaende_mesh(d: &TerrainDoc) -> Option<re_core::mesh::Mesh> {
+    let s = d.seiten as usize;
+    if s < 2 || d.stoetzpunkte.len() < s * s {
+        return None;
+    }
+    let h = |x: usize, z: usize| d.stoetzpunkte[z * s + x];
+    let mut positions = Vec::with_capacity(s * s);
+    let mut normals = Vec::with_capacity(s * s);
+    let mut uvs = Vec::with_capacity(s * s);
+    for z in 0..s {
+        for x in 0..s {
+            positions.push([x as f32 * d.masche, h(x, z), z as f32 * d.masche]);
+            let st = |a: usize, b: usize| -> f32 {
+                if a == b {
+                    0.0
+                } else {
+                    (a as f32 - b as f32) * d.masche
+                }
+            };
+            let xp = (x + 1).min(s - 1);
+            let xm = x.saturating_sub(1);
+            let zp = (z + 1).min(s - 1);
+            let zm = z.saturating_sub(1);
+            let dx = (h(xp, z) - h(xm, z)) / st(xp, xm).abs().max(1e-6);
+            let dz = (h(x, zp) - h(x, zm)) / st(zp, zm).abs().max(1e-6);
+            normals.push(
+                glam::Vec3::new(-dx, 1.0, -dz)
+                    .normalize_or_zero()
+                    .to_array(),
+            );
+            uvs.push([(x as f32 + 0.5) / s as f32, (z as f32 + 0.5) / s as f32]);
+        }
+    }
+    let mut indices = Vec::with_capacity((s - 1) * (s - 1) * 6);
+    for z in 0..s - 1 {
+        for x in 0..s - 1 {
+            let a = (z * s + x) as u32;
+            let b = a + 1;
+            let c = a + s as u32;
+            let e = c + 1;
+            indices.extend_from_slice(&[a, c, b, b, c, e]);
+        }
+    }
+    Some(re_core::mesh::Mesh {
+        name: "landscape".into(),
+        positions,
+        normals: Some(normals),
+        uvs: Some(uvs),
+        indices: Some(indices),
+        skin: None,
+        ..Default::default()
+    })
+}
+
+/// Farbblatt: je Stützpunkt ein Texel aus [`TerrainDoc::mische_farbe`]
+/// (endeckendes Übermischen der sichtbaren Layer), Alpha fest 255,
+/// linear→sRGB-kodiert. Zeilenweise wie das Raster (Index z·seiten+x).
+/// `None` ohne Stützpunkte.
+pub fn gelaende_textur(d: &TerrainDoc) -> Option<Vec<u8>> {
+    let s = d.seiten as usize;
+    if s == 0 || d.stoetzpunkte.len() < s * s {
+        return None;
+    }
+    let mut blatt = Vec::with_capacity(s * s * 4);
+    for punkt in 0..s * s {
+        let [r, g, b, _] = d.mische_farbe(punkt)?;
+        blatt.extend_from_slice(&[
+            linear_nach_srgb(r),
+            linear_nach_srgb(g),
+            linear_nach_srgb(b),
+            255,
+        ]);
+    }
+    Some(blatt)
+}
+
+/// Bündel-Farben der Streu-Regeln (linear RGBA): saftig bis trocken,
+/// festliche Mischung — Regel i nimmt Palette[i mod n], damit Regeln
+/// unverwechselbar und Blätter bundelweise drawbar werden.
+pub const STREU_PALETTE: [[f32; 4]; 5] = [
+    [0.18, 0.42, 0.16, 1.0],
+    [0.32, 0.52, 0.20, 1.0],
+    [0.45, 0.40, 0.22, 1.0],
+    [0.20, 0.34, 0.18, 1.0],
+    [0.50, 0.42, 0.30, 1.0],
+];
+
+/// Ein Streu-Bündel: alle Blätter einer Regel in EINEM Mesh (das
+/// Backend instanziert ohnehin pro Batch) und ihrer Bündelfarbe.
+pub struct StreuBuendel {
+    pub mesh: re_core::mesh::Mesh,
+    pub farbe: [f32; 4],
+}
+
+/// Gestreute Punkte → Bündel pro Regel: je Punkt ein vertikal
+/// aufgestelltes, um `drehung` gegartes Quad (Breite 0,7·skala, Höhe
+/// skala), Normalen nach +Y (kein Billingschatten auf Kreuzblättern).
+/// Punkte auf Regeln außerhalb des Regelbands oder mit nicht positiver
+/// Skala fallen ehrlich weg. Regeln ohne Punkte erzeugen kein Bündel.
+pub fn streu_buendel(d: &TerrainDoc) -> Vec<StreuBuendel> {
+    let mut bundel = Vec::new();
+    for (ri, regel) in d.regeln.iter().enumerate() {
+        let punkte: Vec<&StreuPunkt> = d
+            .streupunkte
+            .iter()
+            .filter(|p| p.regel as usize == ri && p.skala > 0.0)
+            .collect();
+        if punkte.is_empty() {
+            continue;
+        }
+        let mut positions = Vec::with_capacity(punkte.len() * 4);
+        let mut normals = Vec::with_capacity(punkte.len() * 4);
+        let mut uvs = Vec::with_capacity(punkte.len() * 4);
+        let mut indices = Vec::with_capacity(punkte.len() * 6);
+        for (i, p) in punkte.iter().enumerate() {
+            let halbe = 0.35 * p.skala;
+            let (sin_d, cos_d) = p.drehung.sin_cos();
+            let (rx, rz) = (cos_d * halbe, -sin_d * halbe);
+            let basis = (i * 4) as u32;
+            for (sx, sy) in [(-1.0, 0.0), (1.0, 0.0), (1.0, 1.0), (-1.0, 1.0)] {
+                positions.push([p.x + rx * sx, p.y + p.skala * sy, p.z + rz * sx]);
+                normals.push([0.0, 1.0, 0.0]);
+            }
+            uvs.extend_from_slice(&[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
+            indices.extend_from_slice(&[basis, basis + 1, basis + 2, basis, basis + 2, basis + 3]);
+        }
+        bundel.push(StreuBuendel {
+            mesh: re_core::mesh::Mesh {
+                name: format!("streu-{}", regel.name),
+                positions,
+                normals: Some(normals),
+                uvs: Some(uvs),
+                indices: Some(indices),
+                skin: None,
+                ..Default::default()
+            },
+            farbe: STREU_PALETTE[ri % STREU_PALETTE.len()],
+        });
+    }
+    bundel
+}
+
+fn fnv_an(h: &mut u64, bytes: &[u8]) {
+    for b in bytes {
+        *h ^= *b as u64;
+        *h = h.wrapping_mul(0x100000001b3);
+    }
+}
+
+/// FNV-1a-Stempel über alles, was das Blatt und die Bündel sichtbar
+/// macht (Raster, Masche, Höhen, Layer inkl. Sichtbarkeit, Streupunkte):
+/// Das Fenster erkennt damit Änderungen ohne JSON-Roundtrip — und die
+/// Werkzeuge beweisen Determinismus. Nicht sichtbar bleiben seed,
+/// okaven, hoehe (Rezept-Parameter, die erst über `fuellen` wirken).
+pub fn dokumente_stempel(d: &TerrainDoc) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    fnv_an(&mut h, &d.seiten.to_le_bytes());
+    fnv_an(&mut h, &d.masche.to_le_bytes());
+    for v in &d.stoetzpunkte {
+        fnv_an(&mut h, &v.to_le_bytes());
+    }
+    for l in &d.farblayer {
+        fnv_an(&mut h, l.name.as_bytes());
+        for f in &l.farbe {
+            fnv_an(&mut h, &f.to_le_bytes());
+        }
+        fnv_an(&mut h, &[l.sichtbar as u8]);
+        for v in &l.dichte {
+            fnv_an(&mut h, &v.to_le_bytes());
+        }
+    }
+    for p in &d.streupunkte {
+        fnv_an(&mut h, &p.regel.to_le_bytes());
+        for v in [p.x, p.y, p.z, p.skala, p.drehung] {
+            fnv_an(&mut h, &v.to_le_bytes());
+        }
+    }
+    h
+}
+
 /// Haengt die Terrain-Werkzeuge an die Naht.
 pub fn register_terrain_tools(
     seam: &mut Seam,
@@ -1493,6 +1701,39 @@ pub fn register_terrain_tools(
             },
         );
     }
+    {
+        let d = doc.clone();
+        seam.register(
+            ToolSpec::simple(
+                "terrain.mesh",
+                "Meshing-Beweis (ohne Historie): Scheitel und Dreiecke des \\\n                 Relief-Meshes, Maß des Farbblatts, Streu-Buendel und \\\n                 -blaetter — dieselben Kerne, aus denen das Fenster zeichnet.",
+            ),
+            move |_| {
+                let doc = lock_doc(&d)?;
+                let mesh = gelaende_mesh(&doc);
+                let blatt = gelaende_textur(&doc);
+                let bundel = streu_buendel(&doc);
+                Ok(json!({
+                    "scheitel": mesh.as_ref().map_or(0, |m| m.positions.len()),
+                    "dreiecke": mesh
+                        .as_ref()
+                        .and_then(|m| m.indices.as_ref())
+                        .map_or(0, |v| v.len() / 3),
+                    "farbblatt": if blatt.is_some() {
+                        json!([doc.seiten, doc.seiten])
+                    } else {
+                        Value::Null
+                    },
+                    "stempel": dokumente_stempel(&doc),
+                    "streu_buendel": bundel.len(),
+                    "streu_blaetter": bundel
+                        .iter()
+                        .map(|b| b.mesh.positions.len() / 4)
+                        .sum::<usize>(),
+                }))
+            },
+        );
+    }
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────
@@ -1550,6 +1791,7 @@ mod tests {
             "terrain.scatter.remove",
             "terrain.scatter",
             "terrain.scatter.clear",
+            "terrain.mesh",
         ] {
             assert!(ctx.has(name), "fehlt: {name}");
         }
@@ -1944,5 +2186,208 @@ mod tests {
         assert_eq!(vor["streupunkte"], nach["streupunkte"]);
         assert_eq!(vor["min"], nach["min"]);
         let _ = std::fs::remove_file(ctx.workspace.resolve(&name).unwrap());
+    }
+
+    // ── Box AB: Viewport-Meshing ─────────────────────────────────────
+
+    fn raster(seiten: u32, masche: f32, hoehen: Vec<f32>) -> TerrainDoc {
+        TerrainDoc {
+            seiten,
+            masche,
+            stoetzpunkte: hoehen,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn linear_nach_srgb_paeckt_normgrenzen() {
+        assert_eq!(linear_nach_srgb(0.0), 0);
+        assert_eq!(linear_nach_srgb(1.0), 255);
+        assert_eq!(linear_nach_srgb(-2.0), 0, "klemmt unter");
+        assert_eq!(linear_nach_srgb(7.0), 255, "klemmt ueber");
+        // Mitte der Kurve: 0,5 linear ≈ 188 sRGB — platformbedingtes
+        // powf-Rauschen mit einem Toleranzband behandeln.
+        let mitte = linear_nach_srgb(0.5) as i32;
+        assert!((187..=189).contains(&mitte), "{mitte}");
+    }
+
+    #[test]
+    fn gelaende_mesh_baut_raster_mit_texeluv_und_ehrlichen_normalen() {
+        // 4×4 flach auf Höhe 2: 16 Scheitel, 18 Dreiecke, Ecken exakt.
+        let d = raster(4, 2.0, vec![2.0; 16]);
+        let m = gelaende_mesh(&d).expect("Raster");
+        assert_eq!(m.positions.len(), 16);
+        assert_eq!(m.indices.as_ref().unwrap().len() / 3, 18);
+        assert_eq!(m.positions[0], [0.0, 2.0, 0.0]);
+        assert_eq!(m.positions[15], [6.0, 2.0, 6.0]);
+        for n in m.normals.as_ref().unwrap() {
+            assert_eq!(*n, [0.0, 1.0, 0.0], "flaches Land zeigt nach +Y");
+        }
+        let uv = m.uvs.as_ref().unwrap();
+        // Texel-Mitten: (k + 0.5) / seiten — Rand Scheitel sitzen
+        // bei 1/8 und 7/8, nicht bei 0 und 1.
+        assert_eq!(uv[0], [0.125, 0.125]);
+        assert_eq!(uv[15], [0.875, 0.875]);
+        // Determinismus: zweiter Bau bitgleich.
+        let zweiter = gelaende_mesh(&d).unwrap();
+        assert_eq!(m.positions, zweiter.positions);
+        assert_eq!(m.indices, zweiter.indices);
+        // Hang: Höhe steigt mit x -> Normale neigt sich gegen +X.
+        let hang = raster(2, 1.0, vec![0.0, 1.0, 0.0, 1.0]);
+        let hm = gelaende_mesh(&hang).unwrap();
+        let n0 = hm.normals.as_ref().unwrap()[0];
+        assert!(n0[0] < -0.5 && n0[1] > 0.5, "{n0:?}");
+        // Rumpel-Raster wehren ehrlich mit None.
+        assert!(gelaende_mesh(&raster(1, 1.0, vec![0.0])).is_none());
+        assert!(gelaende_mesh(&raster(3, 1.0, vec![0.0; 5])).is_none());
+        assert!(gelaende_mesh(&TerrainDoc::default()).is_none());
+    }
+
+    #[test]
+    fn gelaende_textur_mischt_layers_und_kodiert_srgb() {
+        // Ohne sichtbare Layer: weißes Blatt, Alpha fest 255.
+        let d = raster(2, 1.0, vec![0.0; 4]);
+        let b = gelaende_textur(&d).expect("Blatt");
+        assert_eq!(b.len(), 4 * 4);
+        assert_eq!(&b[0..4], &[255, 255, 255, 255]);
+        // Volle Dichte Gruen-Layer: mischt Stuetzpunktfarbe ein.
+        let mut g = d.clone();
+        g.farblayer.push(FarbLayer {
+            name: "moos".into(),
+            farbe: [0.0, 0.5, 0.0, 1.0],
+            dichte: vec![1.0; 4],
+            sichtbar: true,
+        });
+        let bg = gelaende_textur(&g).unwrap();
+        assert_eq!(&bg[0..4], &[0, linear_nach_srgb(0.5), 0, 255]);
+        // Unsichtbarer Layer mischt nicht mit — Dichte 0,5 halbiert.
+        let mut h = g.clone();
+        h.farblayer[0].sichtbar = false;
+        assert_eq!(&gelaende_textur(&h).unwrap()[0..4], &[255, 255, 255, 255]);
+        let m = &mut g.farblayer[0];
+        m.sichtbar = true;
+        m.dichte = vec![0.5; 4];
+        let bm = gelaende_textur(&g).unwrap();
+        assert!(
+            (bm[1] as i32 - linear_nach_srgb(0.75) as i32).abs() <= 1,
+            "{:?}",
+            &bm[0..4]
+        );
+        assert!(gelaende_textur(&TerrainDoc::default()).is_none());
+    }
+
+    fn regel(name: &str, ri: u64) -> StreuRegel {
+        StreuRegel {
+            name: name.into(),
+            same: ri,
+            menge: 4,
+            untere: -100.0,
+            obere: 100.0,
+            max_neigung: 10.0,
+            skala: 1.0,
+        }
+    }
+
+    fn punkt(ri: u32, x: f32, skala: f32) -> StreuPunkt {
+        StreuPunkt {
+            regel: ri,
+            x,
+            y: 0.0,
+            z: 0.0,
+            skala,
+            drehung: 0.0,
+        }
+    }
+
+    #[test]
+    fn streu_buendel_fasert_punkte_pro_regel_zusammen() {
+        let mut d = raster(2, 1.0, vec![0.0; 4]);
+        d.regeln = vec![regel("A", 1), regel("B", 2)];
+        d.streupunkte = vec![
+            punkt(0, 0.0, 1.0),
+            punkt(0, 1.0, 2.0),
+            punkt(0, 2.0, 1.0),
+            punkt(1, 3.0, 1.0),
+            punkt(1, 4.0, 1.0),
+            punkt(5, 9.0, 1.0),
+            punkt(0, 8.0, 0.0),
+        ];
+        let b = streu_buendel(&d);
+        assert_eq!(b.len(), 2, "ein Buendel je trefferreicher Regel");
+        assert_eq!(b[0].mesh.positions.len(), 3 * 4, "drei Blaetter (skala>0)");
+        assert_eq!(b[1].mesh.positions.len(), 2 * 4);
+        assert_eq!(b[0].mesh.indices.as_ref().unwrap().len(), 3 * 6);
+        assert_eq!(b[0].farbe, STREU_PALETTE[0]);
+        assert_eq!(b[1].farbe, STREU_PALETTE[1]);
+        assert_eq!(b[0].mesh.name, "streu-A");
+        // Determinismus: zweiter Wurf bitgleich.
+        let zweiter = streu_buendel(&d);
+        assert_eq!(zweiter[0].mesh.positions, b[0].mesh.positions);
+        // Regeln ohne Punkte: kein Buendel, leere Welt: leere Liste.
+        assert!(streu_buendel(&raster(2, 1.0, vec![0.0; 4])).is_empty());
+    }
+
+    #[test]
+    fn dokumente_stempel_zaehlt_nur_sichtbares() {
+        let d = raster(2, 1.0, vec![0.0; 4]);
+        assert_eq!(
+            dokumente_stempel(&d),
+            dokumente_stempel(&d),
+            "träge wie der Kern"
+        );
+        // Rezept-Parameter (seed/okaven/hoehe) wirken erst ueber fuellen.
+        let mut rezept = d.clone();
+        rezept.seed = 77;
+        rezept.okaven = 9;
+        rezept.hoehe = 33.0;
+        assert_eq!(dokumente_stempel(&rezept), dokumente_stempel(&d));
+        let mut hoeher = d.clone();
+        hoeher.stoetzpunkte[3] = 1.0;
+        assert_ne!(dokumente_stempel(&hoeher), dokumente_stempel(&d));
+        let mut breiter = d.clone();
+        breiter.seiten = 3;
+        assert_ne!(dokumente_stempel(&breiter), dokumente_stempel(&d));
+        let mut gestreut = d.clone();
+        gestreut.streupunkte.push(punkt(0, 1.0, 1.0));
+        assert_ne!(dokumente_stempel(&gestreut), dokumente_stempel(&d));
+        let mut unsichtbar = d.clone();
+        unsichtbar.farblayer.push(FarbLayer {
+            name: "ton".into(),
+            farbe: [0.5, 0.3, 0.1, 1.0],
+            dichte: vec![1.0; 4],
+            sichtbar: false,
+        });
+        assert_ne!(dokumente_stempel(&unsichtbar), dokumente_stempel(&d));
+    }
+
+    #[test]
+    fn terrain_mesh_werkzeug_misst_dasselbe_ohne_historie() {
+        let ctx = ctx();
+        // Leeres Dokument: ehrliche Nullen, kein Blatt.
+        let leer = ctx.call("terrain.mesh", json!({})).unwrap();
+        assert_eq!(leer["scheitel"], json!(0));
+        assert!(leer["farbblatt"].is_null());
+        ctx.call("terrain.demo", json!({})).unwrap();
+        let vor = ctx.call("editor.history", json!({})).unwrap()["anzahl"]
+            .as_u64()
+            .unwrap();
+        let voll = ctx.call("terrain.mesh", json!({})).unwrap();
+        assert_eq!(voll["scheitel"], json!(64 * 64));
+        assert_eq!(voll["dreiecke"], json!(63 * 63 * 2));
+        assert_eq!(voll["farbblatt"], json!([64, 64]));
+        ctx.call("terrain.scatter", json!({})).unwrap();
+        let gestreut = ctx.call("terrain.mesh", json!({})).unwrap();
+        assert!(
+            gestreut["streu_blaetter"].as_u64().unwrap() > 0,
+            "{gestreut}"
+        );
+        assert_eq!(gestreut["streu_buendel"], json!(1));
+        // Der Beweis selbst schreibt keinen Historien-Eintrag.
+        let nach = ctx.call("editor.history", json!({})).unwrap()["anzahl"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(nach - vor, 1, "nur scatter, terrain.mesh bleibt stumm");
+        // Determinismus: zweiter Messtrip identisch (Stempel inklusive).
+        assert_eq!(ctx.call("terrain.mesh", json!({})).unwrap(), gestreut);
     }
 }

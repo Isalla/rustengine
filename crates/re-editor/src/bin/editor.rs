@@ -687,6 +687,24 @@ mod live {
         normal_texture_id: None,
     };
 
+    /// Box AB: Material des Landscape-Reliefs — weißer Tint, weil die
+    /// Farbe aus dem Farbblatt kommt; beidseitig, damit von unten nicht
+    /// durch die Kulisse sieht.
+    const LANDSCHAFT_MATERIAL: Material = Material {
+        name: String::new(),
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        metallic: 0.0,
+        roughness: 0.85,
+        emissive: [0.0; 3],
+        double_sided: true,
+        albedo_texture_id: None,
+        normal_texture_id: None,
+    };
+
+    /// Handle des Landscape-Farbblatts in der Backend-Texturablage —
+    /// fern der kleinen Nummern, die Blatt-Paletten sonst vergeben.
+    const LANDSCHAFT_TEX: u64 = 1 << 40;
+
     /// Standard-Material für Szenen-Maschen ohne eigenen Verweis —
     /// neutral hellgrau, beidseitig (der Viewport soll keine Rückseite
     /// verlieren, Import-Reihenfolge ist ihm egal).
@@ -801,6 +819,12 @@ mod live {
         gizmo_zug: Option<(usize, [f32; 2], [f32; 2])>,
         /// Box AA: aktive Gizmo-Art (G schaltet durch).
         gizmo_modus: GizmoModus,
+        /// Box AB: Stempel des Terrain-Dokuments, den die Anzeige
+        /// zuletzt spiegelt — ändert er sich, wird neu gebaut.
+        terrain_stempel: Option<u64>,
+        /// Box AB: gespiegeltes Relief (Kantenlänge, Mesh, Streu-Bündel);
+        /// `None`, solange das Dokument kein Raster trägt.
+        terrain_anzeige: Option<(u32, Mesh, Vec<re_editor::terrain::StreuBuendel>)>,
     }
 
     impl EditorApp {
@@ -884,6 +908,8 @@ mod live {
                 druck_beschlagnahmt: false,
                 gizmo_zug: None,
                 gizmo_modus: GizmoModus::Schieben,
+                terrain_stempel: None,
+                terrain_anzeige: None,
             })
         }
 
@@ -1187,6 +1213,44 @@ mod live {
                         self.handoff.evict(cell);
                     }
                     self.handoff.tick(&mut self.exec);
+
+                    // Box AB: Spiegel des Terrain-Dokuments — dieselben
+                    // Kerne, aus denen `terrain.mesh` misst (Paritaets-
+                    // Doktrin: was die Agentin abliest, steht auf der
+                    // Karte). Gebaut wird nur, wenn der Stempel wandert.
+                    {
+                        let spiegel = {
+                            let d = self.ui.ctx.terrain.lock().expect("Terrain-Sperre");
+                            let stempel = re_editor::terrain::dokumente_stempel(&d);
+                            if self.terrain_stempel == Some(stempel) {
+                                None
+                            } else {
+                                Some((
+                                    stempel,
+                                    re_editor::terrain::gelaende_mesh(&d),
+                                    re_editor::terrain::streu_buendel(&d),
+                                    re_editor::terrain::gelaende_textur(&d),
+                                    d.seiten,
+                                ))
+                            }
+                        };
+                        if let Some((stempel, mesh, bundel, blatt, seiten)) = spiegel {
+                            if let Some(mesh) = mesh {
+                                if let Some(blatt) = blatt {
+                                    let _ = self.exec.backend.upload_texture(
+                                        LANDSCHAFT_TEX,
+                                        &blatt,
+                                        seiten,
+                                        seiten,
+                                    );
+                                }
+                                self.terrain_anzeige = Some((seiten, mesh, bundel));
+                            } else {
+                                self.terrain_anzeige = None;
+                            }
+                            self.terrain_stempel = Some(stempel);
+                        }
+                    }
 
                     let materials = &MATERIALS;
                     let hlod_quads = hlod_quad();
@@ -1574,6 +1638,48 @@ mod live {
                             &scene_material,
                             Some(&bone_table),
                         ));
+                    }
+                    // Box AB: das Relief reitet als eigener Batch-Strom —
+                    // Farbblatt ueber die Sprite-Route (unlit, die reine
+                    // Farbe der Farblayer), Streu-Buendel als Huegel
+                    // Platten im undurchsichtigen Pass. Leeres Dokument:
+                    // kein Batch, das Idle-Bild bleibt unbewegt.
+                    let landscape_material = LANDSCHAFT_MATERIAL;
+                    let streu_materialen: Vec<Material> = self
+                        .terrain_anzeige
+                        .as_ref()
+                        .map(|(_, _, bundel)| {
+                            bundel
+                                .iter()
+                                .map(|b| Material {
+                                    base_color: b.farbe,
+                                    ..LANDSCHAFT_MATERIAL
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if let Some((seiten, mesh, bundel)) = &self.terrain_anzeige {
+                        batches.push(DrawBatch {
+                            mesh,
+                            material: &landscape_material,
+                            world: Mat4::IDENTITY,
+                            sprite: Some(re_render::Sprite {
+                                texture: LANDSCHAFT_TEX,
+                                rect: [0, 0, *seiten, *seiten],
+                            }),
+                            cell: None,
+                            bones: None,
+                        });
+                        for (b, mat) in bundel.iter().zip(&streu_materialen) {
+                            batches.push(DrawBatch {
+                                mesh: &b.mesh,
+                                material: mat,
+                                world: Mat4::IDENTITY,
+                                sprite: None,
+                                cell: None,
+                                bones: None,
+                            });
+                        }
                     }
                     let render_start = std::time::Instant::now();
                     let render_out = self.exec.backend.render_with_ui(

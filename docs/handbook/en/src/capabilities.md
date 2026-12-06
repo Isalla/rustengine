@@ -74,7 +74,10 @@ over walls, cost 14 per Chebyshev cell)) ship the same way. The terrain editor
 value-noise kernel: equal seeds give equal landscapes — and over that
 relief, paint layers (density brushes, blended preview colors) and
 seeded scatter rules that rejection-sample placements within a height
-band and slope cap, byte for byte on every run. The behavior
+band and slope cap, byte for byte on every run. The relief also rides
+into the scene viewport: the window mirrors the document as a mesh with
+a paint-layer color sheet and scatter tufts — `terrain.mesh` reports
+the very vertex and triangle counts it draws. The behavior
 machine reaches into the world too: `behavior.bind`/`go`/`tick` walk a
 bound entity along paths from the navigation grid — still pure
 simulation, never history. A rolling profiler (`prof.*`) rounds the set

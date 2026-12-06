@@ -80,6 +80,10 @@ und darüber Farblayer (Dichte-Pinsel, gemischte Vorschau-Farben) sowie
 PCG-artige Streuregeln, die im Höhenband und unter der Neigungsgrenze
 setzen — gewürfelt wird deterministisch, also bleibt jeder Streuflug
 byte-gleich.
+Das Relief reitet auch in den Szenen-Viewport: Das Fenster spiegelt das
+Dokument als Mesh mit Farbblatt aus den Farblayern und Streu-Bündeln —
+`terrain.mesh` meldet genau die Scheitel- und Dreieckszahlen, die
+gezeichnet werden.
 Der Verhaltensgraph greift dabei in die Welt: `behavior.bind`/`go`/`tick`
 lassen eine gebundene Entity entlang von Pfaden des Navigations-Rasters
 laufen — weiter reine Simulation, nie Historie. Ein rollender Profiler
