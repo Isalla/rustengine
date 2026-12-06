@@ -180,6 +180,8 @@ impl EditorContext {
                     behavior_doc.clone(),
                     behavior_sim.clone(),
                     workspace.clone(),
+                    world.clone(),
+                    nav_doc.clone(),
                     state.clone(),
                     undo.clone(),
                 ))

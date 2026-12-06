@@ -572,12 +572,14 @@ one sentence can drive what used to take a hundred clicks.*
       and a deterministic A* kernel (integer costs, no corner cuts,
       line-of-sight smoothing) with lossless save/load; an agent
       system that follows the path and 3D navmesh baking remain open
-- [ ] Behavior graph editor: `behavior.*` tools and the `behavior` panel
+- [x] Behavior graph editor: `behavior.*` tools and the `behavior` panel
       author finite state machines (states, entry actions, guarded
       transitions, a named numeric blackboard) as a document over the
       `re-plugin` seam — undo-safe edits plus a deterministic CPU
-      simulator (`reset`/`step`/`run`, no history for playback); binding
-      a state to drive a real entity in the world is the open follow-up
+      simulator (`reset`/`step`/`run`, no history for playback); the
+      world hook (`behavior.bind`/`go`/`tick`) now walks a real entity
+      along the navigation grid, and a state can steer it through the
+      `ziel_x`/`ziel_z` blackboard — driving gameplay logic remains open
 - [ ] Profiler & frame debugger reading the render/GPU telemetry
       (per-pass GPU timing via wgpu timestamp queries)
 

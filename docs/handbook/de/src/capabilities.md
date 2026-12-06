@@ -69,6 +69,9 @@ Ganzzahl-Kosten, keine Eckensprünge, Sichtlinien-Glättung — und
 Kollisions-Hüllen der Welt als Hindernisse). Der Terrain-Editor
 (`terrain.*`) liefert dazu ein modellierbares Höhenfeld mit
 deterministischem Value-Noise-Kern: gleicher Seed, gleiche Landschaft.
+Der Verhaltensgraph greift dabei in die Welt: `behavior.bind`/`go`/`tick`
+lassen eine gebundene Entity entlang von Pfaden des Navigations-Rasters
+laufen — weiter reine Simulation, nie Historie.
 
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes

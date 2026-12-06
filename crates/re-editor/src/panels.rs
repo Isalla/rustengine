@@ -1134,11 +1134,39 @@ pub fn draw_behavior(
     let line_h = atlas.measure(0, "Ag", 0.0)[1];
     let data = ctx.call("behavior.get", json!({})).unwrap_or(Value::Null);
 
-    let acts: [(&str, &str, Value); 4] = [
+    // Der „Los"-Knopf fragt die Diagonale des Navigations-Rasters als
+    // Ziel ab (dieselbe Tür wie im Nav-Panel) — ohne Raster scheitert
+    // das Werkzeug ehrlich im Protokoll.
+    let nav_daten = ctx.call("nav.get", json!({})).unwrap_or(Value::Null);
+    let los_ziel = {
+        let spalten = nav_daten["columns"].as_u64().unwrap_or(0);
+        let reihen = nav_daten["rows"].as_u64().unwrap_or(0);
+        let masche = nav_daten["cell"].as_f64().unwrap_or(0.0);
+        let ursprung: [f64; 2] = nav_daten["origin"]
+            .as_array()
+            .and_then(|a| Some([a[0].as_f64()?, a[1].as_f64()?]))
+            .unwrap_or([0.0, 0.0]);
+        if spalten > 1 && reihen > 1 && masche > 0.0 {
+            json!({ "ziel": [
+                ursprung[0] + (spalten as f64 - 0.5) * masche,
+                ursprung[1] + (reihen as f64 - 0.5) * masche,
+            ] })
+        } else {
+            json!({})
+        }
+    };
+    let acts: Vec<(&str, &str, Value)> = vec![
         ("behavior.action.demo", "behavior.demo", json!({})),
         ("behavior.action.validate", "behavior.validate", json!({})),
         ("behavior.action.reset", "behavior.reset", json!({})),
         ("behavior.action.step", "behavior.step", json!({})),
+        ("behavior.action.bind", "behavior.bind", json!({})),
+        ("behavior.action.go", "behavior.go", los_ziel),
+        (
+            "behavior.action.tick",
+            "behavior.tick",
+            json!({ "dt": 0.2 }),
+        ),
     ];
     let mut ax = body.x + pad;
     let ay = body.y + pad;
@@ -1157,11 +1185,17 @@ pub fn draw_behavior(
         ax += w + pad * 0.5;
     }
 
-    // Statuszeile: Position, Takt, Zahl der Zustände.
+    // Statuszeile: Position, Takt, Zahl der Zustände, Leib und Pfad.
     let zustaende = data["zustaende"].as_array().map(|a| a.len()).unwrap_or(0);
     let aktuell = data["aktuell"].as_str().unwrap_or("—");
     let takt = data["takt"].as_u64().unwrap_or(0);
-    let stats = format!("Zustände {zustaende} · Position {aktuell} · Takt {takt}");
+    let leib = data["gebunden"]
+        .as_u64()
+        .map_or_else(|| "—".to_string(), |id| format!("#{id}"));
+    let pfad = data["pfad_punkte"].as_u64().unwrap_or(0);
+    let stats = format!(
+        "Zustände {zustaende} · Position {aktuell} · Takt {takt} · Leib {leib} · Pfad {pfad}"
+    );
     let stats_y = ay + row + pad * 0.5;
     ui.draw.text(
         atlas,

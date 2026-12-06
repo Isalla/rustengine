@@ -617,13 +617,16 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Sichtlinien-Glättung) mit verlustfreiem Speichern/Laden; ein
       Agenten-System, das dem Pfad folgt, und 3D-Navmesh-Backen
       stehen noch aus
-- [ ] Verhaltensgraph-Editor: `behavior.*`-Werkzeuge und das Panel
+- [x] Verhaltensgraph-Editor: `behavior.*`-Werkzeuge und das Panel
       `behavior` entwerfen endliche Zustandsmaschinen (Zustände,
       Eintrittswirkungen, überwachte Übergänge, ein benanntes
       Zahlen-Blackboard) als Dokument über die `re-plugin`-Naht —
       undo-sichere Editen plus ein deterministischer CPU-Simulator
-      (`reset`/`step`/`run`, Wiedergabe ohne Historie); ein Zustand, der
-      eine reale Entity in der Welt treibt, ist der offene Folgeschritt
+      (`reset`/`step`/`run`, Wiedergabe ohne Historie); die
+      Weltanbindung (`behavior.bind`/`go`/`tick`) läuft jetzt eine
+      reale Entity entlang des Navigations-Rasters, und ein Zustand
+      steuert sie über die Blackboard-Werte `ziel_x`/`ziel_z` — die
+      Ausspielung von Spiellogik bleibt offen
 - [ ] Profiler & Frame-Debugger auf der Render-/GPU-Telemetrie
       (GPU-Zeit je Pass über wgpu-Timestamp-Queries)
 

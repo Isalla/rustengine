@@ -12,10 +12,13 @@
 //!
 //! Der Auswerter ist reine CPU-Referenz (Paritaets-Doktrin): gleiche
 //! Zahlen in Test, CI und Release-Bau, ohne Geraet oder Zufall. Die
-//! Weltanbindung (ein Zustand treibt eine reale Entity) ist bewusst
-//! noch offen und wie die Viewport-Gizmos als eigener Schritt gemerkt;
-//! dieser Kasten liefert das entwerfbare, agentin-adressierbare
-//! Verhalten und seinen ehrlichen Simulator.
+//! Weltanbindung (Box U): `behavior.bind` heftet die Maschine an eine
+//! reale Entity, `behavior.go` plant einen Pfad ueber das
+//! Navigations-Raster, und `behavior.tick` schreitet die Maschine und
+//! laeuft das naechste Pfadstueck — alles Simulation, nie Historie.
+//! Ein Zustand kann die Laufrichtung auch selbst setzen: stehen die
+//! Blackboard-Werte `ziel_x` und `ziel_z`, plant der Tick den Pfad von
+//! allein.
 //!
 //! Sperr-Disziplin wie in [`crate::audio`] und [`crate::seq`]:
 //! Dokument-Sperre immer frei, ehe Sim- oder Stapel-Sperre genommen
@@ -31,9 +34,12 @@ use re_plugin::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::nav::SharedNavDoc;
+use crate::outliner::SharedWorld;
 use crate::undo::{Command, CommandStack, SharedCommandStack};
 use crate::workspace::Workspace;
 use crate::{EditorState, SharedEditorState};
+use re_core::transform::Transform;
 
 /// Vergleich eines Blackboard-Werts gegen eine Konstante.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -193,14 +199,23 @@ impl BehaviorDoc {
     }
 }
 
-/// Der lebende Simulator: aktuelle Position, Blackboard, Spur, Takt.
-/// Das Dokument bleibt davon unberuehrt — Simulation aendert nie Historie.
+/// Der lebende Simulator: aktuelle Position, Blackboard, Spur, Takt —
+/// und die Weltanbindung (Bounde Entity, Tempo, Restpfad). Das
+/// Dokument bleibt davon unberuehrt — Simulation aendert nie Historie.
 #[derive(Clone, Debug, Default)]
 pub struct BehaviorSim {
     pub aktuell: Option<String>,
     pub werte: BTreeMap<String, f64>,
     pub spur: Vec<String>,
     pub takt: u64,
+    /// Gebundene Welt-Entity (ihre ID); None = Maschine ohne Koerper.
+    pub gebunden: Option<u32>,
+    /// Laufgeschwindigkeit in Welteinheiten pro Sekunde (Tempo des
+    /// gebundenen Koerpers).
+    pub geschwindigkeit: f32,
+    /// Verbleibender Pfad in Weltkoordinaten [x, z]; wird von vorn
+    /// abgelaufen.
+    pub pfad: Vec<[f32; 2]>,
 }
 
 /// Shared-Handles fuer Panel und Werkzeuge.
@@ -239,6 +254,9 @@ impl BehaviorSim {
             werte: doc.variablen.clone(),
             spur: Vec::new(),
             takt: 0,
+            gebunden: None,
+            geschwindigkeit: 0.0,
+            pfad: Vec::new(),
         };
         if let Some(aktuell) = sim.aktuell.clone() {
             if let Some(z) = doc.find(&aktuell) {
@@ -288,6 +306,51 @@ impl BehaviorSim {
             }
         }
     }
+}
+
+// ── Weltanbindung (Box U) ──────────────────────────────────────────────
+
+/// Position einer Entity in der XZ-Ebene; `None` wenn sie fehlt oder
+/// keine Transform hat.
+fn welt_position(welt: &SharedWorld, id: u32) -> Option<[f32; 2]> {
+    let w = welt.lock().ok()?;
+    let e = w.entities().into_iter().find(|e| e.index() == id)?;
+    let tf = w.get::<Transform>(e)?;
+    Some([tf.translation[0], tf.translation[2]])
+}
+
+/// Eine gebundene Entity um `weg` Welteinheiten auf dem Pfad
+/// vorwaerts bewegen und die neue XZ-Position in ihre Transform
+/// schreiben. Liefert die neue Position oder `None` (Entity fehlt).
+fn vorwaertslaufen(welt: &SharedWorld, sim: &mut BehaviorSim, strecke: f32) -> Option<[f32; 2]> {
+    let id = sim.gebunden?;
+    let start = welt_position(welt, id)?;
+    let mut pos = start;
+    let mut rest = strecke.max(0.0);
+    while rest > 0.0 {
+        let Some(&ziel) = sim.pfad.first() else {
+            break;
+        };
+        let dx = ziel[0] - pos[0];
+        let dz = ziel[1] - pos[1];
+        let d = (dx * dx + dz * dz).sqrt();
+        if d <= rest || d <= 1e-6 {
+            pos = ziel;
+            rest -= d;
+            sim.pfad.remove(0);
+        } else {
+            pos = [pos[0] + dx / d * rest, pos[1] + dz / d * rest];
+            rest = 0.0;
+        }
+    }
+    {
+        let mut w = welt.lock().ok()?;
+        let e = w.entities().into_iter().find(|e| e.index() == id)?;
+        let tf = w.get_mut::<Transform>(e)?;
+        tf.translation[0] = pos[0];
+        tf.translation[2] = pos[1];
+    }
+    Some(pos)
 }
 
 /// Eintrittswirkungen auf das Blackboard/Spur anwenden.
@@ -354,15 +417,20 @@ pub struct BehaviorPlugin {
     doc: SharedBehaviorDoc,
     sim: SharedBehaviorSim,
     workspace: Arc<Workspace>,
+    world: SharedWorld,
+    nav: SharedNavDoc,
     state: SharedEditorState,
     stack: SharedCommandStack<EditorState>,
 }
 
 impl BehaviorPlugin {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         doc: SharedBehaviorDoc,
         sim: SharedBehaviorSim,
         workspace: Arc<Workspace>,
+        world: SharedWorld,
+        nav: SharedNavDoc,
         state: SharedEditorState,
         stack: SharedCommandStack<EditorState>,
     ) -> Self {
@@ -371,6 +439,8 @@ impl BehaviorPlugin {
             doc,
             sim,
             workspace,
+            world,
+            nav,
             state,
             stack,
         }
@@ -393,6 +463,8 @@ impl EnginePlugin for BehaviorPlugin {
             self.doc.clone(),
             self.sim.clone(),
             self.workspace.clone(),
+            self.world.clone(),
+            self.nav.clone(),
             self.state.clone(),
             self.stack.clone(),
         );
@@ -490,20 +562,23 @@ fn demo_doc() -> BehaviorDoc {
 }
 
 /// Haengt die Verhaltens-Werkzeuge an die Naht.
+#[allow(clippy::too_many_arguments)]
 pub fn register_behavior_tools(
     seam: &mut Seam,
     doc: SharedBehaviorDoc,
     sim: SharedBehaviorSim,
     workspace: Arc<Workspace>,
+    world: SharedWorld,
+    nav: SharedNavDoc,
     state: SharedEditorState,
     stack: SharedCommandStack<EditorState>,
 ) {
     {
-        let (d, s) = (doc.clone(), sim.clone());
+        let (d, s, w) = (doc.clone(), sim.clone(), world.clone());
         seam.register(
             ToolSpec::simple(
                 "behavior.get",
-                "Zustaende, Uebergaege, Blackboard, Position und letzte Simulation",
+                "Zustaende, Uebergaege, Blackboard, Position, Simulation und Weltanbindung",
             ),
             move |_| {
                 let zusammenfassung = {
@@ -522,6 +597,7 @@ pub fn register_behavior_tools(
                     })
                 };
                 let sim = lock_sim(&s)?;
+                let position = sim.gebunden.and_then(|id| welt_position(&w, id));
                 Ok(json!({
                     "anfang": zusammenfassung["anfang"],
                     "variablen": zusammenfassung["variablen"],
@@ -529,6 +605,10 @@ pub fn register_behavior_tools(
                     "aktuell": sim.aktuell,
                     "werte": sim.werte,
                     "takt": sim.takt,
+                    "gebunden": sim.gebunden,
+                    "geschwindigkeit": sim.geschwindigkeit,
+                    "pfad_punkte": sim.pfad.len(),
+                    "position": position,
                     "spur": sim.spur.iter().rev().take(6).rev().cloned().collect::<Vec<_>>(),
                 }))
             },
@@ -859,6 +939,157 @@ pub fn register_behavior_tools(
             },
         );
     }
+    // ── Weltanbindung (Box U): bind / go / tick ────────────────────────
+    {
+        let (s, w) = (sim.clone(), world.clone());
+        seam.register(
+            ToolSpec::new(
+                "behavior.bind",
+                "Maschine an eine Welt-Entity heften: 'entity' (ID, sonst die erste mit \
+                 Transform), 'geschwindigkeit' (Einheiten/Sekunde, Standard 2). Kein \
+                 Historien-Eintrag.",
+                json!({ "typ": "object", "felder": {
+                    "entity": { "typ": "integer" },
+                    "geschwindigkeit": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                let tempo = args
+                    .get("geschwindigkeit")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(2.0) as f32;
+                if !(tempo.is_finite() && tempo > 0.0 && tempo <= 1000.0) {
+                    return Err("geschwindigkeit muss in (0, 1000] liegen".into());
+                }
+                let id = match args.get("entity").and_then(|v| v.as_u64()) {
+                    Some(g) => g as u32,
+                    None => {
+                        let welt = w.lock().map_err(|_| "Welt-Sperre vergiftet".to_string())?;
+                        welt.entities()
+                            .into_iter()
+                            .find_map(|e| welt.get::<Transform>(e).map(|_| e.index()))
+                            .ok_or("keine Entity mit Transform in der Welt")?
+                    }
+                };
+                let position = welt_position(&w, id).ok_or("Entity fehlt oder ohne Transform")?;
+                let mut sim = lock_sim(&s)?;
+                sim.gebunden = Some(id);
+                sim.geschwindigkeit = tempo;
+                sim.pfad.clear();
+                Ok(json!({ "gebunden": id, "geschwindigkeit": tempo, "position": position }))
+            },
+        );
+    }
+    {
+        let (s, w, nv) = (sim.clone(), world.clone(), nav.clone());
+        seam.register(
+            ToolSpec::new(
+                "behavior.go",
+                "Pfad zum Ziel planen: 'ziel' [x, z]. Braucht ein Navigations-Raster \
+                 (nav.demo o. a.) und eine gebundene Entity. Kein Historien-Eintrag.",
+                json!({ "typ": "object", "felder": { "ziel": { "typ": "array" } } }),
+            ),
+            move |args| {
+                let arr = args
+                    .get("ziel")
+                    .and_then(|v| v.as_array())
+                    .filter(|a| a.len() == 2)
+                    .ok_or("Parameter 'ziel' fehlt (erwartet [x, z])")?;
+                let zx = arr[0].as_f64().ok_or("'ziel'[0] keine Zahl")? as f32;
+                let zz = arr[1].as_f64().ok_or("'ziel'[1] keine Zahl")? as f32;
+                let (id, start) = {
+                    let sim = lock_sim(&s)?;
+                    let id = sim
+                        .gebunden
+                        .ok_or("keine Entity gebunden (erst behavior.bind)")?;
+                    let pos = welt_position(&w, id).ok_or("gebundene Entity fehlt")?;
+                    (id, pos)
+                };
+                let grid = {
+                    let n = nv.lock().map_err(|_| "Nav-Sperre vergiftet".to_string())?;
+                    n.grid()
+                };
+                if grid.columns == 0 || grid.rows == 0 {
+                    return Err("kein Navigations-Raster — erst nav.new oder nav.demo".into());
+                }
+                let pfad = grid
+                    .find_path(start, [zx, zz])
+                    .ok_or("kein Pfad zum Ziel (blockiert oder ausserhalb)")?;
+                let n = pfad.len();
+                lock_sim(&s)?.pfad = pfad;
+                Ok(json!({ "gebunden": id, "pfad_punkte": n, "von": start, "ziel": [zx, zz] }))
+            },
+        );
+    }
+    {
+        let (d, s, w, nv) = (doc.clone(), sim.clone(), world.clone(), nav.clone());
+        seam.register(
+            ToolSpec::new(
+                "behavior.tick",
+                "Ein Simulationsschritt: Zustandsschritt (wie step) plus den gebundenen \
+                 Koerper ein Stueck entlang des Pfads bewegen. 'dt' Sekunden (Standard \
+                 0,1). Stehen 'ziel_x'/'ziel_z' im Blackboard und ist der Pfad leer, wird \
+                 neu geplant. Kein Historien-Eintrag.",
+                json!({ "typ": "object", "felder": { "dt": { "typ": "number" } } }),
+            ),
+            move |args| {
+                let dt = args.get("dt").and_then(|v| v.as_f64()).unwrap_or(0.1) as f32;
+                if !(dt.is_finite() && dt > 0.0 && dt <= 10.0) {
+                    return Err("dt muss in (0, 10] liegen".into());
+                }
+                let regeln = lock_doc(&d)?.clone();
+                // 1) Zustandsschritt (wie step).
+                {
+                    let mut sim = lock_sim(&s)?;
+                    if sim.aktuell.is_none() {
+                        *sim = BehaviorSim::setze_anfang(&regeln);
+                    }
+                    BehaviorSim::schreite(&regeln, &mut sim);
+                }
+                // 2) Ziel aus dem Blackboard: neu planen, wenn Pfad leer.
+                let plan = {
+                    let sim = lock_sim(&s)?;
+                    match (
+                        sim.gebunden,
+                        sim.pfad.is_empty(),
+                        sim.werte.get("ziel_x"),
+                        sim.werte.get("ziel_z"),
+                    ) {
+                        (Some(id), true, Some(x), Some(z)) => Some((id, [*x as f32, *z as f32])),
+                        _ => None,
+                    }
+                };
+                if let Some((id, ziel)) = plan {
+                    if let Some(start) = welt_position(&w, id) {
+                        let grid = {
+                            let n = nv.lock().map_err(|_| "Nav-Sperre vergiftet".to_string())?;
+                            n.grid()
+                        };
+                        if let Some(pfad) = grid.find_path(start, ziel) {
+                            lock_sim(&s)?.pfad = pfad;
+                        }
+                    }
+                }
+                // 3) Koerper entlang des Pfads bewegen.
+                let mut position = None;
+                {
+                    let mut sim = lock_sim(&s)?;
+                    if sim.gebunden.is_some() {
+                        let strecke = sim.geschwindigkeit * dt;
+                        position = vorwaertslaufen(&w, &mut sim, strecke);
+                    }
+                }
+                let sim = lock_sim(&s)?;
+                Ok(json!({
+                    "aktuell": sim.aktuell,
+                    "takt": sim.takt,
+                    "gebunden": sim.gebunden,
+                    "pfad_punkte": sim.pfad.len(),
+                    "position": position,
+                }))
+            },
+        );
+    }
     {
         let (d, s, st, k) = (doc.clone(), sim.clone(), state.clone(), stack.clone());
         seam.register(
@@ -1118,5 +1349,103 @@ mod tests {
         assert_eq!(get["aktuell"], json!("ruhig"));
         let pfad = ctx.workspace.resolve(&name).unwrap();
         let _ = std::fs::remove_file(&pfad);
+    }
+
+    fn weltmit(ctx: &EditorContext, x: f32, z: f32) -> u32 {
+        let mut w = ctx.world.lock().unwrap();
+        let e = w.spawn();
+        w.insert(
+            e,
+            Transform {
+                translation: [x, 0.0, z],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [1.0, 1.0, 1.0],
+            },
+        );
+        e.index()
+    }
+
+    #[test]
+    fn bind_go_tick_bewegt_entity_durch_die_welt() {
+        let ctx = ctx();
+        let id = weltmit(&ctx, 2.0, 2.0);
+        ctx.call("behavior.demo", json!({})).unwrap();
+        ctx.call("nav.demo", json!({})).unwrap();
+        let b = ctx
+            .call(
+                "behavior.bind",
+                json!({ "entity": id, "geschwindigkeit": 100.0 }),
+            )
+            .unwrap();
+        assert_eq!(b["gebunden"], json!(id));
+        assert_eq!(b["position"], json!([2.0, 2.0]));
+        let g = ctx
+            .call("behavior.go", json!({ "ziel": [20.0, 20.0] }))
+            .unwrap();
+        assert!(g["pfad_punkte"].as_u64().unwrap() > 0, "{g}");
+        // Ein grosser Takt laeuft den ganzen Pfad ab (Weegl < 100).
+        let t = ctx.call("behavior.tick", json!({ "dt": 1.0 })).unwrap();
+        assert_eq!(t["pfad_punkte"], json!(0), "{t}");
+        let pos = t["position"].as_array().unwrap();
+        assert!(
+            pos[0].as_f64().unwrap() > 15.0 && pos[1].as_f64().unwrap() > 15.0,
+            "{t}"
+        );
+        // Die Entity-Transform wurde wirklich fortgeschritten.
+        let get = ctx.call("behavior.get", json!({})).unwrap();
+        let p = get["position"].as_array().unwrap();
+        assert_eq!(p[0], pos[0]);
+    }
+
+    #[test]
+    fn zustand_treibt_laufrichtung_ueber_blackboard() {
+        let ctx = ctx();
+        let id = weltmit(&ctx, 3.0, 3.0);
+        ctx.call("behavior.demo", json!({})).unwrap();
+        ctx.call("nav.demo", json!({})).unwrap();
+        ctx.call(
+            "behavior.bind",
+            json!({ "entity": id, "geschwindigkeit": 100.0 }),
+        )
+        .unwrap();
+        // Kein explizites go: ein Takt plant allein, wenn ziel_x/ziel_z im
+        // Blackboard stehen und der Pfad leer ist. Diese Werte sind im
+        // Demo-Programm nicht deklariert — wir setzen sie direkt am
+        // Simulator, um den Kern der Weltanbindung zu pruefen.
+        {
+            let mut s = ctx.behavior_sim.lock().unwrap();
+            s.werte.insert("ziel_x".to_string(), 18.0);
+            s.werte.insert("ziel_z".to_string(), 16.0);
+        }
+        let t = ctx.call("behavior.tick", json!({ "dt": 1.0 })).unwrap();
+        assert_eq!(t["pfad_punkte"], json!(0), "{t}");
+        let pos = t["position"].as_array().unwrap();
+        assert!(
+            pos[0].as_f64().unwrap() > 3.0 && pos[1].as_f64().unwrap() > 3.0,
+            "{t}"
+        );
+    }
+
+    #[test]
+    fn weltanbindung_schreibt_keine_historie_und_scheitert_ehrlich() {
+        let ctx = ctx();
+        let id = weltmit(&ctx, 2.0, 2.0);
+        ctx.call("behavior.demo", json!({})).unwrap();
+        // go ohne Bindung: ehrlicher Fehler, keine Historie.
+        assert!(ctx
+            .call("behavior.go", json!({ "ziel": [5.0, 5.0] }))
+            .is_err());
+        // go ohne Raster (nav leer): ehrlicher Fehler.
+        ctx.call("behavior.bind", json!({ "entity": id })).unwrap();
+        assert!(ctx
+            .call("behavior.go", json!({ "ziel": [5.0, 5.0] }))
+            .is_err());
+        // tick ohne Raster bewegt nichts, ist aber kein Fehler.
+        let t = ctx.call("behavior.tick", json!({ "dt": 0.5 })).unwrap();
+        assert_eq!(t["pfad_punkte"], json!(0));
+        assert_eq!(t["position"], json!([2.0, 2.0]));
+        // bind/go/tick schrieben nie Historie (nur behavior.demo = 1).
+        let hist = ctx.call("editor.history", json!({})).unwrap();
+        assert_eq!(hist["anzahl"], json!(1), "{hist}");
     }
 }
