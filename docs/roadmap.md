@@ -531,7 +531,7 @@ one sentence can drive what used to take a hundred clicks.*
 
 **Editor breadth (each item = UI panel + registry tools + plugin)**
 
-- [ ] Level editor: snapping and modular kit assembly shipped as the
+- [x] Level editor: snapping and modular kit assembly shipped as the
       `re-level` stage-1 plugin — `level.*` tools (snap grid, undo-safe
       transform set/nudge, duplicate and array with yaw step, delete
       with component snapshot) plus a `level` panel; spatial selection

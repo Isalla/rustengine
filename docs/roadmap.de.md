@@ -569,7 +569,7 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
 
 **Editor-Breite (je Punkt: UI-Panel + Registry-Werkzeuge + Plugin)**
 
-- [ ] Level-Editor: Snapping und modulare Baukasten-Montage sind mit dem
+- [x] Level-Editor: Snapping und modulare Baukasten-Montage sind mit dem
       `re-level`-Plugin der Stufe 1 geliefert — `level.*`-Werkzeuge
       (Raster, undo-sicheres Transform-Setzen/Schieben, Duplizieren und
       Reihe mit Gier-Schritt, Löschen mit Componenten-Snapshot) plus ein
