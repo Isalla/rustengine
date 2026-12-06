@@ -627,8 +627,11 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       reale Entity entlang des Navigations-Rasters, und ein Zustand
       steuert sie über die Blackboard-Werte `ziel_x`/`ziel_z` — die
       Ausspielung von Spiellogik bleibt offen
-- [ ] Profiler & Frame-Debugger auf der Render-/GPU-Telemetrie
-      (GPU-Zeit je Pass über wgpu-Timestamp-Queries)
+- [ ] Profiler & Frame-Debugger auf der Render-/GPU-Telemetrie: die
+      CPU-Seite ist ausgeliefert (`prof.*` — rollender Frame-Zeit-Ring,
+      benannte Abschnitte, ein Live-Panel, Hauptschleifen-Messung;
+      Laufzeit-Telemetrie, nie Historie); GPU-Zeit je Pass über
+      wgpu-Timestamp-Queries bleibt offen
 
 **KI-Inhaltspipelines (Provider hinter Traits, Ergebnisse werden
 normale Assets — der Simulationskern bleibt deterministisch)**

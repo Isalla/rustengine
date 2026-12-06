@@ -1252,6 +1252,118 @@ pub fn draw_behavior(
     }
 }
 
+/// Profiler-Panel (Box V): Demo/Vergessen-Knöpfe, Kennzahlenzeile,
+/// Frame-Sparkline und Abschnittstabelle — jede Tat geht durch eine
+/// `prof.*`-Capability, dieselbe Tür wie für die Agentin (ADR-0001,
+/// ADR-0007). Der Profiler ist Laufzeit-Telemetrie, kein Dokument.
+pub fn draw_prof(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let data = ctx.call("prof.get", json!({})).unwrap_or(Value::Null);
+
+    let acts: [(&str, &str, Value); 2] = [
+        ("prof.action.demo", "prof.demo", json!({})),
+        ("prof.action.reset", "prof.reset", json!({})),
+    ];
+    let mut ax = body.x + pad;
+    let ay = body.y + pad;
+    for (key, cap, args) in &acts {
+        let label = theme.label(key);
+        let w = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+        if ax + w > body.right() - pad {
+            break;
+        }
+        if ui.button(key, Rect::new(ax, ay, w, row), label) {
+            match ctx.call(cap, args.clone()) {
+                Ok(v) => st.log(format!("{cap} → {}", summarize(&v))),
+                Err(e) => st.log(format!("{cap} FEHLER: {e}")),
+            }
+        }
+        ax += w + pad * 0.5;
+    }
+
+    // Kennzahlenzeile: Frames, fps, Mittel mit Rand.
+    let frames = data["frames"].as_u64().unwrap_or(0);
+    let fps = data["fps"].as_f64().unwrap_or(0.0);
+    let mittel = data["mittel_ms"].as_f64().unwrap_or(0.0);
+    let min = data["min_ms"].as_f64().unwrap_or(0.0);
+    let max = data["max_ms"].as_f64().unwrap_or(0.0);
+    let stats =
+        format!("Frames {frames} · {fps:.0} fps · Mittel {mittel:.1} ms ({min:.1} … {max:.1})");
+    let stats_y = ay + row + pad * 0.5;
+    ui.draw.text(
+        atlas,
+        0,
+        &stats,
+        body.x + pad,
+        stats_y,
+        line_h,
+        theme.colors.text_dim,
+    );
+
+    // Sparkline: der Verlauf als schmale Balken, Accent über dem
+    // Eingabefeld-Grund. Reine Anzeige — Daten nur aus prof.get.
+    let kurve_y = stats_y + line_h + pad * 0.5;
+    let verlauf = data["verlauf"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default();
+    let abs_y = body.bottom() - pad - line_h;
+    let kurve_h = (abs_y - kurve_y).max(0.0);
+    if !verlauf.is_empty() && kurve_h > 4.0 {
+        let hoechst = verlauf
+            .iter()
+            .filter_map(|v| v.as_f64())
+            .fold(1e-6f64, f64::max);
+        let breite = ((body.w - pad * 2.0) / verlauf.len() as f32).max(1.0);
+        for (i, wert) in verlauf.iter().enumerate() {
+            let ms = wert.as_f64().unwrap_or(0.0);
+            let h = (ms / hoechst * kurve_h as f64) as f32;
+            ui.draw.rect(
+                Rect::new(
+                    body.x + pad + i as f32 * breite,
+                    kurve_y + (kurve_h - h),
+                    breite.max(1.0),
+                    h,
+                ),
+                theme.colors.accent,
+            );
+        }
+    }
+
+    // Abschnittstabelle: eine Zeile pro Abschnitt (Name, Mittel, Max).
+    let mut y = abs_y;
+    for a in data["abschnitte"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .rev()
+        .take(6)
+    {
+        y -= line_h;
+        if y < kurve_y {
+            break;
+        }
+        let name = a["name"].as_str().unwrap_or("?");
+        let m = a["mittel_ms"].as_f64().unwrap_or(0.0);
+        let x = a["max_ms"].as_f64().unwrap_or(0.0);
+        let n = a["anzahl"].as_u64().unwrap_or(0);
+        let zeile = format!("{name} · Ø {m:.1} · max {x:.1} · {n}×");
+        ui.draw
+            .text(atlas, 0, &zeile, body.x + pad, y, line_h, theme.colors.text);
+    }
+}
+
 /// Terrain-Panel (Box T): Demo/Neuen Seed/Einebnen-Knöpfe, Statuszeile
 /// und Miniaturprofil der Höhentabelle — jede Tat geht durch eine
 /// `terrain.*`-Capability, dieselbe Tür wie für die Agentin
@@ -2314,6 +2426,7 @@ pub fn draw_panel(
         "behavior" => draw_behavior(ui, pl, theme, atlas, ctx, st),
         "nav" => draw_nav(ui, pl, theme, atlas, ctx, st),
         "terrain" => draw_terrain(ui, pl, theme, atlas, ctx, st),
+        "prof" => draw_prof(ui, pl, theme, atlas, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
 }

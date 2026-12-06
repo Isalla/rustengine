@@ -66,7 +66,9 @@ collision shells as obstacles) ship the same way. The terrain editor
 value-noise kernel: equal seeds give equal landscapes. The behavior
 machine reaches into the world too: `behavior.bind`/`go`/`tick` walk a
 bound entity along paths from the navigation grid — still pure
-simulation, never history.
+simulation, never history. A rolling profiler (`prof.*`) rounds the set
+out with runtime telemetry: frame times from the main loop and named
+sections, kept in a ring the panel plots — telemetry, never history.
 
 The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset

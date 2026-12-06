@@ -71,7 +71,10 @@ Kollisions-Hüllen der Welt als Hindernisse). Der Terrain-Editor
 deterministischem Value-Noise-Kern: gleicher Seed, gleiche Landschaft.
 Der Verhaltensgraph greift dabei in die Welt: `behavior.bind`/`go`/`tick`
 lassen eine gebundene Entity entlang von Pfaden des Navigations-Rasters
-laufen — weiter reine Simulation, nie Historie.
+laufen — weiter reine Simulation, nie Historie. Ein rollender Profiler
+(`prof.*`) rundet das mit Laufzeit-Telemetrie ab: Frame-Zeiten der
+Hauptschleife und benannte Abschnitte, im Ring geführt und vom Panel
+als Kurve gezeichnet — Telemetrie, nie Historie.
 
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes

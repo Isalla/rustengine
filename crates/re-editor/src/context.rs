@@ -69,6 +69,8 @@ pub struct EditorContext {
     pub nav_preview: crate::nav::SharedNavPreview,
     /// Terrain-Dokument (Höhentabelle des Terrain-Editors).
     pub terrain: crate::terrain::SharedTerrainDoc,
+    /// Rollender Profiler (Frame-Zeiten und Abschnitte der Hauptschleife).
+    pub prof: crate::profile::SharedProfiler,
 }
 
 impl EditorContext {
@@ -137,6 +139,8 @@ impl EditorContext {
             Arc::new(Mutex::new(crate::nav::NavPreview::default()));
         let terrain_doc: crate::terrain::SharedTerrainDoc =
             Arc::new(Mutex::new(crate::terrain::TerrainDoc::default()));
+        let prof: crate::profile::SharedProfiler =
+            Arc::new(Mutex::new(crate::profile::Profiler::default()));
         let mut panel_dock = EditorPanelDock::default();
         {
             let mut caps_dock = EditorCapabilityDock {
@@ -199,6 +203,7 @@ impl EditorContext {
                     state.clone(),
                     undo.clone(),
                 ))
+                .with_plugin(crate::profile::ProfilerPlugin::new(prof.clone()))
                 .with_plugin(VfxPlugin::new(vfx.clone(), workspace.clone()))
                 .install(&mut host)
                 .expect("Stufe-1-Plugins müssen sich an der Naht anmelden");
@@ -240,6 +245,7 @@ impl EditorContext {
             nav: nav_doc,
             nav_preview,
             terrain: terrain_doc,
+            prof,
         }
     }
 

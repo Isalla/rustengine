@@ -27,6 +27,7 @@ pub mod nav;
 pub mod outliner;
 pub mod panels;
 pub mod plugin;
+pub mod profile;
 pub mod project;
 pub mod scene_view;
 pub mod seq;
@@ -63,6 +64,9 @@ pub use outliner::{
 pub use panels::PanelState;
 pub use plugin::{
     builtin_panels, registry_audit, AuditReport, EditorCapabilityDock, EditorPanelDock,
+};
+pub use profile::{
+    profile_descriptor, register_profile_tools, Abschnitt, Profiler, ProfilerPlugin, SharedProfiler,
 };
 pub use project::{register_project_tools, ProjectDoc, SharedProjectDoc};
 pub use seq::{register_seq_tools, seq_descriptor, SeqDoc, SeqPlugin, SharedSeqDoc};

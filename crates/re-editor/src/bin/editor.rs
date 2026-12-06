@@ -848,6 +848,10 @@ mod live {
                     AppResponse::Continue
                 }
                 PlatformEvent::Tick { dt, .. } => {
+                    // Profiler (M11 Box V): der ganze Takt ist ein Frame,
+                    // Panel-Rahmen und Renderer-Aufruf sind benannte
+                    // Abschnitte — reine Laufzeit-Telemetrie, nie Historie.
+                    let tick_start = std::time::Instant::now();
                     self.now += dt as f64;
                     // Flugsteuerung nur ohne Textfeld-Fokus — getippter
                     // Text gehört dem Widget, nicht der Kamera.
@@ -975,7 +979,9 @@ mod live {
                         .ui
                         .ctx
                         .call("anim.tick", serde_json::json!({ "dt": TICK_DT }));
+                    let panels_start = std::time::Instant::now();
                     let dl = self.ui.frame(self.size, &ui_input);
+                    let panels_ms = panels_start.elapsed().as_secs_f32() * 1000.0;
                     // Szenen-Viewport: Projekt-Inhalte reiten mit, die
                     // Häut-Tabelle kommt aus dem Animations-Dokument.
                     // Die Sperren werden erst nach dem Panel-Rahmen
@@ -990,14 +996,39 @@ mod live {
                             Some(&bone_table),
                         ));
                     }
-                    if let Err(e) = self.exec.backend.render_with_ui(
+                    let render_start = std::time::Instant::now();
+                    let render_out = self.exec.backend.render_with_ui(
                         &camera,
                         &batches,
                         Some((&dl, &self.ui.atlas)),
-                    ) {
+                    );
+                    let render_ms = render_start.elapsed().as_secs_f32() * 1000.0;
+                    if let Err(e) = render_out {
                         eprintln!("render: {e}");
                         return AppResponse::Exit;
                     }
+                    // Profiler-Türen (prof.*): Taktzeit als Frame, die zwei
+                    // Abschnitte daneben. Fehler hier sind stumm — eine
+                    // vergiftete Sperre darf den Editor nicht stoppen.
+                    let frame_ms = tick_start.elapsed().as_secs_f64() * 1000.0;
+                    let _ = self.ui.ctx.call(
+                        "prof.frame",
+                        serde_json::json!({ "ms": frame_ms.min(10_000.0) }),
+                    );
+                    let _ = self.ui.ctx.call(
+                        "prof.section",
+                        serde_json::json!({
+                            "name": "panels",
+                            "ms": panels_ms.min(10_000.0),
+                        }),
+                    );
+                    let _ = self.ui.ctx.call(
+                        "prof.section",
+                        serde_json::json!({
+                            "name": "render",
+                            "ms": render_ms.min(10_000.0),
+                        }),
+                    );
                     self.frames += 1;
                     if self.frames.is_multiple_of(120) {
                         eprintln!(

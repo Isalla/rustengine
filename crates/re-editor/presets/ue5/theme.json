@@ -79,6 +79,8 @@
     "terrain.action.demo": "Demo",
     "terrain.action.refill": "Neuer Seed",
     "terrain.action.flatten": "Einebnen",
+    "prof.action.demo": "Demo",
+    "prof.action.reset": "Vergessen",
     "project.new": "Neues Projekt",
     "project.load": "Öffnen…",
     "project.save": "Projekt speichern",
