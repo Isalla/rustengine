@@ -373,6 +373,80 @@ impl EditorUi {
         }
         ui.draw
     }
+
+    /// Haelt gerade ein Widget den Mausklick (Anspruchs-Pforte fuer
+    /// Viewport-Klicks: Tabs, Scrollbalken und Popups haben zuerst recht).
+    pub fn claimed(&self) -> bool {
+        self.state.claimed()
+    }
+
+    /// Viewport-Rechteck und Tab-Breite des letzten Frames —
+    /// Grundgroessen fuer Pixel-Picking und Gizmo.
+    pub fn viewport_feld(&self) -> (Rect, f32) {
+        (self.viewport, self.theme.metrics.tab_h)
+    }
+
+    /// Ins Panel-Log schreiben (Fenster-Aktionen melden sich dort).
+    pub fn log(&mut self, msg: String) {
+        self.panels.log(msg);
+    }
+}
+
+// ── Box Z: Gizmo-Grundriss (Projektion + Griff-Treffer) ────────────────
+
+/// Achsen des Schiebe-Kreuzes: Welt-Richtung + Farbe (UE-Manier).
+const GIZMO_ACHSEN: [(&str, [f32; 3], [f32; 4]); 3] = [
+    ("x", [1.0, 0.0, 0.0], [0.95, 0.25, 0.21, 1.0]),
+    ("y", [0.0, 1.0, 0.0], [0.35, 0.85, 0.33, 1.0]),
+    ("z", [0.0, 0.0, 1.0], [0.30, 0.55, 1.00, 1.0]),
+];
+
+/// Grifflaenge: skaliert mit der Kameradistanz, damit der Kreuzarm
+/// pixel-stabil bleibt — dieselbe Laenge fuer Treffer-Test und Overlay.
+fn gizmo_laenge(kamera: &EditorCamera, mittelpunkt: [f32; 3]) -> f32 {
+    let d = (Vec3::from_array(mittelpunkt) - kamera.position).length();
+    (d * 0.15).clamp(0.25, 1000.0)
+}
+
+/// Projizierte Gizmo-Striche: Mittelpunkts-Pixel und je Achse ihr
+/// Endpunkt-Pixel (nur sichtbare). Leer, wenn der Mittelpunkt hinter
+/// der Kamera liegt.
+/// Projizierte Achsenenden: (Endpunkt-Pixel, Achsenindex).
+type GizmoStriche = Vec<([f32; 2], usize)>;
+
+fn gizmo_striche(
+    kamera: &EditorCamera,
+    feld: Rect,
+    mittelpunkt: [f32; 3],
+) -> (Option<[f32; 2]>, GizmoStriche) {
+    let mitte = re_editor::scene_view::pixel_aus_welt(kamera, feld.w, feld.h, mittelpunkt);
+    let laenge = gizmo_laenge(kamera, mittelpunkt);
+    let striche = (0..GIZMO_ACHSEN.len())
+        .filter_map(|i| {
+            let richtung = GIZMO_ACHSEN[i].1;
+            let ende = [
+                mittelpunkt[0] + richtung[0] * laenge,
+                mittelpunkt[1] + richtung[1] * laenge,
+                mittelpunkt[2] + richtung[2] * laenge,
+            ];
+            re_editor::scene_view::pixel_aus_welt(kamera, feld.w, feld.h, ende).map(|e| (e, i))
+        })
+        .collect();
+    (mitte, striche)
+}
+
+/// Abstand eines Punktes zu einem Streckenstueck — Grifftreffer-Test.
+fn strecken_abstand(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
+    let ab = [b[0] - a[0], b[1] - a[1]];
+    let la2 = ab[0] * ab[0] + ab[1] * ab[1];
+    let t = if la2 < 1e-6 {
+        0.0
+    } else {
+        (((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / la2).clamp(0.0, 1.0)
+    };
+    let dx = p[0] - a[0] - ab[0] * t;
+    let dy = p[1] - a[1] - ab[1] * t;
+    (dx * dx + dy * dy).sqrt()
 }
 
 /// Preset-Beweis ohne Display: einen UI-Frame CPU-seitig rasterisieren
@@ -635,6 +709,16 @@ mod live {
         ui_chars: String,
         ui_backspace: bool,
         ui_enter: bool,
+        /// Box Z: zuletzt gespiiegelte Zustands-Kamera (Spiegel-Pfeiler).
+        last_mirror: Option<EditorCamera>,
+        /// Box Z: linkes Druck-Dreieck fuer Durchklick-Picking.
+        drueck_punkt: Option<(f64, f64)>,
+        drueck_bewegt: bool,
+        /// Box Z: hat den Druck-Frame ein Widget beschlagnahmt?
+        druck_beschlagnahmt: bool,
+        /// Box Z: laufender Gizmo-Zug: (Achsenindex, von, nach) in
+        /// Feld-Pixeln (von oben links).
+        gizmo_zug: Option<(usize, [f32; 2], [f32; 2])>,
     }
 
     impl EditorApp {
@@ -712,6 +796,11 @@ mod live {
                 ui_chars: String::new(),
                 ui_backspace: false,
                 ui_enter: false,
+                last_mirror: None,
+                drueck_punkt: None,
+                drueck_bewegt: false,
+                druck_beschlagnahmt: false,
+                gizmo_zug: None,
             })
         }
 
@@ -744,6 +833,50 @@ mod live {
         fn over_viewport(&self) -> bool {
             self.ui_pointer
                 .is_some_and(|p| self.ui.viewport.contains(p[0], p[1]))
+        }
+
+        /// Box Z: Liegt der Zeiger auf einer Gizmo-Achse (unterhalb der
+        /// Tab-Leiste, naechster Abstand bis 10 Pixel)? Liefert Achsen-
+        /// index und Startpunkt in Feld-Pixeln.
+        fn gizmo_greifen(&self) -> Option<(usize, [f32; 2], [f32; 2])> {
+            let pt = self.ui_pointer?;
+            let (feld, tab_h) = self.ui.viewport_feld();
+            if feld.w <= 0.0
+                || feld.h <= 0.0
+                || !feld.contains(pt[0], pt[1])
+                || pt[1] < feld.y + f64::from(tab_h) as f32
+            {
+                return None;
+            }
+            let mittelpunkt = self.gizmo_anker()?;
+            let (mitte, striche) = gizmo_striche(&self.camera, feld, mittelpunkt);
+            let mitte = mitte?;
+            let (abstand, achse) = striche
+                .iter()
+                .map(|(ende, i)| (strecken_abstand(pt, mitte, *ende), *i))
+                .min_by(|a, b| a.0.total_cmp(&b.0))?;
+            if abstand > 10.0 {
+                return None;
+            }
+            let start = [pt[0] - feld.x, pt[1] - feld.y];
+            Some((achse, start, start))
+        }
+
+        /// Box Z: Anker des Gizmos aus der Auswahl (Mittelpunkt), oder
+        /// `None` ohne Auswahl — die Tur ist dieselbe wie im Overlay.
+        fn gizmo_anker(&self) -> Option<[f32; 3]> {
+            let g = self
+                .ui
+                .ctx
+                .call("level.gizmo.get", serde_json::json!({}))
+                .ok()?;
+            let liste = g["mittelpunkt"].as_array()?;
+            let mp: Vec<f32> = liste
+                .iter()
+                .filter_map(|v| v.as_f64())
+                .map(|v| v as f32)
+                .collect();
+            <[f32; 3]>::try_from(mp).ok()
         }
     }
 
@@ -822,6 +955,19 @@ mod live {
                                     self.camera.look(-(dx as f32) * 0.003, -(dy as f32) * 0.003);
                                 }
                             }
+                            // Box Z: ab drei Pixeln Weg ist der Klick ein Zug.
+                            if let Some((sx, sy)) = self.drueck_punkt {
+                                let dx = x - sx;
+                                let dy = y - sy;
+                                if dx * dx + dy * dy > 9.0 {
+                                    self.drueck_bewegt = true;
+                                }
+                            }
+                            // Box Z: der Gizmo-Griff folgt dem Zeiger.
+                            if let Some((_, _, nach)) = &mut self.gizmo_zug {
+                                let feld = self.ui.viewport_feld().0;
+                                *nach = [x as f32 - feld.x, y as f32 - feld.y];
+                            }
                         }
                         InputEvent::MouseButton {
                             button: MouseButton::Left,
@@ -829,12 +975,18 @@ mod live {
                         } => {
                             if pressed {
                                 self.ui_pressed = true;
+                                self.drueck_punkt =
+                                    self.ui_pointer.map(|p| (p[0] as f64, p[1] as f64));
+                                self.drueck_bewegt = false;
+                                // Box Z: Der Druck auf einen Gizmo-Griff
+                                // geht vor — die Achse beansprucht den Zug,
+                                // die Kamera fliegt nicht. Sonst gilt die
+                                // Widget-Regel: Panels nehmen zuerst.
+                                self.gizmo_zug = self.gizmo_greifen();
+                                self.dragging = self.gizmo_zug.is_none() && self.over_viewport();
                             } else {
                                 self.ui_released = true;
                             }
-                            // Ziehen startet nur über dem Viewport — Panels
-                            // beanspruchen Klicks zuerst (Widget-Regel).
-                            self.dragging = pressed && self.over_viewport();
                         }
                         InputEvent::Wheel { dy, .. } => {
                             self.ui_wheel += dy as f32 * 24.0;
@@ -884,6 +1036,21 @@ mod live {
                             move_by -= Vec3::Y * speed * boost;
                         }
                         self.camera.translate(move_by);
+                    }
+                    // Box Z: gemeinsame Szenen-Kamera — Fenster und Zustand
+                    // sind pro Takt eins. Hat Konsole oder Agentin den
+                    // Zustand verbogen, uebernimmt das Fenster; sonst
+                    // spiegelt der Zustand die Flugkamera. Picking und
+                    // Gizmo rechnen damit immer gegen die sichtbare Kamera.
+                    if let Ok(mut s) = self.ui.ctx.state.lock() {
+                        let neu = re_editor::scene_view::kamera_spiegel(
+                            self.last_mirror,
+                            &s.camera,
+                            &self.camera,
+                        );
+                        s.camera = neu;
+                        self.camera = neu;
+                        self.last_mirror = Some(neu);
                     }
                     self.input.frame_start();
 
@@ -955,6 +1122,8 @@ mod live {
                     }
                     // UI-Frame: Eingabe-Kanten → Draw-Liste; Szene mit
                     // Overlay rendern, Kanten für nächsten Frame leeren.
+                    let drueck_kante = self.ui_pressed;
+                    let loslass_kante = self.ui_released;
                     let ui_input = UiInput {
                         pointer: self.ui_pointer,
                         pressed: std::mem::replace(&mut self.ui_pressed, false),
@@ -980,8 +1149,175 @@ mod live {
                         .ctx
                         .call("anim.tick", serde_json::json!({ "dt": TICK_DT }));
                     let panels_start = std::time::Instant::now();
-                    let dl = self.ui.frame(self.size, &ui_input);
+                    let mut dl = self.ui.frame(self.size, &ui_input);
                     let panels_ms = panels_start.elapsed().as_secs_f32() * 1000.0;
+                    // Box Z: Anspruchs-Pforte — den Druck-Frame beschlagnahmt
+                    // ein Widget (nach dem UI-Durchgang gelesen, dann steht
+                    // `active`). Ohne Beschlagnahme hoert der Klick der Szene.
+                    if drueck_kante {
+                        self.druck_beschlagnahmt = self.ui.claimed();
+                    }
+                    if loslass_kante {
+                        let (feld, tab_h) = self.ui.viewport_feld();
+                        let beschlag = self.druck_beschlagnahmt;
+                        let start = self.drueck_punkt.take();
+                        let bewegt = self.drueck_bewegt;
+                        self.druck_beschlagnahmt = false;
+                        match self.gizmo_zug.take() {
+                            Some((achse_idx, von, nach)) => {
+                                let dx = nach[0] - von[0];
+                                let dy = nach[1] - von[1];
+                                let gezogen = (dx * dx + dy * dy).sqrt() > 3.0;
+                                if !beschlag && gezogen && feld.w > 0.0 && feld.h > 0.0 {
+                                    let (name, _, _) = GIZMO_ACHSEN[achse_idx];
+                                    match self.ui.ctx.call(
+                                        "level.gizmo.drag",
+                                        serde_json::json!({
+                                            "achse": name,
+                                            "von": [von[0], von[1]],
+                                            "nach": [nach[0], nach[1]],
+                                            "breite": feld.w,
+                                            "hoehe": feld.h,
+                                        }),
+                                    ) {
+                                        Ok(v) => self.ui.log(format!("level.gizmo.drag → {v}")),
+                                        Err(e) => {
+                                            self.ui.log(format!("level.gizmo.drag FEHLER: {e}"))
+                                        }
+                                    }
+                                }
+                            }
+                            None => {
+                                // Box Z: Durchklick-Picking — ein Klick ohne
+                                // Widget und ohne Zug, im Feld unterhalb der
+                                // Tab-Leiste, zielt einen Pixelstrahl in die
+                                // Szene (dieselbe Tuer wie fuer die Agentin).
+                                if !beschlag
+                                    && !bewegt
+                                    && feld.w > 0.0
+                                    && feld.h > 0.0
+                                    && start.is_some_and(|(x, y)| {
+                                        x >= feld.x as f64
+                                            && x < (feld.x + feld.w) as f64
+                                            && y >= feld.y as f64 + tab_h as f64
+                                            && y < (feld.y + feld.h) as f64
+                                    })
+                                {
+                                    let (x, y) = start.unwrap_or((0.0, 0.0));
+                                    if let Some(richtung) = re_editor::scene_view::pixel_strahl(
+                                        &self.camera,
+                                        feld.w,
+                                        feld.h,
+                                        x as f32 - feld.x,
+                                        y as f32 - feld.y,
+                                    ) {
+                                        let o = self.camera.position.to_array();
+                                        match self.ui.ctx.call(
+                                            "level.pick",
+                                            serde_json::json!({
+                                                "ursprung": o,
+                                                "richtung": richtung,
+                                            }),
+                                        ) {
+                                            Ok(v) => {
+                                                let meldung = if v["treffer"].is_null() {
+                                                    "level.pick → daneben".to_string()
+                                                } else {
+                                                    format!("level.pick → {}", v["treffer"])
+                                                };
+                                                self.ui.log(meldung);
+                                            }
+                                            Err(e) => {
+                                                self.ui.log(format!("level.pick FEHLER: {e}"))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Box Z: Schiebe-Kreuz als UI-Overlay (frei geschnitten
+                    // ins Feld) — derselbe Anker, dieselbe Projektion wie
+                    // beim Griff-Treffer und bei der Commit-Tuer.
+                    if let Some(mittelpunkt) = self.gizmo_anker() {
+                        let (feld, _) = self.ui.viewport_feld();
+                        if feld.w > 0.0 && feld.h > 0.0 {
+                            let (mitte, striche) = gizmo_striche(&self.camera, feld, mittelpunkt);
+                            if let Some(m) = mitte {
+                                let hover = self.ui_pointer.map(|pt| {
+                                    striche
+                                        .iter()
+                                        .map(|(ende, i)| (strecken_abstand(pt, m, *ende), *i))
+                                        .min_by(|a, b| a.0.total_cmp(&b.0))
+                                        .map_or(usize::MAX, |(_, i)| i)
+                                });
+                                dl.push_clip(feld);
+                                for (ende, i) in &striche {
+                                    let farbe = GIZMO_ACHSEN[*i].2;
+                                    let dick = if hover == Some(*i) { 4.0 } else { 2.5 };
+                                    dl.line(m[0], m[1], ende[0], ende[1], dick, farbe);
+                                }
+                                // Zug-Vorschau: der weisse Griff schwebt auf
+                                // seiner Achse — der Kern rechnet den
+                                // Vorschub, das Loslass-Commit setzt genau ihn.
+                                if let Some((achse_idx, von, nach)) = &self.gizmo_zug {
+                                    let o = self.camera.position.to_array();
+                                    let achse_welt = GIZMO_ACHSEN[*achse_idx].1;
+                                    let vorschub = |px: [f32; 2]| {
+                                        re_editor::scene_view::pixel_strahl(
+                                            &self.camera,
+                                            feld.w,
+                                            feld.h,
+                                            px[0],
+                                            px[1],
+                                        )
+                                        .and_then(|r| {
+                                            re_editor::scene_view::achsen_vorschub(
+                                                o,
+                                                r,
+                                                mittelpunkt,
+                                                achse_welt,
+                                            )
+                                        })
+                                    };
+                                    if let (Some(d_von), Some(d_nach)) =
+                                        (vorschub(*von), vorschub(*nach))
+                                    {
+                                        let s = d_nach - d_von;
+                                        let vor = [
+                                            mittelpunkt[0] + achse_welt[0] * s,
+                                            mittelpunkt[1] + achse_welt[1] * s,
+                                            mittelpunkt[2] + achse_welt[2] * s,
+                                        ];
+                                        if let Some(q) = re_editor::scene_view::pixel_aus_welt(
+                                            &self.camera,
+                                            feld.w,
+                                            feld.h,
+                                            vor,
+                                        ) {
+                                            dl.line(
+                                                m[0],
+                                                m[1],
+                                                q[0],
+                                                q[1],
+                                                1.0,
+                                                [1.0, 1.0, 1.0, 0.5],
+                                            );
+                                            dl.rect(
+                                                Rect::new(q[0] - 3.0, q[1] - 3.0, 6.0, 6.0),
+                                                [1.0, 1.0, 1.0, 0.9],
+                                            );
+                                        }
+                                    }
+                                }
+                                dl.rect(
+                                    Rect::new(m[0] - 2.0, m[1] - 2.0, 4.0, 4.0),
+                                    [1.0, 1.0, 1.0, 0.9],
+                                );
+                                dl.pop_clip();
+                            }
+                        }
+                    }
                     // Szenen-Viewport: Projekt-Inhalte reiten mit, die
                     // Häut-Tabelle kommt aus dem Animations-Dokument.
                     // Die Sperren werden erst nach dem Panel-Rahmen

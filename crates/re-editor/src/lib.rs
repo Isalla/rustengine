@@ -93,10 +93,15 @@ use re_agent::capability::{CapabilityRegistry, ToolSpec};
 use re_render::Camera;
 use serde_json::json;
 
+/// Sichtbarer Öffnungswinkel der Editor-Kamera (vertikal, Radiant).
+/// Ein Wert für Renderkamera und Pixel-Kern ([`scene_view::pixel_strahl`])
+/// — damit picking und Gizmo exakt das treffen, was man sieht.
+pub const FOV_EDITOR: f32 = 60f32.to_radians();
+
 /// Frei fliegende Editor-Kamera: Position + Gier/Nickwinkel.
 /// Bewegung und Blick sind reine Vektorrechnung, kein Zustand außerhalb
 /// — deterministisch und headless testbar.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EditorCamera {
     pub position: Vec3,
     pub yaw: f32,
@@ -146,7 +151,7 @@ impl EditorCamera {
             self.position,
             self.position + self.forward(),
             Vec3::Y,
-            60f32.to_radians(),
+            FOV_EDITOR,
             width.max(1) as f32 / height.max(1) as f32,
         );
         cam.clear_color = [0.52, 0.68, 0.85, 1.0];

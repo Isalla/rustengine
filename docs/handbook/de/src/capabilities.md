@@ -55,7 +55,9 @@ dürfen `editor.*`/`world.*`-Türen bedienen, dynamische Plugins sind auf
 ihr Eigen-Präfix beschränkt. Über diese Naht liefern: VFX, Animation,
 der Level-Editor (`level.*`: Snapping, undo-sichere Transforms,
 Duplizieren/Reihe mit Gier-Schritt, `level.pick*`-Auswahl über
-`PickBox`-Hüllen), der Sequencer (`seq.*`:
+`PickBox`-Hüllen und das Schiebe-Gizmo im Viewport —
+`level.gizmo.get`/`level.gizmo.drag` committen einen pixelgezogenen
+Arm durch denselben CPU-Kern wie die Maus), der Sequencer (`seq.*`:
 Kamera-/Eigenschafts-/Anim-/FX-/Audio-Spuren, Text-Rezepturen,
 CPU-Abtastung) und der Audio-Editor (`audio.*`: Busse, undo-sichere
 Klang-Ereignisse über deterministische Sinus-/Sweep-/Rausch-Synthese,

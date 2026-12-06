@@ -537,9 +537,15 @@ one sentence can drive what used to take a hundred clicks.*
       with component snapshot) plus a `level` panel; spatial selection
       arrived as `level.pick` / `level.pick.rect` (ray vs axis-aligned
       `PickBox` shells, CPU kernel — shells are assignable through the
-      general `ecs.entity.set` door); in-viewport transform gizmos and
-      click-through mouse picking remain open: they need one shared
-      scene document (ECS world and project scene are separate today)
+      general `ecs.entity.set` door); click-through mouse picking and a
+      move gizmo now live in the viewport itself: the window mirrors its
+      flight camera into the shared editor state each tick (agent camera
+      moves win), a plain click throws the same `level.pick` ray as the
+      console, and dragging a colored axis arm commits `level.gizmo.drag`
+      — one undo entry, grid-snapped, the CPU kernel shared to the bit
+- [ ] Rotate and scale gizmos: the move cross shipped first; the
+      rotation rings and scale handles need the same pixel kernel plus
+      angle/length math and their own commit tools
 - [x] Terrain editor (first slice): the `terrain` panel and `terrain.*`
       tools author a heightfield over the XZ plane — undo-safe new, fill,
       brush and flatten edits, a deterministic CPU value-noise kernel

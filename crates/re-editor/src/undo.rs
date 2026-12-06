@@ -127,11 +127,11 @@ pub struct SetCameraCommand {
 
 impl Command<EditorState> for SetCameraCommand {
     fn apply(&mut self, target: &mut EditorState) -> Result<(), String> {
-        target.camera = self.new.clone();
+        target.camera = self.new;
         Ok(())
     }
     fn undo(&mut self, target: &mut EditorState) -> Result<(), String> {
-        target.camera = self.old.clone();
+        target.camera = self.old;
         Ok(())
     }
     fn description(&self) -> &str {
@@ -272,7 +272,7 @@ mod tests {
         stack
             .execute(
                 Box::new(SetCameraCommand {
-                    old: st.camera.clone(),
+                    old: st.camera,
                     new: EditorCamera::new(Vec3::new(5.0, 0.0, 0.0)),
                 }),
                 &mut st,
@@ -294,7 +294,7 @@ mod tests {
         stack
             .execute(
                 Box::new(SetCameraCommand {
-                    old: st.camera.clone(),
+                    old: st.camera,
                     new: EditorCamera::new(Vec3::new(1.0, 0.0, 0.0)),
                 }),
                 &mut st,
@@ -305,7 +305,7 @@ mod tests {
         stack
             .execute(
                 Box::new(SetCameraCommand {
-                    old: st.camera.clone(),
+                    old: st.camera,
                     new: EditorCamera::new(Vec3::new(2.0, 0.0, 0.0)),
                 }),
                 &mut st,
@@ -320,7 +320,7 @@ mod tests {
         let mut st = state();
         let mut stack = CommandStack::new(2);
         for i in 1..=3 {
-            let old = st.camera.clone();
+            let old = st.camera;
             let new = EditorCamera::new(Vec3::new(i as f32, 0.0, 0.0));
             stack
                 .execute(Box::new(SetCameraCommand { old, new }), &mut st)
@@ -385,7 +385,7 @@ mod tests {
         stack
             .execute(
                 Box::new(SetCameraCommand {
-                    old: st.camera.clone(),
+                    old: st.camera,
                     new: EditorCamera::new(Vec3::X),
                 }),
                 &mut st,

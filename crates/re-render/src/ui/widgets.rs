@@ -112,6 +112,13 @@ impl UiState {
     pub fn has_focus(&self) -> bool {
         self.focus.is_some()
     }
+
+    /// Hält gerade ein Widget die Maus (laufender Klick/Zug)? App-Code
+    /// prüft das nach dem Frame, um Viewport-Klicks hinter Widgets
+    /// (Tabs, Scrollbalken, Popups) verhungern zu lassen.
+    pub fn claimed(&self) -> bool {
+        self.active.is_some()
+    }
 }
 
 /// Antwort einer Baumzeile.

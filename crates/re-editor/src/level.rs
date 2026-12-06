@@ -234,6 +234,37 @@ fn transform_of(w: &World, e: Entity) -> Result<Transform, String> {
         .ok_or_else(|| "Transform fehlt".into())
 }
 
+/// Gizmo-Mittelpunkt: der Mittelwert aller Translationen der gewaehlten
+/// Entities mit Transform — Anker des Schiebe-Kreuzes.
+fn gizmo_mittelpunkt(w: &World, ids: &[u32]) -> Result<([f32; 3], usize), String> {
+    let mut sum = [0.0f32; 3];
+    let mut anzahl = 0usize;
+    for &id in ids {
+        let e = ent_by_index(w, id)?;
+        if let Ok(t) = transform_of(w, e) {
+            for (s, v) in sum.iter_mut().zip(t.translation) {
+                *s += v;
+            }
+            anzahl += 1;
+        }
+    }
+    if anzahl == 0 {
+        return Err("keine Entity mit Transform gewaehlt".into());
+    }
+    let n = anzahl as f32;
+    Ok(([sum[0] / n, sum[1] / n, sum[2] / n], anzahl))
+}
+
+/// Auswahl-IDs aus dem geteilten Editor-Zustand (leer ist ein Fehler).
+fn ausgewehlte_ids(state: &SharedEditorState) -> Result<Vec<u32>, String> {
+    let stg = crate::lock(state)?;
+    let ids: Vec<u32> = stg.selection.ids().into_iter().map(|i| i as u32).collect();
+    if ids.is_empty() {
+        return Err("keine Entity gewaehlt — erst level.pick oder editor.selection.set".into());
+    }
+    Ok(ids)
+}
+
 /// Alle registrierten Componenten einer Entity als (Typ, JSON) sichern
 /// — die Grundlage fuer Undo von Duplizieren und Loeschen.
 fn snapshot(w: &World, reg: &SharedRegistry, e: Entity) -> Vec<(&'static str, Value)> {
@@ -995,6 +1026,146 @@ pub fn register_level_tools(
             },
         );
     }
+    // ── Box Z: Transform-Gizmo über Pixel (Stufe 1: Schieben) ─────────
+    {
+        let (w, st) = (world.clone(), state.clone());
+        seam.register(
+            ToolSpec::simple(
+                "level.gizmo.get",
+                "Gizmo-Anker der Auswahl: Mittelpunkt aller Translationen",
+            ),
+            move |_| {
+                let ids = ausgewehlte_ids(&st)?;
+                let welt = lock_world(&w)?;
+                let (mittelpunkt, anzahl) = gizmo_mittelpunkt(&welt, &ids)?;
+                Ok(json!({
+                    "mittelpunkt": mittelpunkt,
+                    "entities": anzahl,
+                    "von_auswahl": ids.len(),
+                }))
+            },
+        );
+    }
+    {
+        let (w, st, se, k) = (
+            world.clone(),
+            state.clone(),
+            settings.clone(),
+            stack.clone(),
+        );
+        seam.register(
+            ToolSpec::new(
+                "level.gizmo.drag",
+                "Auswahl entlang einer Gizmo-Achse schieben (undo-sicher): \\\n                 'achse' \"x\"|\"y\"|\"z\", 'von'/'nach' [px, py] als Viewport-Pixel \\\n                 (von oben links), 'breite'/'hoehe' des Viewports, 'snap' \\\n                 (Standard true). Rechnet gegen dieselbe Zustands-Kamera wie \\\n                 level.pick — was die Maus zieht, zieht die Agentin knochenleich.",
+                json!({ "typ": "object", "felder": {
+                    "achse": { "typ": "string" },
+                    "von": { "typ": "array" },
+                    "nach": { "typ": "array" },
+                    "breite": { "typ": "number" },
+                    "hoehe": { "typ": "number" },
+                    "snap": { "typ": "boolean" }
+                } }),
+            ),
+            move |args| {
+                let achse = args
+                    .get("achse")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'achse' fehlt (\"x\", \"y\" oder \"z\")")?;
+                let richtung = match achse.to_ascii_lowercase().as_str() {
+                    "x" => [1.0f32, 0.0, 0.0],
+                    "y" => [0.0, 1.0, 0.0],
+                    "z" => [0.0, 0.0, 1.0],
+                    _ => return Err(format!("unbekannte Achse '{achse}' (x, y, z)")),
+                };
+                let zwei = |key: &str| -> Result<[f32; 2], String> {
+                    let a = args
+                        .get(key)
+                        .and_then(|v| v.as_array())
+                        .filter(|a| a.len() == 2)
+                        .ok_or(format!("Parameter '{key}' fehlt (erwartet [px, py])"))?;
+                    let k = |i: usize| -> Result<f32, String> {
+                        a[i].as_f64()
+                            .map(|v| v as f32)
+                            .filter(|v| v.is_finite())
+                            .ok_or(format!("'{key}'[{i}] keine endliche Zahl"))
+                    };
+                    Ok([k(0)?, k(1)?])
+                };
+                let von = zwei("von")?;
+                let nach = zwei("nach")?;
+                let mass = |key: &str| -> Result<f32, String> {
+                    args.get(key)
+                        .and_then(|v| v.as_f64())
+                        .filter(|v| *v > 0.0 && v.is_finite())
+                        .map(|v| v as f32)
+                        .ok_or(format!("Parameter '{key}' fehlt (positiv)"))
+                };
+                let breite = mass("breite")?;
+                let hoehe = mass("hoehe")?;
+                let rastern = args
+                    .get("snap")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                let (kamera, ids) = {
+                    let stg = crate::lock(&st)?;
+                    let ids: Vec<u32> =
+                        stg.selection.ids().into_iter().map(|i| i as u32).collect();
+                    if ids.is_empty() {
+                        return Err(
+                            "keine Entity gewaehlt — erst level.pick oder editor.selection.set"
+                                .into(),
+                        );
+                    }
+                    (stg.camera, ids)
+                };
+                let mittelpunkt = {
+                    let welt = lock_world(&w)?;
+                    gizmo_mittelpunkt(&welt, &ids)?.0
+                };
+                let o = kamera.position.to_array();
+                let r_von = crate::scene_view::pixel_strahl(&kamera, breite, hoehe, von[0], von[1])
+                    .ok_or("'von' liegt in leerer Flaeche")?;
+                let r_nach =
+                    crate::scene_view::pixel_strahl(&kamera, breite, hoehe, nach[0], nach[1])
+                        .ok_or("'nach' liegt in leerer Flaeche")?;
+                let d_von = crate::scene_view::achsen_vorschub(o, r_von, mittelpunkt, richtung)
+                    .ok_or("Strahl zu schwach fuer diese Achse")?;
+                let d_nach = crate::scene_view::achsen_vorschub(o, r_nach, mittelpunkt, richtung)
+                    .ok_or("Strahl zu schwach fuer diese Achse")?;
+                let vorschub = d_nach - d_von;
+                let grid = lock_settings(&se)?.snap_pos;
+                let achse_idx = richtung.iter().position(|&r| r != 0.0).unwrap_or(0);
+                let mut spuren = Vec::new();
+                {
+                    let welt = lock_world(&w)?;
+                    for &id in &ids {
+                        let e = ent_by_index(&welt, id)?;
+                        let vor = transform_of(&welt, e)?;
+                        let wert = vor.translation[achse_idx] + vorschub;
+                        let mut nach_t = vor;
+                        nach_t.translation[achse_idx] = if rastern { snap(wert, grid) } else { wert };
+                        if nach_t != vor {
+                            spuren.push((id, vor, nach_t));
+                        }
+                    }
+                }
+                if spuren.is_empty() {
+                    return Ok(json!({ "unveraendert": true, "vorschub": vorschub }));
+                }
+                let beschreibung = format!("Gizmo {achse} schieben ({} Entity)", spuren.len());
+                execute(
+                    &k,
+                    &st,
+                    TransformSetCommand {
+                        world: w.clone(),
+                        spuren,
+                        beschreibung,
+                    },
+                )?;
+                Ok(json!({ "vorschub": vorschub, "geschoben": ids.len() }))
+            },
+        );
+    }
 }
 
 /// Gemeinsamer Kern von `level.duplicate` und `level.array`.
@@ -1110,6 +1281,8 @@ mod tests {
             "level.duplicate",
             "level.array",
             "level.delete",
+            "level.gizmo.get",
+            "level.gizmo.drag",
         ] {
             assert!(ctx.has(name), "fehlt: {name}");
         }
@@ -1352,5 +1525,161 @@ mod tests {
         }
         let report = ctx.call("editor.registry.audit", json!({})).unwrap();
         assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    // ── Box Z: Transform-Gizmo über Pixel ────────────────────────────
+
+    fn kamera_vor_dem_ursprung(ctx: &EditorContext) {
+        ctx.call(
+            "editor.camera.set",
+            json!({ "x": 0.0, "y": 0.0, "z": -10.0, "yaw": 0.0, "pitch": 0.0 }),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn gizmo_kennt_seinen_anker_und_wehrt_ohne_auswahl() {
+        let (ctx, id) = welt_mit_kiste();
+        assert!(ctx.call("level.gizmo.get", json!({})).is_err());
+        assert!(ctx
+            .call(
+                "level.gizmo.drag",
+                json!({ "achse": "x", "von": [0.0, 0.0], "nach": [1.0, 0.0],
+                        "breite": 800.0, "hoehe": 600.0 })
+            )
+            .is_err());
+        // Einzel-Auswahl: Mittelpunkt = seine Translation. Achtung f32:
+        // 0.3 ist nicht exakt darstellbar — verglichen wird die f32-Rundreise.
+        ctx.call("editor.selection.set", json!({ "ids": [id] }))
+            .unwrap();
+        let g = ctx.call("level.gizmo.get", json!({})).unwrap();
+        assert_eq!(
+            g["mittelpunkt"].as_array().unwrap()[0].as_f64().unwrap(),
+            0.3f32 as f64,
+            "{g}"
+        );
+        assert_eq!(g["mittelpunkt"][1], json!(0.0));
+        assert_eq!(g["entities"], json!(1));
+        // Zwei Entities: der Mittelwert — 0.5-Faktor ist exakt darstellbar.
+        let zweiter = {
+            let mut w = ctx.world.lock().unwrap();
+            let e = w.spawn();
+            w.insert(
+                e,
+                Transform {
+                    translation: [1.7, 0.0, 0.0],
+                    ..Transform::default()
+                },
+            );
+            e.index()
+        };
+        ctx.call("editor.selection.set", json!({ "ids": [id, zweiter] }))
+            .unwrap();
+        let g = ctx.call("level.gizmo.get", json!({})).unwrap();
+        assert_eq!(g["mittelpunkt"][0], json!(1.0), "{g}");
+        assert_eq!(g["entities"], json!(2));
+        // Achse quetschen: unbekannte Achse wehrt, Historie bleibt leer.
+        assert!(ctx
+            .call(
+                "level.gizmo.drag",
+                json!({ "achse": "q", "von": [0.0, 0.0], "nach": [1.0, 0.0],
+                        "breite": 800.0, "hoehe": 600.0 })
+            )
+            .is_err());
+        assert_eq!(
+            ctx.call("editor.history", json!({})).unwrap()["anzahl"],
+            json!(0)
+        );
+    }
+
+    #[test]
+    fn gizmo_drag_schiebt_auf_der_achse_und_undo_stellt_wieder_her() {
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        let id = {
+            let mut w = ctx.world.lock().unwrap();
+            let e = w.spawn();
+            w.insert(
+                e,
+                Transform {
+                    translation: [0.0, 0.0, 0.0],
+                    ..Transform::default()
+                },
+            );
+            w.insert(e, Name::new("Origin"));
+            e.index()
+        };
+        kamera_vor_dem_ursprung(&ctx);
+        ctx.call("editor.selection.set", json!({ "ids": [id] }))
+            .unwrap();
+        // Kamera schaut +z, Bildrechts zeigt nach Welt-(1,0,0)? rechts =
+        // vor x Y = (0,0,1) x (0,1,0) = (-1,0,0): Welt-X erscheint links.
+        // Also: Pixel nach LINKS ziehen => positiver X-Vorschub.
+        let drag = |px: [f32; 2]| {
+            ctx.call(
+                "level.gizmo.drag",
+                json!({ "achse": "x", "von": [400.0, 300.0], "nach": px,
+                        "breite": 800.0, "hoehe": 600.0, "snap": false }),
+            )
+            .unwrap()
+        };
+        let erster = drag([300.0, 300.0]);
+        assert!(erster["vorschub"].as_f64().unwrap() > 0.0, "{erster}");
+        let nach = tf(&ctx, id);
+        assert!(nach.translation[0] > 0.0, "{nach:?}");
+        assert_eq!(nach.translation[1], 0.0, "nur die Achse");
+        assert_eq!(nach.translation[2], 0.0, "nur die Achse");
+        // Determinismus: Undo, gleicher Drag, bitgleiches Ergebnis.
+        ctx.call("editor.undo", json!({})).unwrap();
+        assert_eq!(tf(&ctx, id).translation, [0.0, 0.0, 0.0]);
+        let zweiter = drag([300.0, 300.0]);
+        assert_eq!(erster, zweiter, "gleiche Eingabe, gleiches Ergebnis");
+        // Redo stellt exakt die erste Lage wieder her.
+        ctx.call("editor.undo", json!({})).unwrap();
+        ctx.call("editor.redo", json!({})).unwrap();
+        assert_eq!(tf(&ctx, id), nach);
+        // Ein Drag = EIN Historien-Eintrag (undo/redo zaehlen nicht).
+        let hist = ctx.call("editor.history", json!({})).unwrap()["anzahl"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(hist, 1, "{hist}");
+    }
+
+    #[test]
+    fn gizmo_drag_rastet_aufs_raster() {
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        let id = {
+            let mut w = ctx.world.lock().unwrap();
+            let e = w.spawn();
+            w.insert(
+                e,
+                Transform {
+                    translation: [0.0, 0.0, 0.0],
+                    ..Transform::default()
+                },
+            );
+            e.index()
+        };
+        kamera_vor_dem_ursprung(&ctx);
+        ctx.call("editor.selection.set", json!({ "ids": [id] }))
+            .unwrap();
+        ctx.call("level.snap.set", json!({ "pos": 0.5, "rot": 0.0 }))
+            .unwrap();
+        // Groesserer Zug, damit der Snap sicher eine Zelle trifft.
+        let aus = ctx
+            .call(
+                "level.gizmo.drag",
+                json!({ "achse": "x", "von": [400.0, 300.0], "nach": [150.0, 300.0],
+                        "breite": 800.0, "hoehe": 600.0 }),
+            )
+            .unwrap();
+        if aus["unveraendert"].as_bool().unwrap_or(false) {
+            // Rarfall: Vorschub schnappte zurueck auf 0 — dann ist Rasten bewiesen.
+            assert_eq!(tf(&ctx, id).translation[0], 0.0);
+            return;
+        }
+        let x = tf(&ctx, id).translation[0];
+        assert_ne!(x, 0.0, "{aus}");
+        let halbzellen = x / 0.5;
+        assert_eq!(halbzellen, halbzellen.round(), "{x} muss auf 0.5 rasten");
     }
 }

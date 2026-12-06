@@ -576,9 +576,16 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       `level`-Panel; die räumliche Auswahl kam als `level.pick` /
       `level.pick.rect` (Strahl gegen achsparallele `PickBox`-Hüllen,
       CPU-Kern — Hüllen über die allgemeine Tür `ecs.entity.set` setzbar);
-      Transform-Gizmos und Durchklick-Picking im Viewport stehen noch
-      aus: sie brauchen ein gemeinsames Szenen-Dokument (ECS-Welt und
-      Projekt-Szene sind heute getrennt)
+      Durchklick-Picking und ein Schiebe-Gizmo sitzen jetzt im Viewport
+      selbst: Das Fenster spiegelt seine Flugkamera jeden Takt in den
+      geteilten Editor-Zustand (Kamera-Bewegungen der Agentin gewinnen),
+      ein simpler Klick wirft denselben `level.pick`-Strahl wie die
+      Konsole, und das Ziehen an einem farbigen Arm committet
+      `level.gizmo.drag` — ein Undo-Eintrag, rastengenau, derselbe
+      CPU-Kern bis aufs Bit
+- [ ] Rotations- und Skala-Gizmo: Das Schiebe-Kreuz kam zuerst; die
+      Dreh-Ringe und Skala-Griffe brauchen denselben Pixel-Kern plus
+      Winkel-/Längenrechnung und eigene Commit-Werkzeuge
 - [x] Terrain-Editor (erste Scheibe): Panel `terrain` und
       `terrain.*`-Werkzeuge entwerfen eine Höhentabelle über der
       XZ-Ebene — undo-sichere Anlege-/Füll-/Pinsel-/Einebnen-Edits, ein

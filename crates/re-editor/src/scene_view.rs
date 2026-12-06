@@ -134,6 +134,127 @@ pub fn scene_bounds(batches: &[DrawBatch<'_>]) -> Option<(Vec3, Vec3)> {
     }
 }
 
+// ── Box Z: Pixel-Kern (Durchklick-Picking + Gizmo-Grundlage) ──────────
+//
+// Reine CPU-Referenz (Paritaets-Doktrin): Die Fenster-Ereignisschleife
+// und die `level.gizmo.*`-Werkzeuge rufen GENAU diese Funktionen auf —
+// was die Agentin per Pixel sagt, tut die Maus haargenau.
+
+use crate::{EditorCamera, FOV_EDITOR};
+
+/// Blickrichtung (normalisiert) durch einen Viewport-Pixel — dieselbe
+/// Mathematik wie [`EditorCamera::camera`]: vertikaler Oeffnungswinkel
+/// [`FOV_EDITOR`], Seitenverhaeltnis Breite/Hoehe, Pixel von oben links.
+/// Die Basis folgt exakt der `look_at`-Konstruktion der Renderkamera
+/// (`rechts = vor x Y`, `hoch = rechts x vor`), damit trifft, was man
+/// sieht. `None` bei leerer Flaeche oder entarteter Richtung.
+pub fn pixel_strahl(
+    cam: &EditorCamera,
+    breite: f32,
+    hoehe: f32,
+    px: f32,
+    py: f32,
+) -> Option<[f32; 3]> {
+    if breite.is_nan() || hoehe.is_nan() || breite <= 0.0 || hoehe <= 0.0 {
+        return None;
+    }
+    let vor = cam.forward();
+    let rechts = cam.right();
+    let hoch = rechts.cross(vor);
+    let schraege = (FOV_EDITOR * 0.5).tan();
+    let nx = (px - breite * 0.5) / (breite * 0.5) * schraege * (breite / hoehe);
+    let ny = (hoehe * 0.5 - py) / (hoehe * 0.5) * schraege;
+    let richtung = (vor + rechts * nx + hoch * ny).normalize_or_zero();
+    if richtung.length_squared() < 1e-12 {
+        return None;
+    }
+    Some(richtung.to_array())
+}
+
+/// Umkehrprojektion: Weltunkt → Viewport-Pixel; `None` hinter der
+/// Kamera (oder auf ihr). Prazise Inverse zu [`pixel_strahl`] —
+/// dieselben Groessen, nur umgestellt.
+pub fn pixel_aus_welt(
+    cam: &EditorCamera,
+    breite: f32,
+    hoehe: f32,
+    welt: [f32; 3],
+) -> Option<[f32; 2]> {
+    if breite.is_nan() || hoehe.is_nan() || breite <= 0.0 || hoehe <= 0.0 {
+        return None;
+    }
+    let rel = Vec3::from_array(welt) - cam.position;
+    let vor = cam.forward();
+    let rechts = cam.right();
+    let hoch = rechts.cross(vor);
+    let zz = rel.dot(vor);
+    if zz <= 1e-6 {
+        return None;
+    }
+    let schraege = (FOV_EDITOR * 0.5).tan();
+    Some([
+        (0.5 + 0.5 * rel.dot(rechts) / zz / schraege / (breite / hoehe)) * breite,
+        (0.5 - 0.5 * rel.dot(hoch) / zz / schraege) * hoehe,
+    ])
+}
+
+/// Achsenvorschub eines Pixelstrahls: wie weit entlang der Achse
+/// `(achse_ursprung, achse_richtung)` (Richtung normiert) der naechste
+/// Punkt des Strahls `(ursprung, richtung)` vom Achsenursprung entfernt
+/// ist — dieselbe Rechnung fuer die Vorschau des Griffs wie fuer
+/// das Setzen. Die Hilfsebene steht senkrecht auf `strahl x achse`;
+/// laeuft der Strahl in ihr (oder parallel zur Achse), weicht der Kern
+/// auf die Kameralebene durch den Achsenursprung aus. `None` nur bei entarteten Eingaben.
+pub fn achsen_vorschub(
+    ursprung: [f32; 3],
+    richtung: [f32; 3],
+    achse_ursprung: [f32; 3],
+    achse_richtung: [f32; 3],
+) -> Option<f32> {
+    let o = Vec3::from_array(ursprung);
+    let r = Vec3::from_array(richtung);
+    let a = Vec3::from_array(achse_ursprung);
+    let d = Vec3::from_array(achse_richtung).normalize_or_zero();
+    if d.length_squared() < 1e-12 {
+        return None;
+    }
+    let n = r.cross(d);
+    let dn = r.dot(n);
+    let t = if dn.abs() >= 1e-9 {
+        let t = (a - o).dot(n) / dn;
+        // Der Griff liegt hinter der Kamera — kein Vorschub.
+        if t < 0.0 {
+            return None;
+        }
+        t
+    } else {
+        let rr = r.dot(r);
+        if rr < 1e-12 {
+            return None;
+        }
+        (a - o).dot(r) / rr
+    };
+    Some((o + r * t - a).dot(d))
+}
+
+/// Kamera-Spiegel zwischen Fenster-Flugkamera und geteilter
+/// Editor-Zustandskamera (das fehlende Stueck des gemeinsamen
+/// Szenen-Dokuments): Hat sich der Zustand seit dem letzten Spiegel
+/// veraendert (Konsole/Agentin ueber `editor.camera.set`), uebernimmt
+/// das Fenster ihn; sonst schreibt es seine Flugkamera in den Zustand.
+/// So rechnen Picking und Gizmo immer gegen genau die Kamera, die
+/// gerendert wird — und die Agentin reicht die Kamera durch.
+pub fn kamera_spiegel(
+    spiegel_vorher: Option<EditorCamera>,
+    zustand: &EditorCamera,
+    flug: &EditorCamera,
+) -> EditorCamera {
+    match spiegel_vorher {
+        Some(alt) if *zustand != alt => *zustand,
+        _ => *flug,
+    }
+}
+
 // ── Tore ──────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -285,5 +406,107 @@ mod tests {
         let (mn, mx) = scene_bounds(&batches).expect("Würfel hat Positionen");
         assert_eq!(mn, Vec3::splat(-1.0));
         assert_eq!(mx, Vec3::splat(1.0));
+    }
+
+    // ── Box Z: Pixel-Kern ─────────────────────────────────────────────
+
+    fn kam() -> EditorCamera {
+        let mut c = EditorCamera::new(Vec3::new(0.0, 0.0, -10.0));
+        c.yaw = 0.3;
+        c.pitch = 0.15;
+        c
+    }
+
+    #[test]
+    fn pixel_strahl_trifft_blick_und_ist_deterministisch() {
+        let c = kam();
+        // Pixelmitte = Blickrichtung, bitgenau (normierter Vektor derselben Rechnung).
+        let mitte = pixel_strahl(&c, 800.0, 600.0, 400.0, 300.0).expect("Flaeche");
+        let vor = c.forward().normalize_or_zero().to_array();
+        assert_eq!(mitte, vor, "Pixelmitte ist die Blickrichtung");
+        // Zwei Aufrufe gleicher Eingabe: bitgleich.
+        assert_eq!(
+            pixel_strahl(&c, 800.0, 600.0, 137.0, 421.0),
+            pixel_strahl(&c, 800.0, 600.0, 137.0, 421.0)
+        );
+        // Leerflaeche und entartete Masche wehren.
+        assert_eq!(pixel_strahl(&c, 0.0, 600.0, 0.0, 0.0), None);
+        assert_eq!(pixel_strahl(&c, 800.0, -1.0, 0.0, 0.0), None);
+        // Nach rechts verschobene Pixel schauen nach rechts: positiver
+        // Seitenachsenanteil, wachsend mit dem Abstand zur Mitte.
+        let (links, rechts) = (
+            pixel_strahl(&c, 800.0, 600.0, 200.0, 300.0).unwrap(),
+            pixel_strahl(&c, 800.0, 600.0, 600.0, 300.0).unwrap(),
+        );
+        let seite = c.right().to_array();
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        assert!(dot(rechts, seite) > 0.0, "{rechts:?}");
+        assert!(dot(links, seite) < 0.0, "{links:?}");
+    }
+
+    #[test]
+    fn umkehrprojektion_ist_deckungsgleich() {
+        let c = kam();
+        // Vor der Kamera liegender Punkt: Projektion -> Strahl rueckfuehrt
+        // fast exakt die Richtung Auge -> Punkt.
+        let ziel = c.position + c.forward() * 4.0 + c.right() * 0.7 + Vec3::Y * 0.3;
+        let px = pixel_aus_welt(&c, 800.0, 600.0, ziel.to_array()).expect("sichtbar");
+        assert!(
+            px[0] > 0.0 && px[0] < 800.0 && px[1] > 0.0 && px[1] < 600.0,
+            "{px:?}"
+        );
+        let richtung = pixel_strahl(&c, 800.0, 600.0, px[0], px[1]).unwrap();
+        let gewollt = (ziel - c.position).normalize_or_zero().to_array();
+        for k in 0..3 {
+            assert!(
+                (richtung[k] - gewollt[k]).abs() < 1e-5,
+                "Richtungsabweichung {k}: {:?} vs {:?}",
+                richtung,
+                gewollt
+            );
+        }
+        // Hinter der Kamera: kein Pixel.
+        let hinten = c.position - c.forward() * 3.0;
+        assert_eq!(pixel_aus_welt(&c, 800.0, 600.0, hinten.to_array()), None);
+    }
+
+    #[test]
+    fn achsen_vorschub_rechnet_auf_der_achse() {
+        // Achsparallele Kamerecke: Blick +z, Welt-X erscheint links.
+        let c = EditorCamera::new(Vec3::new(0.0, 0.0, -10.0));
+        let o = c.position.to_array();
+        // Pixelmitte auf dem Achsenursprung: Vorschub exakt 0.
+        let mitte = pixel_strahl(&c, 1000.0, 1000.0, 500.0, 500.0).unwrap();
+        assert_eq!(
+            achsen_vorschub(o, mitte, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            Some(0.0)
+        );
+        // Nach links gezogen: positiver Vorschub auf +X (spiegelprobierter Test).
+        let links = pixel_strahl(&c, 1000.0, 1000.0, 300.0, 500.0).unwrap();
+        let dx = achsen_vorschub(o, links, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]).expect("X-Vorschub");
+        assert!(dx > 0.0, "Bildlinks muss +X sein, war {dx}");
+        // Determinismus: zweiter Aufruf bitgleich.
+        assert_eq!(
+            dx,
+            achsen_vorschub(o, links, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]).unwrap()
+        );
+        // Entartete Achsenrichtung wehrt.
+        assert_eq!(
+            achsen_vorschub(o, mitte, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]),
+            None
+        );
+    }
+
+    #[test]
+    fn kamera_spiegel_uebernimmt_nur_agentbewegung() {
+        let flug = EditorCamera::new(Vec3::new(1.0, 2.0, 3.0));
+        // Ohne Spiegel zuvor: Flugkamera gewinnt.
+        assert_eq!(kamera_spiegel(None, &EditorCamera::default(), &flug), flug);
+        // Zustand unveraendert (gleich dem letzten Spiegel): Flug gewinnt.
+        let vorher = EditorCamera::default();
+        assert_eq!(kamera_spiegel(Some(vorher), &vorher, &flug), flug);
+        // Agentin hat den Zustand verbogen: der gewinnt.
+        let verbogen = EditorCamera::new(Vec3::new(9.0, 9.0, 9.0));
+        assert_eq!(kamera_spiegel(Some(vorher), &verbogen, &flug), verbogen);
     }
 }
