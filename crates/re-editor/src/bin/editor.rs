@@ -386,6 +386,11 @@ impl EditorUi {
         (self.viewport, self.theme.metrics.tab_h)
     }
 
+    /// Hält gerade ein Widget die Tastatur (Konsole, Eingabefeld)?
+    pub fn hat_fokus(&self) -> bool {
+        self.state.has_focus()
+    }
+
     /// Ins Panel-Log schreiben (Fenster-Aktionen melden sich dort).
     pub fn log(&mut self, msg: String) {
         self.panels.log(msg);
@@ -433,6 +438,81 @@ fn gizmo_striche(
         })
         .collect();
     (mitte, striche)
+}
+
+/// Box AA: Welche Gizmo-Gestalt der Viewport gerade zeigt und zieht.
+/// Das Fenster schaltet per G um; die Werkzeug-Tueren der Agentin
+/// (`level.gizmo.rotate/scale/drag`) sind davon unabhaengig.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GizmoModus {
+    Schieben,
+    Drehen,
+    Skalieren,
+}
+
+impl GizmoModus {
+    const ALLE: [GizmoModus; 3] = [
+        GizmoModus::Schieben,
+        GizmoModus::Drehen,
+        GizmoModus::Skalieren,
+    ];
+    fn name(self) -> &'static str {
+        match self {
+            GizmoModus::Schieben => "schieben",
+            GizmoModus::Drehen => "drehen",
+            GizmoModus::Skalieren => "skalieren",
+        }
+    }
+    fn commit(self) -> &'static str {
+        match self {
+            GizmoModus::Schieben => "level.gizmo.drag",
+            GizmoModus::Drehen => "level.gizmo.rotate",
+            GizmoModus::Skalieren => "level.gizmo.scale",
+        }
+    }
+    fn naechster(self) -> GizmoModus {
+        let i = Self::ALLE.iter().position(|m| *m == self).unwrap_or(0);
+        Self::ALLE[(i + 1) % Self::ALLE.len()]
+    }
+}
+
+/// On-Basispaare der drei Dreh-Ringe: Kreis in der Ebene senkrecht zur
+/// Achse, rechtshandig (u x v = Achse) — dieselbe Hand wie der Kern.
+const RING_BASIS: [([f32; 3], [f32; 3]); 3] = [
+    ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]), // um X
+    ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]), // um Y
+    ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]), // um Z
+];
+
+/// Projizierte Ringsegmente einer Dreh-Achse: 24 Kreispunkte, je zwei
+/// hintereinander als Segment — nur wo beide Enden vor der Kamera liegen.
+fn ring_segmente(
+    kamera: &EditorCamera,
+    feld: Rect,
+    mittelpunkt: [f32; 3],
+    laenge: f32,
+    achse_idx: usize,
+) -> Vec<([f32; 2], [f32; 2])> {
+    let (u, v) = RING_BASIS[achse_idx];
+    let randpunkte: Vec<Option<[f32; 2]>> = (0..=24)
+        .map(|i| {
+            let w = i as f32 * std::f32::consts::TAU / 24.0;
+            let (sin_w, cos_w) = w.sin_cos();
+            let welt = [
+                mittelpunkt[0] + (u[0] * cos_w + v[0] * sin_w) * laenge,
+                mittelpunkt[1] + (u[1] * cos_w + v[1] * sin_w) * laenge,
+                mittelpunkt[2] + (u[2] * cos_w + v[2] * sin_w) * laenge,
+            ];
+            re_editor::scene_view::pixel_aus_welt(kamera, feld.w, feld.h, welt)
+        })
+        .collect();
+    randpunkte
+        .windows(2)
+        .filter_map(|w| match (w[0], w[1]) {
+            (Some(a), Some(b)) => Some((a, b)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Abstand eines Punktes zu einem Streckenstueck — Grifftreffer-Test.
@@ -719,6 +799,8 @@ mod live {
         /// Box Z: laufender Gizmo-Zug: (Achsenindex, von, nach) in
         /// Feld-Pixeln (von oben links).
         gizmo_zug: Option<(usize, [f32; 2], [f32; 2])>,
+        /// Box AA: aktive Gizmo-Art (G schaltet durch).
+        gizmo_modus: GizmoModus,
     }
 
     impl EditorApp {
@@ -801,6 +883,7 @@ mod live {
                 drueck_bewegt: false,
                 druck_beschlagnahmt: false,
                 gizmo_zug: None,
+                gizmo_modus: GizmoModus::Schieben,
             })
         }
 
@@ -849,13 +932,37 @@ mod live {
                 return None;
             }
             let mittelpunkt = self.gizmo_anker()?;
-            let (mitte, striche) = gizmo_striche(&self.camera, feld, mittelpunkt);
-            let mitte = mitte?;
-            let (abstand, achse) = striche
-                .iter()
-                .map(|(ende, i)| (strecken_abstand(pt, mitte, *ende), *i))
-                .min_by(|a, b| a.0.total_cmp(&b.0))?;
-            if abstand > 10.0 {
+            let laenge = gizmo_laenge(&self.camera, mittelpunkt);
+            let (abstand, achse) = match self.gizmo_modus {
+                GizmoModus::Drehen => {
+                    // Nächster Abstand zu einem der drei projizierten Ringe.
+                    let mut best: Option<(f32, usize)> = None;
+                    for i in 0..3 {
+                        for (a, b) in ring_segmente(&self.camera, feld, mittelpunkt, laenge, i) {
+                            let d = strecken_abstand(pt, a, b);
+                            if best.is_none_or(|(bd, _)| d < bd) {
+                                best = Some((d, i));
+                            }
+                        }
+                    }
+                    best?
+                }
+                GizmoModus::Schieben | GizmoModus::Skalieren => {
+                    let (mitte, striche) = gizmo_striche(&self.camera, feld, mittelpunkt);
+                    let mitte = mitte?;
+                    striche
+                        .iter()
+                        .map(|(ende, i)| (strecken_abstand(pt, mitte, *ende), *i))
+                        .min_by(|a, b| a.0.total_cmp(&b.0))?
+                }
+            };
+            // Griffschwelle: Arme grobzügiger als die feinen Ringe.
+            let schwelle = if self.gizmo_modus == GizmoModus::Drehen {
+                8.0
+            } else {
+                10.0
+            };
+            if abstand > schwelle {
                 return None;
             }
             let start = [pt[0] - feld.x, pt[1] - feld.y];
@@ -925,6 +1032,13 @@ mod live {
                                     );
                                 } else if key == Key::Escape {
                                     return AppResponse::Exit;
+                                } else if key == Key::G && !self.ui.hat_fokus() {
+                                    // Box AA: Gizmo-Art durchschalten.
+                                    self.gizmo_modus = self.gizmo_modus.naechster();
+                                    self.ui.log(format!(
+                                        "gizmo-modus: {} (G)",
+                                        self.gizmo_modus.name()
+                                    ));
                                 }
                                 if key == Key::Enter {
                                     self.ui_enter = true;
@@ -1170,8 +1284,9 @@ mod live {
                                 let gezogen = (dx * dx + dy * dy).sqrt() > 3.0;
                                 if !beschlag && gezogen && feld.w > 0.0 && feld.h > 0.0 {
                                     let (name, _, _) = GIZMO_ACHSEN[achse_idx];
+                                    let cap = self.gizmo_modus.commit();
                                     match self.ui.ctx.call(
-                                        "level.gizmo.drag",
+                                        cap,
                                         serde_json::json!({
                                             "achse": name,
                                             "von": [von[0], von[1]],
@@ -1180,10 +1295,8 @@ mod live {
                                             "hoehe": feld.h,
                                         }),
                                     ) {
-                                        Ok(v) => self.ui.log(format!("level.gizmo.drag → {v}")),
-                                        Err(e) => {
-                                            self.ui.log(format!("level.gizmo.drag FEHLER: {e}"))
-                                        }
+                                        Ok(v) => self.ui.log(format!("{cap} → {v}")),
+                                        Err(e) => self.ui.log(format!("{cap} FEHLER: {e}")),
                                     }
                                 }
                             }
@@ -1236,34 +1349,111 @@ mod live {
                             }
                         }
                     }
-                    // Box Z: Schiebe-Kreuz als UI-Overlay (frei geschnitten
-                    // ins Feld) — derselbe Anker, dieselbe Projektion wie
-                    // beim Griff-Treffer und bei der Commit-Tuer.
+                    // Box Z/AA: Gizmo-Overlay (frei geschnitten ins Feld) —
+                    // derselbe Anker, dieselbe Projektion wie beim
+                    // Griff-Treffer und bei der Commit-Tuer; die Gestalt
+                    // folgt dem Modus: Arme, Ringe oder Arme mit Spitzen.
                     if let Some(mittelpunkt) = self.gizmo_anker() {
                         let (feld, _) = self.ui.viewport_feld();
                         if feld.w > 0.0 && feld.h > 0.0 {
+                            let laenge = gizmo_laenge(&self.camera, mittelpunkt);
                             let (mitte, striche) = gizmo_striche(&self.camera, feld, mittelpunkt);
                             if let Some(m) = mitte {
-                                let hover = self.ui_pointer.map(|pt| {
-                                    striche
-                                        .iter()
-                                        .map(|(ende, i)| (strecken_abstand(pt, m, *ende), *i))
-                                        .min_by(|a, b| a.0.total_cmp(&b.0))
-                                        .map_or(usize::MAX, |(_, i)| i)
+                                let aktiv = self.gizmo_zug.map(|(i, _, _)| i);
+                                let hover = self.ui_pointer.and_then(|pt| {
+                                    let (abstand, i) = match self.gizmo_modus {
+                                        GizmoModus::Drehen => (0..3)
+                                            .flat_map(|i| {
+                                                ring_segmente(
+                                                    &self.camera,
+                                                    feld,
+                                                    mittelpunkt,
+                                                    laenge,
+                                                    i,
+                                                )
+                                                .into_iter()
+                                                .map(move |(a, b)| (a, b, i))
+                                            })
+                                            .map(|(a, b, i)| (strecken_abstand(pt, a, b), i))
+                                            .min_by(|a, b| a.0.total_cmp(&b.0))?,
+                                        GizmoModus::Schieben | GizmoModus::Skalieren => striche
+                                            .iter()
+                                            .map(|(ende, i)| (strecken_abstand(pt, m, *ende), *i))
+                                            .min_by(|a, b| a.0.total_cmp(&b.0))?,
+                                    };
+                                    let schwelle = if self.gizmo_modus == GizmoModus::Drehen {
+                                        8.0
+                                    } else {
+                                        10.0
+                                    };
+                                    if abstand <= schwelle {
+                                        Some(i)
+                                    } else {
+                                        None
+                                    }
                                 });
                                 dl.push_clip(feld);
-                                for (ende, i) in &striche {
-                                    let farbe = GIZMO_ACHSEN[*i].2;
-                                    let dick = if hover == Some(*i) { 4.0 } else { 2.5 };
-                                    dl.line(m[0], m[1], ende[0], ende[1], dick, farbe);
+                                let dick = |i: usize| -> f32 {
+                                    if aktiv == Some(i) {
+                                        5.0
+                                    } else if hover == Some(i) {
+                                        4.0
+                                    } else {
+                                        2.5
+                                    }
+                                };
+                                match self.gizmo_modus {
+                                    GizmoModus::Schieben => {
+                                        for (ende, i) in &striche {
+                                            dl.line(
+                                                m[0],
+                                                m[1],
+                                                ende[0],
+                                                ende[1],
+                                                dick(*i),
+                                                GIZMO_ACHSEN[*i].2,
+                                            );
+                                        }
+                                    }
+                                    GizmoModus::Skalieren => {
+                                        for (ende, i) in &striche {
+                                            dl.line(
+                                                m[0],
+                                                m[1],
+                                                ende[0],
+                                                ende[1],
+                                                dick(*i),
+                                                GIZMO_ACHSEN[*i].2,
+                                            );
+                                            dl.rect(
+                                                Rect::new(ende[0] - 4.0, ende[1] - 4.0, 8.0, 8.0),
+                                                GIZMO_ACHSEN[*i].2,
+                                            );
+                                        }
+                                    }
+                                    GizmoModus::Drehen => {
+                                        for (i, (_, _, farbe)) in GIZMO_ACHSEN.iter().enumerate() {
+                                            for (a, b) in ring_segmente(
+                                                &self.camera,
+                                                feld,
+                                                mittelpunkt,
+                                                laenge,
+                                                i,
+                                            ) {
+                                                dl.line(a[0], a[1], b[0], b[1], dick(i), *farbe);
+                                            }
+                                        }
+                                    }
                                 }
-                                // Zug-Vorschau: der weisse Griff schwebt auf
-                                // seiner Achse — der Kern rechnet den
-                                // Vorschub, das Loslass-Commit setzt genau ihn.
+                                // Zug-Vorschau: weisser Griff, rein rechnerisch
+                                // aus demselben Kern — die Welt bewegt sich
+                                // erst beim Loslass-Commit.
                                 if let Some((achse_idx, von, nach)) = &self.gizmo_zug {
                                     let o = self.camera.position.to_array();
+                                    let blick =
+                                        self.camera.forward().normalize_or_zero().to_array();
                                     let achse_welt = GIZMO_ACHSEN[*achse_idx].1;
-                                    let vorschub = |px: [f32; 2]| {
+                                    let strahl = |px: [f32; 2]| {
                                         re_editor::scene_view::pixel_strahl(
                                             &self.camera,
                                             feld.w,
@@ -1271,30 +1461,26 @@ mod live {
                                             px[0],
                                             px[1],
                                         )
-                                        .and_then(|r| {
+                                    };
+                                    let vorschub = |px: [f32; 2]| {
+                                        strahl(px).and_then(|r| {
                                             re_editor::scene_view::achsen_vorschub(
                                                 o,
                                                 r,
                                                 mittelpunkt,
                                                 achse_welt,
+                                                blick,
                                             )
                                         })
                                     };
-                                    if let (Some(d_von), Some(d_nach)) =
-                                        (vorschub(*von), vorschub(*nach))
-                                    {
-                                        let s = d_nach - d_von;
-                                        let vor = [
-                                            mittelpunkt[0] + achse_welt[0] * s,
-                                            mittelpunkt[1] + achse_welt[1] * s,
-                                            mittelpunkt[2] + achse_welt[2] * s,
-                                        ];
-                                        if let Some(q) = re_editor::scene_view::pixel_aus_welt(
+                                    let mut zeiger = |welt: [f32; 3]| {
+                                        re_editor::scene_view::pixel_aus_welt(
                                             &self.camera,
                                             feld.w,
                                             feld.h,
-                                            vor,
-                                        ) {
+                                            welt,
+                                        )
+                                        .map(|q| {
                                             dl.line(
                                                 m[0],
                                                 m[1],
@@ -1307,6 +1493,63 @@ mod live {
                                                 Rect::new(q[0] - 3.0, q[1] - 3.0, 6.0, 6.0),
                                                 [1.0, 1.0, 1.0, 0.9],
                                             );
+                                        })
+                                    };
+                                    match self.gizmo_modus {
+                                        GizmoModus::Schieben => {
+                                            if let (Some(d_von), Some(d_nach)) =
+                                                (vorschub(*von), vorschub(*nach))
+                                            {
+                                                let s = d_nach - d_von;
+                                                zeiger([
+                                                    mittelpunkt[0] + achse_welt[0] * s,
+                                                    mittelpunkt[1] + achse_welt[1] * s,
+                                                    mittelpunkt[2] + achse_welt[2] * s,
+                                                ]);
+                                            }
+                                        }
+                                        GizmoModus::Skalieren => {
+                                            if let (Some(d_von), Some(d_nach)) =
+                                                (vorschub(*von), vorschub(*nach))
+                                            {
+                                                if d_von.abs() >= 1e-4 {
+                                                    let f = (d_nach / d_von).clamp(0.01, 100.0);
+                                                    zeiger([
+                                                        mittelpunkt[0] + achse_welt[0] * d_von * f,
+                                                        mittelpunkt[1] + achse_welt[1] * d_von * f,
+                                                        mittelpunkt[2] + achse_welt[2] * d_von * f,
+                                                    ]);
+                                                }
+                                            }
+                                        }
+                                        GizmoModus::Drehen => {
+                                            if let (Some(r_von), Some(r_nach)) =
+                                                (strahl(*von), strahl(*nach))
+                                            {
+                                                if let Some(w) =
+                                                    re_editor::scene_view::winkel_um_achse(
+                                                        o,
+                                                        r_von,
+                                                        r_nach,
+                                                        mittelpunkt,
+                                                        achse_welt,
+                                                    )
+                                                {
+                                                    let (u, v) = RING_BASIS[*achse_idx];
+                                                    let (sin_w, cos_w) = w.sin_cos();
+                                                    zeiger([
+                                                        mittelpunkt[0]
+                                                            + (u[0] * cos_w + v[0] * sin_w)
+                                                                * laenge,
+                                                        mittelpunkt[1]
+                                                            + (u[1] * cos_w + v[1] * sin_w)
+                                                                * laenge,
+                                                        mittelpunkt[2]
+                                                            + (u[2] * cos_w + v[2] * sin_w)
+                                                                * laenge,
+                                                    ]);
+                                                }
+                                            }
                                         }
                                     }
                                 }

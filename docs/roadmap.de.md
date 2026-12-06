@@ -583,9 +583,15 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Konsole, und das Ziehen an einem farbigen Arm committet
       `level.gizmo.drag` — ein Undo-Eintrag, rastengenau, derselbe
       CPU-Kern bis aufs Bit
-- [ ] Rotations- und Skala-Gizmo: Das Schiebe-Kreuz kam zuerst; die
-      Dreh-Ringe und Skala-Griffe brauchen denselben Pixel-Kern plus
-      Winkel-/Längenrechnung und eigene Commit-Werkzeuge
+- [x] Rotations- und Skala-Gizmo: Drei projizierte Ringe drehen (Rechte-
+      Hand-Winkel aus zwei Pixelstrahlen, `winkel_um_achse`) und die
+      Arme wachsen (`faktor_entlang_achse`, der Achsenebenen-Quotient) —
+      committet als `level.gizmo.rotate` (rastert auf das Rotations-
+      raster) und `level.gizmo.scale` (Faktor auf 0,05 gerastet,
+      begrenzt auf [0,01..100], Hebel-Skalierung der Lagen um den
+      Anker), jeder Zug ein Undo-Eintrag durch dieselbe Kommando-Naht;
+      das Fenster schaltet die Gizmo-Art per G um und zeigt
+      Schiebe-/Dreh-/Skala-Vorschau live
 - [x] Terrain-Editor (erste Scheibe): Panel `terrain` und
       `terrain.*`-Werkzeuge entwerfen eine Höhentabelle über der
       XZ-Ebene — undo-sichere Anlege-/Füll-/Pinsel-/Einebnen-Edits, ein

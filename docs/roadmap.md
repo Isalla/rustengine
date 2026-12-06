@@ -543,9 +543,14 @@ one sentence can drive what used to take a hundred clicks.*
       moves win), a plain click throws the same `level.pick` ray as the
       console, and dragging a colored axis arm commits `level.gizmo.drag`
       — one undo entry, grid-snapped, the CPU kernel shared to the bit
-- [ ] Rotate and scale gizmos: the move cross shipped first; the
-      rotation rings and scale handles need the same pixel kernel plus
-      angle/length math and their own commit tools
+- [x] Rotate and scale gizmos: three projected rings turn (right-hand
+      angle from two pixel rays, `winkel_um_achse`) and the arms grow
+      (`faktor_entlang_achse`, the axis-plane quotient) — committed as
+      `level.gizmo.rotate` (snap to the rotation grid) and
+      `level.gizmo.scale` (factor snapped to 0.05, clamped to
+      [0.01..100], lever-scaling positions around the anchor), each
+      drag one undo entry through the same command; the window cycles
+      gizmo kinds with G and previews the slide/turn/scale live
 - [x] Terrain editor (first slice): the `terrain` panel and `terrain.*`
       tools author a heightfield over the XZ plane — undo-safe new, fill,
       brush and flatten edits, a deterministic CPU value-noise kernel

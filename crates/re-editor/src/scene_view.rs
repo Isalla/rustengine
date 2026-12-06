@@ -198,43 +198,114 @@ pub fn pixel_aus_welt(
     ])
 }
 
-/// Achsenvorschub eines Pixelstrahls: wie weit entlang der Achse
-/// `(achse_ursprung, achse_richtung)` (Richtung normiert) der naechste
-/// Punkt des Strahls `(ursprung, richtung)` vom Achsenursprung entfernt
-/// ist — dieselbe Rechnung fuer die Vorschau des Griffs wie fuer
-/// das Setzen. Die Hilfsebene steht senkrecht auf `strahl x achse`;
-/// laeuft der Strahl in ihr (oder parallel zur Achse), weicht der Kern
-/// auf die Kameralebene durch den Achsenursprung aus. `None` nur bei entarteten Eingaben.
+/// Achsenvorschub eines Pixelstrahls: wo entlang der Achse
+/// `(achse_ursprung, achse_richtung)` (Richtung normiert) der Strahl
+/// `(ursprung, richtung)` die Achsenebene schneidet — gemessen als
+/// vorzeichenbehafteter Abstand vom Achsenursprung. Die Ebene enthält
+/// die Achse und steht mit ihrer Normalen auf der Komponente des
+/// Kamerablicks `blick` senkrecht zur Achse; sie ist damit die
+/// natürlichste Ebene, in der der Griff sichtbar gleitet, und schneidet
+/// den Strahl in jedem normalen Fall. `blick` parallel zur Achse weicht
+/// auf die Kameralebene durch den Achsenursprung aus; schneidet der
+/// Strahl auch sie nicht (oder hinter der Kamera), gibt es `None` —
+/// ehrlicher als ein erfundener Vorschub.
 pub fn achsen_vorschub(
     ursprung: [f32; 3],
     richtung: [f32; 3],
     achse_ursprung: [f32; 3],
     achse_richtung: [f32; 3],
+    blick: [f32; 3],
 ) -> Option<f32> {
     let o = Vec3::from_array(ursprung);
     let r = Vec3::from_array(richtung);
     let a = Vec3::from_array(achse_ursprung);
     let d = Vec3::from_array(achse_richtung).normalize_or_zero();
-    if d.length_squared() < 1e-12 {
+    let f = Vec3::from_array(blick).normalize_or_zero();
+    if d.length_squared() < 1e-12 || f.length_squared() < 1e-12 {
         return None;
     }
-    let n = r.cross(d);
-    let dn = r.dot(n);
-    let t = if dn.abs() >= 1e-9 {
-        let t = (a - o).dot(n) / dn;
-        // Der Griff liegt hinter der Kamera — kein Vorschub.
-        if t < 0.0 {
-            return None;
-        }
-        t
+    // Normale der Achsenebene: Blickanteil senkrecht zur Achse.
+    let mut n = f - d * f.dot(d);
+    if n.length_squared() < 1e-9 {
+        // Blick entlang der Achse: Kameralebene durch den Achsenursprung.
+        n = f;
     } else {
-        let rr = r.dot(r);
-        if rr < 1e-12 {
-            return None;
-        }
-        (a - o).dot(r) / rr
-    };
+        n = n.normalize();
+    }
+    let dn = r.dot(n);
+    if dn.abs() < 1e-6 {
+        return None; // Strahl parallel zur Ebene — kein Schnitt erfinden.
+    }
+    let t = (a - o).dot(n) / dn;
+    if t < 0.0 {
+        return None; // Schnittpunkt hinter der Kamera — kein Vorschub.
+    }
     Some((o + r * t - a).dot(d))
+}
+
+/// Drehwinkel (Radiant, rechte Hand um `achse_richtung`) zwischen zwei
+/// Pixelstrahlen: beide Richtungen auf die Ebene senkrecht zur Achse
+/// projiziert, der Winkel aus atan2 von Kreuz- und Punktprodukt. Die
+/// Urspruere sind fuer die Richtungsmessung gleichgueltig und nur
+/// Signatur-Parallelie zum [`achsen_vorschub`]. `None` bei entarteter
+/// Achse oder wenn ein Strahl (fast) parallel zur Achse liegt — sein
+/// Griff zeigt dann in keine erkennbare Drehlage.
+pub fn winkel_um_achse(
+    ursprung: [f32; 3],
+    richtung_von: [f32; 3],
+    richtung_nach: [f32; 3],
+    achse_ursprung: [f32; 3],
+    achse_richtung: [f32; 3],
+) -> Option<f32> {
+    let _ = (ursprung, achse_ursprung);
+    let a = Vec3::from_array(achse_richtung).normalize_or_zero();
+    if a.length_squared() < 1e-12 {
+        return None;
+    }
+    let ebene = |r: [f32; 3]| -> Option<Vec3> {
+        let v = Vec3::from_array(r) - a * Vec3::from_array(r).dot(a);
+        if v.length_squared() < 1e-12 {
+            None
+        } else {
+            Some(v.normalize())
+        }
+    };
+    let v = ebene(richtung_von)?;
+    let n = ebene(richtung_nach)?;
+    Some(v.cross(n).dot(a).atan2(v.dot(n)))
+}
+
+/// Skala-Faktor eines Pixelzugs entlang der Achse: das Verhaeltnis der
+/// Achsenabstaende (vom Achsenursprung aus gemessen, siehe
+/// [`achsen_vorschub`]) — Griff nach aussen zieht > 1, nach innen < 1.
+/// `None` bei entarteten Strahlen oder wenn der Zug am Achsenursprung
+/// startet (Faktor ware unbegrenzt).
+pub fn faktor_entlang_achse(
+    ursprung: [f32; 3],
+    richtung_von: [f32; 3],
+    richtung_nach: [f32; 3],
+    achse_ursprung: [f32; 3],
+    achse_richtung: [f32; 3],
+    blick: [f32; 3],
+) -> Option<f32> {
+    let d_von = achsen_vorschub(
+        ursprung,
+        richtung_von,
+        achse_ursprung,
+        achse_richtung,
+        blick,
+    )?;
+    let d_nach = achsen_vorschub(
+        ursprung,
+        richtung_nach,
+        achse_ursprung,
+        achse_richtung,
+        blick,
+    )?;
+    if d_von.abs() < 1e-4 {
+        return None;
+    }
+    Some(d_nach / d_von)
 }
 
 /// Kamera-Spiegel zwischen Fenster-Flugkamera und geteilter
@@ -476,25 +547,43 @@ mod tests {
         let c = EditorCamera::new(Vec3::new(0.0, 0.0, -10.0));
         let o = c.position.to_array();
         // Pixelmitte auf dem Achsenursprung: Vorschub exakt 0.
+        let vor = c.forward().normalize_or_zero().to_array();
         let mitte = pixel_strahl(&c, 1000.0, 1000.0, 500.0, 500.0).unwrap();
         assert_eq!(
-            achsen_vorschub(o, mitte, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            achsen_vorschub(o, mitte, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], vor),
             Some(0.0)
         );
-        // Nach links gezogen: positiver Vorschub auf +X (spiegelprobierter Test).
+        // Nach links gezogen: positiver Vorschub auf +X (spiegelprobierter
+        // Test) — und zwar exakt: der Strahl durch Pixel (300, 500) einer
+        // 1000er-Brille bei 60° FOV trifft die X-Achse bei
+        // 10 * 0.4 * tan(30°) = 2,30940107…
         let links = pixel_strahl(&c, 1000.0, 1000.0, 300.0, 500.0).unwrap();
-        let dx = achsen_vorschub(o, links, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]).expect("X-Vorschub");
-        assert!(dx > 0.0, "Bildlinks muss +X sein, war {dx}");
+        let dx =
+            achsen_vorschub(o, links, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], vor).expect("X-Vorschub");
+        let soll = 10.0 * 0.4 * (30f32.to_radians()).tan();
+        assert!((dx - soll).abs() < 1e-4, "Vorschub {dx}, erwartet {soll}");
         // Determinismus: zweiter Aufruf bitgleich.
         assert_eq!(
             dx,
-            achsen_vorschub(o, links, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]).unwrap()
+            achsen_vorschub(o, links, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], vor).unwrap()
         );
         // Entartete Achsenrichtung wehrt.
         assert_eq!(
-            achsen_vorschub(o, mitte, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]),
+            achsen_vorschub(o, mitte, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], vor),
             None
         );
+        // Blick entlang der Achse: Kameralebene durch den Ursprung — ein
+        // schraeger Strahl schneidet sie, der Vorschub ist seine X-Koordinate.
+        let laengs = [0.0, 0.0, -12.0];
+        let schraeg = pixel_strahl(&c, 1000.0, 1000.0, 400.0, 500.0).unwrap();
+        assert!(achsen_vorschub(
+            laengs,
+            schraeg,
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0]
+        )
+        .is_some());
     }
 
     #[test]
@@ -508,5 +597,94 @@ mod tests {
         // Agentin hat den Zustand verbogen: der gewinnt.
         let verbogen = EditorCamera::new(Vec3::new(9.0, 9.0, 9.0));
         assert_eq!(kamera_spiegel(Some(vorher), &verbogen, &flug), verbogen);
+    }
+
+    // ── Box AA: Dreh- und Skala-Kern ─────────────────────────────────
+
+    #[test]
+    fn winkel_um_achse_zaehlt_rechtshaendig() {
+        // Feste Richtungsvektoren: X -> Y um Z ist exakt +90 Grad.
+        let w = winkel_um_achse(
+            [0.0; 3],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [5.0, -2.0, 9.0],
+            [0.0, 0.0, 1.0],
+        )
+        .expect("wohldefinierte Lage");
+        assert!((w - std::f32::consts::FRAC_PI_2).abs() < 1e-6, "{w}");
+        // Rueckwaerts: betraggleich negativ.
+        let r = winkel_um_achse(
+            [0.0; 3],
+            [0.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0; 3],
+            [0.0, 0.0, 1.0],
+        )
+        .unwrap();
+        assert!((r + std::f32::consts::FRAC_PI_2).abs() < 1e-6, "{r}");
+        // Determinismus: zweiter Aufruf bitgleich.
+        assert_eq!(
+            w,
+            winkel_um_achse(
+                [0.0; 3],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [5.0, -2.0, 9.0],
+                [0.0, 0.0, 1.0],
+            )
+            .unwrap()
+        );
+        // Strahl parallel zur Achse: keine Drehlage, keine Erfindung.
+        assert_eq!(
+            winkel_um_achse(
+                [0.0; 3],
+                [0.0, 0.0, 1.0],
+                [0.0, 1.0, 0.0],
+                [0.0; 3],
+                [0.0, 0.0, 1.0]
+            ),
+            None
+        );
+        // Entartete Achse wehrt.
+        assert_eq!(
+            winkel_um_achse(
+                [0.0; 3],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0; 3],
+                [0.0, 0.0, 0.0]
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn faktor_entlang_achse_ist_der_streckenquotient() {
+        // Kamera auf -Z, Achse X durch den Ursprung: doppelt so weit
+        // hinausgezogen == Faktor 2 — an der Weltgeraden, nicht geraten.
+        let c = EditorCamera::new(Vec3::new(0.0, 0.0, -10.0));
+        let o = c.position.to_array();
+        let nah = c.forward().normalize_or_zero().to_array();
+        let von = pixel_strahl(&c, 1000.0, 1000.0, 500.0 - 100.0, 500.0).unwrap();
+        let nach = pixel_strahl(&c, 1000.0, 1000.0, 500.0 - 200.0, 500.0).unwrap();
+        let _ = nah;
+        let blick = c.forward().normalize_or_zero().to_array();
+        let f = faktor_entlang_achse(o, von, nach, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], blick)
+            .expect("Faktor");
+        assert!((f - 2.0).abs() < 1e-4, "Verdopplung, war {f}");
+        // Identischer Zug: Faktor 1, bitgleich bei Wiederholung.
+        let e = faktor_entlang_achse(o, von, von, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], blick).unwrap();
+        assert_eq!(
+            e,
+            faktor_entlang_achse(o, von, von, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], blick).unwrap()
+        );
+        assert!((e - 1.0).abs() < 1e-5, "{e}");
+        // Start am Achsenursprung (Pixelmitte trifft ihn): unbegrenzt -> None.
+        let mitte = pixel_strahl(&c, 1000.0, 1000.0, 500.0, 500.0).unwrap();
+        assert_eq!(
+            faktor_entlang_achse(o, mitte, nach, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], blick),
+            None
+        );
     }
 }

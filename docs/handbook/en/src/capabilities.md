@@ -52,8 +52,10 @@ Tier-1 (in-tree) plug-ins may serve `editor.*`/`world.*` doors; dynamic
 plug-ins are restricted to their own prefix. VFX, animation, the level
 editor (`level.*`: snapping, undo-safe transforms, duplicate/array with
 yaw step, `level.pick*` selection via `PickBox` shells, and the
-in-viewport move gizmo — `level.gizmo.get`/`level.gizmo.drag` commit a
-pixel-dragged axis arm through the same CPU kernel the mouse uses),
+in-viewport transform gizmos — `level.gizmo.get` plus
+`level.gizmo.drag/rotate/scale` commit pixel-dragged arms and rings
+through the same CPU kernel the mouse uses, the window cycling kinds
+with G),
 the sequencer
 (`seq.*`: camera/property/anim/fx/audio tracks, text recipes, CPU
 sampling) and the audio editor (`audio.*`: buses, undo-safe sound
