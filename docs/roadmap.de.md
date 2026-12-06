@@ -630,8 +630,12 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Mesh-Batch auf ihm (Sprites bleiben unlit), ein leerer oder
       ungültiger Graph löst die Bindung, und ungebundenes Rendering
       bleibt bitgleich zur Basis-Pipeline
-- [ ] Material-Textur-Eingänge: getastete Texturen als Graphknoten
-      (graph-eigene Texturbindung mit CPU-Referenz-Tastwerten)
+- [x] Material-Textur-Eingänge: ein `textur`-Knoten tappt die
+      Batch-Albedo am Oberflächen-uv (weiß, wenn der Batch keine
+      Textur trägt), ein `kanal`-Knoten zapft eine Komponente als
+      Zahl ab; der CPU-Kern spiegelt die Sampler-Regel — linear auf
+      Mip 0, Klemmen am Rand, sRGB-linearisiert — über eine
+      Abtastvorlage und verweigert ohne sie ehrlich
 - [x] Sequencer: Spuren für Kamera, Animation, Effekt und Eigenschaften
       sind als `re-seq`-Plugin der Stufe 1 geliefert — `seq.*`-Werkzeuge
       editieren Spuren und Keys undo-sicher von Hand oder aus einer

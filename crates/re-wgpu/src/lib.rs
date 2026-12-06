@@ -2351,7 +2351,7 @@ mod tests {
         assert_eq!(SHADER.matches("fn material_graph").count(), 1);
         let kompilat = concat!(
             "struct MaterialAus {\n    basis: vec4<f32>,\n}\n",
-            "fn material_graph() -> MaterialAus {\n",
+            "fn material_graph(uv: vec2<f32>) -> MaterialAus {\n",
             "    return MaterialAus(vec4<f32>(1.0, 0.0, 0.0, 1.0));\n}\n",
         );
         let quelle = graph_quelle(kompilat);

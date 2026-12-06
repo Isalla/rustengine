@@ -586,8 +586,12 @@ one sentence can drive what used to take a hundred clicks.*
       (sprites keep the unlit route), an empty or invalid document
       unbinds, and unbound rendering stays bit-identical to the base
       pipeline
-- [ ] Material texture inputs: sampled textures as graph nodes
-      (graph-bound textures with CPU reference samples)
+- [x] Material texture inputs: a `textur` graph node taps the batch's
+      bound albedo at the surface uv (white when the batch carries no
+      texture) and a `kanal` node taps out one component as a number;
+      the CPU kernel mirrors the sampler rule — linear filtering on
+      mip 0, edge clamp, sRGB-decoded — through a sample template,
+      honestly refusing to evaluate a texture node without one
 - [x] Sequencer: camera, animation, effect and property tracks shipped
       as the `re-seq` stage-1 plugin — `seq.*` tools edit tracks and
       keys (undo-safe) by hand or from a compact text recipe, a CPU

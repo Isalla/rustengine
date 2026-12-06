@@ -1276,20 +1276,22 @@ mod live {
                     // ungueltiges loest ehrlich die Bindung. Gesehen
                     // wird durch denselben Kern wie material.compile.
                     {
-                        let kompilat = {
+                        let (kompilat, graph_textur) = {
                             let doc = self.ui.ctx.material.lock().expect("Material-Sperre");
                             if doc.knoten.is_empty() {
-                                None
+                                (None, None)
                             } else {
-                                doc.wgsl().ok()
+                                (doc.wgsl().ok(), doc.erste_textur())
                             }
                         };
                         if kompilat != self.material_text {
                             self.exec.backend.bind_material_graph(kompilat.as_deref());
-                            self.ui.log(if kompilat.is_some() {
-                                "material: variante gebunden".into()
-                            } else {
-                                "material: variante geloest".into()
+                            self.ui.log(match (&kompilat, &graph_textur) {
+                                (Some(_), Some(p)) => format!(
+                                    "material: variante gebunden — tappt batch-albedo '{p}'"
+                                ),
+                                (Some(_), None) => "material: variante gebunden".into(),
+                                (None, _) => "material: variante geloest".into(),
                             });
                             self.material_text = kompilat;
                         }

@@ -19,10 +19,14 @@
 //! Gleicher Graph, gleiches WGSL, gleiche Werte — in Test, CI und
 //! Release auf jeder Plattform.
 //!
-//! Offen und als eigener Schritt gemerkt: die Bindung des kompilierten
-//! Variants an den Viewport-Renderer (Pipeline-Varianten, Texturen als
-//! Knoten). Dieser Kasten liefert den entwerfbaren, pruefbaren und
-//! kompilierbaren Graphen.
+//! Viewport-Bindung (Box AD) und Textur-/Kanal-Knoten (Box AE) sind
+//! geliefert: Das Fenster spiegelt das Kompilat als Pipeline-Variante,
+//! der Textur-Knoten ertastet die gebundene Albedo-Textur. Der CPU-Kern
+//! tut das mit dem Referenz-Taster [`linear_tasten`] — lineares Filtern
+//! auf Mip 0, Klemmen am Rand, sRGB->linear wie das Rgba8UnormSrgb-
+//! Format der GPU-Textur: ein Referenzwert, kein Bit-Versprechen ueber
+//! Treiber hinweg. Ohne Abtastvorlage verweigert der Kern die Textur-
+//! Auswertung ehrlich; Typpruefung und Kompilat brauchen keine.
 //!
 //! Sperr-Disziplin wie in [`crate::terrain`]: Dokument-Sperre immer
 //! frei, ehe Stapel-Sperre genommen wird — die Reihenfolge bildet
@@ -76,18 +80,46 @@ pub enum Quelle {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "art", rename_all = "snake_case")]
 pub enum Knoten {
-    Farbe { farbe: [f32; 4] },
-    Zahl { wert: f32 },
-    MalFarbe { a: Quelle, b: Quelle },
-    MalZahl { a: Quelle, b: Quelle },
-    Mischung { a: Quelle, b: Quelle, alpha: Quelle },
+    Farbe {
+        farbe: [f32; 4],
+    },
+    Zahl {
+        wert: f32,
+    },
+    /// Textur-Tastwert (Box AE): tappt die gebundene Albedo-Textur am
+    /// Oberflaechen-uv — auf der GPU hardware-linear, auf der CPU mit
+    /// [`linear_tasten`] als Referenz (braucht eine Abtastvorlage).
+    Textur {
+        textur: String,
+    },
+    /// Zahl-Kanal einer Farbe (Box AE): statische Komponente 0..3 —
+    /// der Generator schreibt fest `.x|.y|.z|.w`, formelgleich per
+    /// Konstruktion.
+    Kanal {
+        a: Quelle,
+        k: u32,
+    },
+    MalFarbe {
+        a: Quelle,
+        b: Quelle,
+    },
+    MalZahl {
+        a: Quelle,
+        b: Quelle,
+    },
+    Mischung {
+        a: Quelle,
+        b: Quelle,
+        alpha: Quelle,
+    },
 }
 
 impl Knoten {
     /// Die Eingangsliste mit festen Namen und erwarteten Typen.
     fn eingange(&self) -> Vec<(&'static str, &'static str, &Quelle)> {
         match self {
-            Knoten::Farbe { .. } | Knoten::Zahl { .. } => Vec::new(),
+            Knoten::Farbe { .. } | Knoten::Zahl { .. } | Knoten::Textur { .. } => Vec::new(),
+            Knoten::Kanal { a, .. } => vec![("a", "Farbe", a)],
             Knoten::MalFarbe { a, b } => {
                 vec![("a", "Farbe", a), ("b", "Farbe", b)]
             }
@@ -107,6 +139,8 @@ impl Knoten {
         match self {
             Knoten::Farbe { .. } => "farbe",
             Knoten::Zahl { .. } => "zahl",
+            Knoten::Textur { .. } => "textur",
+            Knoten::Kanal { .. } => "kanal",
             Knoten::MalFarbe { .. } => "mal_farbe",
             Knoten::MalZahl { .. } => "mal_zahl",
             Knoten::Mischung { .. } => "mischung",
@@ -116,7 +150,11 @@ impl Knoten {
     /// Eingangsname in eine Quellenreferenz uebersetzen (oder Fehler).
     fn eingang_mut(&mut self, name: &str) -> Option<&mut Quelle> {
         match self {
-            Knoten::Farbe { .. } | Knoten::Zahl { .. } => None,
+            Knoten::Farbe { .. } | Knoten::Zahl { .. } | Knoten::Textur { .. } => None,
+            Knoten::Kanal { a, .. } => match name {
+                "a" => Some(a),
+                _ => None,
+            },
             Knoten::MalFarbe { a, b } | Knoten::MalZahl { a, b } => match name {
                 "a" => Some(a),
                 "b" => Some(b),
@@ -156,6 +194,75 @@ pub struct Ausgabe {
     pub metallisch: f32,
     pub rauh: f32,
     pub emissiv: [f32; 4],
+}
+
+/// Abtastvorlage fuer Textur-Knoten (Box AE): eine Bildflaeche als
+/// RGBA8 mit Pfad (muss zum Knoten-Pfad passen) und Oberflaechen-uv.
+pub struct Taster {
+    pub pfad: String,
+    pub rgba: Vec<u8>,
+    pub breite: u32,
+    pub hoehe: u32,
+    pub uv: [f32; 2],
+}
+
+/// sRGB-Einzelwert -> linear, exakt die Kurve, die die GPU bei
+/// `Rgba8UnormSrgb` beim Sampeln anwendet.
+fn srgb_nach_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// CPU-Referenz-Taster (Box AE): tastet eine RGBA8-Flaeche linear auf
+/// Mip 0 — Texel-Mitten bei (i+0.5)/Kante, bilineare Gewichte,
+/// Klemmen am Rand, RGB linearisiert (Alpha bleibt roh). Das spiegelt
+/// den Sampler `linear-clamp` auf `Rgba8UnormSrgb`-Texturen. Ehrlich
+/// als Referenz deklariert: Hardware-Filter darf ueber Treiber hinweg
+/// anders runden — verlangt wird keine Bitgleichheit, sondern dieselbe
+/// Rechenregel.
+pub fn linear_tasten(rgba: &[u8], breite: u32, hoehe: u32, u: f32, v: f32) -> [f32; 4] {
+    let (b, h) = (breite.max(1) as f32, hoehe.max(1) as f32);
+    let x = u * b - 0.5;
+    let y = v * h - 0.5;
+    let (x0, y0) = (x.floor() as i64, y.floor() as i64);
+    let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+    let texel = |ix: i64, iy: i64| -> [f32; 4] {
+        let cx = ix.clamp(0, breite.saturating_sub(1) as i64) as usize;
+        let cy = iy.clamp(0, hoehe.saturating_sub(1) as i64) as usize;
+        let i = (cy * breite as usize + cx) * 4;
+        let roh = |k: usize| rgba.get(i + k).copied().unwrap_or(255) as f32 / 255.0;
+        [
+            srgb_nach_linear(roh(0)),
+            srgb_nach_linear(roh(1)),
+            srgb_nach_linear(roh(2)),
+            roh(3),
+        ]
+    };
+    let misch = |a: [f32; 4], c: [f32; 4], g: f32| {
+        [
+            a[0] + (c[0] - a[0]) * g,
+            a[1] + (c[1] - a[1]) * g,
+            a[2] + (c[2] - a[2]) * g,
+            a[3] + (c[3] - a[3]) * g,
+        ]
+    };
+    let oben = misch(texel(x0, y0), texel(x0 + 1, y0), fx);
+    let unten = misch(texel(x0, y0 + 1), texel(x0 + 1, y0 + 1), fx);
+    misch(oben, unten, fy)
+}
+
+/// Erste Textur-Pfadangabe im Graph (Box AE): der Fenster-Spiegel
+/// meldet sie im Bindungs-Log — die GPU tappt ohnehin die gebundene
+/// Batch-Albedo, die CPU-Referenz vergleicht ihren Pfad gegen die
+/// Abtastvorlage.
+fn erste_textur(knoten: &[KnotenEintrag]) -> Option<String> {
+    knoten.iter().find_map(|e| match &e.graph {
+        Knoten::Textur { textur } => Some(textur.clone()),
+        _ => None,
+    })
 }
 
 /// Obergrenze fuer Knoten — haelt Graphen (und Rekursion) klein.
@@ -244,12 +351,31 @@ impl MaterialDoc {
 
     /// Den Wert eines Knoten auswerten (CPU-Referenz). Zyklus- und
     /// Typfehler kommen als ehrliche Meldung zurueck.
-    pub fn werten(&self, id: u32) -> Result<Wert, String> {
-        let mut pfad = Vec::new();
-        self.werten_mit(id, &mut pfad)
+    /// Erste Textur-Pfadangabe im Graph (Box AE) — gemerkt fuer
+    /// Referenzabtastung und Doku; die GPU tappt die Batch-Albedo.
+    pub fn erste_textur(&self) -> Option<String> {
+        erste_textur(&self.knoten)
     }
 
-    fn werten_mit(&self, id: u32, pfad: &mut Vec<u32>) -> Result<Wert, String> {
+    pub fn werten(&self, id: u32) -> Result<Wert, String> {
+        let mut pfad = Vec::new();
+        self.werten_mit(id, &mut pfad, None)
+    }
+
+    /// Mit Abtastvorlage werten (Box AE): Textur-Knoten finden darin
+    /// ihre Referenz-Tastwerte; ohne passende Vorlage verweigern sie
+    /// ehrlich.
+    pub fn werten_getastet(&self, id: u32, tast: &Taster) -> Result<Wert, String> {
+        let mut pfad = Vec::new();
+        self.werten_mit(id, &mut pfad, Some(tast))
+    }
+
+    fn werten_mit(
+        &self,
+        id: u32,
+        pfad: &mut Vec<u32>,
+        tast: Option<&Taster>,
+    ) -> Result<Wert, String> {
         if pfad.contains(&id) {
             return Err(format!("Zyklus ueber Knoten {id}"));
         }
@@ -260,26 +386,57 @@ impl MaterialDoc {
         let wert = match knoten {
             Knoten::Farbe { farbe } => Wert::Farbe(*farbe),
             Knoten::Zahl { wert } => Wert::Zahl(*wert),
+            Knoten::Textur { textur } => {
+                let Some(t) = tast else {
+                    return Err(format!(
+                        "Knoten {id}: Textur '{textur}' ist ohne Abtastvorlage nicht auswertbar"
+                    ));
+                };
+                if t.pfad != *textur {
+                    return Err(format!(
+                        "Knoten {id}: Abtastvorlage '{}' passt nicht zur Textur '{textur}'",
+                        t.pfad
+                    ));
+                }
+                let erwartet = t.breite as usize * t.hoehe as usize * 4;
+                if t.rgba.len() < erwartet {
+                    return Err(format!(
+                        "Abtastvorlage '{}' hat {} Byte, erwartet {erwartet}",
+                        t.pfad,
+                        t.rgba.len()
+                    ));
+                }
+                Wert::Farbe(linear_tasten(&t.rgba, t.breite, t.hoehe, t.uv[0], t.uv[1]))
+            }
+            Knoten::Kanal { a, k } => {
+                if *k > 3 {
+                    return Err(format!("Knoten {id}: Kanal-Index {k} ist außerhalb 0..3"));
+                }
+                let Wert::Farbe(f) = self.quellenwert(a, "a", id, pfad, tast)? else {
+                    unreachable!("quellenwert prueft Typen")
+                };
+                Wert::Zahl(f[*k as usize])
+            }
             Knoten::MalFarbe { a, b } => {
-                let x = self.quellenwert(a, "a", id, pfad)?;
-                let y = self.quellenwert(b, "b", id, pfad)?;
+                let x = self.quellenwert(a, "a", id, pfad, tast)?;
+                let y = self.quellenwert(b, "b", id, pfad, tast)?;
                 let (Wert::Farbe(p), Wert::Farbe(q)) = (x, y) else {
                     unreachable!("quellenwert prueft Typen")
                 };
                 Wert::Farbe([p[0] * q[0], p[1] * q[1], p[2] * q[2], p[3] * q[3]])
             }
             Knoten::MalZahl { a, b } => {
-                let x = self.quellenwert(a, "a", id, pfad)?;
-                let y = self.quellenwert(b, "b", id, pfad)?;
+                let x = self.quellenwert(a, "a", id, pfad, tast)?;
+                let y = self.quellenwert(b, "b", id, pfad, tast)?;
                 let (Wert::Zahl(p), Wert::Zahl(q)) = (x, y) else {
                     unreachable!("quellenwert prueft Typen")
                 };
                 Wert::Zahl(p * q)
             }
             Knoten::Mischung { a, b, alpha } => {
-                let x = self.quellenwert(a, "a", id, pfad)?;
-                let y = self.quellenwert(b, "b", id, pfad)?;
-                let t = self.quellenwert(alpha, "alpha", id, pfad)?;
+                let x = self.quellenwert(a, "a", id, pfad, tast)?;
+                let y = self.quellenwert(b, "b", id, pfad, tast)?;
+                let t = self.quellenwert(alpha, "alpha", id, pfad, tast)?;
                 let (Wert::Farbe(p), Wert::Farbe(q), Wert::Zahl(f)) = (x, y, t) else {
                     unreachable!("quellenwert prueft Typen")
                 };
@@ -302,6 +459,7 @@ impl MaterialDoc {
         eingang: &str,
         id: u32,
         pfad: &mut Vec<u32>,
+        tast: Option<&Taster>,
     ) -> Result<Wert, String> {
         match quelle {
             Quelle::Direkt { wert } => Ok(*wert),
@@ -315,7 +473,7 @@ impl MaterialDoc {
                         .unwrap_or("?"),
                     None => "?",
                 };
-                let wert = self.werten_mit(*ziel, pfad)?;
+                let wert = self.werten_mit(*ziel, pfad, tast)?;
                 if wert.typ() != erwartet {
                     return Err(format!(
                         "Knoten {id}: Eingang '{eingang}' braucht {erwartet}, aber \
@@ -396,6 +554,24 @@ impl MaterialDoc {
                 liste.push(f);
             }
         };
+        // Zyklus- und Achsen-Pruefung zuerst — fest, ohne Auswertung.
+        for eintrag in &self.knoten {
+            let mut pfad = Vec::new();
+            if let Some(id) = self.zyklus_ab(eintrag.knoten, &mut pfad) {
+                merke(&mut liste, format!("Zyklus ueber Knoten {id}"));
+            }
+            if let Knoten::Kanal { k, .. } = &eintrag.graph {
+                if *k > 3 {
+                    merke(
+                        &mut liste,
+                        format!(
+                            "Knoten {}: Kanal-Index {k} ist außerhalb 0..3",
+                            eintrag.knoten
+                        ),
+                    );
+                }
+            }
+        }
         for eintrag in &self.knoten {
             for (name, erwartet, quelle) in eintrag.graph.eingange() {
                 if let Quelle::Verkettet { knoten: ziel } = quelle {
@@ -409,18 +585,17 @@ impl MaterialDoc {
                         );
                         continue;
                     }
-                    match self.werten(*ziel) {
-                        Ok(w) if w.typ() == erwartet => {}
-                        Ok(w) => merke(
+                    match self.typ_fest(*ziel) {
+                        Some(t) if t == erwartet => {}
+                        Some(t) => merke(
                             &mut liste,
                             format!(
                                 "Knoten {}: Eingang '{name}' braucht {erwartet}, aber Knoten \
-                                 {ziel} liefert {}",
-                                eintrag.knoten,
-                                typname(&w)
+                                 {ziel} liefert {t}",
+                                eintrag.knoten
                             ),
                         ),
-                        Err(f) => merke(&mut liste, f),
+                        None => merke(&mut liste, format!("Zyklus ueber Knoten {ziel}")),
                     }
                 }
             }
@@ -436,19 +611,49 @@ impl MaterialDoc {
                 );
                 continue;
             }
-            match self.werten(id) {
-                Ok(w) if w.typ() == erwartet => {}
-                Ok(w) => merke(
+            match self.typ_fest(id) {
+                Some(t) if t == erwartet => {}
+                Some(t) => merke(
                     &mut liste,
-                    format!(
-                        "Ausgang '{kanal}' braucht {erwartet}, aber Knoten {id} liefert {}",
-                        typname(&w)
-                    ),
+                    format!("Ausgang '{kanal}' braucht {erwartet}, aber Knoten {id} liefert {t}"),
                 ),
-                Err(f) => merke(&mut liste, f),
+                None => merke(&mut liste, format!("Zyklus ueber Knoten {id}")),
             }
         }
         liste
+    }
+
+    /// Erste Zyklus-ID im Verkettungsgeruest — fest, ohne Werte.
+    fn zyklus_ab(&self, id: u32, pfad: &mut Vec<u32>) -> Option<u32> {
+        if pfad.contains(&id) {
+            return Some(id);
+        }
+        let knoten = self.find(id)?;
+        pfad.push(id);
+        let mut zyklus = None;
+        for (_, _, quelle) in knoten.eingange() {
+            if let Quelle::Verkettet { knoten: ziel } = quelle {
+                if let Some(z) = self.zyklus_ab(*ziel, pfad) {
+                    zyklus = Some(z);
+                    break;
+                }
+            }
+        }
+        pfad.pop();
+        zyklus
+    }
+
+    /// Statisch festliegender Liefer-Typ — Farbe-Knoten liefern Farbe
+    /// (die Textur ertastet Farbe), Zahl-Knoten Zahl (der Kanal zapft
+    /// eine Zahl ab). None nur bei fehlendem Knoten.
+    fn typ_fest(&self, id: u32) -> Option<&'static str> {
+        Some(match self.find(id)? {
+            Knoten::Farbe { .. }
+            | Knoten::MalFarbe { .. }
+            | Knoten::Mischung { .. }
+            | Knoten::Textur { .. } => "Farbe",
+            Knoten::Zahl { .. } | Knoten::MalZahl { .. } | Knoten::Kanal { .. } => "Zahl",
+        })
     }
 
     /// Das Kompilat: ein WGSL-Programm mit dem ausgewaehlten Graphen.
@@ -537,7 +742,7 @@ const WGSL_KOPF: &str = concat!(
     "    emissiv: vec4<f32>,\n",
     "}\n",
     "\n",
-    "fn material_graph() -> MaterialAus {\n",
+    "fn material_graph(uv: vec2<f32>) -> MaterialAus {\n",
 );
 
 /// Zahl als WGSL-Literal: Rost-Anzeige ist kurz-repraesentativ und
@@ -582,12 +787,30 @@ impl Generator<'_> {
             .doc
             .find(id)
             .ok_or_else(|| format!("Knoten {id} fehlt im Graph"))?;
+        if let Knoten::Kanal { k, .. } = knoten {
+            if *k > 3 {
+                return Err(format!("Knoten {id}: Kanal-Index {k} ist außerhalb 0..3"));
+            }
+        }
         self.pfad.push(id);
         let zeile = match knoten {
             Knoten::Farbe { farbe } => {
                 format!("let wgsl{id}: vec4<f32> = {};", wgsl_vec4(farbe))
             }
             Knoten::Zahl { wert } => format!("let wgsl{id}: f32 = {};", wgsl_zahl(*wert)),
+            Knoten::Textur { .. } => {
+                // Dieselbe Bindung, die fs_graph fuer die Batch-Farbe
+                // sampelt — Mip 0, linear geklemmt wie der Sampler.
+                // (Ein format!-Makro mit .to_string()-Ende haette das
+                // {id} wortlich stehen lassen — lavapipe fand es als
+                // reserviertes Wort.)
+                format!("let wgsl{id}: vec4<f32> = textureSampleLevel(albedo, samp, uv, 0.0);")
+            }
+            Knoten::Kanal { a, k } => {
+                let av = self.quellcode(a)?;
+                let buchstabe = ["x", "y", "z", "w"][*k as usize];
+                format!("let wgsl{id}: f32 = {av}.{buchstabe};")
+            }
             Knoten::MalFarbe { a, b } => {
                 let av = self.quellcode(a)?;
                 let bv = self.quellcode(b)?;
@@ -822,6 +1045,8 @@ fn kurzinfo(k: &Knoten) -> String {
             format!("[{f}]")
         }
         Knoten::Zahl { wert } => format!("{wert}"),
+        Knoten::Textur { textur } => format!("textur '{textur}'"),
+        Knoten::Kanal { a, k } => format!("{} · achse {k}", quellekurz(a)),
         Knoten::MalFarbe { a, b } | Knoten::MalZahl { a, b } => {
             format!("{} · {}", quellekurz(a), quellekurz(b))
         }
@@ -934,12 +1159,15 @@ pub fn register_material_tools(
             ToolSpec::new(
                 "material.node.add",
                 "Knoten anlegen (undo-sicher): 'art' = farbe|zahl|mal_farbe| \
-                 mal_zahl|mischung, optional 'farbe' [r,g,b,a] bzw. 'wert'. \
-                 Rechen-Knoten starten mit sinnvollen Konstanten.",
+                 mal_zahl|mischung|textur|kanal, optional 'farbe' [r,g,b,a] \
+                 bzw. 'wert'; 'textur' will 'textur' (Pfad), 'kanal' optional \
+                 'kanal' 0..3. Rechen-Knoten starten mit sinnvollen Konstanten.",
                 json!({ "typ": "object", "felder": {
                     "art": { "typ": "string" },
                     "farbe": { "typ": "array" },
-                    "wert": { "typ": "number" }
+                    "wert": { "typ": "number" },
+                    "textur": { "typ": "string" },
+                    "kanal": { "typ": "integer" }
                 } }),
             ),
             move |args| {
@@ -1002,9 +1230,31 @@ pub fn register_material_tools(
                             wert: Wert::Zahl(0.5),
                         },
                     },
+                    "textur" => {
+                        let textur = args
+                            .get("textur")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty())
+                            .ok_or("'textur'-Knoten braucht 'textur' als Pfadangabe")?;
+                        Knoten::Textur {
+                            textur: textur.to_string(),
+                        }
+                    }
+                    "kanal" => {
+                        let k = args.get("kanal").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                        if k > 3 {
+                            return Err("'kanal' muss 0..3 sein".into());
+                        }
+                        Knoten::Kanal {
+                            a: Quelle::Direkt {
+                                wert: Wert::Farbe([1.0, 1.0, 1.0, 1.0]),
+                            },
+                            k,
+                        }
+                    }
                     other => {
                         return Err(format!(
-                        "unbekannte Knotenart '{other}' (farbe|zahl|mal_farbe|mal_zahl|mischung)"
+                        "unbekannte Knotenart '{other}' (farbe|zahl|mal_farbe|mal_zahl|mischung|textur|kanal)"
                     ))
                     }
                 };
@@ -1079,11 +1329,14 @@ pub fn register_material_tools(
             ToolSpec::new(
                 "material.node.set",
                 "Konstanten-Knoten umschreiben (undo-sicher): 'knoten', \
-                 dazu 'farbe' [r,g,b,a] oder 'wert' — je nach Knotenart.",
+                 dazu genau einer von 'farbe' [r,g,b,a], 'wert', 'textur' \
+                 (Pfad) oder 'kanal' 0..3 — je nach Knotenart.",
                 json!({ "typ": "object", "felder": {
                     "knoten": { "typ": "integer" },
                     "farbe": { "typ": "array" },
-                    "wert": { "typ": "number" }
+                    "wert": { "typ": "number" },
+                    "textur": { "typ": "string" },
+                    "kanal": { "typ": "integer" }
                 } }),
             ),
             move |args| {
@@ -1111,8 +1364,37 @@ pub fn register_material_tools(
                     }),
                     None => None,
                 };
-                if farbe.is_none() == zahl.is_none() {
-                    return Err("genau einer von 'farbe'/'wert' ist noetig".into());
+                let textur = match args.get("textur") {
+                    Some(g) => Some(
+                        g.as_str()
+                            .filter(|s| !s.is_empty())
+                            .ok_or("'textur' muss ein nichtleerer Pfadtext sein")?
+                            .to_string(),
+                    ),
+                    None => None,
+                };
+                let achse = match args.get("kanal") {
+                    Some(g) => {
+                        let k = g.as_u64().ok_or("'kanal' muss eine Zahl 0..3 sein")? as u32;
+                        if k > 3 {
+                            return Err("'kanal' muss 0..3 sein".into());
+                        }
+                        Some(k)
+                    }
+                    None => None,
+                };
+                if [
+                    farbe.is_some(),
+                    zahl.is_some(),
+                    textur.is_some(),
+                    achse.is_some(),
+                ]
+                .iter()
+                .filter(|b| **b)
+                .count()
+                    != 1
+                {
+                    return Err("genau einer von 'farbe'/'wert'/'textur'/'kanal' ist noetig".into());
                 }
                 edit(&d, &s, &k, "Konstante setzen", move |doc| {
                     let e = doc
@@ -1120,16 +1402,22 @@ pub fn register_material_tools(
                         .iter_mut()
                         .find(|e| e.knoten == id)
                         .ok_or(format!("Knoten {id} fehlt im Graph"))?;
-                    match (&mut e.graph, farbe, zahl) {
-                        (Knoten::Farbe { farbe: alt }, Some(neu), None) => {
+                    match (&mut e.graph, farbe, zahl, textur, achse) {
+                        (Knoten::Farbe { farbe: alt }, Some(neu), None, None, None) => {
                             *alt = neu;
                         }
-                        (Knoten::Zahl { wert: alt }, None, Some(neu)) => {
+                        (Knoten::Zahl { wert: alt }, None, Some(neu), None, None) => {
                             *alt = neu;
                         }
-                        (andere, _, _) => {
+                        (Knoten::Textur { textur: alt }, None, None, Some(neu), None) => {
+                            *alt = neu;
+                        }
+                        (Knoten::Kanal { k: alt, .. }, None, None, None, Some(neu)) => {
+                            *alt = neu;
+                        }
+                        (andere, ..) => {
                             return Err(format!(
-                                "Knoten {id} ({}) ist kein Konstanten-Knoten",
+                                "Knoten {id} ({}) passt nicht zum gesetzten Parameter",
                                 andere.art()
                             ))
                         }
@@ -1264,8 +1552,11 @@ pub fn register_material_tools(
                     let liefert = match knoten {
                         Knoten::Farbe { .. }
                         | Knoten::MalFarbe { .. }
-                        | Knoten::Mischung { .. } => "Farbe",
-                        Knoten::Zahl { .. } | Knoten::MalZahl { .. } => "Zahl",
+                        | Knoten::Mischung { .. }
+                        | Knoten::Textur { .. } => "Farbe",
+                        Knoten::Zahl { .. } | Knoten::MalZahl { .. } | Knoten::Kanal { .. } => {
+                            "Zahl"
+                        }
                     };
                     if liefert != erwartet {
                         return Err(format!(
@@ -1445,7 +1736,7 @@ mod tests {
         assert!(text.contains("let wgsl4: f32 = wgsl2 * wgsl2;"), "{text}");
         assert!(!text.contains("mix("), "Generator darf kein mix() nutzen");
         assert!(
-            text.contains("fn material_graph() -> MaterialAus {"),
+            text.contains("fn material_graph(uv: vec2<f32>) -> MaterialAus {"),
             "{text}"
         );
         // Determinismus: zweites Kompilat ist bytegleich.
@@ -1622,5 +1913,175 @@ mod tests {
         assert_eq!(vor["wgsl"], nach["wgsl"], "verlustfreier Roundtrip");
         let pfad = ctx.workspace.resolve(&name).unwrap();
         let _ = std::fs::remove_file(&pfad);
+    }
+
+    #[test]
+    fn linear_tasten_spiegelt_den_sampler() {
+        // 2x2-Raster: rot, gruen / blau, weiss — rohe RGBA8-Werte.
+        let rgba = vec![
+            255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+        ];
+        // Texel-Mitte trifft genau — bilineare Gewichte sind null.
+        let c = linear_tasten(&rgba, 2, 2, 0.25, 0.25);
+        assert!((c[0] - 1.0).abs() < 1e-6 && c[1].abs() < 1e-6, "Texel rot");
+        // Mustermitte: Mittel der vier Ecken (0 und 1 sind Fixpunkte
+        // der sRGB-Kurve, Alpha bleibt roh).
+        let m = linear_tasten(&rgba, 2, 2, 0.5, 0.5);
+        assert!((m[0] - 0.5).abs() < 1e-6 && (m[1] - 0.5).abs() < 1e-6);
+        assert!((m[2] - 0.5).abs() < 1e-6 && (m[3] - 1.0).abs() < 1e-6);
+        // Klemmen ueber den Rand: u=2 tappt die rechte Spalte.
+        let r = linear_tasten(&rgba, 2, 2, 2.0, 0.25);
+        assert!(r[1] > 0.99 && r[0] < 0.01, "Rand klemmt nach rechts");
+        // sRGB-Kurve: roher Wert 128 -> rund 0.216 linear.
+        let h = linear_tasten(&[128u8, 0, 0, 255], 1, 1, 0.5, 0.5);
+        assert!((h[0] - 0.2158).abs() < 0.01, "sRGB 128: {}", h[0]);
+    }
+
+    #[test]
+    fn textur_knoten_ohne_und_mit_vorlage() {
+        let doc = MaterialDoc {
+            knoten: vec![KnotenEintrag {
+                knoten: 1,
+                graph: Knoten::Textur {
+                    textur: "a.png".into(),
+                },
+            }],
+            naechste_id: 2,
+            ausgaenge: Ausgaenge {
+                basis: Some(1),
+                ..Default::default()
+            },
+        };
+        // Typpruefung und Kompilat brauchen keine Bildvorlage.
+        assert!(doc.fehler().is_empty(), "Textur ist typfest Farbe");
+        let text = doc.wgsl().expect("kompiliert ohne Vorlage");
+        assert!(text.contains("textureSampleLevel(albedo, samp, uv, 0.0)"));
+        assert_eq!(doc.erste_textur().as_deref(), Some("a.png"));
+        // CPU-Auswertung ohne Vorlage: ehrliche Weigerung.
+        let leer = doc.werten(1).expect_err("ohne Vorlage keine Farbe");
+        assert!(leer.contains("ohne Abtastvorlage"), "{leer}");
+        // Passende Vorlage: ein gruenes 1x1-Bild.
+        let tast = Taster {
+            pfad: "a.png".into(),
+            rgba: vec![0, 255, 0, 255],
+            breite: 1,
+            hoehe: 1,
+            uv: [0.5, 0.5],
+        };
+        let Wert::Farbe(f) = doc.werten_getastet(1, &tast).expect("getastet") else {
+            unreachable!("textur liefert farbe")
+        };
+        assert!(f[1] > 0.99 && f[0] < 0.01 && (f[3] - 1.0).abs() < 1e-6);
+        // Fremde Vorlage: ehrlicher Abbruch, keine erfundene Farbe.
+        let falsch = Taster {
+            pfad: "andere.png".into(),
+            rgba: vec![0, 255, 0, 255],
+            breite: 1,
+            hoehe: 1,
+            uv: [0.5, 0.5],
+        };
+        let err = doc
+            .werten_getastet(1, &falsch)
+            .expect_err("pfad muss passen");
+        assert!(err.contains("passt nicht"), "{err}");
+    }
+
+    #[test]
+    fn kanal_knoten_tippfest_mit_achse() {
+        let mut doc = MaterialDoc {
+            knoten: vec![
+                KnotenEintrag {
+                    knoten: 1,
+                    graph: Knoten::Farbe {
+                        farbe: [0.25, 0.5, 0.75, 1.0],
+                    },
+                },
+                KnotenEintrag {
+                    knoten: 2,
+                    graph: Knoten::Kanal {
+                        a: Quelle::Verkettet { knoten: 1 },
+                        k: 1,
+                    },
+                },
+            ],
+            naechste_id: 3,
+            ausgaenge: Ausgaenge {
+                metallisch: Some(2),
+                ..Default::default()
+            },
+        };
+        assert!(doc.fehler().is_empty());
+        assert_eq!(doc.werten(2).unwrap(), Wert::Zahl(0.5));
+        let text = doc.wgsl().expect("kompiliert");
+        assert!(text.contains("let wgsl2: f32 = wgsl1.y;"), "{text}");
+        // Zahl in Farb-Ausgang: struktur-typfest beanstandet.
+        doc.ausgaenge.basis = Some(2);
+        assert!(
+            doc.fehler()
+                .iter()
+                .any(|f| f.contains("'basis' braucht Farbe")),
+            "{:?}",
+            doc.fehler()
+        );
+        // Achse außerhalb 0..3: Pruefung und Kompilat verweigern.
+        doc.ausgaenge.basis = None;
+        if let Knoten::Kanal { k, .. } = &mut doc.knoten[1].graph {
+            *k = 7;
+        }
+        assert!(doc.fehler().iter().any(|f| f.contains("Kanal-Index 7")));
+        assert!(doc.wgsl().is_err());
+    }
+
+    #[test]
+    fn textur_kompilat_traegt_uv_und_bleibt_stabil() {
+        let doc = MaterialDoc {
+            knoten: vec![KnotenEintrag {
+                knoten: 1,
+                graph: Knoten::Textur {
+                    textur: "w.png".into(),
+                },
+            }],
+            naechste_id: 2,
+            ausgaenge: Ausgaenge {
+                basis: Some(1),
+                ..Default::default()
+            },
+        };
+        let a = doc.wgsl().expect("kompiliert");
+        assert!(a.contains("fn material_graph(uv: vec2<f32>) -> MaterialAus {"));
+        assert_eq!(a, doc.wgsl().unwrap(), "byte-stabil");
+    }
+
+    #[test]
+    fn textur_und_kanal_durch_die_tueren() {
+        let ctx = ctx();
+        let aus = ctx
+            .call(
+                "material.node.add",
+                json!({ "art": "textur", "textur": "gras.png" }),
+            )
+            .expect("textur-knoten");
+        assert_eq!(aus["art"], "textur");
+        let id = aus["knoten_id"].as_u64().unwrap();
+        let info = ctx.call("material.get", json!({})).unwrap();
+        assert!(info.to_string().contains("gras.png"));
+        ctx.call(
+            "material.node.set",
+            json!({ "knoten": id, "textur": "stein.png" }),
+        )
+        .expect("pfad umschreiben");
+        let info = ctx.call("material.get", json!({})).unwrap();
+        assert!(info.to_string().contains("stein.png"));
+        let kan = ctx
+            .call("material.node.add", json!({ "art": "kanal", "kanal": 2 }))
+            .expect("kanal-knoten");
+        assert_eq!(kan["art"], "kanal");
+        // Ohne Pfadangabe bzw. mit unzuessiger Achse verweigert die Tuer.
+        assert!(ctx
+            .call("material.node.add", json!({ "art": "textur" }))
+            .is_err());
+        assert!(ctx
+            .call("material.node.add", json!({ "art": "kanal", "kanal": 9 }))
+            .is_err());
     }
 }

@@ -92,7 +92,12 @@ compiles to a byte-stable WGSL variant, mirroring the interpreter
 formula for formula. The viewport draws those compiled graphs too:
 bind one and every lit mesh batch rides its pipeline variant — with
 an empty or invalid document the image stays bit-identical to the
-base path.
+base path. Graphs can tap textures too: a texture node samples the
+batch's bound albedo at the surface uv (white when the batch carries
+no texture) and a channel node taps out one component; the CPU
+kernel mirrors that sampler rule — linear, mip 0, edge-clamped,
+sRGB-decoded — as reference samples and refuses, honestly, to
+evaluate a texture node without a sample template.
 
 The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset

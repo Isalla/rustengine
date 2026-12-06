@@ -117,7 +117,9 @@ struct MaterialAus {
     emissiv : vec4<f32>,
 };
 
-fn material_graph() -> MaterialAus {
+fn material_graph(uv : vec2<f32>) -> MaterialAus {
+    // Der Neutralwert braucht die Oberflaechen-UV nicht — ungenutzte
+    // Parameter sind in WGSL erlaubt.
     return MaterialAus(
         vec4<f32>(1.0, 1.0, 1.0, 1.0),
         0.0,
@@ -129,7 +131,7 @@ fn material_graph() -> MaterialAus {
 
 @fragment
 fn fs_graph(i : VsOut) -> @location(0) vec4<f32> {
-    let m = material_graph();
+    let m = material_graph(i.uv);
     // Die Variante ersetzt das Batch-Material: Basisfarbe aus dem
     // Graph, eine gebundene Albedo-Textur multipliziert wie bisher.
     var c = m.basis;

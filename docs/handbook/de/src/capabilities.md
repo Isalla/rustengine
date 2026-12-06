@@ -99,7 +99,13 @@ einem byte-treuen WGSL-Variant kompiliert, Formel für Formel
 spiegelgleich. Der Viewport zeichnet diese Kompilate: ist ein Graph
 gebunden, reitet jeder leuchtende Mesh-Batch auf seiner
 Pipeline-Variante — ohne Bindung oder bei ungültigem Graph bleibt
-das Bild bitgleich zum Basispfad.
+das Bild bitgleich zum Basispfad. Graphen können auch Texturen
+zapfen: Ein Textur-Knoten ertastet die Batch-Albedo am
+Oberflächen-uv (weiß ohne gebundene Textur), ein Kanal-Knoten zapft
+eine Einzelkomponente ab; der CPU-Kern spiegelt diese Sampler-Regel
+— linear, Mip 0, am Rand geklemmt, sRGB-linearisiert — als
+Referenz-Tastwerte und verweigert ohne Abtastvorlage ehrlich, statt
+Farben zu erfinden.
 
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
