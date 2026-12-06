@@ -68,7 +68,11 @@ Begehbarkeits-Raster über der XZ-Ebene mit deterministischem A*-Kern —
 Ganzzahl-Kosten, keine Eckensprünge, Sichtlinien-Glättung — und
 Kollisions-Hüllen der Welt als Hindernisse). Der Terrain-Editor
 (`terrain.*`) liefert dazu ein modellierbares Höhenfeld mit
-deterministischem Value-Noise-Kern: gleicher Seed, gleiche Landschaft.
+deterministischem Value-Noise-Kern: gleicher Seed, gleiche Landschaft —
+und darüber Farblayer (Dichte-Pinsel, gemischte Vorschau-Farben) sowie
+PCG-artige Streuregeln, die im Höhenband und unter der Neigungsgrenze
+setzen — gewürfelt wird deterministisch, also bleibt jeder Streuflug
+byte-gleich.
 Der Verhaltensgraph greift dabei in die Welt: `behavior.bind`/`go`/`tick`
 lassen eine gebundene Entity entlang von Pfaden des Navigations-Rasters
 laufen — weiter reine Simulation, nie Historie. Ein rollender Profiler

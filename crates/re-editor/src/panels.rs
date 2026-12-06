@@ -1522,6 +1522,8 @@ pub fn draw_terrain(
     let line_h = atlas.measure(0, "Ag", 0.0)[1];
     let data = ctx.call("terrain.get", json!({})).unwrap_or(Value::Null);
     let seed = data["seed"].as_u64().unwrap_or(0);
+    let schichten = data["schichten"].as_array().map(|a| a.len()).unwrap_or(0);
+    let regeln = data["regeln"].as_array().map(|a| a.len()).unwrap_or(0);
 
     let acts: Vec<(&str, &str, Value)> = vec![
         ("terrain.action.demo", "terrain.demo", json!({})),
@@ -1531,6 +1533,22 @@ pub fn draw_terrain(
             json!({ "seed": seed + 1 }),
         ),
         ("terrain.action.flatten", "terrain.flatten", json!({})),
+        (
+            "terrain.action.layer_add",
+            "terrain.layer.add",
+            json!({ "name": format!("Schicht {}", schichten + 1) }),
+        ),
+        (
+            "terrain.action.saat_add",
+            "terrain.scatter.add",
+            json!({
+                "name": format!("Saat {}", regeln + 1),
+                "menge": 64,
+                "untere": 0.5,
+                "obere": 8.0,
+            }),
+        ),
+        ("terrain.action.streuen", "terrain.scatter", json!({})),
     ];
     let mut ax = body.x + pad;
     let ay = body.y + pad;
@@ -1549,13 +1567,16 @@ pub fn draw_terrain(
         ax += w + pad * 0.5;
     }
 
-    // Statuszeile: Raster, Masche, Seed und Höhenspanne.
+    // Statuszeile: Raster, Masche, Seed, Höhenspanne, Layer und Streuung.
     let seiten = data["seiten"].as_u64().unwrap_or(0);
     let masche = data["masche"].as_f64().unwrap_or(0.0);
     let min = data["min"].as_f64().unwrap_or(0.0);
     let max = data["max"].as_f64().unwrap_or(0.0);
-    let stats =
-        format!("Relief {seiten}² · Masche {masche:.1} · Seed {seed} · Höhe {min:.1} … {max:.1}");
+    let streu = data["streupunkte"].as_u64().unwrap_or(0);
+    let stats = format!(
+        "Relief {seiten}² · Masche {masche:.1} · Seed {seed} · Höhe {min:.1} … {max:.1} \
+         · Schichten {schichten} · Punkte {streu}"
+    );
     let stats_y = ay + row + pad * 0.5;
     ui.draw.text(
         atlas,
@@ -1567,9 +1588,71 @@ pub fn draw_terrain(
         theme.colors.text_dim,
     );
 
+    // Farbsteifen: eine Bahn je Layer in seiner Farbe, Breite nach
+    // Deckungsgrad — reine Anzeige aus terrain.get, kein eigener Zustand.
+    let streifen_y = stats_y + line_h + pad * 0.5;
+    let streifen_h = (line_h * 0.8).max(6.0);
+    let schichten_liste = data["schichten"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default();
+    if !schichten_liste.is_empty() {
+        let breite = ((body.w - pad * 2.0) / schichten_liste.len() as f32).min(160.0);
+        for (i, schicht) in schichten_liste.iter().enumerate() {
+            let x = body.x + pad + i as f32 * (breite + pad * 0.5);
+            if x + breite > body.right() - pad {
+                break;
+            }
+            let farbe = schicht["farbe"]
+                .as_array()
+                .map_or([0.8, 0.8, 0.8, 1.0], |a| {
+                    [
+                        a[0].as_f64().unwrap_or(0.8) as f32,
+                        a[1].as_f64().unwrap_or(0.8) as f32,
+                        a[2].as_f64().unwrap_or(0.8) as f32,
+                        1.0,
+                    ]
+                });
+            let deckung = schicht["deckung"].as_f64().unwrap_or(0.0) as f32;
+            ui.draw
+                .rect(Rect::new(x, streifen_y, breite, streifen_h), farbe);
+            if !schicht["sichtbar"].as_bool().unwrap_or(true) {
+                // Geblendeter Layer: Schraffur-Band darüber.
+                ui.draw.rect(
+                    Rect::new(x, streifen_y, breite, streifen_h),
+                    [0.1, 0.1, 0.1, 0.6],
+                );
+            }
+            ui.draw.stroke(
+                Rect::new(x, streifen_y, breite, streifen_h),
+                1.0,
+                theme.colors.border,
+            );
+            let titel = format!(
+                "{} · {:.0}%",
+                schicht["name"].as_str().unwrap_or("?"),
+                deckung * 100.0
+            );
+            ui.draw.text(
+                atlas,
+                0,
+                &titel,
+                x,
+                streifen_y + streifen_h + 2.0,
+                line_h * 0.8,
+                theme.colors.text_dim,
+            );
+        }
+    }
+
     // Miniaturprofil: unter Null blau (tiefer = dunkler), darüber grün
     // zu felsgrau. Reine Anzeige — die Daten kommen nur aus `terrain.get`.
-    let map_y = stats_y + line_h + pad * 0.5;
+    let map_y = streifen_y
+        + if schichten_liste.is_empty() {
+            0.0
+        } else {
+            streifen_h + line_h * 0.8 + pad * 0.5
+        };
     let map_h = body.bottom() - pad - map_y;
     let zeilen = data["raster"]
         .as_array()

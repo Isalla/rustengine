@@ -586,8 +586,16 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Smootherstep-Blende, fBm-Oktaven: gleicher Seed, gleiche
       Landschaft, das PCG-Versprechen), eine Höhenabfrage, verlustfreies
       Speichern/Laden und eine Panel-Miniaturkarte des Reliefs
-- [ ] Landscape & Scatter (Rest): Farblayer, Vegetation/PCG-artige
-      Graphen und die Viewport-Vermaschung des Reliefs
+- [x] Landscape-Malen & Streuen: Farblayer tragen je eine Farbe und
+      eine Dichte pro Stützpunkt; ein Pinsel mit quadratischem Falloff
+      editiert sie undo-sicher, die Mischvorschau legt sichtbare Layer
+      auf weißem Grund mit `c + (farbe - c) * dichte` übereinander —
+      dieselbe Formel wie die Material-Mischung. PCG-artige
+      Streuregeln (Höhenband, Neigungsgrenze, Same je Regel,
+      Skala-Streuung) senken sich deterministisch auf die bilineare
+      Höhenfläche
+- [ ] Landscape-Vermaschung: eine Viewport-Vermaschung des Reliefs
+      mit den Farblayer-Farben und Instanzen der Streuung
 - [x] Material-Editor: Panel `material` und `material.*`-Werkzeuge
       editieren (undo-sicher) einen Knoten-Graphen — Farb-/Zahl-
       Konstanten, Multiplikation, Mischung mit verknüpften oder

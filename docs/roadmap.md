@@ -546,8 +546,15 @@ one sentence can drive what used to take a hundred clicks.*
       (fixed hash, smootherstep blend, fBm octaves: equal seeds give
       equal landscapes, the PCG promise), a height query, lossless
       save/load and a panel minimap of the relief
-- [ ] Landscape & scatter (rest): paint layers, foliage/procedural
-      generation (PCG-style graph) and viewport meshing of the relief
+- [x] Landscape paint & scatter: paint layers carry a color plus a
+      per-support-point density, a square-falloff brush edits them
+      undo-safely and the blend preview mixes visible layers on a white
+      ground with `c + (farbe - c) * dichte` — the material editor's
+      own mix formula; PCG-style scatter rules (height band, slope
+      cap, per-rule seed, scale jitter) rejection-sample deterministic
+      placement sets over the bilinear height field
+- [ ] Landscape meshing: a viewport mesh of the relief carrying the
+      paint-layer colors and scatter instancing
 - [x] Material editor: the `material` panel and `material.*` tools edit
       a node graph (color/number constants, multiply, mix with linked or
       constant inputs, four PBR-ish channel outputs) with undo-safe

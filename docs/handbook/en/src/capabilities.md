@@ -63,7 +63,10 @@ editor (`nav.*`: an XZ walkability grid with a deterministic A* kernel
 — integer costs, no corner cuts, line-of-sight smoothing — and world
 collision shells as obstacles) ship the same way. The terrain editor
 (`terrain.*`) adds a sculptable heightfield with a deterministic
-value-noise kernel: equal seeds give equal landscapes. The behavior
+value-noise kernel: equal seeds give equal landscapes — and over that
+relief, paint layers (density brushes, blended preview colors) and
+seeded scatter rules that rejection-sample placements within a height
+band and slope cap, byte for byte on every run. The behavior
 machine reaches into the world too: `behavior.bind`/`go`/`tick` walk a
 bound entity along paths from the navigation grid — still pure
 simulation, never history. A rolling profiler (`prof.*`) rounds the set

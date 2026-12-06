@@ -96,9 +96,68 @@ pub fn rauschen(seed: u64, okaven: u32, fx: f32, fz: f32) -> f32 {
 
 // ── Dokument ────────────────────────────────────────────────────────────
 
+/// Hoechstzahl Farblayer pro Relief.
+const LAYER_MAX: usize = 8;
+/// Hoechstzahl Streuregeln pro Relief.
+const REGELN_MAX: usize = 16;
+/// Hoechstzahl Punkte, die eine Regel annehmen darf.
+const MENGE_MAX: u32 = 2048;
+/// Wie viele Wuerfe eine Regel je gesuchten Punkt höchstens verbraucht
+/// (Ablehnungsprobe bleibt damit begrenzt und endet immer).
+const VERSUCHSFAKTOR: u32 = 16;
+
+/// Ein Farblayer: eine Farbe plus Dichte (0..=1) je Stuetzpunkt —
+/// dieselbe Zeilenordnung wie die Hoehtabelle. Die Panel-Karte mischt
+/// alle sichtbaren Layer ueber einen weissen Untergrund.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FarbLayer {
+    /// Eindeutiger Name im Dokument.
+    pub name: String,
+    /// RGBA, Komponenten in 0..=1.
+    pub farbe: [f32; 4],
+    /// Dichte je Stuetzpunkt (0..=1), seiten * seiten, wie die Hoehe.
+    pub dichte: Vec<f32>,
+    /// Unsichtbare Layer bleiben erhalten, mischen aber nicht mit.
+    pub sichtbar: bool,
+}
+
+/// Eine Streuregel (PCG-artig): was in welchem Hoehenband und bis zu
+/// welcher Hangneigung wie oft gestreut wird.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StreuRegel {
+    /// Eindeutiger Name (z. B. "Fichte").
+    pub name: String,
+    /// Seed dieser Regel — gleicher Seed, gleicher Punktewald.
+    pub same: u64,
+    /// Gewuenschte Punktzahl (1..=2048).
+    pub menge: u32,
+    /// Unterste erlaubte Hoehe.
+    pub untere: f32,
+    /// Oberste erlaubte Hoehe.
+    pub obere: f32,
+    /// Maximale Hangneigung als Achsenmaximum |dh|/dl (0..).
+    pub max_neigung: f32,
+    /// Grundskalierung der Punkte (Skala streut um +-25 %).
+    pub skala: f32,
+}
+
+/// Ein gestreuter Punkt in Welteinheiten; `regel` zeigt auf den
+/// Index in `TerrainDoc::regeln`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StreuPunkt {
+    pub regel: u32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub skala: f32,
+    pub drehung: f32,
+}
+
 /// Das Terrain-Dokument: quadratische Hoehtabelle mit Masche und den
 /// Parametern, aus denen sie gefuellt wurde (fuers Nachfahren der
-/// Agentin). Rein datenhaltig, klonbar fuer Undo.
+/// Agentin). Rein datenhaltig, klonbar fuer Undo. Farblayer und
+/// Streuung haengen als optionale Felder an — alte Dateien ohne sie
+/// laden unveraendert (`serde(default)`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TerrainDoc {
     /// Kantenlaenge des Rasters in Stuetzpunkten (1..=128).
@@ -113,6 +172,15 @@ pub struct TerrainDoc {
     pub hoehe: f32,
     /// Stuetzpunkte zeilenweise (erst x, dann z), seiten * seiten.
     pub stoetzpunkte: Vec<f32>,
+    /// Farblayer in Mischreihenfolge (unten zuerst).
+    #[serde(default)]
+    pub farblayer: Vec<FarbLayer>,
+    /// Streuregeln in Auswertungsreihenfolge.
+    #[serde(default)]
+    pub regeln: Vec<StreuRegel>,
+    /// Letzte Streuausgabe (leer = nie gestreut oder geloescht).
+    #[serde(default)]
+    pub streupunkte: Vec<StreuPunkt>,
 }
 
 impl Default for TerrainDoc {
@@ -124,6 +192,9 @@ impl Default for TerrainDoc {
             okaven: 4,
             hoehe: 0.0,
             stoetzpunkte: Vec::new(),
+            farblayer: Vec::new(),
+            regeln: Vec::new(),
+            streupunkte: Vec::new(),
         }
     }
 }
@@ -211,7 +282,191 @@ impl TerrainDoc {
         if self.masche <= 0.0 {
             probleme.push("Masche muss positiv sein".into());
         }
+        if self.farblayer.len() > LAYER_MAX {
+            probleme.push(format!("zu viele Farblayer (max. {LAYER_MAX})"));
+        }
+        let mut namen: Vec<&str> = Vec::new();
+        for layer in &self.farblayer {
+            if namen.contains(&layer.name.as_str()) {
+                probleme.push(format!("Layer-Name '{}' ist zweimal vergeben", layer.name));
+            }
+            namen.push(&layer.name);
+            if layer.dichte.len() != self.stoetzpunkte.len() {
+                probleme.push(format!(
+                    "Layer '{}': Dichte ({}) passt nicht zu {} Stuetzpunkten",
+                    layer.name,
+                    layer.dichte.len(),
+                    self.stoetzpunkte.len()
+                ));
+            }
+            if layer
+                .farbe
+                .iter()
+                .chain(layer.dichte.iter())
+                .any(|v| !(0.0..=1.0).contains(v))
+            {
+                probleme.push(format!(
+                    "Layer '{}': Werte ausserhalb von 0..=1",
+                    layer.name
+                ));
+            }
+        }
+        if self.regeln.len() > REGELN_MAX {
+            probleme.push(format!("zu viele Streuregeln (max. {REGELN_MAX})"));
+        }
+        let mut regelnamen: Vec<&str> = Vec::new();
+        for regel in &self.regeln {
+            if regelnamen.contains(&regel.name.as_str()) {
+                probleme.push(format!("Regel-Name '{}' ist zweimal vergeben", regel.name));
+            }
+            regelnamen.push(&regel.name);
+            if regel.menge == 0 || regel.menge > MENGE_MAX {
+                probleme.push(format!(
+                    "Regel '{}': Menge muss 1..={MENGE_MAX} sein",
+                    regel.name
+                ));
+            }
+            if regel.obere < regel.untere {
+                probleme.push(format!(
+                    "Regel '{}': Oberkante unter der Unterkante",
+                    regel.name
+                ));
+            }
+            if regel.max_neigung < 0.0 || !regel.skala.is_finite() || regel.skala <= 0.0 {
+                probleme.push(format!("Regel '{}': unbrauchbare Schwellen", regel.name));
+            }
+        }
+        for punkt in &self.streupunkte {
+            if punkt.regel as usize >= self.regeln.len() {
+                probleme.push(format!(
+                    "Streupunkt zeigt auf fehlende Regel {} (es gibt {})",
+                    punkt.regel,
+                    self.regeln.len()
+                ));
+                break;
+            }
+        }
         probleme
+    }
+
+    /// Index eines Farblayers beim Namen (oder Fehler).
+    fn layer_index(&self, name: &str) -> Result<usize, String> {
+        self.farblayer
+            .iter()
+            .position(|l| l.name == name)
+            .ok_or_else(|| format!("Layer '{name}' fehlt (erst terrain.layer.add)"))
+    }
+
+    /// Hangneigung an einer Welt-Position als Achsenmaximum der
+    /// zentralen Differenzen (Randpunkte klemmen auf gueltige
+    /// Nachbarn). Nur Add/Sub/Mul/Div — plattformstabil wie die Hohe.
+    pub fn neigung_an(&self, punkt: [f32; 2]) -> Option<f32> {
+        let n = self.seiten as usize;
+        if n < 2 || self.stoetzpunkte.len() != n * n || self.masche <= 0.0 {
+            return None;
+        }
+        let kante = (n - 1) as f32 * self.masche;
+        if !(0.0..=kante).contains(&punkt[0]) || !(0.0..=kante).contains(&punkt[1]) {
+            return None;
+        }
+        let gx = punkt[0] / self.masche;
+        let gz = punkt[1] / self.masche;
+        let i = gx.round().clamp(0.0, (n - 1) as f32) as usize;
+        let j = gz.round().clamp(0.0, (n - 1) as f32) as usize;
+        let h = |x: usize, z: usize| self.stoetzpunkte[z * n + x];
+        let (xl, xr) = (i.saturating_sub(1), (i + 1).min(n - 1));
+        let (zu, zd) = (j.saturating_sub(1), (j + 1).min(n - 1));
+        let dx = (xr - xl).max(1) as f32 * self.masche;
+        let dz = (zd - zu).max(1) as f32 * self.masche;
+        let dhx = (h(xr, j) - h(xl, j)).abs() / dx;
+        let dhz = (h(i, zd) - h(i, zu)).abs() / dz;
+        Some(dhx.max(dhz))
+    }
+
+    /// Gemischte Farbe eines Stuetzpunkts: weisser Untergrund, dann
+    /// jeder sichtbare Layer per Ueber-blendung `c + (f - c) * dichte`
+    /// — dieselbe Formel wie die Material-Mischung (Paritaet).
+    pub fn mische_farbe(&self, punkt: usize) -> Option<[f32; 4]> {
+        if punkt >= self.stoetzpunkte.len() {
+            return None;
+        }
+        let mut mischung = [1.0f32, 1.0, 1.0, 1.0];
+        for layer in &self.farblayer {
+            if !layer.sichtbar || punkt >= layer.dichte.len() {
+                continue;
+            }
+            let d = layer.dichte[punkt].clamp(0.0, 1.0);
+            for (m, f) in mischung.iter_mut().zip(layer.farbe) {
+                *m += (f - *m) * d;
+            }
+        }
+        Some(mischung)
+    }
+
+    /// Stutzt alle Punkte der Regel mit Index `loesung` weg und raeumt
+    /// die Indizes der folgenden Regeln nach (Invariante: Punkte zeigen
+    /// immer auf eine lebende Regel).
+    fn punkte_regel_entfernen(&mut self, loesung: usize) {
+        self.streupunkte.retain(|p| p.regel as usize != loesung);
+        for punkt in &mut self.streupunkte {
+            if (punkt.regel as usize) > loesung {
+                punkt.regel -= 1;
+            }
+        }
+    }
+
+    /// Alle Regeln neu abstreuen — derselbe Same liefert denselben
+    /// Wald (Determinismus-Punkt der Agentin). Liefert (Versuche,
+    /// Punkte); Ablehnungen durch Hohband oder Neigung sind normal.
+    pub fn erzeugen_streu(&mut self) -> (usize, usize) {
+        self.streupunkte.clear();
+        if self.seiten < 2 || self.stoetzpunkte.is_empty() || self.masche <= 0.0 {
+            return (0, 0);
+        }
+        let kante = (self.seiten - 1) as f32 * self.masche;
+        let regeln = self.regeln.clone();
+        let mut versuche = 0usize;
+        let mut punkte = Vec::new();
+        for (ri, regel) in regeln.iter().enumerate() {
+            let mischungssamen = regel.same ^ (ri as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let ziel = (regel.menge as usize).min(MENGE_MAX as usize);
+            let budget = ziel.saturating_mul(VERSUCHSFAKTOR as usize);
+            let mut genommen = 0usize;
+            let mut wurf = 0u64;
+            while genommen < ziel && wurf < budget as u64 {
+                wurf += 1;
+                versuche += 1;
+                let fx = gitterwert(mischungssamen, wurf as i64, 1);
+                let fz = gitterwert(mischungssamen, wurf as i64, 2);
+                let wx = fx * kante;
+                let wz = fz * kante;
+                let Some(h) = self.hoehe_an([wx, wz]) else {
+                    continue;
+                };
+                if h < regel.untere || h > regel.obere {
+                    continue;
+                }
+                let Some(neigung) = self.neigung_an([wx, wz]) else {
+                    continue;
+                };
+                if neigung > regel.max_neigung {
+                    continue;
+                }
+                let fs = gitterwert(mischungssamen, wurf as i64, 3);
+                let fd = gitterwert(mischungssamen, wurf as i64, 4);
+                punkte.push(StreuPunkt {
+                    regel: ri as u32,
+                    x: wx,
+                    y: h,
+                    z: wz,
+                    skala: regel.skala * (0.75 + 0.5 * fs),
+                    drehung: fd * std::f32::consts::TAU,
+                });
+                genommen += 1;
+            }
+        }
+        self.streupunkte = punkte;
+        (versuche, self.streupunkte.len())
     }
 }
 
@@ -360,7 +615,9 @@ fn edit(
     Ok(ergebnis)
 }
 
-/// Demo-Relief: 64 x 64 mit gutartiger Kuestenlandschaft.
+/// Demo-Relief: 64 x 64 mit gutartiger Kuestenlandschaft, zwei
+/// angepinselten Farblayern und einer Streuregel (feste Pinselzuege —
+/// der Demo-Lauf ist damit vollstaendig deterministisch).
 fn demo_doc() -> TerrainDoc {
     let mut doc = TerrainDoc {
         seiten: 64,
@@ -369,9 +626,79 @@ fn demo_doc() -> TerrainDoc {
         okaven: 4,
         hoehe: 6.0,
         stoetzpunkte: Vec::new(),
+        ..Default::default()
     };
     doc.fuellen();
+    let raster = (doc.seiten * doc.seiten) as usize;
+    doc.farblayer.push(FarbLayer {
+        name: "Moos".into(),
+        farbe: [0.25, 0.45, 0.22, 1.0],
+        dichte: vec![0.0; raster],
+        sichtbar: true,
+    });
+    let _ = farbpinsel(&mut doc, 0, 16, 20, 8, 0.8);
+    let _ = farbpinsel(&mut doc, 0, 40, 44, 10, 0.6);
+    doc.farblayer.push(FarbLayer {
+        name: "Fels".into(),
+        farbe: [0.50, 0.50, 0.55, 1.0],
+        dichte: vec![0.0; raster],
+        sichtbar: true,
+    });
+    let _ = farbpinsel(&mut doc, 1, 32, 10, 6, 1.0);
+    doc.regeln.push(StreuRegel {
+        name: "Fichte".into(),
+        same: 777,
+        menge: 24,
+        untere: 0.5,
+        obere: 8.0,
+        max_neigung: 0.35,
+        skala: 1.0,
+    });
+    doc.erzeugen_streu();
     doc
+}
+
+/// Farb-Pinsel auf einen Layer: quadratischer Falloff (Tschebycheff,
+/// kein sqrt — plattformstabil), Dichte waechst um staerke * falloff
+/// und bleibt in 0..=1. Liefert die Zahl der beruehrten Stuetzpunkte.
+fn farbpinsel(
+    doc: &mut TerrainDoc,
+    layer: usize,
+    x: u32,
+    z: u32,
+    radius: u32,
+    staerke: f32,
+) -> Result<usize, String> {
+    let n = doc.seiten;
+    if n == 0 {
+        return Err("kein Relief — erst terrain.new oder terrain.demo".into());
+    }
+    if x >= n || z >= n {
+        return Err(format!(
+            "Mittelpunkt ({x},{z}) liegt ausserhalb des Rasters ({n})"
+        ));
+    }
+    let r = radius.max(1) as i64;
+    let layer = &mut doc.farblayer[layer];
+    let mut beruehrt = 0usize;
+    for dz in -r..=r {
+        for dx in -r..=r {
+            let tx = x as i64 + dx;
+            let tz = z as i64 + dz;
+            if tx < 0 || tz < 0 || tx >= n as i64 || tz >= n as i64 {
+                continue;
+            }
+            let falloff = 1.0 - (dx.abs().max(dz.abs())) as f32 / r as f32;
+            if falloff <= 0.0 {
+                continue;
+            }
+            let i = (tz * n as i64 + tx) as usize;
+            let alt = layer.dichte[i];
+            layer.dichte[i] = (alt + staerke * falloff).clamp(0.0, 1.0);
+            beruehrt += 1;
+        }
+    }
+    Ok(beruehrt)
 }
 
 /// Pinsel auf die Tabelle: anheben, absenken oder mitteln innerhalb
@@ -502,6 +829,28 @@ pub fn register_terrain_tools(
                     "mittel": mittel,
                     "amplitude": amplitude,
                     "raster": raster,
+                    "schichten": doc
+                        .farblayer
+                        .iter()
+                        .map(|l| {
+                            json!({
+                                "name": l.name,
+                                "farbe": l.farbe,
+                                "sichtbar": l.sichtbar,
+                                "deckung": if l.dichte.is_empty() {
+                                    0.0
+                                } else {
+                                    l.dichte.iter().sum::<f32>() / l.dichte.len() as f32
+                                },
+                            })
+                        })
+                        .collect::<Vec<Value>>(),
+                    "regeln": doc
+                        .regeln
+                        .iter()
+                        .map(|r| json!({ "name": r.name, "menge": r.menge }))
+                        .collect::<Vec<Value>>(),
+                    "streupunkte": doc.streupunkte.len(),
                     "probleme": doc.pruefe(),
                 }))
             },
@@ -759,6 +1108,391 @@ pub fn register_terrain_tools(
             },
         );
     }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "terrain.layer.add",
+                "Farblayer anlegen: 'name', optional 'farbe' [r,g,b,a] (0..=1, \
+                 Default weiss) — Dichte startet ueberall 0",
+                json!({ "typ": "object", "felder": {
+                    "name": { "typ": "string" },
+                    "farbe": { "typ": "array" }
+                } }),
+            ),
+            move |args| {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'name' fehlt")?
+                    .to_string();
+                let farbe = match args.get("farbe") {
+                    Some(v) => {
+                        let a = v
+                            .as_array()
+                            .filter(|a| a.len() == 4)
+                            .ok_or("'farbe' erwartet [r, g, b, a]")?;
+                        let k = |i: usize| -> Result<f32, String> {
+                            let x = a[i].as_f64().ok_or(format!("'farbe'[{i}] keine Zahl"))? as f32;
+                            if (0.0..=1.0).contains(&x) {
+                                Ok(x)
+                            } else {
+                                Err(format!("'farbe'[{i}]={x} ausserhalb von 0..=1"))
+                            }
+                        };
+                        [k(0)?, k(1)?, k(2)?, k(3)?]
+                    }
+                    None => [1.0, 1.0, 1.0, 1.0],
+                };
+                let name_anzeige = name.clone();
+                edit(
+                    &d,
+                    &st,
+                    &k,
+                    &format!("Layer '{name_anzeige}' anlegen"),
+                    move |doc| {
+                        if doc.seiten == 0 {
+                            return Err("kein Relief — erst terrain.new oder terrain.demo".into());
+                        }
+                        if doc.farblayer.len() >= LAYER_MAX {
+                            return Err(format!("Hoechstzahl von {LAYER_MAX} Layern erreicht"));
+                        }
+                        if doc.farblayer.iter().any(|l| l.name == name) {
+                            return Err(format!("Layer '{name}' gibt es schon"));
+                        }
+                        doc.farblayer.push(FarbLayer {
+                            dichte: vec![0.0; doc.stoetzpunkte.len()],
+                            name: name.clone(),
+                            farbe,
+                            sichtbar: true,
+                        });
+                        Ok(json!({ "schichten": doc.farblayer.len() }))
+                    },
+                )
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "terrain.layer.remove",
+                "Farblayer entfernen (Dichte mit): 'name'",
+                json!({ "typ": "object", "felder": { "name": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'name' fehlt")?
+                    .to_string();
+                let name_anzeige = name.clone();
+                edit(
+                    &d,
+                    &st,
+                    &k,
+                    &format!("Layer '{name_anzeige}' entfernen"),
+                    move |doc| {
+                        let i = doc.layer_index(&name)?;
+                        doc.farblayer.remove(i);
+                        Ok(json!({ "schichten": doc.farblayer.len() }))
+                    },
+                )
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "terrain.layer.show",
+                "Farblayer sichtbar machen oder blenden: 'name', 'sichtbar' (Default true)",
+                json!({ "typ": "object", "felder": {
+                    "name": { "typ": "string" },
+                    "sichtbar": { "typ": "boolean" }
+                } }),
+            ),
+            move |args| {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'name' fehlt")?
+                    .to_string();
+                let sichtbar = args
+                    .get("sichtbar")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                edit(&d, &st, &k, &format!("Layer '{name}' Blende"), move |doc| {
+                    let i = doc.layer_index(&name)?;
+                    doc.farblayer[i].sichtbar = sichtbar;
+                    Ok(json!({ "sichtbar": sichtbar }))
+                })
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "terrain.paint",
+                "Farb-Pinsel auf einen Layer: 'name', 'x', 'z' (Stuetzpunkt), \
+                 'radius' (Default 3), 'staerke' (Default 0.5); quadratischer \
+                 Falloff, Dichte klemmt auf 0..=1",
+                json!({ "typ": "object", "felder": {
+                    "name": { "typ": "string" },
+                    "x": { "typ": "integer" },
+                    "z": { "typ": "integer" },
+                    "radius": { "typ": "integer" },
+                    "staerke": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'name' fehlt")?
+                    .to_string();
+                let x = args
+                    .get("x")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("Parameter 'x' fehlt")? as u32;
+                let z = args
+                    .get("z")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("Parameter 'z' fehlt")? as u32;
+                let radius = args.get("radius").and_then(|v| v.as_u64()).unwrap_or(3) as u32;
+                let staerke = args.get("staerke").and_then(|v| v.as_f64()).unwrap_or(0.5) as f32;
+                if !(0.0..=1.0).contains(&staerke) {
+                    return Err(format!("'staerke'={staerke} ausserhalb von 0..=1"));
+                }
+                let name_anzeige = name.clone();
+                edit(
+                    &d,
+                    &st,
+                    &k,
+                    &format!("Farb-Pinsel '{name_anzeige}'"),
+                    move |doc| {
+                        let i = doc.layer_index(&name)?;
+                        let beruehrt = farbpinsel(doc, i, x, z, radius, staerke)?;
+                        Ok(json!({ "beruehrte_punkte": beruehrt }))
+                    },
+                )
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "terrain.layer.clear",
+                "Dichte eines Farblayers ueberall auf 0: 'name'",
+                json!({ "typ": "object", "felder": { "name": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'name' fehlt")?
+                    .to_string();
+                let name_anzeige = name.clone();
+                edit(
+                    &d,
+                    &st,
+                    &k,
+                    &format!("Layer '{name_anzeige}' leeren"),
+                    move |doc| {
+                        let i = doc.layer_index(&name)?;
+                        doc.farblayer[i].dichte.fill(0.0);
+                        Ok(json!({ "akzeptiert": true }))
+                    },
+                )
+            },
+        );
+    }
+    {
+        let d = doc.clone();
+        seam.register(
+            ToolSpec::new(
+                "terrain.blend",
+                "Gemischte Farbe eines Stuetzpunkts (Request, aendert nichts): \
+                 'punkt' = Index; liefert weisser Grund plus alle sichtbaren Layer",
+                json!({ "typ": "object", "felder": { "punkt": { "typ": "integer" } } }),
+            ),
+            move |args| {
+                let i = args
+                    .get("punkt")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("Parameter 'punkt' fehlt")? as usize;
+                let doc = lock_doc(&d)?;
+                let farbe = doc
+                    .mische_farbe(i)
+                    .ok_or(format!("Stuetzpunkt {i} liegt ausserhalb"))?;
+                let schichten: Vec<Value> = doc
+                    .farblayer
+                    .iter()
+                    .map(|l| json!({ "name": l.name, "dichte": l.dichte.get(i).copied() }))
+                    .collect();
+                Ok(json!({ "farbe": farbe, "schichten": schichten }))
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "terrain.scatter.add",
+                "Streuregel anlegen: 'name', 'same', 'menge' (1..=2048), \
+                 'untere'/'obere' (Höhband), 'max_neigung' (Default 0.35), \
+                 'skala' (Default 1) — streut noch nicht",
+                json!({ "typ": "object", "felder": {
+                    "name": { "typ": "string" },
+                    "same": { "typ": "integer" },
+                    "menge": { "typ": "integer" },
+                    "untere": { "typ": "number" },
+                    "obere": { "typ": "number" },
+                    "max_neigung": { "typ": "number" },
+                    "skala": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'name' fehlt")?
+                    .to_string();
+                let same = args.get("same").and_then(|v| v.as_u64()).unwrap_or(1);
+                let menge = args.get("menge").and_then(|v| v.as_u64()).unwrap_or(64) as u32;
+                if menge == 0 || menge > MENGE_MAX {
+                    return Err(format!("'menge' muss 1..={MENGE_MAX} sein"));
+                }
+                // Randwerte als ±1e9 (nicht ±inf — JSON kann kein inf
+                // speichern, und kein echtes Relief reicht dahin).
+                let untere = args
+                    .get("untere")
+                    .and_then(|v| v.as_f64())
+                    .map_or(-1e9_f64, |v| v.clamp(-1e9, 1e9)) as f32;
+                let obere = args
+                    .get("obere")
+                    .and_then(|v| v.as_f64())
+                    .map_or(1e9_f64, |v| v.clamp(-1e9, 1e9)) as f32;
+                if obere < untere {
+                    return Err("'obere' liegt unter 'untere'".into());
+                }
+                let max_neigung = args
+                    .get("max_neigung")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.35) as f32;
+                if max_neigung < 0.0 {
+                    return Err("'max_neigung' muss >= 0 sein".into());
+                }
+                let skala = args.get("skala").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+                if !(0.01..=100.0).contains(&skala) {
+                    return Err(format!("'skala'={skala} ausserhalb von 0.01..=100"));
+                }
+                let name_anzeige = name.clone();
+                edit(
+                    &d,
+                    &st,
+                    &k,
+                    &format!("Streuregel '{name_anzeige}' anlegen"),
+                    move |doc| {
+                        if doc.regeln.len() >= REGELN_MAX {
+                            return Err(format!("Hoechstzahl von {REGELN_MAX} Regeln erreicht"));
+                        }
+                        if doc.regeln.iter().any(|r| r.name == name) {
+                            return Err(format!("Regel '{name}' gibt es schon"));
+                        }
+                        doc.regeln.push(StreuRegel {
+                            name: name.clone(),
+                            same,
+                            menge,
+                            untere,
+                            obere,
+                            max_neigung,
+                            skala,
+                        });
+                        Ok(json!({ "regeln": doc.regeln.len() }))
+                    },
+                )
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "terrain.scatter.remove",
+                "Streuregel entfernen — ihre Punkte gehen mit, die Indizes \
+                 der folgenden Regeln ruecken nach: 'name'",
+                json!({ "typ": "object", "felder": { "name": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'name' fehlt")?
+                    .to_string();
+                let name_anzeige = name.clone();
+                edit(
+                    &d,
+                    &st,
+                    &k,
+                    &format!("Streuregel '{name_anzeige}' entfernen"),
+                    move |doc| {
+                        let i = doc
+                            .regeln
+                            .iter()
+                            .position(|r| r.name == name)
+                            .ok_or(format!("Regel '{name}' fehlt"))?;
+                        doc.regeln.remove(i);
+                        doc.punkte_regel_entfernen(i);
+                        Ok(json!({
+                            "regeln": doc.regeln.len(),
+                            "streupunkte": doc.streupunkte.len(),
+                        }))
+                    },
+                )
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::simple(
+                "terrain.scatter",
+                "Alle Regeln neu abstreuen (undo-sicher); gleicher Same, \
+                 derselbe Punktewald. Zaehlt Versuche und Treffer.",
+            ),
+            move |_| {
+                edit(&d, &st, &k, "Relief abstreuen", move |doc| {
+                    if doc.seiten < 2 {
+                        return Err("kein Relief — erst terrain.new oder terrain.demo".into());
+                    }
+                    if doc.regeln.is_empty() {
+                        return Err("keine Streuregeln — erst terrain.scatter.add".into());
+                    }
+                    let (versuche, punkte) = doc.erzeugen_streu();
+                    Ok(json!({ "versuche": versuche, "punkte": punkte }))
+                })
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::simple(
+                "terrain.scatter.clear",
+                "Gestreute Punkte loeschen (Regeln bleiben): aendert nichts an der Hoehe",
+            ),
+            move |_| {
+                edit(&d, &st, &k, "Streuung leeren", move |doc| {
+                    let vorher = doc.streupunkte.len();
+                    doc.streupunkte.clear();
+                    Ok(json!({ "geloescht": vorher }))
+                })
+            },
+        );
+    }
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────
@@ -806,6 +1540,16 @@ mod tests {
             "terrain.demo",
             "terrain.save",
             "terrain.load",
+            "terrain.layer.add",
+            "terrain.layer.remove",
+            "terrain.layer.show",
+            "terrain.layer.clear",
+            "terrain.paint",
+            "terrain.blend",
+            "terrain.scatter.add",
+            "terrain.scatter.remove",
+            "terrain.scatter",
+            "terrain.scatter.clear",
         ] {
             assert!(ctx.has(name), "fehlt: {name}");
         }
@@ -827,6 +1571,9 @@ mod tests {
         assert!(h["hoehe"].as_f64().is_some(), "{h}");
         let v = ctx.call("terrain.validate", json!({})).unwrap();
         assert_eq!(v["ok"], json!(true), "{v}");
+        // blend ist eine Request: sieht Farbe, schreibt aber nichts.
+        let b = ctx.call("terrain.blend", json!({ "punkt": 16 })).unwrap();
+        assert!(b["farbe"].as_array().is_some(), "{b}");
         // Nur das Demo-Edit steht in der Historie.
         let hist = ctx.call("editor.history", json!({})).unwrap();
         assert_eq!(hist["anzahl"], json!(1), "{hist}");
@@ -949,5 +1696,253 @@ mod tests {
         assert_eq!(vor["punkte"], nach["punkte"]);
         let pfad = ctx.workspace.resolve(&name).unwrap();
         let _ = std::fs::remove_file(&pfad);
+    }
+
+    #[test]
+    fn farblayer_pinseln_mischen_und_blenden() {
+        let ctx = ctx();
+        // Demo bringt zwei Layer mit; im Moos-Mittelpunkt (16,20) steht
+        // Dichte 0.8 — Ueberblendung rechnet der weisse Grund zum Moos.
+        ctx.call("terrain.demo", json!({})).unwrap();
+        let gemischt = ctx
+            .call("terrain.blend", json!({ "punkt": 20 * 64 + 16 }))
+            .unwrap();
+        let farbe = gemischt["farbe"].as_array().unwrap();
+        let erwartet: [f32; 3] = [
+            1.0 + (0.25 - 1.0) * 0.8,
+            1.0 + (0.45 - 1.0) * 0.8,
+            1.0 + (0.22 - 1.0) * 0.8,
+        ];
+        for k in 0..3 {
+            let got = farbe[k].as_f64().unwrap() as f32;
+            assert!(
+                (got - erwartet[k]).abs() < 1e-6,
+                "Kanal {k}: {got} vs {}",
+                erwartet[k]
+            );
+        }
+        // Geblendet: weisser Grund bleibt uebrig.
+        ctx.call(
+            "terrain.layer.show",
+            json!({ "name": "Moos", "sichtbar": false }),
+        )
+        .unwrap();
+        let weiss = ctx
+            .call("terrain.blend", json!({ "punkt": 20 * 64 + 16 }))
+            .unwrap();
+        assert_eq!(weiss["farbe"][0], json!(1.0));
+        ctx.call("editor.undo", json!({})).unwrap();
+        // Nach dem Rueckgang der Blende mischt Moos wieder mit.
+        let wieder = ctx
+            .call("terrain.blend", json!({ "punkt": 20 * 64 + 16 }))
+            .unwrap();
+        assert!((wieder["farbe"][0].as_f64().unwrap() - 0.4).abs() < 1e-6);
+        // Nachpinseln klemmt bei 1: Mitte bleibt nach zweitem Strich 1.
+        ctx.call(
+            "terrain.paint",
+            json!({ "name": "Moos", "x": 16, "z": 20, "radius": 4, "staerke": 1.0 }),
+        )
+        .unwrap();
+        let rand = ctx
+            .call(
+                "terrain.paint",
+                json!({ "name": "Moos", "x": 16, "z": 20, "radius": 4, "staerke": 1.0 }),
+            )
+            .unwrap();
+        assert!(rand["beruehrte_punkte"].as_u64().unwrap() > 0);
+        // Nach zwei vollen Strichen sitzt die Mitte bei Dichte 1 —
+        // gemischt ist dann (bis Rundungsrauschen) exakt die Moosfarbe.
+        let voll = ctx
+            .call("terrain.blend", json!({ "punkt": 20 * 64 + 16 }))
+            .unwrap();
+        let moos = [0.25f32, 0.45, 0.22, 1.0];
+        for k in 0..4 {
+            let got = voll["farbe"][k].as_f64().unwrap() as f32;
+            assert!(
+                (got - moos[k]).abs() < 1e-6,
+                "Kanal {k}: {got} statt Moos {}",
+                moos[k]
+            );
+        }
+        // Layer entfernen und Undo: Dichte ist wieder da.
+        ctx.call("terrain.layer.remove", json!({ "name": "Fels" }))
+            .unwrap();
+        assert_eq!(
+            ctx.call("terrain.get", json!({})).unwrap()["schichten"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        ctx.call("editor.undo", json!({})).unwrap();
+        assert_eq!(
+            ctx.call("terrain.get", json!({})).unwrap()["schichten"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn streuung_bleibt_im_band_und_wiederholt_sich_exakt() {
+        // Zwei frische Welten streuen byte-gleich (Determinismus-Punkt).
+        let (a, b) = (ctx(), ctx());
+        for c in [&a, &b] {
+            c.call("terrain.demo", json!({})).unwrap();
+        }
+        let out_a = a.call("terrain.scatter", json!({})).unwrap();
+        let out_b = b.call("terrain.scatter", json!({})).unwrap();
+        assert_eq!(out_a["punkte"], out_b["punkte"], "gleicher Wald");
+        assert_eq!(out_a["versuche"], out_b["versuche"], "gleiche Wuerfe");
+        let punkte = out_a["punkte"].as_u64().unwrap();
+        assert!(punkte > 0 && punkte <= 24, "Fichte: {punkte}");
+        // Jeder Punkt sitzt im Hohband 0.5..=8 (Herkunft: terrain.height).
+        let pfad = format!("streu-band-{}.json", std::process::id());
+        a.call("terrain.save", json!({ "path": &pfad })).unwrap();
+        let text = std::fs::read_to_string(a.workspace.resolve(&pfad).unwrap()).unwrap();
+        let doc: TerrainDoc = serde_json::from_str(&text).unwrap();
+        for p in &doc.streupunkte {
+            assert!((0.5..=8.0).contains(&p.y), "Punkt bei {} ausser Band", p.y);
+            assert!(p.skala > 0.0 && p.drehung >= 0.0 && p.drehung <= std::f32::consts::TAU);
+        }
+        let _ = std::fs::remove_file(a.workspace.resolve(&pfad).unwrap());
+        // Regel entfernen: Invariante bleibt (validate meldet keine
+        // Punkte auf fehlende Regeln), und Clear+Undo stellt den Wald her.
+        a.call(
+            "terrain.scatter.add",
+            json!({ "name": "Birke", "menge": 8, "same": 3 }),
+        )
+        .unwrap();
+        a.call("terrain.scatter", json!({})).unwrap();
+        a.call("terrain.scatter.remove", json!({ "name": "Fichte" }))
+            .unwrap();
+        let v = a.call("terrain.validate", json!({})).unwrap();
+        assert_eq!(v["ok"], json!(true), "{v}");
+        let hist = a.call("editor.history", json!({})).unwrap()["anzahl"]
+            .as_u64()
+            .unwrap();
+        a.call("terrain.scatter.clear", json!({})).unwrap();
+        assert_eq!(
+            a.call("terrain.get", json!({})).unwrap()["streupunkte"],
+            json!(0)
+        );
+        a.call("editor.undo", json!({})).unwrap();
+        assert!(
+            a.call("terrain.get", json!({})).unwrap()["streupunkte"]
+                .as_u64()
+                .unwrap()
+                > 0,
+            "Undo bringt den Wald zurueck"
+        );
+        // Clear war genau ein Historien-Eintrag (der nach Undo zaehlbar
+        // bleibt — redo-faehig).
+        assert_eq!(
+            a.call("editor.history", json!({})).unwrap()["anzahl"]
+                .as_u64()
+                .unwrap(),
+            hist + 1
+        );
+    }
+
+    #[test]
+    fn layer_und_regel_grenzen_melden_ehrlich() {
+        let ctx = ctx();
+        // Ohne Relief gibt es keine Layer-Flaeche.
+        assert!(ctx
+            .call("terrain.layer.add", json!({ "name": "Erde" }))
+            .is_err());
+        ctx.call("terrain.demo", json!({})).unwrap();
+        // Doppelnamen bei Layer und Regel.
+        assert!(ctx
+            .call("terrain.layer.add", json!({ "name": "Moos" }))
+            .is_err());
+        assert!(ctx
+            .call(
+                "terrain.scatter.add",
+                json!({ "name": "Fichte", "menge": 4 })
+            )
+            .is_err());
+        // Layer-Kapazitaet: Demo bringt 2, bei 8 ist Schluss.
+        for i in 3..=8 {
+            ctx.call("terrain.layer.add", json!({ "name": format!("L{i}") }))
+                .unwrap();
+        }
+        assert!(ctx
+            .call("terrain.layer.add", json!({ "name": "Zuviel" }))
+            .is_err());
+        // Unbrauchbare Regelwerte.
+        assert!(ctx
+            .call("terrain.scatter.add", json!({ "name": "X", "menge": 0 }))
+            .is_err());
+        assert!(ctx
+            .call(
+                "terrain.scatter.add",
+                json!({ "name": "X", "menge": 4, "untere": 5.0, "obere": 1.0 })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "terrain.scatter.add",
+                json!({ "name": "X", "menge": 4, "skala": -1.0 })
+            )
+            .is_err());
+        // Farbvektor muss vier Zahlen in 0..=1 haben.
+        assert!(ctx
+            .call(
+                "terrain.layer.add",
+                json!({ "name": "Y", "farbe": [0.5, 0.5] })
+            )
+            .is_err());
+        // blend ueber den Rand hinaus: ehrliche Antwort statt Panik.
+        assert!(ctx
+            .call("terrain.blend", json!({ "punkt": 999_999 }))
+            .is_err());
+        // Kein Eintrag der Fehlerlaeufe in der Historie (nur demo + 6 Layer).
+        let hist = ctx.call("editor.history", json!({})).unwrap()["anzahl"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(hist, 7, "{hist}");
+    }
+
+    #[test]
+    fn altformat_laedt_und_neues_ueberlebt_die_rundreise() {
+        let ctx = ctx();
+        // Alte Terrain-Datei ohne Farblayer/Streuung laedt unveraendert
+        // (serde default haelt das Format abwaertskompatibel).
+        let alt = json!({
+            "seiten": 8,
+            "masche": 1.0,
+            "seed": 5,
+            "okaven": 3,
+            "hoehe": 2.0,
+            "stoetzpunkte": vec![0.0f32; 64],
+        });
+        let pfad = format!("streu-alt-{}.json", std::process::id());
+        std::fs::write(ctx.workspace.resolve(&pfad).unwrap(), alt.to_string()).unwrap();
+        ctx.call("terrain.load", json!({ "path": &pfad })).unwrap();
+        let leer = ctx.call("terrain.get", json!({})).unwrap();
+        assert_eq!(leer["schichten"].as_array().unwrap().len(), 0);
+        assert_eq!(leer["streupunkte"], json!(0));
+        let _ = std::fs::remove_file(ctx.workspace.resolve(&pfad).unwrap());
+        // Rundreise: Layer + Streuung bleiben byte-genau erhalten.
+        ctx.call("terrain.demo", json!({})).unwrap();
+        let vor = ctx.call("terrain.get", json!({})).unwrap();
+        assert!(vor["streupunkte"].as_u64().unwrap() > 0);
+        let name = format!("streu-rund-{}.json", std::process::id());
+        ctx.call("terrain.save", json!({ "path": &name })).unwrap();
+        ctx.call("terrain.scatter.clear", json!({})).unwrap();
+        ctx.call("terrain.layer.clear", json!({ "name": "Moos" }))
+            .unwrap();
+        assert_eq!(
+            ctx.call("terrain.get", json!({})).unwrap()["streupunkte"],
+            json!(0)
+        );
+        ctx.call("terrain.load", json!({ "path": &name })).unwrap();
+        let nach = ctx.call("terrain.get", json!({})).unwrap();
+        assert_eq!(vor["schichten"], nach["schichten"]);
+        assert_eq!(vor["streupunkte"], nach["streupunkte"]);
+        assert_eq!(vor["min"], nach["min"]);
+        let _ = std::fs::remove_file(ctx.workspace.resolve(&name).unwrap());
     }
 }
