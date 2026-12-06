@@ -635,8 +635,14 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Pfad folgen landete als Verhaltens-Weltanbindung —
       `behavior.tick` läuft einer gebundenen Entity entlang der
       geplanten Raster-Pfade nach
-- [ ] Navmesh-Backen (Rest): 3D-Hinderungsvolumina und
-      Sprungverbindungen über dem heutigen 2D-Begehbarkeits-Raster
+- [x] Navmesh-Backen (Rest): 3D-Hinderungsvolumina (AABBs, deren
+      XZ-Fußspur das Raster nur sperrt, wenn sie den Läuferstreifen
+      [0, Gehhöhe] schneiden) und Sprunglinks (zusätzliche A*-Kanten
+      über Mauern hinweg, Ganzzahl-Kosten 14 je Tschebycheff-Zelle,
+      damit die Octile-Heuristik zulässig bleibt) sitzen jetzt über
+      dem 2D-Begehbarkeits-Raster — die manuelle Blockliste bleibt
+      eigene Schicht, Editier-Werkzeuge brennen Fremdsperrungen nie
+      ein, und alte Nav-Dateien laden per Serde-Default unverändert
 - [x] Verhaltensgraph-Editor: `behavior.*`-Werkzeuge und das Panel
       `behavior` entwerfen endliche Zustandsmaschinen (Zustände,
       Eintrittswirkungen, überwachte Übergänge, ein benanntes

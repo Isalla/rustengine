@@ -65,8 +65,12 @@ Zustandsmaschinen — Zustände mit Eintrittswirkungen, überwachte
 Übergänge, ein Zahlen-Blackboard — plus ein deterministischer
 CPU-Simulator) und der Navigations-Editor (`nav.*`: ein
 Begehbarkeits-Raster über der XZ-Ebene mit deterministischem A*-Kern —
-Ganzzahl-Kosten, keine Eckensprünge, Sichtlinien-Glättung — und
-Kollisions-Hüllen der Welt als Hindernisse). Der Terrain-Editor
+Ganzzahl-Kosten, keine Eckensprünge, Sichtlinien-Glättung —,
+Kollisions-Hüllen der Welt als Hindernisse, 3D-Hinderungsvolumina
+(AABBs, die ihre XZ-Fußspur nur im Gehhöhen-Streifen des Laufers
+sperrn — eine Brücke lässt den Grund frei) und Sprunglinks
+(zusätzliche A*-Kanten über Mauern, Kosten 14 je Tschebycheff-Zelle)).
+Der Terrain-Editor
 (`terrain.*`) liefert dazu ein modellierbares Höhenfeld mit
 deterministischem Value-Noise-Kern: gleicher Seed, gleiche Landschaft —
 und darüber Farblayer (Dichte-Pinsel, gemischte Vorschau-Farben) sowie

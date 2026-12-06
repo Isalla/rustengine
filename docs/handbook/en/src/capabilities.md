@@ -60,8 +60,11 @@ over this seam. The behavior-graph editor (`behavior.*`: finite state
 machines — states with entry actions, guarded transitions and a numeric
 blackboard — plus a deterministic CPU simulator) and the navigation
 editor (`nav.*`: an XZ walkability grid with a deterministic A* kernel
-— integer costs, no corner cuts, line-of-sight smoothing — and world
-collision shells as obstacles) ship the same way. The terrain editor
+— integer costs, no corner cuts, line-of-sight smoothing — world
+collision shells as obstacles, 3D obstacle volumes (AABBs that block
+their XZ footprint only where they cut the walker's walk-height band,
+so a bridge leaves the ground free) and jump links (extra A* edges
+over walls, cost 14 per Chebyshev cell)) ship the same way. The terrain editor
 (`terrain.*`) adds a sculptable heightfield with a deterministic
 value-noise kernel: equal seeds give equal landscapes — and over that
 relief, paint layers (density brushes, blended preview colors) and

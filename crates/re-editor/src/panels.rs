@@ -1734,6 +1734,29 @@ pub fn draw_nav(
         ("nav.action.demo", "nav.demo", json!({})),
         ("nav.action.build", "nav.build.world", json!({})),
         ("nav.action.path", "nav.path", pfad_args),
+        (
+            "nav.action.volume",
+            "nav.volume.add",
+            json!({
+                "name": "Turm",
+                "min": [origin[0] + 2.0 * cell as f32, 0.0, origin[1] + 2.0 * cell as f32],
+                "max": [origin[0] + 3.0 * cell as f32, 3.0, origin[1] + 3.0 * cell as f32],
+            }),
+        ),
+        (
+            "nav.action.link",
+            "nav.link.add",
+            json!({
+                "von": [
+                    origin[0] + 1.5 * cell as f32,
+                    origin[1] + 1.5 * cell as f32,
+                ],
+                "nach": [
+                    origin[0] + (columns as f32 - 2.5).max(2.0) * cell as f32,
+                    origin[1] + (rows as f32 - 2.5).max(2.0) * cell as f32,
+                ],
+            }),
+        ),
         ("nav.action.clear", "nav.clear", json!({})),
     ];
     let mut ax = body.x + pad;
@@ -1753,12 +1776,17 @@ pub fn draw_nav(
         ax += w + pad * 0.5;
     }
 
-    // Statuszeile: Raster, Masche, blockierte Zellen, letzter Pfad.
+    // Statuszeile: Raster, Masche, Sperren (manuell plus Volumen),
+    // Links und letzter Pfad.
     let blockiert = data["blockierte_zellen"].as_u64().unwrap_or(0);
+    let wirksam = data["wirksame_sperrungen"].as_u64().unwrap_or(0);
+    let volumen = data["volumina"].as_array().map(|a| a.len()).unwrap_or(0);
+    let links = data["links"].as_array().map(|a| a.len()).unwrap_or(0);
     let punkte = data["pfad"]["punkte"].as_u64().unwrap_or(0);
     let laenge = data["pfad"]["laenge"].as_f64().unwrap_or(0.0);
     let stats = format!(
-        "Raster {columns}×{rows} · Masche {cell} · blockiert {blockiert} · Pfad {punkte} P / {laenge:.1}"
+        "Raster {columns}×{rows} · Masche {cell} · blockiert {blockiert}+{volumen}V \
+         · wirksam {wirksam} · Links {links} · Pfad {punkte} P / {laenge:.1}"
     );
     let stats_y = ay + row + pad * 0.5;
     ui.draw.text(

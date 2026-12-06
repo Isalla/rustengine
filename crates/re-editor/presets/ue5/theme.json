@@ -74,6 +74,8 @@
     "nav.action.demo": "Demo",
     "nav.action.build": "Welt übernehmen",
     "nav.action.path": "Pfad",
+    "nav.action.volume": "+ Volumen",
+    "nav.action.link": "+ Sprunglink",
     "nav.action.clear": "Leeren",
     "panel.terrain": "Terrain",
     "terrain.action.demo": "Demo",

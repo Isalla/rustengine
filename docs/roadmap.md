@@ -588,8 +588,13 @@ one sentence can drive what used to take a hundred clicks.*
       line-of-sight smoothing) with lossless save/load; path
       following landed as the behavior world hook — `behavior.tick`
       walks a bound entity along the planned grid routes
-- [ ] Navmesh baking (rest): 3D obstacle volumes and jump links over
-      today's 2D walkability grid
+- [x] Navmesh baking (rest): 3D obstacle volumes (AABBs whose XZ
+      footprint blocks only when it cuts the walker's [0, walk height]
+      band) and jump links (extra A* edges over walls, integer cost 14
+      per Chebyshev cell so the octile heuristic stays admissible) now
+      sit on top of the 2D walkability grid — manual block list stays a
+      separate layer so editing never bakes foreign blockers in, and
+      old nav files load unchanged through serde defaults
 - [x] Behavior graph editor: `behavior.*` tools and the `behavior` panel
       author finite state machines (states, entry actions, guarded
       transitions, a named numeric blackboard) as a document over the
