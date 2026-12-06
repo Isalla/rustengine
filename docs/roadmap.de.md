@@ -579,8 +579,15 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Transform-Gizmos und Durchklick-Picking im Viewport stehen noch
       aus: sie brauchen ein gemeinsames Szenen-Dokument (ECS-Welt und
       Projekt-Szene sind heute getrennt)
-- [ ] Landscape & Scatter: Sculpting, Farblayer, Vegetation/PCG-artige
-      Graphen mit deterministischen Seeds
+- [x] Terrain-Editor (erste Scheibe): Panel `terrain` und
+      `terrain.*`-Werkzeuge entwerfen eine Höhentabelle über der
+      XZ-Ebene — undo-sichere Anlege-/Füll-/Pinsel-/Einebnen-Edits, ein
+      deterministischer CPU-Value-Noise-Kern (fester Hash,
+      Smootherstep-Blende, fBm-Oktaven: gleicher Seed, gleiche
+      Landschaft, das PCG-Versprechen), eine Höhenabfrage, verlustfreies
+      Speichern/Laden und eine Panel-Miniaturkarte des Reliefs
+- [ ] Landscape & Scatter (Rest): Farblayer, Vegetation/PCG-artige
+      Graphen und die Viewport-Vermaschung des Reliefs
 - [ ] Material-Editor: Node-Graph, kompiliert zu WGSL-Varianten
 - [ ] Sequencer: Spuren für Kamera, Animation, Effekt und Eigenschaften
       sind als `re-seq`-Plugin der Stufe 1 geliefert — `seq.*`-Werkzeuge

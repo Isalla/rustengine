@@ -67,6 +67,8 @@ pub struct EditorContext {
     pub nav: crate::nav::SharedNavDoc,
     /// Vorschau der letzten Pfad-Anfrage (kein Historieneintrag).
     pub nav_preview: crate::nav::SharedNavPreview,
+    /// Terrain-Dokument (Höhentabelle des Terrain-Editors).
+    pub terrain: crate::terrain::SharedTerrainDoc,
 }
 
 impl EditorContext {
@@ -133,6 +135,8 @@ impl EditorContext {
         let nav_doc: crate::nav::SharedNavDoc = Arc::new(Mutex::new(crate::nav::NavDoc::default()));
         let nav_preview: crate::nav::SharedNavPreview =
             Arc::new(Mutex::new(crate::nav::NavPreview::default()));
+        let terrain_doc: crate::terrain::SharedTerrainDoc =
+            Arc::new(Mutex::new(crate::terrain::TerrainDoc::default()));
         let mut panel_dock = EditorPanelDock::default();
         {
             let mut caps_dock = EditorCapabilityDock {
@@ -187,6 +191,12 @@ impl EditorContext {
                     state.clone(),
                     undo.clone(),
                 ))
+                .with_plugin(crate::terrain::TerrainPlugin::new(
+                    terrain_doc.clone(),
+                    workspace.clone(),
+                    state.clone(),
+                    undo.clone(),
+                ))
                 .with_plugin(VfxPlugin::new(vfx.clone(), workspace.clone()))
                 .install(&mut host)
                 .expect("Stufe-1-Plugins müssen sich an der Naht anmelden");
@@ -227,6 +237,7 @@ impl EditorContext {
             behavior_sim,
             nav: nav_doc,
             nav_preview,
+            terrain: terrain_doc,
         }
     }
 

@@ -61,7 +61,9 @@ machines — states with entry actions, guarded transitions and a numeric
 blackboard — plus a deterministic CPU simulator) and the navigation
 editor (`nav.*`: an XZ walkability grid with a deterministic A* kernel
 — integer costs, no corner cuts, line-of-sight smoothing — and world
-collision shells as obstacles) ship the same way.
+collision shells as obstacles) ship the same way. The terrain editor
+(`terrain.*`) adds a sculptable heightfield with a deterministic
+value-noise kernel: equal seeds give equal landscapes.
 
 The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset

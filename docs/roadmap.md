@@ -540,8 +540,14 @@ one sentence can drive what used to take a hundred clicks.*
       general `ecs.entity.set` door); in-viewport transform gizmos and
       click-through mouse picking remain open: they need one shared
       scene document (ECS world and project scene are separate today)
-- [ ] Landscape & scatter: sculpting, paint layers, foliage/procedural
-      generation (PCG-style graph, deterministic seeds)
+- [x] Terrain editor (first slice): the `terrain` panel and `terrain.*`
+      tools author a heightfield over the XZ plane — undo-safe new, fill,
+      brush and flatten edits, a deterministic CPU value-noise kernel
+      (fixed hash, smootherstep blend, fBm octaves: equal seeds give
+      equal landscapes, the PCG promise), a height query, lossless
+      save/load and a panel minimap of the relief
+- [ ] Landscape & scatter (rest): paint layers, foliage/procedural
+      generation (PCG-style graph) and viewport meshing of the relief
 - [ ] Material editor: node graph compiling to WGSL variants
 - [ ] Sequencer: camera, animation, effect and property tracks shipped
       as the `re-seq` stage-1 plugin — `seq.*` tools edit tracks and

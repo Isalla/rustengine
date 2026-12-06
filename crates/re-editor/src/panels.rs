@@ -1218,6 +1218,111 @@ pub fn draw_behavior(
     }
 }
 
+/// Terrain-Panel (Box T): Demo/Neuen Seed/Einebnen-Knöpfe, Statuszeile
+/// und Miniaturprofil der Höhentabelle — jede Tat geht durch eine
+/// `terrain.*`-Capability, dieselbe Tür wie für die Agentin
+/// (ADR-0001, ADR-0007).
+pub fn draw_terrain(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let data = ctx.call("terrain.get", json!({})).unwrap_or(Value::Null);
+    let seed = data["seed"].as_u64().unwrap_or(0);
+
+    let acts: Vec<(&str, &str, Value)> = vec![
+        ("terrain.action.demo", "terrain.demo", json!({})),
+        (
+            "terrain.action.refill",
+            "terrain.fill",
+            json!({ "seed": seed + 1 }),
+        ),
+        ("terrain.action.flatten", "terrain.flatten", json!({})),
+    ];
+    let mut ax = body.x + pad;
+    let ay = body.y + pad;
+    for (key, cap, args) in &acts {
+        let label = theme.label(key);
+        let w = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+        if ax + w > body.right() - pad {
+            break;
+        }
+        if ui.button(key, Rect::new(ax, ay, w, row), label) {
+            match ctx.call(cap, args.clone()) {
+                Ok(v) => st.log(format!("{cap} → {}", summarize(&v))),
+                Err(e) => st.log(format!("{cap} FEHLER: {e}")),
+            }
+        }
+        ax += w + pad * 0.5;
+    }
+
+    // Statuszeile: Raster, Masche, Seed und Höhenspanne.
+    let seiten = data["seiten"].as_u64().unwrap_or(0);
+    let masche = data["masche"].as_f64().unwrap_or(0.0);
+    let min = data["min"].as_f64().unwrap_or(0.0);
+    let max = data["max"].as_f64().unwrap_or(0.0);
+    let stats =
+        format!("Relief {seiten}² · Masche {masche:.1} · Seed {seed} · Höhe {min:.1} … {max:.1}");
+    let stats_y = ay + row + pad * 0.5;
+    ui.draw.text(
+        atlas,
+        0,
+        &stats,
+        body.x + pad,
+        stats_y,
+        line_h,
+        theme.colors.text_dim,
+    );
+
+    // Miniaturprofil: unter Null blau (tiefer = dunkler), darüber grün
+    // zu felsgrau. Reine Anzeige — die Daten kommen nur aus `terrain.get`.
+    let map_y = stats_y + line_h + pad * 0.5;
+    let map_h = body.bottom() - pad - map_y;
+    let zeilen = data["raster"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default();
+    let breite = zeilen
+        .first()
+        .and_then(|r| r.as_array())
+        .map_or(0, |r| r.len());
+    if zeilen.is_empty() || breite == 0 || map_h <= 4.0 {
+        return;
+    }
+    let n_rows = zeilen.len();
+    let s = (((body.w - pad * 2.0) / breite as f32).min(map_h / n_rows as f32)).clamp(1.0, 10.0);
+    ui.draw.rect(
+        Rect::new(body.x + pad, map_y, s * breite as f32, s * n_rows as f32),
+        theme.colors.input,
+    );
+    for (j, zeile) in zeilen.iter().enumerate() {
+        let Some(werte) = zeile.as_array() else {
+            continue;
+        };
+        for (i, wert) in werte.iter().enumerate() {
+            let h = wert.as_f64().unwrap_or(0.0) as f32;
+            let farbe: re_render::ui::Rgba = if h < 0.0 {
+                let t = -h.clamp(-1.0, 0.0);
+                [0.40 - 0.24 * t, 0.62 - 0.30 * t, 0.85 - 0.35 * t, 1.0]
+            } else {
+                let t = h.clamp(0.0, 1.0);
+                [0.24 + 0.60 * t, 0.46 + 0.40 * t, 0.24 + 0.60 * t, 1.0]
+            };
+            ui.draw.rect(
+                Rect::new(body.x + pad + i as f32 * s, map_y + j as f32 * s, s, s),
+                farbe,
+            );
+        }
+    }
+}
+
 /// Navigations-Panel (Box S): Demo/Bauen/Pfad/Leeren-Knöpfe, Statuszeile
 /// und Miniaturkarte des Rasters — jede Tat geht durch eine
 /// `nav.*`-Capability, dieselbe Tür wie für die Agentin (ADR-0001,
@@ -2174,6 +2279,7 @@ pub fn draw_panel(
         "audio" => draw_audio(ui, pl, theme, atlas, ctx, st),
         "behavior" => draw_behavior(ui, pl, theme, atlas, ctx, st),
         "nav" => draw_nav(ui, pl, theme, atlas, ctx, st),
+        "terrain" => draw_terrain(ui, pl, theme, atlas, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
 }

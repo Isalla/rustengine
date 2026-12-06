@@ -66,7 +66,9 @@ Zustandsmaschinen — Zustände mit Eintrittswirkungen, überwachte
 CPU-Simulator) und der Navigations-Editor (`nav.*`: ein
 Begehbarkeits-Raster über der XZ-Ebene mit deterministischem A*-Kern —
 Ganzzahl-Kosten, keine Eckensprünge, Sichtlinien-Glättung — und
-Kollisions-Hüllen der Welt als Hindernisse).
+Kollisions-Hüllen der Welt als Hindernisse). Der Terrain-Editor
+(`terrain.*`) liefert dazu ein modellierbares Höhenfeld mit
+deterministischem Value-Noise-Kern: gleicher Seed, gleiche Landschaft.
 
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes

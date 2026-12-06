@@ -30,6 +30,7 @@ pub mod plugin;
 pub mod project;
 pub mod scene_view;
 pub mod seq;
+pub mod terrain;
 pub mod undo;
 pub mod vfx;
 pub mod workspace;
@@ -65,6 +66,9 @@ pub use plugin::{
 };
 pub use project::{register_project_tools, ProjectDoc, SharedProjectDoc};
 pub use seq::{register_seq_tools, seq_descriptor, SeqDoc, SeqPlugin, SharedSeqDoc};
+pub use terrain::{
+    register_terrain_tools, terrain_descriptor, SharedTerrainDoc, TerrainDoc, TerrainPlugin,
+};
 pub use undo::{
     register_undo_tools, Command, CommandStack, SetCameraCommand, SetSelectionCommand,
     SetViewModeCommand, SharedCommandStack,
