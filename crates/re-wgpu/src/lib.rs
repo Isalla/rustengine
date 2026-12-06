@@ -436,6 +436,9 @@ struct Inner {
     /// UI-Pipelines für den Overlay-Pass aufs Farbziel (M4 P1): Format
     /// ist das des eigentlichen Ziels, Pipeline lazy beim ersten Overlay.
     ui_over: Option<ui::UiGpu>,
+    /// Box AC: GPU-Pass-Takt (Timestamp-Abfragen), schweigt ohne
+    /// Adapter-Segnung.
+    clock: GpuClock,
 }
 
 /// Für den Render-Pass vorbereitete Draw-Ressourcen (alle Handles owned).
@@ -446,6 +449,147 @@ struct Prepared {
     n_vertices: u32,
     n_indices: u32,
     bind: wgpu::BindGroup,
+}
+
+/// Zwei Takt-Zacken (Ticks) → Millisekunden, `period_ns` ist die
+/// Tick-Länge aus der Queue. `None`, wenn das Ende vor dem Anfang
+/// landete — ehrliche Verweigerung statt erfundener Negativzeit.
+pub fn ticks_nach_ms(begin: u64, end: u64, period_ns: f32) -> Option<f64> {
+    let d = end.checked_sub(begin)?;
+    Some(d as f64 * f64::from(period_ns) / 1.0e6)
+}
+
+/// GPU-Pass-Uhr (Box AC): Szenen-Pass und UI-Overlay bekommen
+/// Timestamp-Stempel, das Ergebnis kommt über ein Resolve-Buffer
+/// asynchron heim — die Werte hängen etwa einen Frame nach (Laufzeit-
+/// Telemetrie, nie Geschichte). Treiber ohne `TIMESTAMP_QUERY`
+/// bekommen eine schweigende Uhr: keine Queries, keine Resolves.
+/// Immer ist höchstens eine Messung unterwegs; während eine heim-
+/// unterwegs ist, zeichnet die Uhr den Frame ehrlich ungestempelt.
+/// Eine geliehene Messrunde: Griffe auf Query-Set, Resolve- und
+/// Staging-Buffer (MAP_READ und QUERY_RESOLVE vertragen sich nicht in
+/// einem Buffer — zwischen sie gehört ein `copy_buffer_to_buffer`).
+struct ClockFrame {
+    query_set: wgpu::QuerySet,
+    resolve: wgpu::Buffer,
+    staging: wgpu::Buffer,
+    qcount: u32,
+    overlay: bool,
+}
+
+struct GpuClock {
+    enabled: bool,
+    query_set: Option<wgpu::QuerySet>,
+    resolve_buf: Option<wgpu::Buffer>,
+    /// Liest das Mapping heim — MAP_READ | COPY_DST, nie mit
+    /// QUERY_RESOLVE kombiniert (wgpu-core: MAP-Usage nur mit dem
+    /// Gegenüber-COPY).
+    staging_buf: Option<wgpu::Buffer>,
+    /// Heimlauf: `None` = nichts unterwegs, `Some(None)` = Mapping
+    /// fehlgeschlagen, `Some(Some(zacken))` = vier Ticks (Szene an/aus,
+    /// Overlay an/aus).
+    done: std::sync::Arc<std::sync::Mutex<Option<Option<[u64; 4]>>>>,
+    in_flight: bool,
+    period_ns: f32,
+    /// Treiber erlaubt Stempel im Encoder (Overlay-Pass gemessen)?
+    encoders: bool,
+    /// Zacken im Query-Set: 4 mit Overlay, sonst 2 (nur Szene).
+    qcount: u32,
+    last: Option<(f64, Option<f64>)>,
+}
+
+impl GpuClock {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let done = std::sync::Arc::new(std::sync::Mutex::new(None));
+        if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+            return Self {
+                enabled: false,
+                query_set: None,
+                resolve_buf: None,
+                staging_buf: None,
+                done,
+                in_flight: false,
+                period_ns: 1.0,
+                encoders: false,
+                qcount: 0,
+                last: None,
+            };
+        }
+        let encoders = device
+            .features()
+            .contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
+        let qcount: u32 = if encoders { 4 } else { 2 };
+        let query_set = device.create_query_set(&wgpu::QuerySetDescriptor {
+            label: Some("re-clock"),
+            ty: wgpu::QueryType::Timestamp,
+            count: qcount,
+        });
+        let resolve_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("re-clock-resolve"),
+            size: 32,
+            // Nur QUERY_RESOLVE | COPY_SRC — MAP_READ verbietet
+            // wgpu-core in Kombination damit; dafür lebt ein zweites
+            // Buffer darunter.
+            usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let staging_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("re-clock-staging"),
+            size: 32,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self {
+            enabled: true,
+            query_set: Some(query_set),
+            resolve_buf: Some(resolve_buf),
+            staging_buf: Some(staging_buf),
+            done,
+            in_flight: false,
+            period_ns: queue.get_timestamp_period(),
+            encoders,
+            qcount,
+            last: None,
+        }
+    }
+
+    /// Heimlauf abholen und Griffe für eine neue Messrunde leihen —
+    /// `None`, wenn die Uhr schweigt oder noch eine Runde unterwegs ist.
+    fn take_frame(&mut self) -> Option<ClockFrame> {
+        if !self.enabled {
+            return None;
+        }
+        if let Some(heim) = self.done.lock().ok().and_then(|mut d| d.take()) {
+            self.in_flight = false;
+            if let Some(z) = heim {
+                // Overlay zählt nur, wenn der Treiber Stempel im
+                // Encoder erlaubt — sonst ehrlich None statt Nullzeit.
+                let overlay = if self.encoders {
+                    ticks_nach_ms(z[2], z[3], self.period_ns)
+                } else {
+                    None
+                };
+                if let Some(szene) = ticks_nach_ms(z[0], z[1], self.period_ns) {
+                    self.last = Some((szene, overlay));
+                }
+            }
+        }
+        if self.in_flight {
+            return None;
+        }
+        Some(ClockFrame {
+            query_set: self.query_set.clone()?,
+            resolve: self.resolve_buf.clone()?,
+            staging: self.staging_buf.clone()?,
+            qcount: self.qcount,
+            overlay: self.encoders,
+        })
+    }
+
+    /// Mapping beauftragt — die Runde ist jetzt unterwegs.
+    fn mark_in_flight(&mut self) {
+        self.in_flight = true;
+    }
 }
 
 /// wgpu-Backend — erst `init()`, dann pro Frame `render()`; `readback_rgba`
@@ -471,6 +615,19 @@ pub struct WgpuBackend {
 }
 
 impl WgpuBackend {
+    /// Box AC: Bietet dieser Treiber Pass-Timestamps?
+    pub fn gpu_timing_supported(&self) -> bool {
+        self.inner.as_ref().is_some_and(|i| i.clock.enabled)
+    }
+
+    /// Box AC: Dauer des letzten heimgekommenen GPU-Frames in ms —
+    /// (Szenen-Pass, UI-Overlay). Der Overlay-Anteil ist `None`, wo
+    /// der Treiber Stempel im Encoder nicht kennt; solang nichts heim
+    /// ist, kommt insgesamt `None`. Werte hängen ~1 Frame nach.
+    pub fn gpu_pass_ms(&self) -> Option<(f64, Option<f64>)> {
+        self.inner.as_ref()?.clock.last
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -615,7 +772,14 @@ impl WgpuBackend {
         // der Adapter sie auch bietet — ohne sie zahlt der Executor die
         // indirecten Aufrufe einzeln ab (gleiche GPU-Argumente).
         let required_features = adapter.features().intersection(
-            wgpu::Features::MULTI_DRAW_INDIRECT_COUNT | wgpu::Features::INDIRECT_FIRST_INSTANCE,
+            wgpu::Features::MULTI_DRAW_INDIRECT_COUNT
+                | wgpu::Features::INDIRECT_FIRST_INSTANCE
+                // Box AC: Pass-Takt — verlangt nur, wenn der Adapter
+                // Timestamp-Abfragen bietet; sonst schweigt die Uhr.
+                | wgpu::Features::TIMESTAMP_QUERY
+                // Stempeln im Encoder (Overlay-Zacken) ist eine eigene
+                // Fähigkeit — ohne sie misst die Uhr nur den Szenen-Pass.
+                | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS,
         );
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
@@ -634,6 +798,10 @@ impl WgpuBackend {
             })
             .await
             .map_err(|e| GfxError::Device(e.to_string()))?;
+
+        // Box AC: GPU-Pass-Takt (Timestamp-Abfragen), stumm ohne
+        // Adapter-Segnung — Rendering bleibt dann Bit für Bit gleich.
+        let clock = GpuClock::new(&device, &queue);
 
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("re-shader"),
@@ -831,6 +999,7 @@ impl WgpuBackend {
             tex_cache: HashMap::new(),
             sheet_cache: HashMap::new(),
             ui_over: None,
+            clock,
         };
         inner.make_target(1280, 720);
         self.inner = Some(inner);
@@ -1898,6 +2067,9 @@ impl WgpuBackend {
         let pipe_opaque = inner.pipe_opaque.clone();
         let pipe_blend = inner.pipe_blend.clone();
 
+        // Box AC: heimgelaufene Runde abholen, Griffe für eine neue
+        // Messrunde leihen (None = Uhr schweigt oder Runde unterwegs).
+        let clocked = inner.clock.take_frame();
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("re-frame"),
         });
@@ -1927,6 +2099,11 @@ impl WgpuBackend {
                     }),
                     stencil_ops: None,
                 }),
+                timestamp_writes: clocked.as_ref().map(|c| wgpu::RenderPassTimestampWrites {
+                    query_set: &c.query_set,
+                    beginning_of_pass_write_index: Some(0),
+                    end_of_pass_write_index: Some(1),
+                }),
                 ..Default::default()
             });
 
@@ -1947,6 +2124,11 @@ impl WgpuBackend {
                 }
             }
         }
+        // Box AC: Overlay-Zacken — ohne Overlay fallen sie zusammen
+        // (ehrliche Null statt letzter Frame-Wert).
+        if let Some(c) = clocked.as_ref().filter(|c| c.overlay) {
+            enc.write_timestamp(&c.query_set, 2);
+        }
         // UI-Overlay (M4 P1): Panels über dasselbe Farbziel malen, ohne
         // es zu löschen; Pipeline lazy für das Ziel-Format angelegt.
         if let Some((dl, atlas)) = ui_dl {
@@ -1965,12 +2147,64 @@ impl WgpuBackend {
                 Some(&gpu_atlas),
             )?;
         }
+        if let Some(c) = clocked.as_ref().filter(|c| c.overlay) {
+            enc.write_timestamp(&c.query_set, 3);
+        }
+        if let Some(c) = &clocked {
+            // Zacken ins Resolve-Buffer (Offset 0 ist 256-fach ✓) und
+            // von dort ins lesbare Staging-Buffer.
+            let kante = c.qcount as u64 * 8;
+            enc.resolve_query_set(&c.query_set, 0..c.qcount, &c.resolve, 0);
+            enc.copy_buffer_to_buffer(&c.resolve, 0, &c.staging, 0, kante);
+        }
         queue.submit([enc.finish()]);
+        if let Some(c) = &clocked {
+            let done = inner.clock.done.clone();
+            let gled = c.staging.clone();
+            let kante = c.qcount as u64 * 8;
+            c.staging
+                .map_async(wgpu::MapMode::Read, 0..kante, move |res| {
+                    let heim = match res {
+                        Ok(()) => {
+                            let gelesen = gled.get_mapped_range(0..kante).ok().map(|vy| {
+                                let mut z = [0u64; 4];
+                                for (i, b) in vy.chunks_exact(8).enumerate().take(4) {
+                                    z[i] = u64::from_le_bytes(b.try_into().expect("acht Bytes"));
+                                }
+                                z
+                            });
+                            gled.unmap();
+                            gelesen
+                        }
+                        Err(_) => None,
+                    };
+                    if let Ok(mut d) = done.lock() {
+                        *d = Some(heim);
+                    }
+                });
+            inner.clock.mark_in_flight();
+        }
         if let Some(st) = frame {
             // wgpu 30: Presenten ist ein Queue-Schritt NACH dem Submit.
             queue.present(st);
         }
         self.frames += 1;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ticks_nach_ms;
+
+    #[test]
+    fn uhr_rechnet_ticks_und_verweigert_rueckwaerts() {
+        // 1e6 Ticks à 1 ns = 1 ms.
+        assert_eq!(ticks_nach_ms(1_000_000, 2_000_000, 1.0), Some(1.0));
+        assert_eq!(ticks_nach_ms(500, 500, 1.0), Some(0.0));
+        assert_eq!(ticks_nach_ms(2000, 1000, 1.0), None, "Ende vor Anfang");
+        // Halbe Tick-Länge: gleiche Zackenzahl, halbe Millisekunden.
+        assert_eq!(ticks_nach_ms(0, 4000, 0.5), Some(0.002));
+        assert_eq!(ticks_nach_ms(0, 30_000_000, 1.0), Some(30.0));
     }
 }

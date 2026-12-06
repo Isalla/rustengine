@@ -819,6 +819,8 @@ mod live {
         gizmo_zug: Option<(usize, [f32; 2], [f32; 2])>,
         /// Box AA: aktive Gizmo-Art (G schaltet durch).
         gizmo_modus: GizmoModus,
+        /// Box AC: Treiber-Meldung der GPU-Uhr (loggt genau einmal).
+        gpu_gemeldet: bool,
         /// Box AB: Stempel des Terrain-Dokuments, den die Anzeige
         /// zuletzt spiegelt — ändert er sich, wird neu gebaut.
         terrain_stempel: Option<u64>,
@@ -908,6 +910,7 @@ mod live {
                 druck_beschlagnahmt: false,
                 gizmo_zug: None,
                 gizmo_modus: GizmoModus::Schieben,
+                gpu_gemeldet: false,
                 terrain_stempel: None,
                 terrain_anzeige: None,
             })
@@ -1250,6 +1253,17 @@ mod live {
                             }
                             self.terrain_stempel = Some(stempel);
                         }
+                    }
+                    // Box AC: Treiber-Meldung der GPU-Uhr — genau
+                    // einmal, noch vor den Projekt-Sperren des Frames
+                    // (die borgen self.ui bis weit hinterm Render).
+                    if !self.gpu_gemeldet {
+                        self.gpu_gemeldet = true;
+                        self.ui.log(if self.exec.backend.gpu_timing_supported() {
+                            "gpu-takt: aktiv (werte hängen ~1 frame nach)".into()
+                        } else {
+                            "gpu-takt: treiber ohne timestamp-abfragen".into()
+                        });
                     }
 
                     let materials = &MATERIALS;
@@ -1714,6 +1728,29 @@ mod live {
                             "ms": render_ms.min(10_000.0),
                         }),
                     );
+                    // Box AC: GPU-Pass-Dauern durch dieselbe
+                    // Abschnittstür wie die CPU-Strecken — die Werte
+                    // hängen etwa einen Frame nach.
+                    if let Some((szene, overlay)) = self.exec.backend.gpu_pass_ms() {
+                        let _ = self.ui.ctx.call(
+                            "prof.section",
+                            serde_json::json!({
+                                "name": "gpu:szene",
+                                "ms": szene.clamp(0.0, 10_000.0),
+                            }),
+                        );
+                        // Treiber ohne Encoder-Stempel liefern keinen
+                        // Overlay-Wert — dann bleibt der Abschnitt weg.
+                        if let Some(overlay) = overlay {
+                            let _ = self.ui.ctx.call(
+                                "prof.section",
+                                serde_json::json!({
+                                    "name": "gpu:overlay",
+                                    "ms": overlay.clamp(0.0, 10_000.0),
+                                }),
+                            );
+                        }
+                    }
                     self.frames += 1;
                     if self.frames.is_multiple_of(120) {
                         eprintln!(

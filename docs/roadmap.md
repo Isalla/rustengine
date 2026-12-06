@@ -620,11 +620,14 @@ one sentence can drive what used to take a hundred clicks.*
       world hook (`behavior.bind`/`go`/`tick`) now walks a real entity
       along the navigation grid, and a state can steer it through the
       `ziel_x`/`ziel_z` blackboard — driving gameplay logic remains open
-- [ ] Profiler & frame debugger reading the render/GPU telemetry: the
+- [x] Profiler & frame debugger reading the render/GPU telemetry: the
       CPU side ships (`prof.*` — rolling frame-time ring, named
       sections, a live panel, main-loop instrumentation; runtime
-      telemetry, never history); per-pass GPU timing via wgpu
-      timestamp queries remains open
+      telemetry, never history); on the GPU side the scene pass and
+      the UI overlay now carry wgpu timestamp queries — resolved
+      ticks travel to `prof.section` as `gpu:szene`/`gpu:overlay`
+      one frame behind, and drivers without `TIMESTAMP_QUERY` stay
+      honestly silent (bit-identical rendering, no queries issued)
 
 **AI content pipelines (providers behind traits, results baked as
 normal assets — the simulation core stays deterministic)**

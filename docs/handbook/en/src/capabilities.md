@@ -83,6 +83,9 @@ bound entity along paths from the navigation grid — still pure
 simulation, never history. A rolling profiler (`prof.*`) rounds the set
 out with runtime telemetry: frame times from the main loop and named
 sections, kept in a ring the panel plots — telemetry, never history.
+The window also feeds the GPU's own per-pass durations (scene pass, UI
+overlay) through the same door — wgpu timestamp queries resolved a
+frame behind, silently skipped on drivers without the feature.
 The material editor (`material.*`) authors a node graph whose channels
 a deterministic CPU interpreter evaluates — and that a generator
 compiles to a byte-stable WGSL variant, mirroring the interpreter
