@@ -71,6 +71,8 @@ pub struct EditorContext {
     pub terrain: crate::terrain::SharedTerrainDoc,
     /// Rollender Profiler (Frame-Zeiten und Abschnitte der Hauptschleife).
     pub prof: crate::profile::SharedProfiler,
+    /// Materialgraph-Dokument (Knoten und Kanalausgaenge).
+    pub material: crate::material::SharedMaterialDoc,
 }
 
 impl EditorContext {
@@ -141,6 +143,8 @@ impl EditorContext {
             Arc::new(Mutex::new(crate::terrain::TerrainDoc::default()));
         let prof: crate::profile::SharedProfiler =
             Arc::new(Mutex::new(crate::profile::Profiler::default()));
+        let material_doc: crate::material::SharedMaterialDoc =
+            Arc::new(Mutex::new(crate::material::MaterialDoc::default()));
         let mut panel_dock = EditorPanelDock::default();
         {
             let mut caps_dock = EditorCapabilityDock {
@@ -204,6 +208,12 @@ impl EditorContext {
                     undo.clone(),
                 ))
                 .with_plugin(crate::profile::ProfilerPlugin::new(prof.clone()))
+                .with_plugin(crate::material::MaterialPlugin::new(
+                    material_doc.clone(),
+                    workspace.clone(),
+                    state.clone(),
+                    undo.clone(),
+                ))
                 .with_plugin(VfxPlugin::new(vfx.clone(), workspace.clone()))
                 .install(&mut host)
                 .expect("Stufe-1-Plugins müssen sich an der Naht anmelden");
@@ -246,6 +256,7 @@ impl EditorContext {
             nav_preview,
             terrain: terrain_doc,
             prof,
+            material: material_doc,
         }
     }
 

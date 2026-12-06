@@ -69,6 +69,10 @@ bound entity along paths from the navigation grid — still pure
 simulation, never history. A rolling profiler (`prof.*`) rounds the set
 out with runtime telemetry: frame times from the main loop and named
 sections, kept in a ring the panel plots — telemetry, never history.
+The material editor (`material.*`) authors a node graph whose channels
+a deterministic CPU interpreter evaluates — and that a generator
+compiles to a byte-stable WGSL variant, mirroring the interpreter
+formula for formula.
 
 The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset

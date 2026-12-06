@@ -588,7 +588,16 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Speichern/Laden und eine Panel-Miniaturkarte des Reliefs
 - [ ] Landscape & Scatter (Rest): Farblayer, Vegetation/PCG-artige
       Graphen und die Viewport-Vermaschung des Reliefs
-- [ ] Material-Editor: Node-Graph, kompiliert zu WGSL-Varianten
+- [x] Material-Editor: Panel `material` und `material.*`-Werkzeuge
+      editieren (undo-sicher) einen Knoten-Graphen — Farb-/Zahl-
+      Konstanten, Multiplikation, Mischung mit verknüpften oder
+      konstanten Eingängen, vier Kanal-Ausgänge; ein deterministischer
+      CPU-Interpreter wertet ihn aus, mit ehrlichen Zyklus- und
+      Typfehlern, und ein Generator kompiliert ihn zu einem byte-treuen
+      WGSL-Variant: Das Programm spiegelt exakt die Interpreter-
+      Formeln, nicht WGSLs `mix`
+- [ ] Material-Bindung: die Kompilate in den Viewport-Renderer
+      verdrahten (Pipeline-Varianten, Textur-Eingänge als Graphknoten)
 - [x] Sequencer: Spuren für Kamera, Animation, Effekt und Eigenschaften
       sind als `re-seq`-Plugin der Stufe 1 geliefert — `seq.*`-Werkzeuge
       editieren Spuren und Keys undo-sicher von Hand oder aus einer

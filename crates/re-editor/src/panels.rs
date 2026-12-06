@@ -1252,6 +1252,146 @@ pub fn draw_behavior(
     }
 }
 
+/// Material-Panel (Box W): Demo/Prüfen/Knoten-Knöpfe, Farbflecken der
+/// Kanäle und Knotenliste — jede Tat geht durch eine
+/// `material.*`-Capability, dieselbe Tür wie für die Agentin
+/// (ADR-0001, ADR-0007). Flecken und Zahlen kommen nur aus
+/// `material.eval` — reine Anzeige.
+pub fn draw_material(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let daten = ctx.call("material.get", json!({})).unwrap_or(Value::Null);
+    let pruefung = ctx
+        .call("material.validate", json!({}))
+        .unwrap_or(Value::Null);
+    let werte = ctx.call("material.eval", json!({})).unwrap_or(Value::Null);
+
+    let acts: [(&str, &str, Value); 5] = [
+        ("material.action.demo", "material.demo", json!({})),
+        ("material.action.validate", "material.validate", json!({})),
+        (
+            "material.action.add_farbe",
+            "material.node.add",
+            json!({ "art": "farbe" }),
+        ),
+        (
+            "material.action.add_zahl",
+            "material.node.add",
+            json!({ "art": "zahl" }),
+        ),
+        (
+            "material.action.add_mischung",
+            "material.node.add",
+            json!({ "art": "mischung" }),
+        ),
+    ];
+    let mut ax = body.x + pad;
+    let ay = body.y + pad;
+    for (key, cap, args) in &acts {
+        let label = theme.label(key);
+        let w = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+        if ax + w > body.right() - pad {
+            break;
+        }
+        if ui.button(key, Rect::new(ax, ay, w, row), label) {
+            match ctx.call(cap, args.clone()) {
+                Ok(v) => st.log(format!("{cap} → {}", summarize(&v))),
+                Err(e) => st.log(format!("{cap} FEHLER: {e}")),
+            }
+        }
+        ax += w + pad * 0.5;
+    }
+
+    // Statuszeile: Knotenzahl, Prüfurteil, Metall- und Rauhwert.
+    let knoten = daten["knoten"].as_array().map(|a| a.len()).unwrap_or(0);
+    let gueltig = if pruefung["ok"].as_bool().unwrap_or(false) {
+        "gültig"
+    } else {
+        "fehlerhaft"
+    };
+    let metallisch = werte["metallisch"].as_f64().unwrap_or(0.0);
+    let rauh = werte["rauh"].as_f64().unwrap_or(0.0);
+    let stats = format!("Knoten {knoten} · {gueltig} · Metall {metallisch:.2} · Rau {rauh:.2}");
+    let stats_y = ay + row + pad * 0.5;
+    ui.draw.text(
+        atlas,
+        0,
+        &stats,
+        body.x + pad,
+        stats_y,
+        line_h,
+        theme.colors.text_dim,
+    );
+
+    // Farbflecken: Basis und Emission nebeneinander, je mit Titel.
+    // Ein fehlender Wert (eval-Fehler) zeigt graue Ablehnung.
+    let fleck_y = stats_y + line_h + pad * 0.5;
+    let fleck_h = (line_h * 1.6).max(14.0);
+    let fleck_b = (body.w - pad * 4.0) / 3.0;
+    for (i, (kanal, titel)) in [("basis", "Basis"), ("emissiv", "Emission")]
+        .iter()
+        .enumerate()
+    {
+        let x = body.x + pad + i as f32 * (fleck_b + pad);
+        let farbe = werte[*kanal].as_array().map(|a| {
+            [
+                a[0].as_f64().unwrap_or(0.0) as f32,
+                a[1].as_f64().unwrap_or(0.0) as f32,
+                a[2].as_f64().unwrap_or(0.0) as f32,
+                1.0,
+            ]
+        });
+        let rgba = farbe.unwrap_or([0.30, 0.30, 0.30, 1.0]);
+        ui.draw.rect(Rect::new(x, fleck_y, fleck_b, fleck_h), rgba);
+        ui.draw.stroke(
+            Rect::new(x, fleck_y, fleck_b, fleck_h),
+            1.0,
+            theme.colors.border,
+        );
+        ui.draw.text(
+            atlas,
+            0,
+            titel,
+            x,
+            fleck_y + fleck_h + 2.0,
+            line_h * 0.8,
+            theme.colors.text_dim,
+        );
+    }
+
+    // Knotenliste: die neuesten zuerst, eine Zeile je Knoten.
+    let listen_y = fleck_y + fleck_h + line_h + pad;
+    let mut y = body.bottom() - pad;
+    for e in daten["knoten"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .rev()
+        .take(8)
+    {
+        y -= line_h;
+        if y < listen_y {
+            break;
+        }
+        let id = e["knoten"].as_u64().unwrap_or(0);
+        let art = e["art"].as_str().unwrap_or("?");
+        let info = e["info"].as_str().unwrap_or("");
+        let zeile = format!("#{id} {art} · {info}");
+        ui.draw
+            .text(atlas, 0, &zeile, body.x + pad, y, line_h, theme.colors.text);
+    }
+}
+
 /// Profiler-Panel (Box V): Demo/Vergessen-Knöpfe, Kennzahlenzeile,
 /// Frame-Sparkline und Abschnittstabelle — jede Tat geht durch eine
 /// `prof.*`-Capability, dieselbe Tür wie für die Agentin (ADR-0001,
@@ -2427,6 +2567,7 @@ pub fn draw_panel(
         "nav" => draw_nav(ui, pl, theme, atlas, ctx, st),
         "terrain" => draw_terrain(ui, pl, theme, atlas, ctx, st),
         "prof" => draw_prof(ui, pl, theme, atlas, ctx, st),
+        "material" => draw_material(ui, pl, theme, atlas, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
 }

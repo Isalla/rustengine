@@ -74,7 +74,11 @@ lassen eine gebundene Entity entlang von Pfaden des Navigations-Rasters
 laufen — weiter reine Simulation, nie Historie. Ein rollender Profiler
 (`prof.*`) rundet das mit Laufzeit-Telemetrie ab: Frame-Zeiten der
 Hauptschleife und benannte Abschnitte, im Ring geführt und vom Panel
-als Kurve gezeichnet — Telemetrie, nie Historie.
+als Kurve gezeichnet — Telemetrie, nie Historie. Der Material-Editor
+(`material.*`) entwirft einen Knoten-Graphen, dessen Kanäle ein
+deterministischer CPU-Interpreter auswertet — und den ein Generator zu
+einem byte-treuen WGSL-Variant kompiliert, Formel für Formel
+spiegelgleich.
 
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes

@@ -23,6 +23,7 @@ pub mod context;
 pub mod import;
 pub mod layout;
 pub mod level;
+pub mod material;
 pub mod nav;
 pub mod outliner;
 pub mod panels;
@@ -53,6 +54,9 @@ pub use import::{import_gltf, import_summary, register_import_tools, ImportResul
 pub use layout::{activate_tab, Command as LayoutCommand, LayoutManifest, Menu, Preset, Shortcut};
 pub use level::{
     level_descriptor, register_level_tools, LevelPlugin, LevelSettings, SharedLevelSettings,
+};
+pub use material::{
+    material_descriptor, register_material_tools, MaterialDoc, MaterialPlugin, SharedMaterialDoc,
 };
 pub use nav::{
     nav_descriptor, register_nav_tools, NavDoc, NavGrid, NavPlugin, NavPreview, SharedNavDoc,

@@ -548,7 +548,15 @@ one sentence can drive what used to take a hundred clicks.*
       save/load and a panel minimap of the relief
 - [ ] Landscape & scatter (rest): paint layers, foliage/procedural
       generation (PCG-style graph) and viewport meshing of the relief
-- [ ] Material editor: node graph compiling to WGSL variants
+- [x] Material editor: the `material` panel and `material.*` tools edit
+      a node graph (color/number constants, multiply, mix with linked or
+      constant inputs, four PBR-ish channel outputs) with undo-safe
+      edits; a deterministic CPU interpreter evaluates it with honest
+      cycle and type errors, and a code generator compiles it to a
+      byte-stable WGSL variant — the generated program mirrors the
+      interpreter's formulas, not WGSL's `mix`
+- [ ] Material binding: wiring compiled variants into the viewport
+      renderer (pipeline variants, texture inputs as graph nodes)
 - [x] Sequencer: camera, animation, effect and property tracks shipped
       as the `re-seq` stage-1 plugin — `seq.*` tools edit tracks and
       keys (undo-safe) by hand or from a compact text recipe, a CPU
