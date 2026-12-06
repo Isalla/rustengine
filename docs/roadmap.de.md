@@ -601,8 +601,7 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       `audio.*`-Werkzeuge (Busse, undo-sichere Klang-Ereignisse,
       deterministische Sinus-/Sweep-/Rausch-Synthese, Offline-Mix mit
       Peak/RMS, Live-Wiedergabe auf virtueller Uhr, WAV-Ausgabe) sind
-      geliefert; Navigationswerkzeuge (Navmesh)
-      stehen noch aus
+      geliefert; Navigationswerkzeuge (Navmesh) stehen noch aus
 - [ ] Verhaltensgraph-Editor: `behavior.*`-Werkzeuge und das Panel
       `behavior` entwerfen endliche Zustandsmaschinen (Zustände,
       Eintrittswirkungen, überwachte Übergänge, ein benanntes
