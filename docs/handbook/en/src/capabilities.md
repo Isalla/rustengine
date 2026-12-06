@@ -58,7 +58,10 @@ events over deterministic sine/sweep/noise synthesis, offline mix with
 peak/RMS stats, live playback on a virtual clock, WAV export) all ship
 over this seam. The behavior-graph editor (`behavior.*`: finite state
 machines — states with entry actions, guarded transitions and a numeric
-blackboard — plus a deterministic CPU simulator) ships the same way.
+blackboard — plus a deterministic CPU simulator) and the navigation
+editor (`nav.*`: an XZ walkability grid with a deterministic A* kernel
+— integer costs, no corner cuts, line-of-sight smoothing — and world
+collision shells as obstacles) ship the same way.
 
 The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset

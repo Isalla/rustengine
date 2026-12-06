@@ -63,7 +63,10 @@ Offline-Mix mit Peak/RMS, Live-Wiedergabe auf virtueller Uhr,
 WAV-Ausgabe). Ebenso der Verhaltensgraph-Editor (`behavior.*`: endliche
 Zustandsmaschinen — Zustände mit Eintrittswirkungen, überwachte
 Übergänge, ein Zahlen-Blackboard — plus ein deterministischer
-CPU-Simulator).
+CPU-Simulator) und der Navigations-Editor (`nav.*`: ein
+Begehbarkeits-Raster über der XZ-Ebene mit deterministischem A*-Kern —
+Ganzzahl-Kosten, keine Eckensprünge, Sichtlinien-Glättung — und
+Kollisions-Hüllen der Welt als Hindernisse).
 
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes

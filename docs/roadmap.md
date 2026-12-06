@@ -559,8 +559,13 @@ one sentence can drive what used to take a hundred clicks.*
 - [ ] Audio editor over `re-audio` events — the `audio` panel and
       `audio.*` tools (buses, undo-safe sound events, deterministic
       sine/sweep/noise synthesis, offline mix with peak/RMS stats, live
-      playback on a virtual clock, WAV export) shipped; navigation
-      tools (navmesh) remain open
+      playback on a virtual clock, WAV export) shipped
+- [ ] Navigation tools: the `nav` panel and `nav.*` tools author a
+      walkability grid over the XZ plane — undo-safe block/unblock
+      rects, world collision shells as obstacles (`nav.build.world`),
+      and a deterministic A* kernel (integer costs, no corner cuts,
+      line-of-sight smoothing) with lossless save/load; an agent
+      system that follows the path and 3D navmesh baking remain open
 - [ ] Behavior graph editor: `behavior.*` tools and the `behavior` panel
       author finite state machines (states, entry actions, guarded
       transitions, a named numeric blackboard) as a document over the

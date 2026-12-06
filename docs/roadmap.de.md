@@ -601,7 +601,15 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       `audio.*`-Werkzeuge (Busse, undo-sichere Klang-Ereignisse,
       deterministische Sinus-/Sweep-/Rausch-Synthese, Offline-Mix mit
       Peak/RMS, Live-Wiedergabe auf virtueller Uhr, WAV-Ausgabe) sind
-      geliefert; Navigationswerkzeuge (Navmesh) stehen noch aus
+      geliefert
+- [ ] Navigationswerkzeuge: Panel `nav` und `nav.*`-Werkzeuge entwerfen
+      ein Begehbarkeits-Raster über der XZ-Ebene — undo-sichere
+      Block-/Auflös-Rechtecke, Kollisions-Hüllen der Welt als
+      Hindernisse (`nav.build.world`) und ein deterministischer
+      A*-Kern (Ganzzahl-Kosten, keine Eckensprünge,
+      Sichtlinien-Glättung) mit verlustfreiem Speichern/Laden; ein
+      Agenten-System, das dem Pfad folgt, und 3D-Navmesh-Backen
+      stehen noch aus
 - [ ] Verhaltensgraph-Editor: `behavior.*`-Werkzeuge und das Panel
       `behavior` entwerfen endliche Zustandsmaschinen (Zustände,
       Eintrittswirkungen, überwachte Übergänge, ein benanntes

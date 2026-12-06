@@ -63,6 +63,10 @@ pub struct EditorContext {
     pub behavior: crate::behavior::SharedBehaviorDoc,
     /// Lebender Simulator (Position, Blackboard, Spur, Takt).
     pub behavior_sim: crate::behavior::SharedBehaviorSim,
+    /// Navigations-Dokument (Raster und Blockliste des Navigation-Editors).
+    pub nav: crate::nav::SharedNavDoc,
+    /// Vorschau der letzten Pfad-Anfrage (kein Historieneintrag).
+    pub nav_preview: crate::nav::SharedNavPreview,
 }
 
 impl EditorContext {
@@ -126,6 +130,9 @@ impl EditorContext {
             Arc::new(Mutex::new(crate::behavior::BehaviorDoc::default()));
         let behavior_sim: crate::behavior::SharedBehaviorSim =
             Arc::new(Mutex::new(crate::behavior::BehaviorSim::default()));
+        let nav_doc: crate::nav::SharedNavDoc = Arc::new(Mutex::new(crate::nav::NavDoc::default()));
+        let nav_preview: crate::nav::SharedNavPreview =
+            Arc::new(Mutex::new(crate::nav::NavPreview::default()));
         let mut panel_dock = EditorPanelDock::default();
         {
             let mut caps_dock = EditorCapabilityDock {
@@ -172,6 +179,14 @@ impl EditorContext {
                     state.clone(),
                     undo.clone(),
                 ))
+                .with_plugin(crate::nav::NavPlugin::new(
+                    nav_doc.clone(),
+                    nav_preview.clone(),
+                    workspace.clone(),
+                    world.clone(),
+                    state.clone(),
+                    undo.clone(),
+                ))
                 .with_plugin(VfxPlugin::new(vfx.clone(), workspace.clone()))
                 .install(&mut host)
                 .expect("Stufe-1-Plugins müssen sich an der Naht anmelden");
@@ -210,6 +225,8 @@ impl EditorContext {
             audio_engine,
             behavior: behavior_doc,
             behavior_sim,
+            nav: nav_doc,
+            nav_preview,
         }
     }
 

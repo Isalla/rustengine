@@ -1218,6 +1218,129 @@ pub fn draw_behavior(
     }
 }
 
+/// Navigations-Panel (Box S): Demo/Bauen/Pfad/Leeren-Knöpfe, Statuszeile
+/// und Miniaturkarte des Rasters — jede Tat geht durch eine
+/// `nav.*`-Capability, dieselbe Tür wie für die Agentin (ADR-0001,
+/// ADR-0007). Der Pfad-Knopf fragt die Diagonale des Rasters ab.
+pub fn draw_nav(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let data = ctx.call("nav.get", json!({})).unwrap_or(Value::Null);
+
+    // Pfad-Anfrage: Ecke zu Ecke des aktuellen Rasters (Vorschau).
+    let columns = data["columns"].as_u64().unwrap_or(0);
+    let rows = data["rows"].as_u64().unwrap_or(0);
+    let cell = data["cell"].as_f64().unwrap_or(0.0);
+    let origin: [f32; 2] = data["origin"]
+        .as_array()
+        .and_then(|a| Some([a[0].as_f64()? as f32, a[1].as_f64()? as f32]))
+        .unwrap_or([0.0, 0.0]);
+    let pfad_args = if columns > 1 && rows > 1 && cell > 0.0 {
+        json!({
+            "start": [origin[0] + 0.5 * cell as f32, origin[1] + 0.5 * cell as f32],
+            "ziel": [
+                origin[0] + (columns as f32 - 0.5) * cell as f32,
+                origin[1] + (rows as f32 - 0.5) * cell as f32,
+            ],
+        })
+    } else {
+        json!({})
+    };
+
+    let acts: Vec<(&str, &str, Value)> = vec![
+        ("nav.action.demo", "nav.demo", json!({})),
+        ("nav.action.build", "nav.build.world", json!({})),
+        ("nav.action.path", "nav.path", pfad_args),
+        ("nav.action.clear", "nav.clear", json!({})),
+    ];
+    let mut ax = body.x + pad;
+    let ay = body.y + pad;
+    for (key, cap, args) in &acts {
+        let label = theme.label(key);
+        let w = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+        if ax + w > body.right() - pad {
+            break;
+        }
+        if ui.button(key, Rect::new(ax, ay, w, row), label) {
+            match ctx.call(cap, args.clone()) {
+                Ok(v) => st.log(format!("{cap} → {}", summarize(&v))),
+                Err(e) => st.log(format!("{cap} FEHLER: {e}")),
+            }
+        }
+        ax += w + pad * 0.5;
+    }
+
+    // Statuszeile: Raster, Masche, blockierte Zellen, letzter Pfad.
+    let blockiert = data["blockierte_zellen"].as_u64().unwrap_or(0);
+    let punkte = data["pfad"]["punkte"].as_u64().unwrap_or(0);
+    let laenge = data["pfad"]["laenge"].as_f64().unwrap_or(0.0);
+    let stats = format!(
+        "Raster {columns}×{rows} · Masche {cell} · blockiert {blockiert} · Pfad {punkte} P / {laenge:.1}"
+    );
+    let stats_y = ay + row + pad * 0.5;
+    ui.draw.text(
+        atlas,
+        0,
+        &stats,
+        body.x + pad,
+        stats_y,
+        line_h,
+        theme.colors.text_dim,
+    );
+
+    // Miniaturkarte: blockierte Zellen dunkel, der letzte Pfad als
+    // Akzentpunkte. Reine Anzeige — die Daten kommen aus `nav.get`.
+    let map_y = stats_y + line_h + pad * 0.5;
+    let map_h = body.bottom() - pad - map_y;
+    if columns == 0 || rows == 0 || map_h <= 4.0 {
+        return;
+    }
+    let s = (((body.w - pad * 2.0) / columns.max(1) as f32).min(map_h / rows.max(1) as f32))
+        .clamp(1.0, 8.0);
+    ui.draw.rect(
+        Rect::new(body.x + pad, map_y, s * columns as f32, s * rows as f32),
+        theme.colors.input,
+    );
+    for z in data["blockiert"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default()
+    {
+        let cx = z[0].as_u64().unwrap_or(0) as f32;
+        let cy = z[1].as_u64().unwrap_or(0) as f32;
+        ui.draw.rect(
+            Rect::new(body.x + pad + cx * s, map_y + cy * s, s, s),
+            theme.colors.border,
+        );
+    }
+    for p in data["pfad"]["liste"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default()
+    {
+        let px = p[0].as_f64().unwrap_or(0.0) as f32;
+        let pz = p[1].as_f64().unwrap_or(0.0) as f32;
+        let cx = ((px - origin[0]) / cell as f32).floor();
+        let cy = ((pz - origin[1]) / cell as f32).floor();
+        if cx < 0.0 || cy < 0.0 || cx >= columns as f32 || cy >= rows as f32 {
+            continue;
+        }
+        ui.draw.rect(
+            Rect::new(body.x + pad + cx * s, map_y + cy * s, s, s),
+            theme.colors.accent,
+        );
+    }
+}
+
 /// Audio-Panel (Box Q): Demo, Misch- und Stop-Knopf plus klickbare
 /// Ereignis-Zeilen — jede Tat geht durch eine `audio.*`-Capability,
 /// dieselbe Tür wie für die Agentin (ADR-0001, ADR-0007).
@@ -2050,6 +2173,7 @@ pub fn draw_panel(
         "seq" => draw_seq(ui, pl, theme, atlas, ctx, st),
         "audio" => draw_audio(ui, pl, theme, atlas, ctx, st),
         "behavior" => draw_behavior(ui, pl, theme, atlas, ctx, st),
+        "nav" => draw_nav(ui, pl, theme, atlas, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
 }
