@@ -35,6 +35,18 @@ register_world_tools(&mut reg, shared_world);
 let stats = reg.call("world.stats", serde_json::json!({})).unwrap();
 ```
 
+## Die Lauf-Buchhaltung
+
+Jeder Schlag durch die Registry und jede Provider-Runde wird in einer
+Lauf-Zelle gemessen und gebucht: `telemetry.get` berichtet Deckel,
+Summen und die letzten Zeilen, `telemetry.reset` beginnt einen neuen
+Lauf (die Politik bleibt stehen), `telemetry.policy` setzt Deckel für
+Aufrufzahlen und Latenz je Werkzeug- und Provider-Seite. Ein Schlag
+über dem Deckel wird abgelehnt, bevor seine Tür läuft — ehrliche
+Ablehnung statt nachträglicher Schönfärberei. Die `telemetry.*`-Türen
+selbst bleiben deckelfrei, damit sich ein erschöpfter Lauf noch prüfen
+und zurücksetzen kann; im Protokoll stehen sie trotzdem.
+
 ## Warum das zählt
 
 Weil Bearbeiten und Abfragen durch eine Tür laufen, kann ein Agent

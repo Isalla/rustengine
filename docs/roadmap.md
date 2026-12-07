@@ -656,8 +656,11 @@ normal assets — the simulation core stays deterministic)**
       behind a provider trait) transcribing into the very tool
       registry the assistant uses — place, build and edit objects
       by speaking
-- [ ] Generation telemetry: cost/latency accounting per tool call so
-      an agent run can be capped and audited
+- [x] Generation telemetry: every registry call and provider round is
+      timed and booked in one per-run ledger; `telemetry.get/reset/
+      policy` report, reset and cap it — over-budget calls are refused
+      before they run, and the telemetry doors themselves stay
+      budget-free so an exhausted run can still audit and reset itself
 
 ## M12 — Procedural worlds (runtime + editor) ⬜
 

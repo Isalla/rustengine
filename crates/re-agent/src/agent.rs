@@ -21,6 +21,8 @@ pub enum AgentError {
     Capability(#[from] crate::capability::CapabilityError),
     #[error("Schrittlimit erreicht ({0}) — KI kommt nicht zum Abschluss")]
     StepLimit(usize),
+    #[error("Budget erschöpft: {0}")]
+    Budget(String),
 }
 
 /// Erlaubnis-Hook vor jedem Werkzeug-Aufruf.
@@ -72,10 +74,18 @@ pub fn run_agent(
     max_steps: usize,
 ) -> Result<String, AgentError> {
     req.tools = registry.specs();
+    let usage = registry.usage();
     let mut last_text;
 
     for _step in 0..max_steps {
-        let turn = provider.complete(req)?;
+        // Box AF: Provider-Schlaege zaehlt dieselbe Zelle wie die
+        // Werkzeug-Tueren — ein Lauf, ein Budget, ein Protokoll.
+        let pslot = usage
+            .begin("provider", "complete")
+            .map_err(AgentError::Budget)?;
+        let turn = provider.complete(req);
+        pslot.finish(turn.is_ok());
+        let turn = turn?;
         last_text = turn.text().to_string();
 
         let calls = turn.calls().to_vec();
@@ -101,6 +111,7 @@ pub fn run_agent(
                     Err(e) => json!({ "fehler": e.to_string() }),
                 }
             } else {
+                usage.record_refused(&call.name);
                 json!({ "fehler": "vom Benutzer abgelehnt" })
             };
             tracing::info!(tool = %call.name, "Agent-Werkzeug ausgeführt");
@@ -210,5 +221,49 @@ mod tests {
         let mut req = ChatRequest::default();
         let err = run_agent(&mut provider, &reg, &mut req, &mut AllowAll, 3).unwrap_err();
         assert!(matches!(err, AgentError::StepLimit(3)));
+    }
+
+    #[test]
+    fn budget_schuetzt_den_provider_lauf() {
+        let mut reg = CapabilityRegistry::new();
+        reg.register(ToolSpec::simple("scene.stats", "x"), |_| {
+            Ok(json!({ "m": 1 }))
+        });
+        reg.usage().set_policy(crate::telemetry::UsagePolicy {
+            max_provider_calls: Some(1),
+            ..Default::default()
+        });
+        let mut provider = ScriptedProvider { step: 0 };
+        let mut req = ChatRequest {
+            messages: vec![ChatMessage::user("los")],
+            ..Default::default()
+        };
+        let err = run_agent(&mut provider, &reg, &mut req, &mut AllowAll, 4)
+            .expect_err("zweiter Provider-Schlag ist gedeckelt");
+        assert!(matches!(err, AgentError::Budget(_)), "{err}");
+        let bericht = reg.usage().report();
+        assert_eq!(bericht["provider"]["aufrufe"], json!(1));
+        assert_eq!(bericht["abgelehnt"], json!(1));
+    }
+
+    #[test]
+    fn lauf_bucht_provider_und_werkzeuge_in_eine_zelle() {
+        let mut reg = CapabilityRegistry::new();
+        reg.register(ToolSpec::simple("scene.stats", "x"), |_| {
+            Ok(json!({ "m": 1 }))
+        });
+        let mut provider = ScriptedProvider { step: 0 };
+        let mut req = ChatRequest {
+            messages: vec![ChatMessage::user("los")],
+            ..Default::default()
+        };
+        assert_eq!(
+            run_agent(&mut provider, &reg, &mut req, &mut AllowAll, 4).unwrap(),
+            "Fertig: 1 Mesh."
+        );
+        let bericht = reg.usage().report();
+        assert_eq!(bericht["provider"]["aufrufe"], json!(2), "zwei Runden");
+        assert_eq!(bericht["tool"]["aufrufe"], json!(1), "ein Werkzeug");
+        assert_eq!(bericht["tool"]["fehler"], json!(0));
     }
 }

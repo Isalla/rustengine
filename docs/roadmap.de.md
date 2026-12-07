@@ -711,8 +711,12 @@ normale Assets — der Simulationskern bleibt deterministisch)**
       Provider-Trait), die in dieselbe Werkzeug-Registry wie der
       Assistent übersetzt — Objekte per Zuruf platzieren, bauen und
       bearbeiten
-- [ ] Generierungs-Telemetrie: Kosten-/Latenz-Buchführung pro
-      Werkzeugaufruf, damit ein Agenten-Lauf gedeckelt und prüfbar ist
+- [x] Generierungs-Telemetrie: jeder Registry-Schlag und jede
+      Provider-Runde wird in einer Lauf-Zelle gemessen und gebucht;
+      `telemetry.get/reset/policy` berichten, nullen und deckeln sie —
+      über dem Deckel wird abgelehnt, bevor die Tür läuft, und die
+      Telemetrie-Türen bleiben deckelfrei, damit ein erschöpfter Lauf
+      sich noch prüfen und zurücksetzen kann
 
 ## M12 — Prozedurale Welten (Runtime + Editor) ⬜
 

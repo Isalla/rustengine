@@ -3,6 +3,7 @@
 //! Editor-UI, Direkt-KI und MCP-Server speisen sich alle aus derselben
 //! Liste — neue Engine-Funktionen sind damit automatisch auch KI-Werkzeuge.
 
+use crate::telemetry::CallLedger;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -62,6 +63,9 @@ pub struct Capability {
 #[derive(Default)]
 pub struct CapabilityRegistry {
     tools: BTreeMap<String, Capability>,
+    /// Laufbuchhaltung (Box AF): jeder Aufruf durch diese Registry
+    /// wird gezählt, gemessen und gegen den Deckel geprueft.
+    usage: CallLedger,
 }
 
 impl CapabilityRegistry {
@@ -117,10 +121,27 @@ impl CapabilityRegistry {
             .tools
             .get(name)
             .ok_or_else(|| CapabilityError::Unknown(name.to_string()))?;
-        (cap.runner)(args).map_err(|reason| CapabilityError::Run {
+        // Box AF: Stechuhr vor der Tuere. Ueberschreitet der Aufruf
+        // den Deckel, laeuft er nie — die Ablehnung ist das Ergebnis.
+        let slot = self
+            .usage
+            .begin("tool", name)
+            .map_err(|reason| CapabilityError::Run {
+                name: name.to_string(),
+                reason,
+            })?;
+        let aus = (cap.runner)(args);
+        slot.finish(aus.is_ok());
+        aus.map_err(|reason| CapabilityError::Run {
             name: name.to_string(),
             reason,
         })
+    }
+
+    /// Der Laufzettel dieser Registry — Klon fuer Tueren und Tools,
+    /// dieselbe Zelle dahinter.
+    pub fn usage(&self) -> CallLedger {
+        self.usage.clone()
     }
 
     /// Kompakte Werkzeugliste für den System-Prompt (Token-sparend).

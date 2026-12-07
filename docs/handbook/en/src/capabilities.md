@@ -36,6 +36,14 @@ let stats = reg.call("world.stats", serde_json::json!({})).unwrap();
 
 ## Why it matters
 
+Because editing and querying run through one door, every call is also
+booked in one usage ledger per run (`telemetry.get` reports it,
+`telemetry.reset` starts a fresh run, `telemetry.policy` caps calls and
+latency per tool and provider side). A call over its cap is refused
+before its door runs — honest rejection instead of after-the-fact
+beautification — and the `telemetry.*` doors stay budget-free, so an
+exhausted run can still audit and reset itself.
+
 Because editing and querying run through one door, an agent can do
 exactly what the editor does — no second scripting API to keep in sync,
 no "automation layer" that drifts from the UI. The M4 editor consumes

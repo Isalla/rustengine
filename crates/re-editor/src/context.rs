@@ -116,6 +116,83 @@ impl EditorContext {
                 },
             );
         }
+        // Box AF: Generation-Telemetrie — dieselbe Zelle, die jede
+        // Registry-Tuer anschlaegt, jetzt adressierbar fuer Bericht,
+        // Reset und Deckel-Politik. Die telemetry.*-Tueren selbst
+        // sind deckelfrei (sonst deckelt sich das Reset selbst).
+        {
+            let u = capabilities.usage();
+            capabilities.register(
+                ToolSpec::simple(
+                    "telemetry.get",
+                    "Bericht der Laufbuchhaltung: Deckel, Summen pro Art, letzte Zeilen",
+                ),
+                move |_| Ok(u.report()),
+            );
+        }
+        {
+            let u = capabilities.usage();
+            capabilities.register(
+                ToolSpec::simple(
+                    "telemetry.reset",
+                    "Buchhaltung nullen (neuer Lauf) — die Deckel-Politik bleibt stehen",
+                ),
+                move |_| {
+                    u.reset();
+                    Ok(u.report())
+                },
+            );
+        }
+        {
+            let u = capabilities.usage();
+            capabilities.register(
+                ToolSpec::new(
+                    "telemetry.policy",
+                    "Deckel setzen (null oder fehlend = offen): 'max_tool_calls', \
+                     'max_tool_ms', 'max_provider_calls', 'max_provider_ms'",
+                    serde_json::json!({ "typ": "object", "felder": {
+                        "max_tool_calls": { "typ": "integer" },
+                        "max_tool_ms": { "typ": "number" },
+                        "max_provider_calls": { "typ": "integer" },
+                        "max_provider_ms": { "typ": "number" }
+                    } }),
+                ),
+                move |args| {
+                    let ganzzahlig = |f: &str| -> Result<Option<usize>, String> {
+                        match args.get(f) {
+                            None | Some(Value::Null) => Ok(None),
+                            Some(v) => Ok(Some(
+                                v.as_u64()
+                                    .ok_or(format!("'{f}' muss eine Zahl oder null sein"))?
+                                    as usize,
+                            )),
+                        }
+                    };
+                    let reel = |f: &str| -> Result<Option<f64>, String> {
+                        match args.get(f) {
+                            None | Some(Value::Null) => Ok(None),
+                            Some(v) => {
+                                let x = v
+                                    .as_f64()
+                                    .ok_or(format!("'{f}' muss eine Zahl oder null sein"))?;
+                                if !x.is_finite() || x < 0.0 {
+                                    return Err(format!("'{f}' muss >= 0 sein"));
+                                }
+                                Ok(Some(x))
+                            }
+                        }
+                    };
+                    let policy = re_agent::UsagePolicy {
+                        max_tool_calls: ganzzahlig("max_tool_calls")?,
+                        max_tool_ms: reel("max_tool_ms")?,
+                        max_provider_calls: ganzzahlig("max_provider_calls")?,
+                        max_provider_ms: reel("max_provider_ms")?,
+                    };
+                    u.set_policy(policy);
+                    Ok(u.report())
+                },
+            );
+        }
         register_editor_tools(&mut capabilities, state.clone());
         register_undo_tools(&mut capabilities, state.clone(), undo.clone());
         register_project_tools(&mut capabilities, project.clone(), workspace.clone());
@@ -293,6 +370,49 @@ impl EditorContext {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn telemetrie_tueren_berichten_zaehlen_und_deckeln() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        // Frischer Lauf: Zaehler null, Deckel offen.
+        let start = ctx.call("telemetry.reset", json!({})).unwrap();
+        assert_eq!(
+            start["tool"]["aufrufe"],
+            json!(0),
+            "Reset nullt die Zaehler"
+        );
+        // Ein einziger nicht-telemetrischer Schlag ist erlaubt ...
+        ctx.call("telemetry.policy", json!({ "max_tool_calls": 1 }))
+            .expect("policy gesetzt");
+        ctx.call("editor.registry.audit", json!({}))
+            .expect("erster schlag frei");
+        // ... der zweite wird ehrlich abgelehnt, die Tuer laeuft nie.
+        let zweiter = ctx.call("editor.registry.audit", json!({}));
+        let text = match zweiter {
+            Err(e) => e,
+            Ok(v) => panic!("muesste gedeckelt sein: {v}"),
+        };
+        assert!(text.contains("gedeckelt"), "{text}");
+        // telemetry.* bleibt deckelfrei — sonst kaeme kein Bericht mehr durch.
+        let bericht = ctx.call("telemetry.get", json!({})).unwrap();
+        assert_eq!(bericht["abgelehnt"], json!(1));
+        assert_eq!(
+            bericht["policy"]["max_tool_calls"],
+            json!(1),
+            "Deckel steht"
+        );
+        assert_eq!(
+            bericht["tool"]["aufrufe"],
+            json!(1),
+            "nur der audit-schlag zehrt am budget"
+        );
+        // Reset laesst die Politik stehen, nullt die Buchhaltung.
+        let nach = ctx.call("telemetry.reset", json!({})).unwrap();
+        assert_eq!(nach["tool"]["aufrufe"], json!(0));
+        assert_eq!(nach["abgelehnt"], json!(0));
+        let danach = ctx.call("telemetry.get", json!({})).unwrap();
+        assert_eq!(danach["policy"]["max_tool_calls"], json!(1));
+    }
 
     #[test]
     fn kontext_adressiert_alle_werkzeugfamilien() {

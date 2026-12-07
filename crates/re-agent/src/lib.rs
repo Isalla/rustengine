@@ -26,6 +26,7 @@ pub mod agent;
 pub mod capability;
 pub mod context;
 pub mod provider;
+pub mod telemetry;
 pub mod world;
 
 pub use agent::{run_agent, AgentError};
@@ -35,4 +36,5 @@ pub use provider::{
     AiProvider, AssistantTurn, ChatMessage, ChatRequest, ProviderConfig, ProviderKind, Role,
     ToolCall,
 };
+pub use telemetry::{CallLedger, Slot, UsagePolicy};
 pub use world::{register_world_tools, SharedWorld, WorldSession};
