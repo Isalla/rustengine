@@ -25,13 +25,15 @@
 pub mod agent;
 pub mod capability;
 pub mod context;
+pub mod http;
 pub mod provider;
 pub mod telemetry;
 pub mod world;
 
-pub use agent::{run_agent, AgentError};
+pub use agent::{run_agent, AgentError, AllowAll, AskOnce, PermissionHook};
 pub use capability::{BoxedRunner, CapabilityError, CapabilityRegistry, ToolSpec};
 pub use context::SceneDigest;
+pub use http::HttpProvider;
 pub use provider::{
     AiProvider, AssistantTurn, ChatMessage, ChatRequest, ProviderConfig, ProviderKind, Role,
     ToolCall,

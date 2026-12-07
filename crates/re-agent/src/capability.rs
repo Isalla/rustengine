@@ -7,6 +7,7 @@ use crate::telemetry::CallLedger;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 /// JSON-Wert (Parameter/Rückgaben der Werkzeuge).
 pub type Json = Value;
@@ -45,11 +46,11 @@ pub enum CapabilityError {
     Run { name: String, reason: String },
 }
 
-type Runner = Box<dyn Fn(Json) -> Result<Json, String> + Send>;
+type Runner = Arc<dyn Fn(Json) -> Result<Json, String> + Send + Sync>;
 
 /// Kasten für die Lauf-API der Naht (`re-plugin`): ein Gastgeber, der
 /// die Registry nur über die Naht füttert, liefert den Runner bereits
-/// boxed an [`CapabilityRegistry::register_boxed`] an.
+/// verpackt an [`CapabilityRegistry::register_boxed`] an.
 pub type BoxedRunner = Runner;
 
 pub struct Capability {
@@ -60,9 +61,15 @@ pub struct Capability {
 /// Registry aller Engine-Funktionen. `call` ist `&self`, damit der
 /// Agent-Loop parallel zum Editor lesen kann; schreibende Capabilities
 /// kapseln ihre innere Mutabilität selbst (Editor-Channel, Mutex, …).
-#[derive(Default)]
+///
+/// Box AG: Die Werkzeugtafel sitzt hinter einer Arc-Zelle, der Klon
+/// zeigt auf dieselbe Tafel. So kann eine Tür (z. B. `agent.run`) ihr
+/// eigenes Registry-Exemplar mitschleifen und während ihres Laufs
+/// durch dieselbe Tafel rufen — die Sperre ist nur beim Griff zur
+/// Klemme gehalten, nie während des Laufens (Reentranz ohne Tod).
+#[derive(Clone, Default)]
 pub struct CapabilityRegistry {
-    tools: BTreeMap<String, Capability>,
+    tools: Arc<Mutex<BTreeMap<String, Arc<Capability>>>>,
     /// Laufbuchhaltung (Box AF): jeder Aufruf durch diese Registry
     /// wird gezählt, gemessen und gegen den Deckel geprueft.
     usage: CallLedger,
@@ -75,9 +82,9 @@ impl CapabilityRegistry {
 
     pub fn register<F>(&mut self, spec: ToolSpec, f: F)
     where
-        F: Fn(Json) -> Result<Json, String> + Send + 'static,
+        F: Fn(Json) -> Result<Json, String> + Send + Sync + 'static,
     {
-        self.register_boxed(spec, Box::new(f));
+        self.register_boxed(spec, Arc::new(f));
     }
 
     /// Box-Variante von [`register`](Self::register) — für Gastgeber,
@@ -85,41 +92,68 @@ impl CapabilityRegistry {
     pub fn register_boxed(&mut self, spec: ToolSpec, runner: BoxedRunner) {
         let name = spec.name.clone();
         tracing::debug!(tool = %name, "Capability registriert");
-        self.tools.insert(name, Capability { spec, runner });
+        self.tools
+            .lock()
+            .expect("Registry-Sperre vergiftet")
+            .insert(name, Arc::new(Capability { spec, runner }));
     }
 
     pub fn remove(&mut self, name: &str) -> Option<ToolSpec> {
-        self.tools.remove(name).map(|c| c.spec)
+        self.tools
+            .lock()
+            .expect("Registry-Sperre vergiftet")
+            .remove(name)
+            .map(|c| c.spec.clone())
     }
 
     pub fn len(&self) -> usize {
-        self.tools.len()
+        self.tools.lock().expect("Registry-Sperre vergiftet").len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.tools.is_empty()
+        self.len() == 0
     }
 
     pub fn specs(&self) -> Vec<ToolSpec> {
-        self.tools.values().map(|c| c.spec.clone()).collect()
+        self.tools
+            .lock()
+            .expect("Registry-Sperre vergiftet")
+            .values()
+            .map(|c| c.spec.clone())
+            .collect()
     }
 
     /// Alle Werkzeug-Namen, sortiert (Reports, Audit, Kommando-Palette).
     pub fn names(&self) -> Vec<String> {
-        let mut out: Vec<String> = self.tools.keys().cloned().collect();
+        let mut out: Vec<String> = self
+            .tools
+            .lock()
+            .expect("Registry-Sperre vergiftet")
+            .keys()
+            .cloned()
+            .collect();
         out.sort();
         out
     }
 
     pub fn has(&self, name: &str) -> bool {
-        self.tools.contains_key(name)
+        self.tools
+            .lock()
+            .expect("Registry-Sperre vergiftet")
+            .contains_key(name)
     }
 
     /// Ein Werkzeug ausführen (Direktweg des Agent-Loops).
     pub fn call(&self, name: &str, args: Json) -> Result<Json, CapabilityError> {
+        // Nur der Griff zur Klemme hoelt die Sperre — der Lauf selbst
+        // laeuft frei, damit ein Werkzeug (agent.run!) durch dieselbe
+        // Tafel zurueckrufen kann, ohne sich selbst zu verriegeln.
         let cap = self
             .tools
+            .lock()
+            .expect("Registry-Sperre vergiftet")
             .get(name)
+            .cloned()
             .ok_or_else(|| CapabilityError::Unknown(name.to_string()))?;
         // Box AF: Stechuhr vor der Tuere. Ueberschreitet der Aufruf
         // den Deckel, laeuft er nie — die Ablehnung ist das Ergebnis.
@@ -147,7 +181,12 @@ impl CapabilityRegistry {
     /// Kompakte Werkzeugliste für den System-Prompt (Token-sparend).
     pub fn prompt_block(&self) -> String {
         let mut out = String::from("Verfügbare Werkzeuge:\n");
-        for c in self.tools.values() {
+        for c in self
+            .tools
+            .lock()
+            .expect("Registry-Sperre vergiftet")
+            .values()
+        {
             out.push_str(&format!("- {}: {}\n", c.spec.name, c.spec.description));
         }
         out

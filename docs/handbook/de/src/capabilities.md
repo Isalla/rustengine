@@ -12,7 +12,22 @@ Die `re_agent::CapabilityRegistry` hält `ToolSpec` (Name, Beschreibung,
 Parameter-Schema) plus eine Runner-Closure. Eine Registry bedient drei
 Abnehmer: die Editor-UI, den Agent-Loop im Prozess (`run_agent` mit
 einem `AiProvider` — Ollama, llama.cpp, OpenAI-kompatibel, Anthropic)
-und einen MCP-Export für externe Clients.
+und einen MCP-Export für externe Clients. Seit Box AG liefert der
+Editor zusätzlich eine Assistenten-Tür: `agent.run` treibt den
+In-Process-Agenten-Loop über einen Std-only-HTTP-Transport — Ollama
+und jeder OpenAI-kompatible Endpunkt (auch llama.cpps Server)
+antworten auf localhost, und die Werkzeugrufe des Loops laufen durch
+dieselbe Tafel zurück, die über eine Arc-teilbare Registry-Klemme
+geöffnet ist. Genehmigung ist Tür-Parameter: ohne `approve: true`
+blockt der Freigabe-Hook jeden Aufruf. TLS, Streaming und Anthropics
+Wire-Format werden ehrlich abgelehnt, nicht stillgeschwiegen. Der
+Provider ist eine einzige zentrale Einstellung für alles:
+`agent.config` schreibt die eine Zelle, die Panels, Fenster und
+spätere KI-Ketten lesen, `agent.config.get` meldet sie
+(Schlüsselvariablen-Name, nie ein Wert), und
+`RE_AGENT_KIND`/`RE_AGENT_BASE_URL`/`RE_AGENT_MODEL` booten sie
+optional beim Start — kein Baustein merkt sich einen eigenen
+Provider.
 
 ## Welt-Werkzeuge
 

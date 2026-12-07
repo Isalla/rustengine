@@ -1,0 +1,394 @@
+//! HTTP-Transport (M11 Box AG): der erste echte Provider-Anschluss.
+//!
+//! Bewusst **nur Standard-Bibliothek** (ADR-0004 — kein Phone-Home durch
+//! fremde HTTP-Lasten): `std::net::TcpStream` spricht HTTP/1.1 direkt,
+//! `serde_json` liegt ohnehin im Baum. Ziel sind lokale Endpunkte —
+//! Ollama, llama.cpp `llama-server`, jeder OpenAI-kompatible Proxy.
+//!
+//! Ehrliche Grenzen, dokumentiert statt heimlich:
+//! - **Nur `http://`.** TLS über Std nicht möglich; `https://` wird mit
+//!   klarer Meldung abgelehnt (ein lokaler Proxy kann übersetzen).
+//! - **Kein Streaming.** Antworten mit `Transfer-Encoding: chunked`
+//!   werden abgelehnt; beide Zielserver antworten auf non-streaming
+//!   Anfragen mit einem Rutsch (`stream: false`, Ollama-Vorgabe hier).
+//! - **Anthropic/MCP-Bridge** haben noch keinen Transport —
+//!   [`ProviderError::Unsupported`], nicht Schweigen.
+
+use crate::provider::{
+    AiProvider, AssistantTurn, ChatMessage, ChatRequest, ProviderConfig, ProviderError,
+    ProviderKind, ToolCall,
+};
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::time::Duration;
+
+/// Netzzeitraume: lokale Endpunkte antworten schnell; ein Haenger darf
+/// einen Agenten-Lauf nicht ewig blockieren.
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Ein HTTP-Endpunkt aus `base_url` plus Pfadanhaengling.
+#[derive(Debug)]
+struct Endpunkt {
+    host: String,
+    port: u16,
+    path: String,
+}
+
+/// `http://host[:port][/pfad]` zerlegen. Nur http — siehe Modulgrenze.
+fn parse_http(base: &str, anhang: &str) -> Result<Endpunkt, ProviderError> {
+    let rest = base.strip_prefix("http://").ok_or_else(|| {
+        ProviderError::Unsupported(
+            "nur http://-Endpunkte (TLS braucht einen lokalen Proxy) — bekommen: '{base}'"
+                .to_string(),
+        )
+    })?;
+    let (autoritaet, pfad) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, ""),
+    };
+    if autoritaet.is_empty() {
+        return Err(ProviderError::Protocol(format!(
+            "base_url '{base}' hat keinen Host"
+        )));
+    }
+    // IPv6 in Klammern: [::1]:11434
+    let (host, port) = if let Some(klammer) = autoritaet.rfind(']') {
+        let h = &autoritaet[1..klammer];
+        match autoritaet[klammer + 1..].strip_prefix(':') {
+            Some(p) => (
+                h.to_string(),
+                p.parse()
+                    .map_err(|_| ProviderError::Protocol(format!("Hafen '{p}' keine Zahl")))?,
+            ),
+            None => (h.to_string(), 80),
+        }
+    } else {
+        match autoritaet.rsplit_once(':') {
+            Some((h, p)) => (
+                h.to_string(),
+                p.parse()
+                    .map_err(|_| ProviderError::Protocol(format!("Hafen '{p}' keine Zahl")))?,
+            ),
+            None => (autoritaet.to_string(), 80),
+        }
+    };
+    Ok(Endpunkt {
+        host,
+        port,
+        path: format!("{pfad}{anhang}"),
+    })
+}
+
+/// Der Transport-Anbieter: Konfiguration wie im Fenster gesetzt,
+/// Schluessel spaetthaft aus der Umgebung (nie im Dokument).
+pub struct HttpProvider {
+    config: ProviderConfig,
+    timeout: Duration,
+}
+
+impl HttpProvider {
+    pub fn new(config: ProviderConfig) -> Self {
+        Self {
+            config,
+            timeout: DEFAULT_TIMEOUT,
+        }
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// Ein POST mit JSON-Leib, Antwort als (status, header, body).
+    fn post(
+        &self,
+        url: &Endpunkt,
+        leib: &Value,
+        extra_header: &[String],
+    ) -> Result<(u16, String, String), ProviderError> {
+        let json_leib = serde_json::to_string(leib)
+            .map_err(|e| ProviderError::Protocol(format!("Anfrage nicht serialisierbar: {e}")))?;
+        let host_kopf = if url.port == 80 {
+            url.host.clone()
+        } else {
+            format!("{}:{}", url.host, url.port)
+        };
+        let mut anfrage = format!(
+            "POST {} HTTP/1.1\r\nHost: {host_kopf}\r\nContent-Type: application/json\r\n\
+             Content-Length: {}\r\nConnection: close\r\n",
+            url.path,
+            json_leib.len()
+        );
+        for h in extra_header {
+            anfrage.push_str(h);
+            anfrage.push_str("\r\n");
+        }
+        anfrage.push_str("\r\n");
+
+        let adresse = (url.host.as_str(), url.port);
+        let mut strom = TcpStream::connect(adresse)
+            .map_err(|e| ProviderError::Transport(format!("{host_kopf}: {e}")))?;
+        strom
+            .set_read_timeout(Some(self.timeout))
+            .map_err(|e| ProviderError::Transport(format!("Lesezeit: {e}")))?;
+        strom
+            .set_write_timeout(Some(self.timeout))
+            .map_err(|e| ProviderError::Transport(format!("Schreibzeit: {e}")))?;
+        strom
+            .write_all(anfrage.as_bytes())
+            .and_then(|_| strom.write_all(json_leib.as_bytes()))
+            .map_err(|e| ProviderError::Transport(format!("Senden: {e}")))?;
+        let mut roh = Vec::new();
+        strom
+            .read_to_end(&mut roh)
+            .map_err(|e| ProviderError::Transport(format!("Empfang: {e}")))?;
+        let text = String::from_utf8_lossy(&roh).into_owned();
+        let (kopf, körper) = text.split_once("\r\n\r\n").ok_or_else(|| {
+            ProviderError::Protocol("Antwort ohne Kopfende (kein HTTP/1.1)".to_string())
+        })?;
+        let status = kopf
+            .lines()
+            .next()
+            .and_then(|zeile| zeile.split_whitespace().nth(1))
+            .and_then(|s| s.parse::<u16>().ok())
+            .ok_or_else(|| {
+                ProviderError::Protocol(format!(
+                    "kein Status in: '{}'",
+                    kopf.lines().next().unwrap_or("")
+                ))
+            })?;
+        Ok((status, kopf.to_lowercase(), körper.to_string()))
+    }
+
+    /// Header-Pruefung: chunked ist ehrlich unerwuenscht (kein Streaming).
+    fn pruefe_kopf(kopf: &str, status: u16, body: &str) -> Result<(), ProviderError> {
+        if kopf.contains("transfer-encoding: chunked") {
+            return Err(ProviderError::Unsupported(
+                "chunked-Antworten (Streaming) werden nicht unterstuetzt".to_string(),
+            ));
+        }
+        match status {
+            200..=299 => Ok(()),
+            401 | 403 => Err(ProviderError::Auth(format!(
+                "HTTP {status}: {}",
+                body.chars().take(240).collect::<String>()
+            ))),
+            s => Err(ProviderError::Transport(format!(
+                "HTTP {s}: {}",
+                body.chars().take(240).collect::<String>()
+            ))),
+        }
+    }
+
+    /// Wire-Format OpenAI-kompatibel (auch llama.cpp `llama-server`).
+    fn nachricht_oai(m: &ChatMessage) -> Value {
+        let rolle = match m.role {
+            crate::provider::Role::System => "system",
+            crate::provider::Role::User => "user",
+            crate::provider::Role::Assistant => "assistant",
+            crate::provider::Role::Tool => "tool",
+        };
+        let mut v = json!({ "role": rolle, "content": m.content });
+        if let Some(id) = &m.tool_call_id {
+            v["tool_call_id"] = json!(id);
+        }
+        v
+    }
+
+    /// Werkzeug-Schema — M1-Format unveraendert durchgereicht (der Kern
+    /// beschreibt seine Parameter mit `typ`/`felder`; eine Normalize-
+    /// rung auf striktes JSON-Schema steht offen, siehe ToolSpec-Doku).
+    fn werkzeuge(req: &ChatRequest) -> Value {
+        json!(req
+            .tools
+            .iter()
+            .map(|t| json!({
+                "type": "function",
+                "function": {
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.params,
+                }
+            }))
+            .collect::<Vec<_>>())
+    }
+
+    /// Argumente aus beiden Welten: OpenAI liefert JSON als String,
+    /// Ollama als Objekt — beides wird anerkennend gelesen.
+    fn argumente(w: &Value) -> Result<Value, ProviderError> {
+        match w {
+            Value::Null => Ok(json!({})),
+            Value::String(s) if s.trim().is_empty() => Ok(json!({})),
+            Value::String(s) => serde_json::from_str(s)
+                .map_err(|e| ProviderError::Protocol(format!("Werkzeug-Argumente: {e}"))),
+            other => Ok(other.clone()),
+        }
+    }
+
+    fn aufrufe_oai(message: &Value) -> Result<Vec<ToolCall>, ProviderError> {
+        let mut aus = Vec::new();
+        if let Some(liste) = message["tool_calls"].as_array() {
+            for c in liste {
+                aus.push(ToolCall {
+                    call_id: c["id"].as_str().unwrap_or_default().to_string(),
+                    name: c["function"]["name"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                    args: Self::argumente(&c["function"]["arguments"])?,
+                });
+            }
+        }
+        Ok(aus)
+    }
+
+    fn drehe(text: String, calls: Vec<ToolCall>) -> AssistantTurn {
+        match (text.is_empty(), calls.is_empty()) {
+            (_, true) => AssistantTurn::Text(text),
+            (true, _) => AssistantTurn::Calls(calls),
+            (false, false) => AssistantTurn::Both { text, calls },
+        }
+    }
+}
+
+impl AiProvider for HttpProvider {
+    fn kind(&self) -> ProviderKind {
+        self.config.kind
+    }
+
+    fn complete(&mut self, req: &ChatRequest) -> Result<AssistantTurn, ProviderError> {
+        match self.config.kind {
+            ProviderKind::Ollama => {
+                let url = parse_http(&self.config.base_url, "/api/chat")?;
+                let leib = json!({
+                    "model": self.config.model,
+                    "messages": req.messages.iter().map(Self::nachricht_oai).collect::<Vec<_>>(),
+                    "tools": Self::werkzeuge(req),
+                    "stream": false,
+                });
+                let (status, kopf, body) = self.post(&url, &leib, &[])?;
+                Self::pruefe_kopf(&kopf, status, &body)?;
+                let v: Value = serde_json::from_str(&body)
+                    .map_err(|e| ProviderError::Protocol(format!("Ollama-Antwort: {e}")))?;
+                let text = v["message"]["content"].as_str().unwrap_or("").to_string();
+                let calls = Self::aufrufe_oai(&v["message"])?;
+                Ok(Self::drehe(text, calls))
+            }
+            ProviderKind::LlamaCpp | ProviderKind::OpenAiCompatible => {
+                let url = parse_http(&self.config.base_url, "/v1/chat/completions")?;
+                let leib = json!({
+                    "model": self.config.model,
+                    "messages": req.messages.iter().map(Self::nachricht_oai).collect::<Vec<_>>(),
+                    "tools": Self::werkzeuge(req),
+                });
+                let mut header = Vec::new();
+                if let Some(schluessel) = self.config.api_key() {
+                    header.push(format!("Authorization: Bearer {schluessel}"));
+                }
+                let (status, kopf, body) = self.post(&url, &leib, &header)?;
+                Self::pruefe_kopf(&kopf, status, &body)?;
+                let v: Value = serde_json::from_str(&body)
+                    .map_err(|e| ProviderError::Protocol(format!("OpenAI-Antwort: {e}")))?;
+                let message = &v["choices"][0]["message"];
+                let text = message["content"].as_str().unwrap_or("").to_string();
+                let calls = Self::aufrufe_oai(message)?;
+                Ok(Self::drehe(text, calls))
+            }
+            ProviderKind::Anthropic => Err(ProviderError::Unsupported(
+                "Anthropic-Transport noch nicht verlegt (Box AG deckt http-Klassiker ab)".into(),
+            )),
+            ProviderKind::McpBridge => Err(ProviderError::Unsupported(
+                "die MCP-Bridge ist eine Gegenstelle, kein HTTP-Provider".into(),
+            )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_zerlegung_mit_hafen_und_pfad() {
+        let e = parse_http("http://localhost:11434", "/api/chat").unwrap();
+        assert_eq!(
+            (e.host.as_str(), e.port, e.path.as_str()),
+            ("localhost", 11434, "/api/chat")
+        );
+        let e = parse_http("http://host.example/modellpfad", "/v1/chat/completions").unwrap();
+        assert_eq!(
+            (e.host.as_str(), e.port, e.path.as_str()),
+            ("host.example", 80, "/modellpfad/v1/chat/completions")
+        );
+        let e = parse_http("http://[::1]:8080", "/x").unwrap();
+        assert_eq!(
+            (e.host.as_str(), e.port, e.path.as_str()),
+            ("::1", 8080, "/x")
+        );
+        assert!(matches!(
+            parse_http("http://host:abc", "/x"),
+            Err(ProviderError::Protocol(_))
+        ));
+    }
+
+    #[test]
+    fn https_und_anthropic_verweigern_ehrlich() {
+        let err = parse_http("https://api.anthropic.com", "/v1/messages").unwrap_err();
+        assert!(matches!(err, ProviderError::Unsupported(_)), "{err}");
+        assert!(err.to_string().contains("TLS"));
+        let cfg = ProviderConfig::anthropic("claude");
+        let mut anbieter = HttpProvider::new(cfg);
+        assert!(matches!(
+            anbieter.complete(&ChatRequest::default()),
+            Err(ProviderError::Unsupported(_))
+        ));
+    }
+
+    #[test]
+    fn chunked_antwort_wird_abgelehnt() {
+        let err = HttpProvider::pruefe_kopf("transfer-encoding: chunked", 200, "x").unwrap_err();
+        assert!(matches!(err, ProviderError::Unsupported(_)));
+        let err = HttpProvider::pruefe_kopf("x", 401, "nein").unwrap_err();
+        assert!(matches!(err, ProviderError::Auth(_)));
+        let err = HttpProvider::pruefe_kopf("x", 500, "kaputt").unwrap_err();
+        assert!(matches!(err, ProviderError::Transport(_)));
+    }
+
+    #[test]
+    fn argumente_aus_beiden_welten() {
+        assert_eq!(HttpProvider::argumente(&Value::Null).unwrap(), json!({}));
+        assert_eq!(HttpProvider::argumente(&json!("")).unwrap(), json!({}));
+        assert_eq!(
+            HttpProvider::argumente(&json!("{\"a\":1}")).unwrap(),
+            json!({"a": 1})
+        );
+        assert_eq!(
+            HttpProvider::argumente(&json!({"a": 1})).unwrap(),
+            json!({"a": 1})
+        );
+        assert!(matches!(
+            HttpProvider::argumente(&json!("{kaputt")),
+            Err(ProviderError::Protocol(_))
+        ));
+    }
+
+    fn probe(text: &str, mit_call: bool) -> AssistantTurn {
+        let mut calls = Vec::new();
+        if mit_call {
+            calls.push(ToolCall {
+                call_id: "c".into(),
+                name: "n".into(),
+                args: json!({}),
+            });
+        }
+        HttpProvider::drehe(text.to_string(), calls)
+    }
+
+    #[test]
+    fn drehe_waehlt_die_richtige_kurve() {
+        assert!(matches!(probe("hallo", false), AssistantTurn::Text(_)));
+        assert!(matches!(probe("", true), AssistantTurn::Calls(_)));
+        assert!(matches!(probe("kurz", true), AssistantTurn::Both { .. }));
+    }
+}

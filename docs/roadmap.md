@@ -650,8 +650,13 @@ normal assets — the simulation core stays deterministic)**
       system (prompt → asset → placed on the timeline or in-game)
 - [ ] AI voices: runtime NPC dialogue via LLM providers with budget &
       safety layer, TTS for delivery, lip-sync baked to animation
-- [ ] Assistant in the editor: direct in-process agent (Ollama,
-      llama.cpp, API) plus the MCP export — same registry, both doors
+- [x] Assistant in the editor: `agent.run` drives the in-process agent
+      loop over a std-only HTTP transport (Ollama and any
+      OpenAI-compatible endpoint, including llama.cpp's server; TLS
+      and streaming are honestly refused, Anthropic awaits its
+      transport) — tools execute through the very registry the MCP
+      export serves, under the Box AF budget, with an approval hook
+      that blocks every tool call unless the run is approved
 - [ ] Voice operation: microphone speech recognition (on-device or
       behind a provider trait) transcribing into the very tool
       registry the assistant uses — place, build and edit objects

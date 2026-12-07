@@ -705,8 +705,14 @@ normale Assets — der Simulationskern bleibt deterministisch)**
 - [ ] KI-Stimmen: NPC-Dialog zur Laufzeit über LLM-Provider mit
       Budget- und Sicherheitsebene, TTS für die Stimme, Lip-Sync als
       Animation gebacken
-- [ ] Assistent im Editor: direkter In-Process-Agent (Ollama,
-      llama.cpp, API) plus MCP-Export — dieselbe Registry, beide Türen
+- [x] Assistent im Editor: `agent.run` treibt den In-Process-Agenten
+      über einen Std-only-HTTP-Transport (Ollama und jeder
+      OpenAI-kompatible Endpunkt, auch llama.cpps Server; TLS und
+      Streaming werden ehrlich abgelehnt, Anthropics Transport steht
+      aus) — Werkzeuge laufen durch genau die Registry, die auch der
+      MCP-Export bedient, unter dem Box-AF-Budget und mit einem
+      Freigabe-Hook, der ohne ausdrückliche Genehmigung jeden
+      Werkzeugruf blockt
 - [ ] Sprachsteuerung: Mikrofon-Erkennung (lokal oder hinter einem
       Provider-Trait), die in dieselbe Werkzeug-Registry wie der
       Assistent übersetzt — Objekte per Zuruf platzieren, bauen und

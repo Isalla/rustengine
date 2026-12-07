@@ -73,6 +73,111 @@ pub struct EditorContext {
     pub prof: crate::profile::SharedProfiler,
     /// Materialgraph-Dokument (Knoten und Kanalausgaenge).
     pub material: crate::material::SharedMaterialDoc,
+    /// Die zentrale Provider-Einstellung (Box AG): eine Zelle fuer
+    /// alles — Panel, Fenster, Agentin; `agent.run` verweigert ohne
+    /// sie ehrlich.
+    pub agent_cfg: SharedAgentCfg,
+}
+
+/// Die zentrale Provider-Einstellung (Box AG): genau ein Ort gilt
+/// fuer alle — Panels und Fenster lesen dieselbe Zelle, `agent.run`
+/// und spaetere KI-Ketten (Sprachsteuerung, KI-Sound) zapfen genau
+/// hier, und `agent.config` ist die einzige Schraube. Beim Start
+/// bootet die Umgebung (RE_AGENT_*) in dieselbe Zelle.
+#[derive(Clone, Debug, Default)]
+pub struct AgentCfg {
+    pub konfig: Option<re_agent::ProviderConfig>,
+    /// Woher sie kommt: None = keine, "umgebung" = RE_AGENT_*,
+    /// "sitzung" = von `agent.config` in diesem Lauf gesetzt.
+    pub quelle: Option<&'static str>,
+}
+
+/// Die Konfigurations-Zelle (Arc — Tueren, Fenster und Panels teilen
+/// genau diese eine).
+pub type SharedAgentCfg = Arc<Mutex<AgentCfg>>;
+
+/// Provider-Art aus Tuer-Text — die eine Schranke, die jeder Anwender
+/// durchlaufen muss (`agent.config` wie die Umgebung).
+pub fn agentart_aus_text(s: &str) -> Result<re_agent::ProviderKind, String> {
+    match s.to_lowercase().as_str() {
+        "ollama" => Ok(re_agent::ProviderKind::Ollama),
+        "llama" | "llama.cpp" | "llamacpp" => Ok(re_agent::ProviderKind::LlamaCpp),
+        "openai" | "openai_compatible" => Ok(re_agent::ProviderKind::OpenAiCompatible),
+        fremd => Err(format!(
+            "Provider-Art '{fremd}' hat noch keinen http-Transport"
+        )),
+    }
+}
+
+fn art_name(art: re_agent::ProviderKind) -> &'static str {
+    match art {
+        re_agent::ProviderKind::Ollama => "ollama",
+        re_agent::ProviderKind::LlamaCpp => "llama",
+        re_agent::ProviderKind::OpenAiCompatible => "openai",
+        re_agent::ProviderKind::Anthropic => "anthropic",
+        re_agent::ProviderKind::McpBridge => "mcp_bridge",
+    }
+}
+
+/// Der Bericht der zentralen Einstellung: Namen und Herkunft — der
+/// Name der Schluessel-Variable, niemals ihr Wert.
+pub fn agent_bericht(cfg: &AgentCfg) -> serde_json::Value {
+    match &cfg.konfig {
+        None => serde_json::json!({ "gesetzt": false, "quelle": "keine" }),
+        Some(k) => serde_json::json!({
+            "gesetzt": true,
+            "quelle": cfg.quelle.unwrap_or("unbekannt"),
+            "kind": art_name(k.kind),
+            "base_url": k.base_url,
+            "model": k.model,
+            "api_key_env": k.api_key_env,
+        }),
+    }
+}
+
+/// Der zentrale Boot aus der Umgebung: ein voelliges Trio
+/// (RE_AGENT_KIND, RE_AGENT_BASE_URL, RE_AGENT_MODEL, optional
+/// RE_AGENT_API_KEY_ENV) kommt an; halbe Sachen und https
+/// verwerfen ehrlich — lieber keine als eine kaputte Einstellung.
+/// Die Nachschlage-Funktion ist Parameter, damit Tests die echte
+/// Umgebung nicht anfassen.
+pub fn agent_cfg_aus_umgebung(
+    mut nachschlagen: impl FnMut(&str) -> Option<String>,
+) -> Option<(re_agent::ProviderConfig, &'static str)> {
+    let art = nachschlagen("RE_AGENT_KIND")?;
+    let basis = nachschlagen("RE_AGENT_BASE_URL")?;
+    let modell = nachschlagen("RE_AGENT_MODEL")?;
+    let art = match agentart_aus_text(&art) {
+        Ok(a) => a,
+        Err(fehler) => {
+            tracing::warn!(problem = %fehler, "RE_AGENT_KIND verworfen");
+            return None;
+        }
+    };
+    if !basis.starts_with("http://") {
+        tracing::warn!(problem = %basis, "RE_AGENT_BASE_URL muss http:// sein — verworfen");
+        return None;
+    }
+    Some((
+        re_agent::ProviderConfig {
+            kind: art,
+            base_url: basis,
+            model: modell,
+            api_key_env: nachschlagen("RE_AGENT_API_KEY_ENV"),
+        },
+        "umgebung",
+    ))
+}
+
+/// Blockt jede Werkzeug-Ruefung ab (Standard von `agent.run`, wenn die
+/// Tuer nicht ausdruecklich `approve: true` traegt — die Agentin darf
+/// ohne Freigabe nur lesen, was der Provider schon weiss).
+struct NichtsGenehmigt;
+
+impl re_agent::PermissionHook for NichtsGenehmigt {
+    fn approve(&mut self, _tool: &str, _args: &serde_json::Value) -> bool {
+        false
+    }
 }
 
 impl EditorContext {
@@ -190,6 +295,146 @@ impl EditorContext {
                     };
                     u.set_policy(policy);
                     Ok(u.report())
+                },
+            );
+        }
+        // Box AG: die Agentin durch die Registry — Konfiguration
+        // setzen und einen Lauf starten, durch dieselben Tueren fuer
+        // Maus, Konsole, MCP und Agentin. Der Lauf ruftwerkzeuge
+        // durch dieselbe Tafel (die Registry-Zelle ist Arc-teilbar),
+        // und die Telemetrie-Deckel aus Box AF deckeln ihn mit.
+        let agent_cfg: SharedAgentCfg = Arc::new(Mutex::new(AgentCfg::default()));
+        // Der zentrale Boot: was die Umgebung mitbringt, steht ab
+        // jetzt in genau dieser einen Zelle — Panels, Fenster und
+        // Agentin lesen dasselbe, `agent.config` ueberschreibt.
+        if let Some((konfig, quelle)) = agent_cfg_aus_umgebung(|k| std::env::var(k).ok()) {
+            let mut zelle = agent_cfg.lock().expect("Agent-Konfiguration-Sperre");
+            zelle.konfig = Some(konfig);
+            zelle.quelle = Some(quelle);
+        }
+        {
+            let cfg = agent_cfg.clone();
+            capabilities.register(
+                ToolSpec::new(
+                    "agent.config",
+                    "Die EINE zentrale Provider-Einstellung setzen (gilt für Panels, Fenster und Agentin): kind 'ollama' | 'llama' | 'openai', base_url (nur http://), model, optional api_key_env",
+                    serde_json::json!({ "typ": "object", "felder": {
+                        "kind": { "typ": "string" },
+                        "base_url": { "typ": "string" },
+                        "model": { "typ": "string" },
+                        "api_key_env": { "typ": "string" }
+                    } }),
+                ),
+                move |args| {
+                    let text = |f: &str| -> Result<String, String> {
+                        args.get(f)
+                            .and_then(|v| v.as_str())
+                            .map(String::from)
+                            .ok_or_else(|| format!("'{f}' fehlt"))
+                    };
+                    let art = agentart_aus_text(&text("kind")?)?;
+                    let basis = text("base_url")?;
+                    if !basis.starts_with("http://") {
+                        return Err(
+                            "nur http://-Endpunkte (TLS uebernimmt ein lokaler Proxy)".to_string()
+                        );
+                    }
+                    let schluessel = args
+                        .get("api_key_env")
+                        .and_then(|v| v.as_str())
+                        .map(String::from);
+                    let mut zelle = cfg.lock().expect("Agent-Konfiguration-Sperre");
+                    *zelle = AgentCfg {
+                        konfig: Some(re_agent::ProviderConfig {
+                            kind: art,
+                            base_url: basis,
+                            model: text("model")?,
+                            api_key_env: schluessel,
+                        }),
+                        quelle: Some("sitzung"),
+                    };
+                    Ok(agent_bericht(&zelle))
+                },
+            );
+        }
+        {
+            let cfg = agent_cfg.clone();
+            capabilities.register(
+                ToolSpec::simple(
+                    "agent.config.get",
+                    "Die eine zentrale Provider-Einstellung melden: kind, base_url, model, api_key_env und woher sie kommt (umgebung/sitzung) — niemals den Schlüsselwert",
+                ),
+                move |_| Ok(agent_bericht(&cfg.lock().expect("Agent-Konfiguration-Sperre"))),
+            );
+        }
+        {
+            let cfg = agent_cfg.clone();
+            // Die Registry-Klemme zeigt auf dieselbe Tafel — der
+            // Agent-Loop ruft Werkzeuge durch dieselben Tueren.
+            let tafel = capabilities.clone();
+            capabilities.register(
+                ToolSpec::new(
+                    "agent.run",
+                    "Agenten-Lauf starten: prompt, optional max_steps (Default 12) und approve=true, damit die Agentin Werkzeuge ausführen darf; ohne Freigabe blockt der Hook jeden Werkzeugruf",
+                    serde_json::json!({ "typ": "object", "felder": {
+                        "prompt": { "typ": "string" },
+                        "max_steps": { "typ": "integer" },
+                        "approve": { "typ": "boolean" }
+                    } }),
+                ),
+                move |args| {
+                    let prompt = args
+                        .get("prompt")
+                        .and_then(|v| v.as_str())
+                        .ok_or("'prompt' fehlt")?;
+                    let konfig = cfg
+                        .lock()
+                        .expect("Agent-Konfiguration-Sperre")
+                        .konfig
+                        .clone()
+                        .ok_or(concat!(
+                            "kein Provider konfiguriert — agent.config oder ",
+                            "RE_AGENT_KIND/RE_AGENT_BASE_URL/RE_AGENT_MODEL"
+                        ))?;
+                    let schritte =
+                        args.get("max_steps").and_then(|v| v.as_u64()).unwrap_or(12) as usize;
+                    let freigabe = args
+                        .get("approve")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let mut provider = re_agent::HttpProvider::new(konfig);
+                    let mut req = re_agent::ChatRequest {
+                        messages: vec![re_agent::ChatMessage::user(prompt)],
+                        ..Default::default()
+                    };
+                    let text = if freigabe {
+                        re_agent::run_agent(
+                            &mut provider,
+                            &tafel,
+                            &mut req,
+                            &mut re_agent::AllowAll,
+                            schritte,
+                        )
+                    } else {
+                        re_agent::run_agent(
+                            &mut provider,
+                            &tafel,
+                            &mut req,
+                            &mut NichtsGenehmigt,
+                            schritte,
+                        )
+                    }
+                    .map_err(|e| e.to_string())?;
+                    let (aufrufe, ms, stoerungen) = tafel.usage().gesamt();
+                    Ok(serde_json::json!({
+                        "text": text,
+                        "genehmigung": if freigabe { "auto" } else { "blockt" },
+                        "buchhaltung": {
+                            "schlaege": aufrufe,
+                            "ms": (ms * 1000.0).round() / 1000.0,
+                            "stoerungen": stoerungen,
+                        },
+                    }))
                 },
             );
         }
@@ -334,6 +579,7 @@ impl EditorContext {
             terrain: terrain_doc,
             prof,
             material: material_doc,
+            agent_cfg,
         }
     }
 
@@ -370,6 +616,210 @@ impl EditorContext {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Mini-Mock-Endpunkt (nur std): liefert die JSON-Leiber, einer
+    /// pro Anfrage. Liest Kopf bis `\r\n\r\n` plus Content-Length.
+    fn mock_endpunkt(leiber: Vec<String>) -> u16 {
+        use std::io::Read;
+        let lauscher = std::net::TcpListener::bind("127.0.0.1:0").expect("localhost-Hafen");
+        let port = lauscher.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for leib in leiber {
+                let (mut strom, _) = lauscher.accept().expect("Anfrage");
+                let mut kopf: Vec<u8> = Vec::new();
+                let mut byte = [0u8; 1];
+                while !kopf.ends_with(b"\r\n\r\n") {
+                    match strom.read(&mut byte) {
+                        Ok(1) => kopf.push(byte[0]),
+                        _ => break,
+                    }
+                }
+                let laenge: usize = String::from_utf8_lossy(&kopf)
+                    .lines()
+                    .find_map(|z| {
+                        z.to_lowercase()
+                            .strip_prefix("content-length:")
+                            .map(|r| r.trim().parse().unwrap_or(0))
+                    })
+                    .unwrap_or(0);
+                let mut anfrage_leib = vec![0u8; laenge];
+                std::io::Read::read_exact(&mut strom, &mut anfrage_leib).ok();
+                let antwort = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{leib}",
+                    leib.len()
+                );
+                let _ = std::io::Write::write_all(&mut strom, antwort.as_bytes());
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn eine_zentrale_einstellung_gilt_fuer_alles_ohne_schluesselwert() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        // Ohne Boot und ohne Sitzung: ehrlich "keine".
+        let leer = ctx.call("agent.config.get", serde_json::json!({})).unwrap();
+        assert_eq!(leer["gesetzt"], serde_json::json!(false));
+        assert_eq!(leer["quelle"], serde_json::json!("keine"));
+        // Die Tuer setzt die eine Zelle — und berichtet sie.
+        let gesetzt = ctx
+            .call(
+                "agent.config",
+                serde_json::json!({
+                    "kind": "llama",
+                    "base_url": "http://127.0.0.1:9",
+                    "model": "klein",
+                    "api_key_env": "RE_AG_TEST_NUR_NAME",
+                }),
+            )
+            .expect("Konfiguration");
+        assert_eq!(gesetzt["quelle"], serde_json::json!("sitzung"));
+        assert_eq!(gesetzt["kind"], serde_json::json!("llama"));
+        // Panel-Sicht (direkt am Kontext) und Tuer-Sicht sind dieselbe
+        // Zelle — keine zweite Einstellung irgendwo.
+        let zelle = ctx.agent_cfg.lock().unwrap();
+        assert_eq!(zelle.konfig.as_ref().unwrap().model, "klein");
+        drop(zelle);
+        let bericht = ctx.call("agent.config.get", serde_json::json!({})).unwrap();
+        assert_eq!(
+            bericht["api_key_env"],
+            serde_json::json!("RE_AG_TEST_NUR_NAME"),
+            "nur der Variablenname, nie ein Wert"
+        );
+        let text = bericht.to_string();
+        assert!(!text.contains("RE_AG_TEST_NUR_NAME=") && !text.contains("geheim"));
+    }
+
+    #[test]
+    fn umgebung_bootet_die_eine_zelle_nur_voellig() {
+        let voellig = |k: &str| -> Option<String> {
+            match k {
+                "RE_AGENT_KIND" => Some("llama".into()),
+                "RE_AGENT_BASE_URL" => Some("http://127.0.0.1:8080".into()),
+                "RE_AGENT_MODEL" => Some("qdq".into()),
+                _ => None,
+            }
+        };
+        let (cfg, quelle) = agent_cfg_aus_umgebung(voellig).expect("voelliges Trio");
+        assert_eq!(cfg.kind, re_agent::ProviderKind::LlamaCpp);
+        assert_eq!(quelle, "umgebung");
+        // Halbes Trio: nichts wird gesetzt, statt eine kaputte Zelle.
+        assert!(
+            agent_cfg_aus_umgebung(|k| (k == "RE_AGENT_KIND").then(|| "ollama".to_string()))
+                .is_none()
+        );
+        // https durch die Umgebung: dieselbe Schranke wie durch die Tuer.
+        let https = |k: &str| -> Option<String> {
+            match k {
+                "RE_AGENT_KIND" => Some("openai".into()),
+                "RE_AGENT_BASE_URL" => Some("https://api.example.com".into()),
+                "RE_AGENT_MODEL" => Some("m".into()),
+                _ => None,
+            }
+        };
+        assert!(agent_cfg_aus_umgebung(https).is_none());
+        // Unbekannte Art durch die Umgebung: verwerfen, nicht raten.
+        let fremd = |k: &str| -> Option<String> {
+            match k {
+                "RE_AGENT_KIND" => Some("anthropic".into()),
+                "RE_AGENT_BASE_URL" => Some("http://127.0.0.1:9".into()),
+                "RE_AGENT_MODEL" => Some("m".into()),
+                _ => None,
+            }
+        };
+        assert!(agent_cfg_aus_umgebung(fremd).is_none());
+    }
+
+    #[test]
+    fn agent_tueren_verweigern_ohne_provider_ehrlich() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let ablehnung = ctx
+            .call("agent.run", json!({ "prompt": "hi" }))
+            .expect_err("ohne Konfiguration darf nichts laufen");
+        assert!(ablehnung.contains("agent.config"), "{ablehnung}");
+        // HTTPS: Schranke an der Tuer, nicht erst im Transport.
+        let https = ctx
+            .call(
+                "agent.config",
+                json!({ "kind": "openai", "base_url": "https://api.openai.com", "model": "m" }),
+            )
+            .expect_err("TLS ist ohne Proxy ehrlich abgelehnt");
+        assert!(https.contains("http://"), "{https}");
+        // Fremde Provider-Art: kein Transport, keine Heuchelei.
+        let fremd = ctx
+            .call(
+                "agent.config",
+                json!({ "kind": "anthropic", "base_url": "http://x", "model": "m" }),
+            )
+            .expect_err("Anthropic hat noch keinen http-Transport");
+        assert!(fremd.contains("Transport"), "{fremd}");
+    }
+
+    #[test]
+    fn agentin_ruft_werkzeuge_durch_dieselbe_tafel() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        ctx.call("telemetry.reset", json!({})).unwrap();
+        // Der Mock erstattet einen Audit-Call und danach Text — die
+        // Agentin muss durch dieselbe Registry-Tafel laufen koennen,
+        // in der sie selbst als agent.run haengt (Reentranz ohne
+        // Selbstverriegelung).
+        let erste = json!({"choices": [{"message": {"content": "", "tool_calls": [
+            {"id": "c1", "function": {"name": "editor.registry.audit", "arguments": "{}"}}
+        ]}}]})
+        .to_string();
+        let zweite = json!({"choices": [{"message": {"content": "Audit gelaufen."}}]}).to_string();
+        let port = mock_endpunkt(vec![erste, zweite]);
+        ctx.call(
+            "agent.config",
+            json!({ "kind": "openai", "base_url": format!("http://127.0.0.1:{port}"), "model": "m" }),
+        )
+        .expect("Konfiguration");
+        let lauf = ctx
+            .call(
+                "agent.run",
+                json!({ "prompt": "pruefe die Tafel", "approve": true }),
+            )
+            .expect("Agenten-Lauf");
+        assert_eq!(lauf["text"], json!("Audit gelaufen."));
+        assert_eq!(lauf["genehmigung"], json!("auto"));
+        // Buchhaltung: config + run + der innerer audit-Schlag (3 tool),
+        // zwei Provider-Runden — ein Lauf, eine Zelle.
+        let bericht = ctx.call("telemetry.get", json!({})).unwrap();
+        assert_eq!(bericht["tool"]["aufrufe"], json!(3), "ein Lauf, eine Zelle");
+        assert_eq!(bericht["provider"]["aufrufe"], json!(2));
+    }
+
+    #[test]
+    fn ohne_freigabe_blockt_der_hook_jeden_werkzeugruf() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        ctx.call("telemetry.reset", json!({})).unwrap();
+        let erste = json!({"choices": [{"message": {"content": "", "tool_calls": [
+            {"id": "c1", "function": {"name": "editor.registry.audit", "arguments": "{}"}}
+        ]}}]})
+        .to_string();
+        let zweite =
+            json!({"choices": [{"message": {"content": "abgelehnt bekommen"}}]}).to_string();
+        let port = mock_endpunkt(vec![erste, zweite]);
+        ctx.call(
+            "agent.config",
+            json!({ "kind": "openai", "base_url": format!("http://127.0.0.1:{port}"), "model": "m" }),
+        )
+        .expect("Konfiguration");
+        let lauf = ctx
+            .call("agent.run", json!({ "prompt": "pruefe" }))
+            .expect("Lauf ohne Freigabe endet trotzdem");
+        assert_eq!(lauf["genehmigung"], json!("blockt"));
+        let bericht = ctx.call("telemetry.get", json!({})).unwrap();
+        assert!(
+            bericht["abgelehnt"].as_u64().unwrap() >= 1,
+            "blockierter Werkzeugruf ist gebucht"
+        );
+        assert_eq!(
+            bericht["tool"]["aufrufe"],
+            json!(2),
+            "nur config + run zehren, audit nie"
+        );
+    }
 
     #[test]
     fn telemetrie_tueren_berichten_zaehlen_und_deckeln() {

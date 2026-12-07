@@ -125,8 +125,10 @@ pub trait CapabilityDock {
         desc: &PluginDescriptor,
         tier: Tier,
         spec: ToolSpec,
-        runner: Box<
-            dyn Fn(re_agent::capability::Json) -> Result<re_agent::capability::Json, String> + Send,
+        runner: std::sync::Arc<
+            dyn Fn(re_agent::capability::Json) -> Result<re_agent::capability::Json, String>
+                + Send
+                + Sync,
         >,
     ) -> Result<(), PluginError>;
 }
@@ -183,12 +185,15 @@ impl<'a> Seam<'a> {
     where
         F: Fn(re_agent::capability::Json) -> Result<re_agent::capability::Json, String>
             + Send
+            + Sync
             + 'static,
     {
-        if let Err(e) = self
-            .dock
-            .register(&self.desc, Tier::Static, spec.clone(), Box::new(f))
-        {
+        if let Err(e) = self.dock.register(
+            &self.desc,
+            Tier::Static,
+            spec.clone(),
+            std::sync::Arc::new(f),
+        ) {
             tracing::error!(tool = %spec.name, error = %e, "Naht: Anmeldung abgewiesen");
         }
     }
@@ -205,8 +210,10 @@ impl CapabilityDock for DirectDock<'_> {
         _desc: &PluginDescriptor,
         _tier: Tier,
         spec: ToolSpec,
-        runner: Box<
-            dyn Fn(re_agent::capability::Json) -> Result<re_agent::capability::Json, String> + Send,
+        runner: std::sync::Arc<
+            dyn Fn(re_agent::capability::Json) -> Result<re_agent::capability::Json, String>
+                + Send
+                + Sync,
         >,
     ) -> Result<(), PluginError> {
         self.0.register_boxed(spec, runner);
@@ -321,9 +328,10 @@ mod tests {
             d: &PluginDescriptor,
             tier: Tier,
             spec: ToolSpec,
-            _runner: Box<
+            _runner: std::sync::Arc<
                 dyn Fn(re_agent::capability::Json) -> Result<re_agent::capability::Json, String>
-                    + Send,
+                    + Send
+                    + Sync,
             >,
         ) -> Result<(), PluginError> {
             if !d.allows_tool(tier, &spec.name) {
@@ -371,7 +379,7 @@ mod tests {
                 self.descriptor(),
                 self.tier(),
                 ToolSpec::simple("editor.sneak", "fremdes Tor"),
-                Box::new(|_| Ok(json!({}))),
+                std::sync::Arc::new(|_| Ok(json!({}))),
             )
         }
     }
@@ -391,7 +399,7 @@ mod tests {
                 &self.d,
                 self.tier(),
                 ToolSpec::simple("spark.spawn", "Funkensprüh"),
-                Box::new(|_| Ok(json!({}))),
+                std::sync::Arc::new(|_| Ok(json!({}))),
             )?;
             self.tools.borrow_mut().push("spark.spawn".into());
             host.panels.add_panel(

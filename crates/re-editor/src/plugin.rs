@@ -194,7 +194,7 @@ mod tests {
     }
 
     fn nop() -> re_agent::BoxedRunner {
-        Box::new(|_| Ok(serde_json::json!({ "ok": true })))
+        std::sync::Arc::new(|_| Ok(serde_json::json!({ "ok": true })))
     }
 
     #[test]

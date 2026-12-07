@@ -11,7 +11,19 @@ this the rule of double addressability.
 parameter schema) plus a runner closure. One registry serves three
 consumers: the editor UI, the in-process agent loop (`run_agent` with
 an `AiProvider` — Ollama, llama.cpp, OpenAI-compatible, Anthropic), and
-an MCP export for external clients.
+an MCP export for external clients. Since box AG the editor also
+ships its own assistant door: `agent.run` drives the in-process agent
+loop over a std-only HTTP transport — Ollama and any OpenAI-compatible
+endpoint (llama.cpp's server included) answer on localhost, and the
+loop's tool calls re-enter the very same registry through an
+Arc-shareable door panel. Approval is a door parameter: without
+`approve: true` the permission hook blocks every call. TLS, streaming
+and Anthropic's wire format are refused honestly, not silently. The
+provider is one central setting for everything: `agent.config` writes
+the single cell that panels, the window and later AI pipelines read,
+`agent.config.get` reports it (variable name, never a key value), and
+`RE_AGENT_KIND`/`RE_AGENT_BASE_URL`/`RE_AGENT_MODEL` optionally boot
+it at startup — no component stores a provider of its own.
 
 ## World tools
 
