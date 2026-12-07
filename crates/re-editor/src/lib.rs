@@ -28,6 +28,7 @@ pub mod material;
 pub mod nav;
 pub mod outliner;
 pub mod panels;
+pub mod pcg;
 pub mod plugin;
 pub mod profile;
 pub mod project;

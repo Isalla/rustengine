@@ -865,6 +865,7 @@ impl EditorContext {
                     agent_cfg.clone(),
                     signal_kasse.clone(),
                 ))
+                .with_plugin(crate::pcg::PcgPlugin::new())
                 .with_plugin(crate::audio::AudioPlugin::new(
                     audio_doc.clone(),
                     audio_engine.clone(),

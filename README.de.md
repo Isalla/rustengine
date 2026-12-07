@@ -49,7 +49,7 @@ Versand-Werkzeuge (M10: Paket-Dateisystem, gesiegelte
 Release-Auslage, Zertifizierungs-Helfer) sind gelandet. Der
 KI-native Editor (M11) ist fast durch: Editor-Flächen-Panels laufen
 als Tier-1-Plug-ins hinter einer einzigen Capability-Registry —
-aktuell 193 Registry-Tools und 15 Panels, maschinell geprüft, damit
+aktuell 196 Registry-Tools und 15 Panels, maschinell geprüft, damit
 Maus und Agentin stets durch dieselbe Tür gehen
 (`re-editor --registry-audit`) — dazu ein Assistenten-Panel mit drei
 Betriebsarten (Passiv, Live, Chat); offene Kästen sind dynamisches
@@ -61,8 +61,11 @@ Assistenten-Tür, die aus einem Satz eine geprüfte, undo-sicher
 eingesetzte Folge macht, die Aktions- & Signal-Spur (überquerte Keys
 erreichen das Gameplay über eine Signal-Kasse, `signal.poll`) und
 das deterministische Frame-Backen (`seq.bake`,
-`re-offline frames`) sind geliefert. M12 (prozedurale Welten) und M14 (Wasser)
-sind geplant, aber noch nicht begonnen; M13 (Geräte-Profile)
+`re-offline frames`) sind geliefert. M12 (prozedurale Welten) hat mit
+seinem Keim-Ableitungs-Kern (`pcg.*`) begonnen: Welten als
+Content-Adressen, Ströme je Schicht, gezählte Variationen; die
+Karten- und Masken-Erzeugung steht noch aus. M14 (Wasser) ist
+geplant, aber noch nicht begonnen; M13 (Geräte-Profile)
 beschließt die Roadmap; dahinter steht ein Ehrenkasten: eine
 Demo-Tour, die nach den Meilensteinen die ganze Engine vorführt
 (siehe die Roadmap). Siehe die Meilenstein-Liste unten. Die
@@ -168,8 +171,19 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 - **M8** — Medien-Stack ✅: Audio (räumliche Ausgabe, KI-Stimmen-Schiene, Immersive-Nahtstelle & Austausch-Träger BWF/FLAC), VFX (GPU-Partikel, Effekt-Graph-Dokumente + Panel), Physik, Animation (Pose-Kern, GPU-Skinning inkl. häuteter Schatten, Timeline- & Kurven-Panel, Szenen-Viewport-Wiedergabe)
 - **M9** — Online, die Go-Seite ✅: Netcode-Dienst `netd` + Rust-Spiegel `re-net` über eine echte UDP-Leitung, kopfloser dedizierter Server, Buildfarm- & Launcher-Werkzeuge, WebGPU-Web-Build mit Browser-Pixelbeweis in der CI ([docs/netcode.de.md](docs/netcode.de.md), [docs/buildfarm.de.md](docs/buildfarm.de.md), [docs/web.de.md](docs/web.de.md))
 - **M10** — Konsolen & Versand 🟡: Paket-Dateisystem `RPAK1` ✅, gesiegelte Releases + Zertifizierungs-Helfer ✅ (Seitenwagen, die `buildkit verify` akzeptiert, [docs/packagefs.de.md](docs/packagefs.de.md)); die NDA-pflichtigen Konsolen-SDK-Backends bleiben per Design in privaten Repos (Konsolen)
-- **M11** — KI-nativer Editor 🟡: ein Assistenten-Panel (Passiv/Live/Chat) ✅, jede Editor-Fähigkeit ein Registry-Tool für Menschen und Agenten gleichermaßen ✅ — maschinell geprüft durch die Audit-Tür (193 Tools, 15 Panels, Stand Dezember 2026); offen: dynamisches Plug-in-Laden, Lua-Skript-Ebene (ADR-0008), KI-Stimmen, Sprachsteuerung ([docs/ki-integration.de.md](docs/ki-integration.de.md), ADR-0002)
-- **M12** — Prozedurale Welten ⬜ (noch nicht begonnen): Autoren-Beschreibung zuerst, Seed daraus abgeleitet (Content-Adresse); Runtime-Chunk-Gen über denselben `CellSource`, PCG-Graphen als ECS-Schedules, Erzeugen → Nachbearbeiten
+- **M11** — KI-nativer Editor 🟡: ein Assistenten-Panel (Passiv/Live/Chat) ✅, jede Editor-Fähigkeit ein Registry-Tool für Menschen und Agenten gleichermaßen ✅ — maschinell geprüft durch die Audit-Tür (196 Tools, 15 Panels, Stand Dezember 2026); offen: dynamisches Plug-in-Laden, Lua-Skript-Ebene (ADR-0008), KI-Stimmen, Sprachsteuerung ([docs/ki-integration.de.md](docs/ki-integration.de.md), ADR-0002)
+- **M12** — Prozedurale Welten 🟡: der Keim-Ableitungs-Kern ist gelandet
+      (`re_editor::pcg`) — Welten als Content-Adressen (FNV-1a über den
+      kanonischen, schlüssel-sortierten Parameter-Text), jede Schicht
+      würfelt ihren Strom aus ihrem eigenen Text (wer eine Sektion
+      editiert, würfelt nur diese Schicht neu), Variationen sind
+      gezählte Endungen („noch zehn davon“), der Strom ist SplitMix64
+      (gleicher Keim, gleiche Folge, auf jeder Maschine); drei
+      Registry-Türen (`pcg.describe`, `pcg.strom`, `pcg.variation`) mit
+      Prüfung vor jedem Hash; offen: Biom-Karten und Dichte-Graphen,
+      die Terrain und Scatter über denselben `CellSource` treiben,
+      Steuer-Bitmaps als Inpainting-Masken, PCG-Graphen als
+      ECS-Schedules, Erzeugen → Nachbearbeiten
 - **M14** — Wasser ⬜ (noch nicht begonnen): Flüsse als fließende Splines (Kurve, nicht Zellpfad), FFT-Meer mit Sturm und brechenden Kämmen (Weiße Hauben + Brandung), Physik-Kopplung in zwei Stufen (Schiffs-Nachlauf bricht am Ufer, ein Watender macht nur Kreise) ([docs/rendering.de.md](docs/rendering.de.md) §7) — landet vor M13, damit die Engine früh anfassbar wird
 - **M15** — Zwischensequenzen & Intros ✅: Sequenz-Bibliothek auf der Platte (`sequenzen/*.seq.json`, `seq.lib.*`) ✅, Verwaltungs-Panel ✅, Laufzeit-Spieler auf der Uhr der Sequenz (`cutscene.*` — Kamera-Blends, Eingabe-Übernahme, UI ausblenden; überquerte Audio-/Effekt-Keys feuern genau einmal als Cues) ✅, Projekt-Intro, das beim Start spielt und mit Esc über dieselbe Tür übersprungen wird ✅, Text → Cutscene (`seq.ai.direct`: aus einem Satz Storyboard plus Rezeptur, geprüft und undo-sicher eingesetzt; die Regie-Zeile des Panels klickt dieselbe Tür) ✅, Aktions- & Signal-Spur (`signal`-Keys, `sende <name>` in der Rezeptur-Grammatik, optionaler `daten`-Anhang; Kanten feuern nur im Takt, Scrub und Skip bleiben Niveau) ✅, Frame-Backen (`re_editor::bake::frames` als der eine Kernel hinter der Tür `seq.bake` und dem Befehl `re-offline frames --dok` — CPU-Referenzkern, zeichengliche Wiederholungen, ortsneutrales Manifest) ✅ ([docs/cinema.de.md](docs/cinema.de.md))
 - **M13** — Geräte-Profile & Auto-Downgrade ⬜ (noch nicht begonnen, zuletzt): Profile als Daten (Pi 3/4/5 → Desktop), Profil-Prüfer, rückholbare Downgrade-Werkzeugkette (Mip-Kappung, LODs, Sprite-Backen, Vorwärts-Fallback) ([docs/roadmap.de.md](docs/roadmap.de.md)) — der letzte Punkt, gemessen am vollständigen Funktionsstand
