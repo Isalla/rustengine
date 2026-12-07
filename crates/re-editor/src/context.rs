@@ -809,6 +809,8 @@ impl EditorContext {
         let level: crate::level::SharedLevelSettings =
             Arc::new(Mutex::new(crate::level::LevelSettings::default()));
         let seq: crate::seq::SharedSeqDoc = Arc::new(Mutex::new(crate::seq::SeqDoc::default()));
+        // M15-Signal: die eine Kasse ueberquierter Signal-Keys.
+        let signal_kasse: crate::seq::SharedSignalKasse = Arc::new(Mutex::new(Vec::new()));
         let audio_doc: crate::audio::SharedAudioDoc =
             Arc::new(Mutex::new(crate::audio::AudioDoc::default()));
         let audio_engine: crate::audio::SharedAudioEngine =
@@ -861,6 +863,7 @@ impl EditorContext {
                     seq_bibliothek.clone(),
                     cutscene.clone(),
                     agent_cfg.clone(),
+                    signal_kasse.clone(),
                 ))
                 .with_plugin(crate::audio::AudioPlugin::new(
                     audio_doc.clone(),

@@ -74,7 +74,9 @@ pub use profile::{
     profile_descriptor, register_profile_tools, Abschnitt, Profiler, ProfilerPlugin, SharedProfiler,
 };
 pub use project::{register_project_tools, ProjectDoc, SharedProjectDoc};
-pub use seq::{register_seq_tools, seq_descriptor, SeqDoc, SeqPlugin, SharedSeqDoc};
+pub use seq::{
+    register_seq_tools, seq_descriptor, SeqDoc, SeqPlugin, SharedSeqDoc, SharedSignalKasse,
+};
 pub use terrain::{
     register_terrain_tools, terrain_descriptor, SharedTerrainDoc, TerrainDoc, TerrainPlugin,
 };

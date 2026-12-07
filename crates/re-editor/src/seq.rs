@@ -52,6 +52,11 @@ pub enum TrackKind {
     /// Audio-Schalter: `event` + `an` (Stufe) — wirft ein
     /// Audio-Ereignis an oder stoppt es in der Editor-Wiedergabe.
     Audio,
+    /// Signal-Key: `signal` + optionale `daten` (nur Takt) — ueberquert
+    /// der Playhead ihn, legt die Wiedergabe ein benanntes Signal in
+    /// die Signal-Kasse; Gameplay holt es ueber `signal.poll` ab.
+    /// Scrub und Skip lesen keine Signale nach.
+    Signal,
 }
 
 impl TrackKind {
@@ -62,8 +67,9 @@ impl TrackKind {
             "anim" => Ok(Self::Anim),
             "fx" => Ok(Self::Fx),
             "audio" => Ok(Self::Audio),
+            "signal" => Ok(Self::Signal),
             other => Err(format!(
-                "unbekannte Spur-Art '{other}' (camera|property|anim|fx|audio)"
+                "unbekannte Spur-Art '{other}' (camera|property|anim|fx|audio|signal)"
             )),
         }
     }
@@ -75,12 +81,14 @@ impl TrackKind {
             Self::Anim => "anim",
             Self::Fx => "fx",
             Self::Audio => "audio",
+            Self::Signal => "signal",
         }
     }
 
-    /// Effekt- und Audio-Spuren schalten, alles andere interpoliert linear.
+    /// Effekt-, Audio- und Signal-Spuren schalten, alles andere
+    /// interpoliert linear.
     fn stufe(self) -> bool {
-        matches!(self, Self::Fx | Self::Audio)
+        matches!(self, Self::Fx | Self::Audio | Self::Signal)
     }
 }
 
@@ -207,6 +215,8 @@ impl SeqDoc {
     /// key tor 1.0 pos 0 2 0
     /// key clip 0.5 zeit 1.25
     /// key funkel 1.0 an
+    /// spur aktion signal
+    /// key aktion 1.5 sende tor_auf
     /// ```
     pub fn from_text(text: &str) -> Result<Self, String> {
         let mut doc = Self::default();
@@ -335,6 +345,14 @@ fn key_value(kind: TrackKind, teile: &[&str]) -> Result<Value, String> {
                 other => return Err(format!("'an' oder 'aus' erwartet, fand '{other}'")),
             };
             Ok(json!({ "event": teile[1], "an": an }))
+        }
+        TrackKind::Signal => {
+            // Die Textform nennt nur den Signal-Namen; einen Daten-
+            // Anhang setzt `seq.key.set` mit 'wert.daten' aufs Wort.
+            if teile.first() != Some(&"sende") || teile.len() != 2 {
+                return Err("'sende <name>' verlangt".into());
+            }
+            Ok(json!({ "signal": teile[1] }))
         }
     }
 }
@@ -529,6 +547,8 @@ pub struct SeqPlugin {
     /// M15-6: derselbe Assistenten-Transport wie die Audio-KI —
     /// eine Provider-Zelle, kein zweiter Weg zum Modell.
     provider: crate::context::SharedAgentCfg,
+    /// M15-Signal: die eine Kasse fuer ueberquerte Signal-Keys.
+    signal_kasse: SharedSignalKasse,
 }
 
 impl SeqPlugin {
@@ -546,6 +566,7 @@ impl SeqPlugin {
         bibliothek: SharedSeqBibliothek,
         spieler: SharedCutscenePlayer,
         provider: crate::context::SharedAgentCfg,
+        signal_kasse: SharedSignalKasse,
     ) -> Self {
         Self {
             desc: seq_descriptor(),
@@ -561,6 +582,7 @@ impl SeqPlugin {
             bibliothek,
             spieler,
             provider,
+            signal_kasse,
         }
     }
 }
@@ -590,6 +612,7 @@ impl EnginePlugin for SeqPlugin {
             self.bibliothek.clone(),
             self.spieler.clone(),
             self.provider.clone(),
+            self.signal_kasse.clone(),
         );
         panels.add_panel(
             &self.desc,
@@ -668,15 +691,20 @@ String, Zeilen durch Zeilenumbrüche getrennt, in exakt dieser Grammatik:
   spur <name> anim                   Animations-Koppler
   spur <name> fx                     Effekt-Schalter
   spur <name> audio                  Audio-Schalter
+  spur <name> signal                 Signal-Spur (Gameplay-Aktionen)
   key <name> <t> pos x y z [yaw a] [pitch b]   (camera; Winkel in Radiant)
   key <name> <t> zeit <t2>           (anim)
   key <name> <t> an|aus              (fx)
   key <name> <t> ereignis <n> an|aus (audio)
+  key <name> <t> sende <n>           (signal; n = Signalname, z.B. tor_auf)
 Regeln: ein bis drei Spuren, mindestens eine camera-Spur; höchstens zwölf \
 Keys; Zeiten aufsteigend zwischen 0 und 20 Sekunden; sanfte Fahrten \
 (Positionsänderungen unter 15 Einheiten, Drehungen unter 1 Radiant pro \
 Schnitt). Property-Spuren ('spur <name> property entity=<id>') nur, wenn \
-die Aufgabe eine Entity nennt.\
+die Aufgabe eine Entity nennt. Nennt die Aufgabe Aktionen (ein Tor öffnen, \
+eine Einheit erscheinen lassen, einen Dialog anbieten), setze sie als \
+signal-Spur mit 'sende <name>'-Keys — der Name ist klein und \
+unterstrichen.\
 ";
 
 /// Haengt die Sequenzer-Werkzeuge an die Naht.
@@ -695,6 +723,7 @@ pub fn register_seq_tools(
     bibliothek: SharedSeqBibliothek,
     spieler: SharedCutscenePlayer,
     provider: crate::context::SharedAgentCfg,
+    signal_kasse: SharedSignalKasse,
 ) {
     {
         let d = doc.clone();
@@ -708,7 +737,7 @@ pub fn register_seq_tools(
         seam.register(
             ToolSpec::new(
                 "seq.track.add",
-                "Spur anlegen: 'spur' (Name), 'art' (camera|property|anim|fx|audio), 'entity' (bei property)",
+                "Spur anlegen: 'spur' (Name), 'art' (camera|property|anim|fx|audio|signal), 'entity' (bei property)",
                 json!({ "typ": "object", "felder": {
                     "spur": { "typ": "string" },
                     "art": { "typ": "string" },
@@ -875,7 +904,7 @@ pub fn register_seq_tools(
         );
     }
     {
-        let (d, w, a, v, st, ad, ae) = (
+        let (d, w, a, v, st, ad, ae, ks) = (
             doc.clone(),
             world.clone(),
             anim.clone(),
@@ -883,11 +912,12 @@ pub fn register_seq_tools(
             state.clone(),
             audio_doc.clone(),
             audio_engine.clone(),
+            signal_kasse.clone(),
         );
         seam.register(
             ToolSpec::new(
                 "seq.apply",
-                "Folge zur Zeit 't' anwenden: Kamera, Anim-Koppler, Eigenschaften, Effekt- und Audio-Schalter (Wiedergabe, kein Historien-Eintrag)",
+                "Folge zur Zeit 't' anwenden: Kamera, Anim-Koppler, Eigenschaften, Effekt- und Audio-Schalter (Wiedergabe, kein Historien-Eintrag); Signal-Keys feuern hier nicht — Scrub ist Niveau, Signale sind Kanten (nur cutscene.tick fuellt die Kasse)",
                 json!({ "typ": "object", "felder": { "t": { "typ": "number" } } }),
             ),
             move |args| {
@@ -896,7 +926,7 @@ pub fn register_seq_tools(
                     .and_then(|v| v.as_f64())
                     .filter(|v| v.is_finite() && *v >= 0.0)
                     .ok_or("'t' muss eine Zahl >= 0 sein")?;
-                folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, t, &[])
+                folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, &ks, t, &[])
             },
         );
     }
@@ -1267,12 +1297,13 @@ pub fn register_seq_tools(
             stack.clone(),
             spieler.clone(),
         );
-        let (w, a, v, ad, ae) = (
+        let (w, a, v, ad, ae, ks) = (
             world.clone(),
             anim.clone(),
             vfx.clone(),
             audio_doc.clone(),
             audio_engine.clone(),
+            signal_kasse.clone(),
         );
         seam.register(
             ToolSpec::new(
@@ -1355,6 +1386,10 @@ pub fn register_seq_tools(
                 };
                 {
                     let mut p = spieler_lock(&sp)?;
+                    // M15-Signal: frische Wiedergabe, frische Kasse —
+                    // Signale der letzten Fahrt sollen nicht in die
+                    // naechste hinueberlaufen.
+                    ks.lock().map_err(|_| "Signal-Kasse-Sperre vergiftet".to_string())?.clear();
                     p.laufend = true;
                     p.zeit = von;
                     p.dauer = dauer;
@@ -1366,7 +1401,7 @@ pub fn register_seq_tools(
                     p.vorher_kamera = vorher;
                     p.meldung = None;
                 }
-                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, von, &[])?;
+                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, &ks, von, &[])?;
                 Ok(json!({
                     "laeuft": true,
                     "zeit": von,
@@ -1400,7 +1435,7 @@ pub fn register_seq_tools(
         );
     }
     {
-        let (d, st, w, a, v, ad, ae, sp) = (
+        let (d, st, w, a, v, ad, ae, sp, ks) = (
             doc.clone(),
             state.clone(),
             world.clone(),
@@ -1409,6 +1444,7 @@ pub fn register_seq_tools(
             audio_doc.clone(),
             audio_engine.clone(),
             spieler.clone(),
+            signal_kasse.clone(),
         );
         seam.register(
             ToolSpec::simple(
@@ -1423,7 +1459,7 @@ pub fn register_seq_tools(
                     }
                     p.dauer
                 };
-                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, dauer, &[])?;
+                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, &ks, dauer, &[])?;
                 {
                     let mut p = spieler_lock(&sp)?;
                     p.laufend = false;
@@ -1440,7 +1476,7 @@ pub fn register_seq_tools(
         );
     }
     {
-        let (d, st, w, a, v, ad, ae, sp) = (
+        let (d, st, w, a, v, ad, ae, sp, ks) = (
             doc.clone(),
             state.clone(),
             world.clone(),
@@ -1449,11 +1485,12 @@ pub fn register_seq_tools(
             audio_doc.clone(),
             audio_engine.clone(),
             spieler.clone(),
+            signal_kasse.clone(),
         );
         seam.register(
             ToolSpec::new(
                 "cutscene.tick",
-                "Des Spielers Uhr um 'dt' Sekunden vorrücken und die Folge wirken lassen — jeder Effekt- und Audio-Key, den der Playhead in diesem Takt überquert, feuert genau einmal (cues); ohne Wiedergabe ein sauberer Nichtstuer",
+                "Des Spielers Uhr um 'dt' Sekunden vorrücken und die Folge wirken lassen — jeder Effekt-, Audio- und Signal-Key, den der Playhead in diesem Takt überquert, feuert genau einmal (cues; Signal-Keys füllen die Signal-Kasse für signal.poll); ohne Wiedergabe ein sauberer Nichtstuer",
                 json!({ "typ": "object", "felder": { "dt": { "typ": "number" } } }),
             ),
             move |args| {
@@ -1494,7 +1531,7 @@ pub fn register_seq_tools(
                 } else {
                     vec![(stand.1, zeit)]
                 };
-                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, zeit, &fenster)?;
+                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, &ks, zeit, &fenster)?;
                 // Kamera-Blende: zwischen der Kamera vor der Übernahme
                 // und der gesampelten — nur in der Übernahmephase, danach
                 // herrscht die Spur allein.
@@ -1572,6 +1609,39 @@ pub fn register_seq_tools(
             },
         );
     }
+
+    // ── M15-Signal: die Signal-Kasse — Gameplay holt ab ──────────────
+    {
+        let ks = signal_kasse.clone();
+        seam.register(
+            ToolSpec::simple(
+                "signal.poll",
+                "Signale aus der Kasse: alles, was ueberquerte Signal-Keys der Wiedergabe bisher eingetragen haben, melden UND die Kasse leeren — der Abholpunkt fuer Gameplay (Einheit spawnen, Dialog anbieten, Level-Ereignis zinden); jedes Signal genau einmal",
+            ),
+            move |_| {
+                let mut kasse = ks
+                    .lock()
+                    .map_err(|_| "Signal-Kasse-Sperre vergiftet".to_string())?;
+                let eintraege = std::mem::take(&mut *kasse);
+                Ok(json!({ "anzahl": eintraege.len(), "signale": eintraege }))
+            },
+        );
+    }
+    {
+        let ks = signal_kasse.clone();
+        seam.register(
+            ToolSpec::simple(
+                "signal.peek",
+                "Die Kasse zaehlen und melden, ohne sie zu leeren (berichtsloser Blick fuer Oberflaechen)",
+            ),
+            move |_| {
+                let kasse = ks
+                    .lock()
+                    .map_err(|_| "Signal-Kasse-Sperre vergiftet".to_string())?;
+                Ok(json!({ "anzahl": kasse.len(), "signale": *kasse }))
+            },
+        );
+    }
 }
 
 /// Formpruefung eines von aussen gesetzten Werts (Spur-Art genuegend).
@@ -1615,6 +1685,17 @@ fn pruefe_form(art: TrackKind, wert: &Value) -> Result<(), String> {
             }
             Ok(())
         }
+        TrackKind::Signal => {
+            if wert
+                .get("signal")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .is_empty()
+            {
+                return Err("signal-Wert braucht 'signal' (Name)".into());
+            }
+            Ok(())
+        }
     }
 }
 
@@ -1639,10 +1720,21 @@ fn bool_wert(v: &Value) -> bool {
 /// Vorgemerkte Wirkung aus dem Dokument (Sperre frei, ehe sie wirkt).
 enum Plan {
     Camera(Value),
-    Eigenschaft { entity: u32, wert: Value },
+    Eigenschaft {
+        entity: u32,
+        wert: Value,
+    },
     Anim(Value),
     Effekt(bool),
-    Audio { event: String, an: bool },
+    Audio {
+        event: String,
+        an: bool,
+    },
+    Signal {
+        spur: String,
+        name: String,
+        daten: Value,
+    },
 }
 
 /// Gemeinsamer Kernel: das Dokument zur Zeit `t` anwenden — `seq.apply`
@@ -1657,10 +1749,13 @@ fn folge_anwenden(
     st: &SharedEditorState,
     ad: &SharedAudioDoc,
     ae: &SharedAudioEngine,
+    // M15-Signal: ueberquerte Signal-Keys legen ihre Nachricht in
+    // die eine Kasse — Gameplay holt ueber signal.poll ab.
+    ks: &SharedSignalKasse,
     t: f64,
     // M15-4: ueberquerte Zeitfenster des Player-Takts — leer heißt
     // Niveau (Scrub, Play-Rahmen, Skip), sonst feuert jeder
-    // ueberquerte Effekt- und Audio-Key genau einmal.
+    // ueberquerte Effekt-, Audio- und Signal-Key genau einmal.
     fenster: &[(f64, f64)],
 ) -> Result<Value, String> {
     // Erst alles aus dem Dokument sampling-technisch holen
@@ -1672,11 +1767,12 @@ fn folge_anwenden(
         for tr in &doc.tracks {
             match tr.kind {
                 // M15-4: taktgekoppelte Ausloeser — der Takt reicht
-                // die ueberquerten Fenster; jeder ueberquerte Effekt-
-                // oder Audio-Key feuert genau einmal. Scrub und Skip
-                // (leeres Fenster) bleiben Niveau: sie zeigen stand,
-                // sie spielen keine ereignisse nach.
-                TrackKind::Fx | TrackKind::Audio if takt => {
+                // die ueberquerten Fenster; jeder ueberquerte Effekt-,
+                // Audio- oder Signal-Key feuert genau einmal. Scrub und
+                // Skip (leeres Fenster) bleiben Niveau: sie zeigen
+                // stand, sie spielen keine ereignisse nach — und
+                // Signale sind Kanten, sie werden nie nachgelesen.
+                TrackKind::Fx | TrackKind::Audio | TrackKind::Signal if takt => {
                     for (von, bis) in fenster {
                         for k in &tr.keys {
                             if k.t > *von && k.t <= *bis {
@@ -1690,12 +1786,26 @@ fn folge_anwenden(
                                             .to_string(),
                                         an: bool_wert(&k.wert),
                                     },
+                                    TrackKind::Signal => Plan::Signal {
+                                        spur: tr.name.clone(),
+                                        name: k
+                                            .wert
+                                            .get("signal")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or_default()
+                                            .to_string(),
+                                        daten: k.wert.get("daten").cloned().unwrap_or(Value::Null),
+                                    },
                                     _ => Plan::Effekt(bool_wert(&k.wert)),
                                 });
                             }
                         }
                     }
                 }
+                // M15-Signal: ohne Takt (Scrub, Play-Rahmen, Skip)
+                // traegt eine Signal-Spur nichts bei — Kanten feuern
+                // nur beim Ueberqueren.
+                TrackKind::Signal => continue,
                 _ => {
                     if matches!(tr.kind, TrackKind::Fx | TrackKind::Audio)
                         && tr.keys.first().is_some_and(|k| t < k.t)
@@ -1722,6 +1832,10 @@ fn folge_anwenden(
                                 .to_string(),
                             an: bool_wert(&wert),
                         }],
+                        // Signale sind Kanten — erreicht der Weg sie
+                        // nie (oben weggefort); leere Wirkung ist die
+                        // ehrliche Vollstaendigkeit.
+                        TrackKind::Signal => Vec::new(),
                     });
                 }
             }
@@ -1823,6 +1937,32 @@ fn folge_anwenden(
                 };
                 gewirkt.push(wirkung);
             }
+            Plan::Signal { spur, name, daten } => {
+                // Die Nachricht kommt in die eine Kasse — wer sie
+                // hort, entscheidet Gameplay (signal.poll). Ein
+                // leerer Name ist ein kaputter Key: ehrlich melden,
+                // die Wiedergabe der uebrigen Spuren laeuft weiter.
+                if name.is_empty() {
+                    gewirkt.push(json!({
+                        "spur": "signal",
+                        "fehler": format!("Signal-Key auf Spur '{spur}' traegt keinen Namen"),
+                        "takt": takt,
+                    }));
+                    continue;
+                }
+                {
+                    let mut kasse = ks
+                        .lock()
+                        .map_err(|_| "Signal-Kasse-Sperre vergiftet".to_string())?;
+                    kasse.push(json!({
+                        "spur": spur,
+                        "signal": name,
+                        "daten": daten,
+                        "t": t,
+                    }));
+                }
+                gewirkt.push(json!({ "spur": "signal", "name": name, "takt": takt }));
+            }
         }
     }
     Ok(json!({ "t": t, "spuren": gewirkt }))
@@ -1867,6 +2007,12 @@ pub struct CutscenePlayer {
 
 /// Die Spieler-Zelle (Arc — Türen und Application teilen sie).
 pub type SharedCutscenePlayer = Arc<Mutex<CutscenePlayer>>;
+
+/// M15-Signal: die Signal-Kasse — ueberquerte Signal-Keys legen hier
+/// ein JSON `{spur, signal, daten, t}` ab, Gameplay holt es ueber
+/// `signal.poll` ab. Eine Kasse, von Tueren, Spieler und Fenster
+/// geteilt (Paritaets-Doktrin, ADR-0007).
+pub type SharedSignalKasse = Arc<Mutex<Vec<Value>>>;
 
 fn spieler_lock(
     sp: &SharedCutscenePlayer,
@@ -2884,5 +3030,209 @@ mod tests {
             .unwrap_err();
         assert!(fehler.contains("JSON"), "{fehler}");
         assert_eq!(ctx.call("seq.get", json!({})).unwrap(), vorher);
+    }
+
+    // ── M15-Signal: Aktions- & Signal-Spur ─────────────────────────────
+
+    fn signal_spur(ctx: &EditorContext, spur: &str, keys: &[(f64, &str)]) {
+        ctx.call("seq.track.add", json!({ "spur": spur, "art": "signal" }))
+            .unwrap();
+        for (t, name) in keys {
+            ctx.call(
+                "seq.key.set",
+                json!({ "spur": spur, "t": t, "wert": { "signal": name } }),
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn signal_keys_feuern_beim_ueberqueren_einmal_und_poll_holt_ab() {
+        let ctx = m15_welt("signalkasse");
+        signal_spur(&ctx, "aktion", &[(1.0, "tor_auf"), (2.0, "wache_ruft")]);
+        ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+        // Vor 0,5 liegt kein Key — die Kasse bleibt leer.
+        let still = ctx.call("cutscene.tick", json!({ "dt": 0.5 })).unwrap();
+        assert_eq!(still["cues"], json!(0));
+        assert_eq!(
+            ctx.call("signal.peek", json!({})).unwrap()["anzahl"],
+            json!(0)
+        );
+        // Der Key bei 1,0 ueberquert — ein Signal, mit Spuren-Notiz.
+        let takt = ctx.call("cutscene.tick", json!({ "dt": 0.5 })).unwrap();
+        assert_eq!(takt["cues"], json!(1));
+        for _ in 0..10 {
+            let ruhe = ctx.call("cutscene.tick", json!({ "dt": 0.04 })).unwrap();
+            assert_eq!(ruhe["cues"], json!(0), "kein Nachfeuern in der Ruhe");
+        }
+        let peek = ctx.call("signal.peek", json!({})).unwrap();
+        assert_eq!(peek["anzahl"], json!(1));
+        assert_eq!(peek["signale"][0]["signal"], json!("tor_auf"));
+        assert_eq!(peek["signale"][0]["spur"], json!("aktion"));
+        // peek verbraucht nicht, poll meldet und leert — genau einmal.
+        assert_eq!(
+            ctx.call("signal.peek", json!({})).unwrap()["anzahl"],
+            json!(1)
+        );
+        let poll = ctx.call("signal.poll", json!({})).unwrap();
+        assert_eq!(poll["anzahl"], json!(1));
+        assert_eq!(
+            ctx.call("signal.poll", json!({})).unwrap()["anzahl"],
+            json!(0)
+        );
+        // Durchlaufen bis 2,0: der zweite Key feuert am Taktende.
+        let aus = ctx.call("cutscene.tick", json!({ "dt": 1.04 })).unwrap();
+        assert_eq!(aus["cues"], json!(1));
+        assert_eq!(aus["fertig"], json!(true));
+        assert_eq!(
+            ctx.call("signal.poll", json!({})).unwrap()["signale"][0]["signal"],
+            json!("wache_ruft")
+        );
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn scrub_und_skip_lesen_keine_signale_nach() {
+        let ctx = m15_welt("kanten");
+        ctx.call("seq.demo", json!({})).unwrap();
+        signal_spur(&ctx, "aktion", &[(1.0, "tor_auf"), (2.0, "wache_ruft")]);
+        // Scrub bis 3,0: Niveau — kein einziges Signal.
+        ctx.call("seq.apply", json!({ "t": 3.0 })).unwrap();
+        assert_eq!(
+            ctx.call("signal.peek", json!({})).unwrap()["anzahl"],
+            json!(0),
+            "Scrub spielt keine Kanten nach"
+        );
+        // Skip: bis ans Ende springen — ebenfalls keine Kante.
+        ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+        let skip = ctx.call("cutscene.skip", json!({})).unwrap();
+        assert_eq!(skip["uebersprungen"], json!(true));
+        assert_eq!(
+            ctx.call("signal.peek", json!({})).unwrap()["anzahl"],
+            json!(0),
+            "Skip feuert keine Signale"
+        );
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn play_start_leert_die_kasse() {
+        let ctx = m15_welt("frisch");
+        signal_spur(&ctx, "tuer", &[(0.5, "klopf")]);
+        ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+        ctx.call("cutscene.tick", json!({ "dt": 1.0 })).unwrap();
+        assert_eq!(
+            ctx.call("signal.peek", json!({})).unwrap()["anzahl"],
+            json!(1)
+        );
+        // Ein zweiter Durchlauf beginnt mit leerer Kasse — nichts
+        // laeuft aus der letzten Fahrt in die naechste.
+        ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+        assert_eq!(
+            ctx.call("signal.peek", json!({})).unwrap()["anzahl"],
+            json!(0),
+            "frische Wiedergabe, frische Kasse"
+        );
+        ctx.call("cutscene.tick", json!({ "dt": 1.0 })).unwrap();
+        assert_eq!(
+            ctx.call("signal.poll", json!({})).unwrap()["anzahl"],
+            json!(1)
+        );
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn umlauf_feuert_signale_am_schwanz_und_am_kopf() {
+        let ctx = m15_welt("umlauf-signal");
+        signal_spur(&ctx, "puls", &[(0.05, "anfang"), (2.2, "ende")]);
+        ctx.call("cutscene.play", json!({ "schleife": true, "blende": 0.0 }))
+            .unwrap();
+        assert_eq!(
+            ctx.call("cutscene.tick", json!({ "dt": 0.1 })).unwrap()["cues"],
+            json!(1),
+            "anfang ueberquert"
+        );
+        // Ein Takt ueber die Dauer hinaus: der Playhead ueberquert
+        // beim Umlauf den Schwanz (von; dauer] und den Kopf (0; Rest].
+        let umlauf = ctx.call("cutscene.tick", json!({ "dt": 2.6 })).unwrap();
+        assert_eq!(umlauf["cues"], json!(2), "ende am Schwanz, anfang am Kopf");
+        assert_eq!(umlauf["laeuft"], json!(true), "die Schleife spielt weiter");
+        assert_eq!(
+            ctx.call("cutscene.tick", json!({ "dt": 0.1 })).unwrap()["cues"],
+            json!(0),
+            "kein Nachfeuern nach dem Umlauf"
+        );
+        let poll = ctx.call("signal.poll", json!({})).unwrap();
+        let namen: Vec<&str> = poll["signale"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["signal"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(namen, vec!["anfang", "ende", "anfang"], "{poll}");
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn signal_rezeptur_und_formpruefung_sitzen() {
+        let (ctx, _id) = welt();
+        ctx.call(
+            "seq.from_text",
+            json!({ "text": "spur blick camera\nkey blick 0.0 pos 0 2 6\nspur aktion signal\nkey aktion 1.0 sende tor_auf\n" }),
+        )
+        .unwrap();
+        let stand = ctx.call("seq.get", json!({})).unwrap();
+        let art = stand["spuren"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == json!("aktion"))
+            .expect("Signalspur");
+        assert_eq!(art["art"], json!("signal"));
+        assert_eq!(art["keys"], json!(1));
+        // Ein Signal mit Daten-Anhang: der Wert kommt komplett an.
+        ctx.call(
+            "seq.key.set",
+            json!({ "spur": "aktion", "t": 2.0, "wert": { "signal": "spawn", "daten": { "einheit": "wache" } } }),
+        )
+        .unwrap();
+        // Falsche Key-Form in der Rezeptur: der Parser nennt 'sende'.
+        let fehler = ctx
+            .call(
+                "seq.from_text",
+                json!({ "text": "spur aktion signal\nkey aktion 1.0 rufe tor\n" }),
+            )
+            .unwrap_err();
+        assert!(fehler.contains("sende"), "{fehler}");
+        // Formerfassung von aussen: signal-Wert ohne Namen wird abgewehrt.
+        let fehler = ctx
+            .call(
+                "seq.key.set",
+                json!({ "spur": "aktion", "t": 3.0, "wert": { "daten": {} } }),
+            )
+            .unwrap_err();
+        assert!(fehler.contains("signal-Wert"), "{fehler}");
+    }
+
+    #[test]
+    fn daten_anhang_kommt_unchaert_in_der_kasse_an() {
+        let ctx = m15_welt("daten");
+        ctx.call(
+            "seq.track.add",
+            json!({ "spur": "aktion", "art": "signal" }),
+        )
+        .unwrap();
+        ctx.call(
+            "seq.key.set",
+            json!({ "spur": "aktion", "t": 1.0, "wert": { "signal": "spawn", "daten": { "einheit": "wache", "anzahl": 3 } } }),
+        )
+        .unwrap();
+        ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+        ctx.call("cutscene.tick", json!({ "dt": 1.0 })).unwrap();
+        let poll = ctx.call("signal.poll", json!({})).unwrap();
+        assert_eq!(poll["signale"][0]["daten"]["einheit"], json!("wache"));
+        assert_eq!(poll["signale"][0]["daten"]["anzahl"], json!(3));
+        assert_eq!(poll["signale"][0]["t"], json!(1.0));
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
     }
 }

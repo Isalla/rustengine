@@ -43,6 +43,12 @@ control, the sequence runs, signals go to gameplay (dialog options,
 spawn events). The cutscene rig (briefing camera) and the in-engine
 cutscene are the same code — no "baked video" needed.
 
+The signal half is live: a `signal` track's keys (`sende <name>` in
+the recipe grammar, optional `daten` payload) land in one signal box
+as the playhead crosses them — `signal.poll` reports and clears it
+for gameplay, `signal.peek` counts without consuming. Scrub and skip
+stay level; edges only fire while playing.
+
 ## AI operation (capabilities, from M6)
 
 * `cinema.create(name)` / `cinema.add_camera(keys)` /

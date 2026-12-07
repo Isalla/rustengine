@@ -773,12 +773,18 @@ the director's chair.*
       hiding are the player's duty, not a per-call script
 - [x] Clock-coupled triggers: audio cues and VFX events fire on the
       sequence's own clock in the game, not only in the editor
-- [ ] Action & signal track: the gameplay hooks — a track type whose
+- [x] Action & signal track: the gameplay hooks — a track type whose
       keys hand a named signal (spawn a unit, offer a dialog choice,
       fire a level event) to the game as the playhead crosses them,
       on the same cue window audio and effect keys already use; the
       cinema concept's "signals to gameplay" become a door-visible
       track ([docs/cinema.md](cinema.md))
+      (`signal` track kind, `sende <name>` in the recipe grammar, an
+      optional `daten` payload rides along untouched; crossed keys
+      land in one signal box that `signal.poll` reports-and-clears
+      and `signal.peek` counts without consuming — scrub and skip
+      stay level, edges only fire while playing, and a fresh play
+      starts with an empty box)
 - [x] Intros and the boot flow: a project can designate an intro
       sequence that plays at start — with a skip key and a clean
       handoff into gameplay
@@ -860,6 +866,32 @@ MMO. The RTS is the first test project; shooter and MMO follow.*
       capability registry (`re-agent::world`)
 - [ ] Camera & timeline layer ([cinema](cinema.md))
 - [ ] First playable: RTS vertical slice exercising the full round trip
+
+## Demo-Tour — engine capability showcase ⬜
+
+*Honour box, booked December 2026 (user's wish): once the content
+milestones are through, ship an interactive showcase — "a day in the
+port" — that walks nearly every system end to end and proves the
+parity doctrine with the same content: what the mouse shows, an
+agent can rebuild door by door.*
+
+- [ ] The opening: the project's intro sequence is written by
+      `seq.ai.direct` from one sentence; crossed signal keys hand
+      chapter changes to gameplay (`signal.poll`)
+- [ ] The world: one M12 terrain seed plus landscape paint and M14
+      water — the same port on every machine
+- [ ] The locals: nav patrols and behavior graphs; audio cues from
+      the cutscene wake the watch
+- [ ] The look: VFX graph (sparks, fog) and the material node graph
+      (varnished hull) edited live in the panels, on camera
+- [ ] The handoff: a mid-scene cutscene, Esc skips, gameplay resumes
+      through the same doors; the profiler panel stays on screen
+- [ ] The film: the very same sequence frame-baked through
+      `re-offline` and cut to video — deterministic, byte-identical
+      on rerun
+- [ ] The proof: an agent rebuilds the whole tour over the registry
+      alone, no mouse — and the tour exports itself as a project
+      sheet from the workspace
 
 ---
 

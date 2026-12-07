@@ -44,6 +44,13 @@ Sequence läuft, Signals an Gameplay (Dialog-Optionen, Spawn-Events).
 Cutscene-Rig (Briefing-Kamera) und In-Engine-Cutscene sind derselbe
 Code — kein „gebackenes Video“ nötig.
 
+Die Signal-Hälfte ist in Betrieb: Keys einer `signal`-Spur
+(`sende <name>` in der Rezeptur-Grammatik, optionaler `daten`-
+Anhang) landen beim Überqueren in einer Signal-Kasse — `signal.poll`
+meldet und leert sie fürs Gameplay, `signal.peek` zählt ohne zu
+verbrauchen. Scrub und Skip bleiben Niveau; Kanten feuern nur beim
+Takt.
+
 ## KI-Bedienung (Capabilities, ab M6)
 
 * `cinema.create(name)` / `cinema.add_camera(keys)` /

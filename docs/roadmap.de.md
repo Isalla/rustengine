@@ -836,13 +836,19 @@ M15 ergänzt die Bibliothek, den Player und den Regiesessel.*
       kein Skript pro Aufruf
 - [x] Taktgekoppelte Auslöser: Audio-Cues und VFX-Ereignisse feuern
       im Spiel nach der Uhr der Sequenz, nicht nur im Editor
-- [ ] Aktions- & Signal-Spur: die Gameplay-Haken — ein Spur-Typ, dessen
+- [x] Aktions- & Signal-Spur: die Gameplay-Haken — ein Spur-Typ, dessen
       Keys ein benanntes Signal (Einheit spawnen, Dialogoption
       anbieten, Level-Ereignis zünden) an das Spiel übergeben, sobald
       der Playhead sie überquert, auf demselben Cue-Fenster, das
       Audio- und Effekt-Keys schon nutzen; das „Signale ins
       Gameplay" aus dem Kino-Konzept wird eine tür-sichtbare Spur
       ([docs/cinema.de.md](cinema.de.md))
+      (Spur-Art `signal`, `sende <name>` in der Rezeptur-Grammatik,
+      ein optionaler `daten`-Anhang reitet unbearbeitet mit;
+      überquerte Keys landen in einer Signal-Kasse, die `signal.poll`
+      meldet und leert, während `signal.peek` zählt ohne zu verbrauchen
+      — Scrub und Skip bleiben Niveau, Kanten feuern nur beim Takt,
+      und eine frische Wiedergabe startet mit leerer Kasse)
 - [x] Intros und Boot-Ablauf: ein Projekt kann eine Intro-Sequenz
       bestimmen, die beim Start läuft — mit Skip-Taste und sauberer
       Übergabe ins Spiel
@@ -926,6 +932,34 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
       geteilten Capability-Registry (`re-agent::world`)
 - [ ] Kamera- & Timeline-Layer ([cinema.de](cinema.de.md))
 - [ ] Erster spielbarer Rundflug: RTS-Vertikalschnitt durch alles
+
+## Demo-Tour — die Fähigkeiten-Schau der Engine ⬜
+
+*Ehrenkasten, bestellt Dezember 2026 (Nutzerwunsch): Wenn die
+Inhalts-Meilensteine durch sind, entsteht eine interaktive Schau —
+„ein Tag im Hafen" — die fast jedes System einmal von vorn bis
+hinten durchgeht und die Paritäts-Doktrin mit denselben Inhalten
+beweist: Was die Maus zeigt, muss ein Agent Tür für Tür nachbauen
+können.*
+
+- [ ] Der Auftakt: die Projekt-Intro folgt schreibt `seq.ai.direct`
+      aus einem Satz; überquerte Signal-Keys geben Kapitelwechsel an
+      das Gameplay (`signal.poll`)
+- [ ] Die Welt: ein M12-Terrain-Seed plus Landschaftsbemalung und
+      M14-Wasser — jeder Rechner zeigt denselben Hafen
+- [ ] Die Leute: Nav-Patrouillen und Verhaltensgraphen; Audio-Cues
+      der Cutscene wecken die Wache
+- [ ] Der Look: VFX-Graph (Funken, Nebel) und Material-Knotengraph
+      (lackter Rumpf) live in den Panels nacheditiert, Kamera läuft
+- [ ] Die Übergabe: Cutscene mitten in der Szene, Esc überspringt,
+      Gameplay läuft durch dieselben Türen weiter; das
+      Profiler-Panel bleibt eingeblendet
+- [ ] Der Film: dieselbe Folge über `re-offline` Frame für Frame
+      gebacken und zum Video geschnitten — deterministisch, bei
+      jedem Lauf zeichengleich
+- [ ] Der Beweis: ein Agent baut die ganze Tour allein über die
+      Registry nach, ohne Maus — und die Tour exportiert sich als
+      Projektblatt in den Workspace
 
 ---
 
