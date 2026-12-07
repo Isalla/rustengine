@@ -864,7 +864,7 @@ pub fn register_seq_tools(
                     .and_then(|v| v.as_f64())
                     .filter(|v| v.is_finite() && *v >= 0.0)
                     .ok_or("'t' muss eine Zahl >= 0 sein")?;
-                folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, t)
+                folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, t, &[])
             },
         );
     }
@@ -1273,7 +1273,7 @@ pub fn register_seq_tools(
                     p.vorher_kamera = vorher;
                     p.meldung = None;
                 }
-                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, von)?;
+                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, von, &[])?;
                 Ok(json!({
                     "laeuft": true,
                     "zeit": von,
@@ -1330,7 +1330,7 @@ pub fn register_seq_tools(
                     }
                     p.dauer
                 };
-                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, dauer)?;
+                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, dauer, &[])?;
                 {
                     let mut p = spieler_lock(&sp)?;
                     p.laufend = false;
@@ -1360,7 +1360,7 @@ pub fn register_seq_tools(
         seam.register(
             ToolSpec::new(
                 "cutscene.tick",
-                "Des Spielers Uhr um 'dt' Sekunden vorrücken und die Folge wirken lassen — die Application tut das jeden Takt; ohne Wiedergabe ein sauberer Nichtstuer",
+                "Des Spielers Uhr um 'dt' Sekunden vorrücken und die Folge wirken lassen — jeder Effekt- und Audio-Key, den der Playhead in diesem Takt überquert, feuert genau einmal (cues); ohne Wiedergabe ein sauberer Nichtstuer",
                 json!({ "typ": "object", "felder": { "dt": { "typ": "number" } } }),
             ),
             move |args| {
@@ -1388,12 +1388,20 @@ pub fn register_seq_tools(
                 let verstrichen = stand.5 + dt;
                 let mut zeit = stand.1 + dt;
                 let durchgelaufen = !stand.3 && zeit >= stand.2;
+                let umlauf = stand.3 && zeit >= stand.2;
                 if durchgelaufen {
                     zeit = stand.2;
-                } else if stand.3 && zeit >= stand.2 {
+                } else if umlauf {
                     zeit %= stand.2;
                 }
-                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, zeit)?;
+                // M15-4: das Fenster, das dieser Takt ueberquert —
+                // die Schleife feuert am Umlauf Schwanz und Kopf.
+                let fenster: Vec<(f64, f64)> = if umlauf {
+                    vec![(stand.1, stand.2), (0.0, zeit)]
+                } else {
+                    vec![(stand.1, zeit)]
+                };
+                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, zeit, &fenster)?;
                 // Kamera-Blende: zwischen der Kamera vor der Übernahme
                 // und der gesampelten — nur in der Übernahmephase, danach
                 // herrscht die Spur allein.
@@ -1425,10 +1433,19 @@ pub fn register_seq_tools(
                         p.meldung = Some("durchgelaufen".to_string());
                     }
                 }
+                let cues = wirkung["spuren"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter(|e| e["takt"].as_bool().unwrap_or(false))
+                            .count()
+                    })
+                    .unwrap_or(0);
                 Ok(json!({
                     "laeuft": !durchgelaufen,
                     "zeit": zeit,
                     "fertig": durchgelaufen,
+                    "cues": cues,
                     "spuren": wirkung["spuren"].as_array().map(|s| s.len()).unwrap_or(0),
                 }))
             },
@@ -1548,31 +1565,73 @@ fn folge_anwenden(
     ad: &SharedAudioDoc,
     ae: &SharedAudioEngine,
     t: f64,
+    // M15-4: ueberquerte Zeitfenster des Player-Takts — leer heißt
+    // Niveau (Scrub, Play-Rahmen, Skip), sonst feuert jeder
+    // ueberquerte Effekt- und Audio-Key genau einmal.
+    fenster: &[(f64, f64)],
 ) -> Result<Value, String> {
     // Erst alles aus dem Dokument sampling-technisch holen
     // und die Dokument-Sperre freigeben, dann wirken.
+    let takt = !fenster.is_empty();
     let plane: Vec<Plan> = {
         let doc = lock_doc(d)?;
         let mut p = Vec::new();
         for tr in &doc.tracks {
-            let wert = doc.sample(&tr.name, t)?;
-            p.append(&mut match tr.kind {
-                TrackKind::Camera => vec![Plan::Camera(wert)],
-                TrackKind::Property => vec![Plan::Eigenschaft {
-                    entity: tr.entity.ok_or("Eigenschafts-Spur ohne Ziel")?,
-                    wert,
-                }],
-                TrackKind::Anim => vec![Plan::Anim(wert)],
-                TrackKind::Fx => vec![Plan::Effekt(bool_wert(&wert))],
-                TrackKind::Audio => vec![Plan::Audio {
-                    event: wert
-                        .get("event")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string(),
-                    an: bool_wert(&wert),
-                }],
-            });
+            match tr.kind {
+                // M15-4: taktgekoppelte Ausloeser — der Takt reicht
+                // die ueberquerten Fenster; jeder ueberquerte Effekt-
+                // oder Audio-Key feuert genau einmal. Scrub und Skip
+                // (leeres Fenster) bleiben Niveau: sie zeigen stand,
+                // sie spielen keine ereignisse nach.
+                TrackKind::Fx | TrackKind::Audio if takt => {
+                    for (von, bis) in fenster {
+                        for k in &tr.keys {
+                            if k.t > *von && k.t <= *bis {
+                                p.push(match tr.kind {
+                                    TrackKind::Audio => Plan::Audio {
+                                        event: k
+                                            .wert
+                                            .get("event")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or_default()
+                                            .to_string(),
+                                        an: bool_wert(&k.wert),
+                                    },
+                                    _ => Plan::Effekt(bool_wert(&k.wert)),
+                                });
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    if matches!(tr.kind, TrackKind::Fx | TrackKind::Audio)
+                        && tr.keys.first().is_some_and(|k| t < k.t)
+                    {
+                        // M15-4: Schalter halten — aber erst ab ihrem
+                        // ersten Key. Eine Folge klingt nicht, bevor
+                        // sie etwas gesagt hat.
+                        continue;
+                    }
+                    let wert = doc.sample(&tr.name, t)?;
+                    p.append(&mut match tr.kind {
+                        TrackKind::Camera => vec![Plan::Camera(wert)],
+                        TrackKind::Property => vec![Plan::Eigenschaft {
+                            entity: tr.entity.ok_or("Eigenschafts-Spur ohne Ziel")?,
+                            wert,
+                        }],
+                        TrackKind::Anim => vec![Plan::Anim(wert)],
+                        TrackKind::Fx => vec![Plan::Effekt(bool_wert(&wert))],
+                        TrackKind::Audio => vec![Plan::Audio {
+                            event: wert
+                                .get("event")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string(),
+                            an: bool_wert(&wert),
+                        }],
+                    });
+                }
+            }
         }
         p
     };
@@ -1621,12 +1680,14 @@ fn folge_anwenden(
                 let mut v = v.lock().map_err(|_| "Vfx-Sperre vergiftet".to_string())?;
                 let wirkung = if an {
                     match v.abspielen() {
-                        Ok(platz) => json!({ "spur": "effekt", "an": true, "platz": platz }),
-                        Err(e) => json!({ "spur": "effekt", "fehler": e }),
+                        Ok(platz) => {
+                            json!({ "spur": "effekt", "an": true, "platz": platz, "takt": takt })
+                        }
+                        Err(e) => json!({ "spur": "effekt", "fehler": e, "takt": takt }),
                     }
                 } else {
                     v.stoppen(None);
-                    json!({ "spur": "effekt", "an": false })
+                    json!({ "spur": "effekt", "an": false, "takt": takt })
                 };
                 drop(v);
                 gewirkt.push(wirkung);
@@ -1649,6 +1710,7 @@ fn folge_anwenden(
                                 gewirkt.push(json!({
                                     "spur": "audio",
                                     "fehler": format!("Ereignis '{event}' existiert nicht"),
+                                    "takt": takt,
                                 }));
                                 continue;
                             }
@@ -1658,13 +1720,13 @@ fn folge_anwenden(
                         .lock()
                         .map_err(|_| "Audio-Engine-Sperre vergiftet".to_string())?
                         .spielen(&ereignis);
-                    json!({ "spur": "audio", "event": event, "an": true, "stimme": stimme })
+                    json!({ "spur": "audio", "event": event, "an": true, "stimme": stimme, "takt": takt })
                 } else {
                     let anzahl = ae
                         .lock()
                         .map_err(|_| "Audio-Engine-Sperre vergiftet".to_string())?
                         .stoppen(Some(&event));
-                    json!({ "spur": "audio", "event": event, "an": false, "gestoppt": anzahl })
+                    json!({ "spur": "audio", "event": event, "an": false, "gestoppt": anzahl, "takt": takt })
                 };
                 gewirkt.push(wirkung);
             }
@@ -2196,6 +2258,158 @@ mod tests {
             ctx.call("cutscene.status", json!({})).unwrap()["laeuft"],
             json!(false)
         );
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    // ── M15-4: taktgekoppelte Ausloeser ────────────────────────────────
+
+    fn takt_welt(name: &str) -> EditorContext {
+        let ctx = m15_welt(name);
+        ctx.call(
+            "audio.event.add",
+            json!({ "name": "gong", "art": "sinus", "freq": 220.0, "dauer": 0.5, "gain": 0.4 }),
+        )
+        .unwrap();
+        ctx.call(
+            "audio.event.add",
+            json!({ "name": "klingel", "art": "sinus", "freq": 880.0, "dauer": 0.5, "gain": 0.4 }),
+        )
+        .unwrap();
+        ctx
+    }
+
+    fn audio_spur_mit_keys(ctx: &EditorContext, spur: &str, keys: &[(f64, &str, bool)]) {
+        ctx.call("seq.track.add", json!({ "spur": spur, "art": "audio" }))
+            .unwrap();
+        for (t, event, an) in keys {
+            ctx.call(
+                "seq.key.set",
+                json!({ "spur": spur, "t": t, "wert": { "event": event, "an": an } }),
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn takt_feuert_jeden_key_genau_einmal_beim_ueberqueren() {
+        let ctx = takt_welt("ueberqueren");
+        audio_spur_mit_keys(&ctx, "glocke", &[(1.0, "gong", true), (2.0, "gong", false)]);
+        ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+        // Vor 0,5 liegt kein Key — nichts feuert.
+        let still = ctx.call("cutscene.tick", json!({ "dt": 0.5 })).unwrap();
+        assert_eq!(still["cues"], json!(0));
+        // Der Key bei 1,0 wird genau einmal ueberquert.
+        let takt = ctx.call("cutscene.tick", json!({ "dt": 0.5 })).unwrap();
+        assert_eq!(takt["cues"], json!(1));
+        // Zehn Takte in der an-Region: die Stimme bleibt eine —
+        // kein Maschinengewehr.
+        for _ in 0..10 {
+            let klang = ctx.call("cutscene.tick", json!({ "dt": 0.04 })).unwrap();
+            assert_eq!(klang["cues"], json!(0));
+        }
+        assert_eq!(
+            ctx.call("audio.get", json!({})).unwrap()["stimmen"],
+            json!(1)
+        );
+        // Durchlaufen bis 2,0 (Ende): der Schaelt-off-Key feuert
+        // beim Ueberqueren — der Takt endet ehrlich.
+        let aus = ctx.call("cutscene.tick", json!({ "dt": 1.0 })).unwrap();
+        assert_eq!(aus["cues"], json!(1));
+        assert_eq!(aus["fertig"], json!(true));
+        assert_eq!(
+            ctx.call("audio.get", json!({})).unwrap()["stimmen"],
+            json!(0)
+        );
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn takt_holt_eventwechsel_ohne_ausschalten() {
+        let ctx = takt_welt("wechsel");
+        // Zwei Keys hintereinander, beide an: der zweite schaltet
+        // nie aus — Niveau-Kanten wuerden ihn nie hoeren.
+        audio_spur_mit_keys(
+            &ctx,
+            "melodie",
+            &[(0.5, "gong", true), (1.0, "klingel", true)],
+        );
+        ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+        assert_eq!(
+            ctx.call("cutscene.tick", json!({ "dt": 0.5 })).unwrap()["cues"],
+            json!(1)
+        );
+        assert_eq!(
+            ctx.call("cutscene.tick", json!({ "dt": 0.5 })).unwrap()["cues"],
+            json!(1)
+        );
+        assert_eq!(
+            ctx.call("audio.get", json!({})).unwrap()["stimmen"],
+            json!(2)
+        );
+        ctx.call("cutscene.stop", json!({})).unwrap();
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn takt_schleife_feuert_am_umlaut_schwanz_und_kopf() {
+        let ctx = takt_welt("umlaut");
+        audio_spur_mit_keys(&ctx, "ring", &[(0.3, "gong", true), (0.8, "gong", false)]);
+        ctx.call("cutscene.play", json!({ "schleife": true, "blende": 0.0 }))
+            .unwrap();
+        // Ein Takt ueber die Dauer hinaus: der Playhead ueberquert
+        // beim Umlauf den Schwanz (0; 0,8] und den Kopf (0; Rest].
+        let umlauf = ctx.call("cutscene.tick", json!({ "dt": 0.9 })).unwrap();
+        assert_eq!(umlauf["cues"], json!(2));
+        assert_eq!(umlauf["laeuft"], json!(true), "die Schleife spielt weiter");
+        ctx.call("cutscene.stop", json!({})).unwrap();
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn scrub_start_und_skip_sind_noch_niveau() {
+        let ctx = takt_welt("keintakt");
+        audio_spur_mit_keys(
+            &ctx,
+            "schalter",
+            &[(1.0, "gong", true), (2.0, "gong", false)],
+        );
+        // Play-Start bei 1,5: die an-Region geht einmal an (Niveau),
+        // aber es laeuft nichts nach — Start wie Takte sind cue-frei.
+        let start = ctx
+            .call("cutscene.play", json!({ "von": 1.5, "blende": 0.0 }))
+            .unwrap();
+        assert_eq!(start["spuren"].as_u64().unwrap(), 1);
+        assert_eq!(
+            ctx.call("audio.get", json!({})).unwrap()["stimmen"],
+            json!(1)
+        );
+        for _ in 0..5 {
+            let klang = ctx.call("cutscene.tick", json!({ "dt": 0.05 })).unwrap();
+            assert_eq!(klang["cues"], json!(0));
+        }
+        assert_eq!(
+            ctx.call("audio.get", json!({})).unwrap()["stimmen"],
+            json!(1)
+        );
+        // Scrub: Niveau-Halbzeit, der Eintrag traegt 'takt': false.
+        let an = ctx.call("seq.apply", json!({ "t": 1.5 })).unwrap();
+        let eintrag = an["spuren"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["spur"] == "audio")
+            .cloned()
+            .unwrap();
+        assert_eq!(eintrag["an"], json!(true));
+        assert_eq!(eintrag["takt"], json!(false));
+        // Skip: Endstellung, kein Cue-Sturm — hochstens ein Niveau-
+        // eintrag je Spur.
+        ctx.call("cutscene.stop", json!({})).unwrap();
+        ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+        let sprung = ctx.call("cutscene.skip", json!({})).unwrap();
+        assert_eq!(sprung["uebersprungen"], json!(true));
+        assert!(sprung["spuren"].as_u64().unwrap() <= 1);
+        ctx.call("cutscene.stop", json!({})).unwrap();
         let _ = std::fs::remove_dir_all(ctx.workspace.root());
     }
 

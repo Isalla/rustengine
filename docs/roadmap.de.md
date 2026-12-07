@@ -834,7 +834,7 @@ M15 ergänzt die Bibliothek, den Player und den Regiesessel.*
       geteilten Capability-Registry — Kamera-Blenden,
       Eingabe-Übernahme und UI-Verstecken sind Pflichten des Players,
       kein Skript pro Aufruf
-- [ ] Taktgekoppelte Auslöser: Audio-Cues und VFX-Ereignisse feuern
+- [x] Taktgekoppelte Auslöser: Audio-Cues und VFX-Ereignisse feuern
       im Spiel nach der Uhr der Sequenz, nicht nur im Editor
 - [ ] Intros und Boot-Ablauf: ein Projekt kann eine Intro-Sequenz
       bestimmen, die beim Start läuft — mit Skip-Taste und sauberer

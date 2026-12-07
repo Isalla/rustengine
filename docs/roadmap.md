@@ -771,7 +771,7 @@ the director's chair.*
 - [x] Runtime player: `cutscene.play/stop/skip/status` on the shared
       capability registry — camera blends, input takeover and UI
       hiding are the player's duty, not a per-call script
-- [ ] Clock-coupled triggers: audio cues and VFX events fire on the
+- [x] Clock-coupled triggers: audio cues and VFX events fire on the
       sequence's own clock in the game, not only in the editor
 - [ ] Intros and the boot flow: a project can designate an intro
       sequence that plays at start — with a skip key and a clean
