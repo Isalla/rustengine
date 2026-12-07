@@ -830,7 +830,7 @@ M15 ergänzt die Bibliothek, den Player und den Regiesessel.*
       gespeicherte Folge ein Klickpunkt (Öffnen), dazu Neu/Öffnen/
       Sichern/Löschen sowie Umbenennen/Duplizieren der aktiven Folge —
       jeder Schritt eine Registry-Tür, Maus wie Agentin durch dieselbe
-- [ ] Player zur Laufzeit: `cutscene.play/stop/skip/status` auf der
+- [x] Player zur Laufzeit: `cutscene.play/stop/skip/status` auf der
       geteilten Capability-Registry — Kamera-Blenden,
       Eingabe-Übernahme und UI-Verstecken sind Pflichten des Players,
       kein Skript pro Aufruf

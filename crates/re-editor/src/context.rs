@@ -58,6 +58,9 @@ pub struct EditorContext {
     /// M15-1: die Sequenz-Bibliothek — eine Zelle fuer die aktive
     /// Sequenz; Tueren und Panel teilen sie (keine zweite Wahrheit).
     pub seq_bibliothek: crate::seq::SharedSeqBibliothek,
+    /// M15-3: der Laufzeit-Spieler — eine Zelle fuer seine eigene Uhr;
+    /// die Tueren `cutscene.*` und der Application-Takt teilen sie.
+    pub cutscene: crate::seq::SharedCutscenePlayer,
     /// Audio-Dokument (Busse und Klang-Ereignisse des Audio-Editors).
     pub audio: crate::audio::SharedAudioDoc,
     /// Live-Mischer des Editors (Stimmen, Takt, letzte Mix-Statistik).
@@ -240,6 +243,8 @@ impl EditorContext {
         let anim: SharedAnimDoc = Arc::new(Mutex::new(crate::anim::AnimDoc::new()));
         let seq_bibliothek: crate::seq::SharedSeqBibliothek =
             Arc::new(Mutex::new(crate::seq::SeqBibliothek::default()));
+        let cutscene: crate::seq::SharedCutscenePlayer =
+            Arc::new(Mutex::new(crate::seq::CutscenePlayer::default()));
 
         let mut reg = ComponentRegistry::new();
         reg.register::<Transform>("Transform");
@@ -854,6 +859,7 @@ impl EditorContext {
                     undo.clone(),
                     workspace.clone(),
                     seq_bibliothek.clone(),
+                    cutscene.clone(),
                 ))
                 .with_plugin(crate::audio::AudioPlugin::new(
                     audio_doc.clone(),
@@ -928,6 +934,7 @@ impl EditorContext {
             level,
             seq,
             seq_bibliothek,
+            cutscene,
             audio: audio_doc,
             audio_engine,
             behavior: behavior_doc,

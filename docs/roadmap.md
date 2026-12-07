@@ -768,7 +768,7 @@ the director's chair.*
       sequence a click target (open), plus Neu/Öffnen/Sichern/Löschen
       and Umbenennen/Duplizieren of the active one — every step a
       registry door, mouse and agent through the same one
-- [ ] Runtime player: `cutscene.play/stop/skip/status` on the shared
+- [x] Runtime player: `cutscene.play/stop/skip/status` on the shared
       capability registry — camera blends, input takeover and UI
       hiding are the player's duty, not a per-call script
 - [ ] Clock-coupled triggers: audio cues and VFX events fire on the

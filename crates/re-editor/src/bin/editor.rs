@@ -30,7 +30,7 @@ use re_editor::{activate_tab, EditorCamera, EditorContext, LayoutManifest, Panel
 use re_render::ui::widgets::{Ui, UiInput, UiState};
 use re_render::ui::{
     dock_layout, dock_put, dock_set_ratio, dock_splitters, dock_take, DockEdge, DockNode, DrawList,
-    FontAtlas, Rect, Theme,
+    FontAtlas, PanelPlacement, Rect, Theme,
 };
 use re_render::{DrawBatch, GfxBackend};
 use re_world::{
@@ -183,6 +183,12 @@ struct EditorUi {
     panels: PanelState,
     /// Viewport-Rechteck des letzten Frames (für Kamera-Input-Gating).
     viewport: Rect,
+    /// M15-3: Ansprüche des Cutscene-Spielers — einmal pro Takt von der
+    /// Application aus `cutscene.status` gelesen: eine laufende
+    /// Kamera-Spur fängt Tastatur und Mausblick, ein UI-Anspruch gibt
+    /// dem Viewport das ganze Fenster (die Menüleiste bleibt).
+    cutsperre: bool,
+    schnitt_ui: bool,
 }
 
 impl EditorUi {
@@ -216,6 +222,8 @@ impl EditorUi {
             state: UiState::default(),
             panels,
             viewport: Rect::new(0.0, 0.0, 0.0, 0.0),
+            cutsperre: false,
+            schnitt_ui: false,
         })
     }
 
@@ -243,12 +251,23 @@ impl EditorUi {
         let toolbar = Rect::new(0.0, row, w, row);
         let status = Rect::new(0.0, (h - row).max(0.0), w, row);
         let dock = Rect::new(0.0, row * 2.0, w, (h - row * 3.0).max(0.0));
-        let placements = dock_layout(
-            &self.dock,
-            dock,
-            self.theme.metrics.tab_h,
-            self.theme.metrics.splitter,
-        );
+        // M15-3: verlangt der Spieler das Verbergen, raeumen Dock,
+        // Werkzeug- und Statusleiste dem Viewport den Platz — die
+        // Menueleiste bleibt als Ausweg (durch die Tuer halt eh alles).
+        let placements = if self.schnitt_ui {
+            vec![PanelPlacement {
+                panel: "viewport".into(),
+                rect: Rect::new(0.0, row, w, (h - row * 2.0).max(1.0)),
+                tabs: vec![],
+            }]
+        } else {
+            dock_layout(
+                &self.dock,
+                dock,
+                self.theme.metrics.tab_h,
+                self.theme.metrics.splitter,
+            )
+        };
 
         let mut ui = Ui::new(area, &self.theme, &self.atlas, None, &mut self.state, input);
         // Splitter ZUERST: der Druck gehört dem Greifband, nicht den
@@ -337,23 +356,25 @@ impl EditorUi {
             &self.atlas,
             &mut self.panels,
         );
-        re_editor::panels::draw_toolbar(
-            &mut ui,
-            toolbar,
-            &self.manifest.toolbar,
-            &self.theme,
-            &self.atlas,
-            &self.ctx,
-            &mut self.panels,
-        );
-        re_editor::panels::draw_status_bar(
-            &mut ui,
-            status,
-            &self.theme,
-            &self.atlas,
-            &self.ctx,
-            &self.panels,
-        );
+        if !self.schnitt_ui {
+            re_editor::panels::draw_toolbar(
+                &mut ui,
+                toolbar,
+                &self.manifest.toolbar,
+                &self.theme,
+                &self.atlas,
+                &self.ctx,
+                &mut self.panels,
+            );
+            re_editor::panels::draw_status_bar(
+                &mut ui,
+                status,
+                &self.theme,
+                &self.atlas,
+                &self.ctx,
+                &self.panels,
+            );
+        }
         // Box AH: die zwei zentralen Fenster — sie erscheinen nur,
         // wenn eine Tuer ihre Flagge hebt (Idle-Bild unveraendert).
         let flaggen = *self.ctx.fenster.lock().expect("Fenster-Flaggen-Sperre");
@@ -1123,7 +1144,9 @@ mod live {
                             self.ui_pointer = Some([x as f32, y as f32]);
                             let delta = self.last_mouse.map(|(px, py)| (x - px, y - py));
                             self.last_mouse = Some((x, y));
-                            if self.dragging {
+                            // M15-3: Mausblick? Dem Spieler gehoert er,
+                            // solange seine Kamera-Spur laeuft.
+                            if self.dragging && !self.ui.cutsperre {
                                 if let Some((dx, dy)) = delta {
                                     self.camera.look(-(dx as f32) * 0.003, -(dy as f32) * 0.003);
                                 }
@@ -1178,9 +1201,17 @@ mod live {
                     // Abschnitte — reine Laufzeit-Telemetrie, nie Historie.
                     let tick_start = std::time::Instant::now();
                     self.now += dt as f64;
+                    // M15-3: die Ansprueche des Spielers — einmal pro
+                    // Takt gelesen, reine Telemetrie, nie Historie.
+                    if let Ok(s) = self.ui.ctx.call("cutscene.status", serde_json::json!({})) {
+                        self.ui.cutsperre = s["eingabe_gesperrt"].as_bool().unwrap_or(false);
+                        self.ui.schnitt_ui = s["ui_versteckt"].as_bool().unwrap_or(false);
+                    }
                     // Flugsteuerung nur ohne Textfeld-Fokus — getippter
                     // Text gehört dem Widget, nicht der Kamera.
-                    if !self.ui.state.has_focus() {
+                    // M15-3: eine laufende Kamera-Spur hat die
+                    // Flugsteuerung — erst der Spieler gibt sie frei.
+                    if !self.ui.state.has_focus() && !self.ui.cutsperre {
                         let speed = self.speed * dt;
                         let boost = if self.held(Key::ShiftLeft) || self.held(Key::ShiftRight) {
                             4.0
@@ -1397,6 +1428,13 @@ mod live {
                         .ui
                         .ctx
                         .call("anim.tick", serde_json::json!({ "dt": TICK_DT }));
+                    // Cutscene-Spieler (M15-3): die Folge auf eigener Uhr
+                    // vorruecken — laeuft keine, ist der Takt ein
+                    // sauberer Nichtstuer.
+                    let _ = self
+                        .ui
+                        .ctx
+                        .call("cutscene.tick", serde_json::json!({ "dt": TICK_DT }));
                     let panels_start = std::time::Instant::now();
                     let mut dl = self.ui.frame(self.size, &ui_input);
                     let panels_ms = panels_start.elapsed().as_secs_f32() * 1000.0;

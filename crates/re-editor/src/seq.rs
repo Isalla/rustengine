@@ -504,7 +504,7 @@ pub fn seq_descriptor() -> PluginDescriptor {
         min_api: PLUGIN_API_VERSION,
         tool_prefix: "seq.".into(),
         summary: "Sequencer: Spuren (Kamera, Eigenschaft, Anim, FX), \
-                  CPU-Auswertung, Text-Rezeptur"
+                  CPU-Auswertung, Text-Rezeptur, Laufzeit-Player"
             .into(),
     }
 }
@@ -521,9 +521,11 @@ pub struct SeqPlugin {
     audio_engine: SharedAudioEngine,
     state: SharedEditorState,
     stack: SharedCommandStack<EditorState>,
-    /// M15-1: Workspace (Dateiabahn) und die eine Bibliothekszelle.
+    /// M15-1: Workspace (Dateiabahn) und die eine Bibliothekszelle;
+    /// M15-3: dazu die eine Spieler-Zelle.
     workspace: Arc<crate::workspace::Workspace>,
     bibliothek: SharedSeqBibliothek,
+    spieler: SharedCutscenePlayer,
 }
 
 impl SeqPlugin {
@@ -539,6 +541,7 @@ impl SeqPlugin {
         stack: SharedCommandStack<EditorState>,
         workspace: Arc<crate::workspace::Workspace>,
         bibliothek: SharedSeqBibliothek,
+        spieler: SharedCutscenePlayer,
     ) -> Self {
         Self {
             desc: seq_descriptor(),
@@ -552,6 +555,7 @@ impl SeqPlugin {
             stack,
             workspace,
             bibliothek,
+            spieler,
         }
     }
 }
@@ -579,6 +583,7 @@ impl EnginePlugin for SeqPlugin {
             self.stack.clone(),
             self.workspace.clone(),
             self.bibliothek.clone(),
+            self.spieler.clone(),
         );
         panels.add_panel(
             &self.desc,
@@ -657,6 +662,7 @@ pub fn register_seq_tools(
     stack: SharedCommandStack<EditorState>,
     workspace: Arc<crate::workspace::Workspace>,
     bibliothek: SharedSeqBibliothek,
+    spieler: SharedCutscenePlayer,
 ) {
     {
         let d = doc.clone();
@@ -858,130 +864,7 @@ pub fn register_seq_tools(
                     .and_then(|v| v.as_f64())
                     .filter(|v| v.is_finite() && *v >= 0.0)
                     .ok_or("'t' muss eine Zahl >= 0 sein")?;
-                // Erst alles aus dem Dokument sampling-technisch holen
-                // und die Dokument-Sperre freigeben, dann wirken.
-                let plane: Vec<Plan> = {
-                    let doc = lock_doc(&d)?;
-                    let mut p = Vec::new();
-                    for tr in &doc.tracks {
-                        let wert = doc.sample(&tr.name, t)?;
-                        p.append(&mut match tr.kind {
-                            TrackKind::Camera => vec![Plan::Camera(wert)],
-                            TrackKind::Property => vec![Plan::Eigenschaft {
-                                entity: tr.entity.ok_or("Eigenschafts-Spur ohne Ziel")?,
-                                wert,
-                            }],
-                            TrackKind::Anim => vec![Plan::Anim(wert)],
-                            TrackKind::Fx => vec![Plan::Effekt(bool_wert(&wert))],
-                            TrackKind::Audio => vec![Plan::Audio {
-                                event: wert
-                                    .get("event")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or_default()
-                                    .to_string(),
-                                an: bool_wert(&wert),
-                            }],
-                        });
-                    }
-                    p
-                };
-                let mut gewirkt = Vec::new();
-                for p in plane {
-                    match p {
-                        Plan::Camera(wert) => {
-                            let pos = arr3(&wert, "position").ok_or("camera: 'position' fehlt")?;
-                            let yaw = pfad_f64(&wert, &["yaw"]).unwrap_or(0.0) as f32;
-                            let pitch = pfad_f64(&wert, &["pitch"]).unwrap_or(0.0) as f32;
-                            let mut stg = crate::lock(&st)?;
-                            stg.camera.position = glam::Vec3::from_array(pos);
-                            stg.camera.yaw = yaw;
-                            stg.camera.pitch = pitch;
-                            drop(stg);
-                            gewirkt.push(json!({ "spur": "kamera", "position": pos }));
-                        }
-                        Plan::Eigenschaft { entity, wert } => {
-                            let ziel = arr3(&wert, "translation").ok_or("property: 'translation' fehlt")?;
-                            let mut w = lock_world(&w)?;
-                            let e = w
-                                .entities()
-                                .into_iter()
-                                .find(|e| e.index() == entity)
-                                .ok_or_else(|| format!("Entity {entity} existiert nicht"))?;
-                            let alt = *w.get::<Transform>(e).ok_or("Transform fehlt")?;
-                            *w.get_mut::<Transform>(e).expect("vorher gelesen") = Transform {
-                                translation: ziel,
-                                ..alt
-                            };
-                            drop(w);
-                            gewirkt.push(json!({ "spur": "eigenschaft", "entity": entity }));
-                        }
-                        Plan::Anim(wert) => {
-                            let zeit = pfad_f64(&wert, &["zeit"]).ok_or("anim: 'zeit' fehlt")?;
-                            let mut a = a.lock().map_err(|_| "Anim-Sperre vergiftet".to_string())?;
-                            a.seek(zeit as f32);
-                            drop(a);
-                            gewirkt.push(json!({ "spur": "anim", "zeit": zeit }));
-                        }
-                        Plan::Effekt(an) => {
-                            // Effekt-Glanz ist Inhalt: scheitert die
-                            // Vorschau (z. B. Graph ohne Emitter), meldet
-                            // die Spur ihren Fehler — die Wiedergabe der
-                            // übrigen Spuren läuft ehrlich weiter.
-                            let mut v = v
-                                .lock()
-                                .map_err(|_| "Vfx-Sperre vergiftet".to_string())?;
-                            let wirkung = if an {
-                                match v.abspielen() {
-                                    Ok(platz) => json!({ "spur": "effekt", "an": true, "platz": platz }),
-                                    Err(e) => json!({ "spur": "effekt", "fehler": e }),
-                                }
-                            } else {
-                                v.stoppen(None);
-                                json!({ "spur": "effekt", "an": false })
-                            };
-                            drop(v);
-                            gewirkt.push(wirkung);
-                        }
-                        Plan::Audio { event, an } => {
-                            // Audio-Keys sind Schalter: Die Definitions-
-                            // sperre des Audio-Dokuments ist frei, ehe
-                            // die Engine-Sperre nimmt. Fehlt das
-                            // Ereignis, meldet die Spur ihren Fehler —
-                            // die Wiedergabe der übrigen Spuren laeuft
-                            // ehrlich weiter.
-                            let wirkung = if an {
-                                let ereignis = {
-                                    let adoc = ad
-                                        .lock()
-                                        .map_err(|_| "Audio-Sperre vergiftet".to_string())?;
-                                    match adoc.events.iter().find(|e| e.name == event) {
-                                        Some(e) => e.clone(),
-                                        None => {
-                                            gewirkt.push(json!({
-                                                "spur": "audio",
-                                                "fehler": format!("Ereignis '{event}' existiert nicht"),
-                                            }));
-                                            continue;
-                                        }
-                                    }
-                                };
-                                let stimme = ae
-                                    .lock()
-                                    .map_err(|_| "Audio-Engine-Sperre vergiftet".to_string())?
-                                    .spielen(&ereignis);
-                                json!({ "spur": "audio", "event": event, "an": true, "stimme": stimme })
-                            } else {
-                                let anzahl = ae
-                                    .lock()
-                                    .map_err(|_| "Audio-Engine-Sperre vergiftet".to_string())?
-                                    .stoppen(Some(&event));
-                                json!({ "spur": "audio", "event": event, "an": false, "gestoppt": anzahl })
-                            };
-                            gewirkt.push(wirkung);
-                        }
-                    }
-                }
-                Ok(json!({ "t": t, "spuren": gewirkt }))
+                folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, t)
             },
         );
     }
@@ -1123,11 +1006,7 @@ pub fn register_seq_tools(
             move |args| {
                 let name = sequenz_arg(&args, "name")?;
                 sequenz_name_pruefen(&name)?;
-                let pfad = sequenz_pfad(&ws, &name)?;
-                let text = std::fs::read_to_string(&pfad)
-                    .map_err(|e| format!("lesen {}: {e}", pfad.display()))?;
-                let neuer: SeqDoc = serde_json::from_str(&text)
-                    .map_err(|e| format!("datei '{name}' ist keine Sequenz: {e}"))?;
+                let neuer: SeqDoc = sequenz_einlesen(&ws, &name)?;
                 let meldung = edit(
                     &d,
                     &st,
@@ -1284,6 +1163,305 @@ pub fn register_seq_tools(
             },
         );
     }
+
+    // ── M15-3: Laufzeit-Spieler — die eigene Uhr der Folge ──────────
+    {
+        let (ws, bib, d, st, k, sp) = (
+            workspace.clone(),
+            bibliothek.clone(),
+            doc.clone(),
+            state.clone(),
+            stack.clone(),
+            spieler.clone(),
+        );
+        let (w, a, v, ad, ae) = (
+            world.clone(),
+            anim.clone(),
+            vfx.clone(),
+            audio_doc.clone(),
+            audio_engine.clone(),
+        );
+        seam.register(
+            ToolSpec::new(
+                "cutscene.play",
+                "Eine Folge auf des Spielers eigener Uhr starten: 'sequenz' (Standard: der Editor-Stand), 'von' (Standard 0), 'schleife', 'ui' (Flächen verbergen), 'blende' (Sekunden Kamera-Übernahme, nur bei Start bei Null). Gewirkt wird wie durch seq.apply — ein Kernel, kein Historien-Eintrag",
+                json!({ "typ": "object", "felder": {
+                    "sequenz": { "typ": "string" },
+                    "von": { "typ": "number" },
+                    "schleife": { "typ": "boolean" },
+                    "ui": { "typ": "boolean" },
+                    "blende": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                if let Some(name) = args
+                    .get("sequenz")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let name = name.to_string();
+                    sequenz_name_pruefen(&name)?;
+                    let neuer = sequenz_einlesen(&ws, &name)?;
+                    if neuer.dauer() <= 0.0 {
+                        return Err(format!(
+                            "sequenz '{name}' hat keine Keys — nichts abzuspielen"
+                        ));
+                    }
+                    let geoeffnet = edit(
+                        &d,
+                        &st,
+                        &k,
+                        &format!("Sequenz '{name}' für Wiedergabe geöffnet"),
+                        move |doc| {
+                            *doc = neuer.clone();
+                            Ok(json!({ "name": name }))
+                        },
+                    )?;
+                    let gemerkt = geoeffnet["name"].as_str().unwrap_or_default().to_string();
+                    sequenz_aktiv_setzen(&bib, Some(gemerkt))?;
+                }
+                let dauer = {
+                    let doc = lock_doc(&d)?;
+                    doc.dauer()
+                };
+                if dauer <= 0.0 {
+                    return Err("die Folge hat keine Keys — nichts abzuspielen".into());
+                }
+                let von = match args.get("von") {
+                    Some(v) => v
+                        .as_f64()
+                        .filter(|t| t.is_finite() && *t >= 0.0)
+                        .ok_or("'von' muss eine Zahl >= 0 sein")?,
+                    None => 0.0,
+                };
+                let von = von.min(dauer);
+                let schleife = args
+                    .get("schleife")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let ui = args.get("ui").and_then(|v| v.as_bool()).unwrap_or(false);
+                let blende = args
+                    .get("blende")
+                    .and_then(|v| v.as_f64())
+                    .filter(|b| b.is_finite() && *b >= 0.0)
+                    .unwrap_or(BLENDE_DEFAULT)
+                    .min(2.0);
+                let hat_kamera = {
+                    let doc = lock_doc(&d)?;
+                    doc.tracks.iter().any(|t| matches!(t.kind, TrackKind::Camera))
+                };
+                // Für die Blende gilt die Kamera vor der Übernahme als
+                // Startpunkt — nur beim Start bei Null; ein Sprung in die
+                // Folge ist Absicht und wird nicht verkleistert.
+                let vorher = if von == 0.0 && blende > 0.0 && hat_kamera {
+                    let s = crate::lock(&st)?;
+                    Some((s.camera.position.to_array(), s.camera.yaw, s.camera.pitch))
+                } else {
+                    None
+                };
+                {
+                    let mut p = spieler_lock(&sp)?;
+                    p.laufend = true;
+                    p.zeit = von;
+                    p.dauer = dauer;
+                    p.schleife = schleife;
+                    p.ui_versteckt = ui;
+                    p.kamera_pfad = hat_kamera;
+                    p.blende = blende;
+                    p.verstrichen = 0.0;
+                    p.vorher_kamera = vorher;
+                    p.meldung = None;
+                }
+                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, von)?;
+                Ok(json!({
+                    "laeuft": true,
+                    "zeit": von,
+                    "dauer": dauer,
+                    "schleife": schleife,
+                    "kamera_pfad": hat_kamera,
+                    "ui_versteckt": ui,
+                    "blende": if vorher.is_some() { blende } else { 0.0 },
+                    "spuren": wirkung["spuren"].as_array().map(|s| s.len()).unwrap_or(0),
+                }))
+            },
+        );
+    }
+    {
+        let sp = spieler.clone();
+        seam.register(
+            ToolSpec::simple(
+                "cutscene.stop",
+                "Den Spieler sofort halten: die Kamera behält die zuletzt gespielte Stellung (kein Zurückschnappen), Tastatur, Maus und UI-Anspruch gibt er frei",
+            ),
+            move |_| {
+                let mut p = spieler_lock(&sp)?;
+                let war = p.laufend;
+                p.laufend = false;
+                p.vorher_kamera = None;
+                if war {
+                    p.meldung = Some("gestoppt".to_string());
+                }
+                Ok(json!({ "gestoppt": war, "zeit": p.zeit }))
+            },
+        );
+    }
+    {
+        let (d, st, w, a, v, ad, ae, sp) = (
+            doc.clone(),
+            state.clone(),
+            world.clone(),
+            anim.clone(),
+            vfx.clone(),
+            audio_doc.clone(),
+            audio_engine.clone(),
+            spieler.clone(),
+        );
+        seam.register(
+            ToolSpec::simple(
+                "cutscene.skip",
+                "Zur Endstellung der Folge springen und anhalten: letzte Pose wirkt, Effekt- und Audio-Schalter fallen wie im letzten Takt",
+            ),
+            move |_| {
+                let dauer = {
+                    let p = spieler_lock(&sp)?;
+                    if !p.laufend {
+                        return Err("der Player läuft nicht — überspringen gibt es nicht".into());
+                    }
+                    p.dauer
+                };
+                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, dauer)?;
+                {
+                    let mut p = spieler_lock(&sp)?;
+                    p.laufend = false;
+                    p.zeit = dauer;
+                    p.vorher_kamera = None;
+                    p.meldung = Some("übersprungen".to_string());
+                }
+                Ok(json!({
+                    "uebersprungen": true,
+                    "zeit": dauer,
+                    "spuren": wirkung["spuren"].as_array().map(|s| s.len()).unwrap_or(0),
+                }))
+            },
+        );
+    }
+    {
+        let (d, st, w, a, v, ad, ae, sp) = (
+            doc.clone(),
+            state.clone(),
+            world.clone(),
+            anim.clone(),
+            vfx.clone(),
+            audio_doc.clone(),
+            audio_engine.clone(),
+            spieler.clone(),
+        );
+        seam.register(
+            ToolSpec::new(
+                "cutscene.tick",
+                "Des Spielers Uhr um 'dt' Sekunden vorrücken und die Folge wirken lassen — die Application tut das jeden Takt; ohne Wiedergabe ein sauberer Nichtstuer",
+                json!({ "typ": "object", "felder": { "dt": { "typ": "number" } } }),
+            ),
+            move |args| {
+                let dt = args
+                    .get("dt")
+                    .and_then(|v| v.as_f64())
+                    .filter(|d| d.is_finite() && *d >= 0.0)
+                    .ok_or("'dt' muss eine Zahl >= 0 sein")?
+                    .min(30.0);
+                let stand = {
+                    let p = spieler_lock(&sp)?;
+                    (
+                        p.laufend,
+                        p.zeit,
+                        p.dauer,
+                        p.schleife,
+                        p.blende,
+                        p.verstrichen,
+                        p.vorher_kamera,
+                    )
+                };
+                if !stand.0 {
+                    return Ok(json!({ "laeuft": false }));
+                }
+                let verstrichen = stand.5 + dt;
+                let mut zeit = stand.1 + dt;
+                let durchgelaufen = !stand.3 && zeit >= stand.2;
+                if durchgelaufen {
+                    zeit = stand.2;
+                } else if stand.3 && zeit >= stand.2 {
+                    zeit %= stand.2;
+                }
+                let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, zeit)?;
+                // Kamera-Blende: zwischen der Kamera vor der Übernahme
+                // und der gesampelten — nur in der Übernahmephase, danach
+                // herrscht die Spur allein.
+                if let Some((pos, yaw, pitch)) = stand.6 {
+                    if stand.4 > 0.0 && verstrichen < stand.4 {
+                        let anteil = (verstrichen / stand.4).clamp(0.0, 1.0) as f32;
+                        let soll = {
+                            let s = crate::lock(&st)?;
+                            (s.camera.position, s.camera.yaw, s.camera.pitch)
+                        };
+                        let mut s = crate::lock(&st)?;
+                        s.camera.position = glam::Vec3::new(
+                            pos[0] + (soll.0.x - pos[0]) * anteil,
+                            pos[1] + (soll.0.y - pos[1]) * anteil,
+                            pos[2] + (soll.0.z - pos[2]) * anteil,
+                        );
+                        s.camera.yaw = yaw + (soll.1 - yaw) * anteil;
+                        s.camera.pitch = pitch + (soll.2 - pitch) * anteil;
+                        drop(s);
+                    }
+                }
+                {
+                    let mut p = spieler_lock(&sp)?;
+                    p.zeit = zeit;
+                    p.verstrichen = verstrichen;
+                    if durchgelaufen {
+                        p.laufend = false;
+                        p.vorher_kamera = None;
+                        p.meldung = Some("durchgelaufen".to_string());
+                    }
+                }
+                Ok(json!({
+                    "laeuft": !durchgelaufen,
+                    "zeit": zeit,
+                    "fertig": durchgelaufen,
+                    "spuren": wirkung["spuren"].as_array().map(|s| s.len()).unwrap_or(0),
+                }))
+            },
+        );
+    }
+    {
+        let (bib, sp) = (bibliothek.clone(), spieler.clone());
+        seam.register(
+            ToolSpec::simple(
+                "cutscene.status",
+                "Den Spieler melden: Uhr, Dauer, Schleife, Kamera-Spur, UI- und Eingabe-Anspruch, aktive Folge und letzte Meldung",
+            ),
+            move |_| {
+                let p = spieler_lock(&sp)?;
+                let sequenz = bib
+                    .lock()
+                    .map_err(|_| "Bibliotheks-Sperre vergiftet".to_string())?
+                    .aktiv
+                    .clone();
+                Ok(json!({
+                    "laeuft": p.laufend,
+                    "zeit": p.zeit,
+                    "dauer": p.dauer,
+                    "schleife": p.schleife,
+                    "kamera_pfad": p.kamera_pfad,
+                    "ui_versteckt": p.laufend && p.ui_versteckt,
+                    "eingabe_gesperrt": p.laufend && p.kamera_pfad,
+                    "sequenz": sequenz,
+                    "meldung": p.meldung,
+                }))
+            },
+        );
+    }
 }
 
 /// Formpruefung eines von aussen gesetzten Werts (Spur-Art genuegend).
@@ -1357,6 +1535,199 @@ enum Plan {
     Audio { event: String, an: bool },
 }
 
+/// Gemeinsamer Kernel: das Dokument zur Zeit `t` anwenden — `seq.apply`
+/// benutzt ihn beim Scrub, `cutscene.tick` bei der laufenden Folge.
+/// Ein Code, nie ein zweiter Weg (Wiedergabe, kein Historien-Eintrag).
+#[allow(clippy::too_many_arguments)] // die ganze Hand gemeinsamer Zellen
+fn folge_anwenden(
+    d: &SharedSeqDoc,
+    w: &SharedWorld,
+    a: &SharedAnimDoc,
+    v: &SharedVfxDoc,
+    st: &SharedEditorState,
+    ad: &SharedAudioDoc,
+    ae: &SharedAudioEngine,
+    t: f64,
+) -> Result<Value, String> {
+    // Erst alles aus dem Dokument sampling-technisch holen
+    // und die Dokument-Sperre freigeben, dann wirken.
+    let plane: Vec<Plan> = {
+        let doc = lock_doc(d)?;
+        let mut p = Vec::new();
+        for tr in &doc.tracks {
+            let wert = doc.sample(&tr.name, t)?;
+            p.append(&mut match tr.kind {
+                TrackKind::Camera => vec![Plan::Camera(wert)],
+                TrackKind::Property => vec![Plan::Eigenschaft {
+                    entity: tr.entity.ok_or("Eigenschafts-Spur ohne Ziel")?,
+                    wert,
+                }],
+                TrackKind::Anim => vec![Plan::Anim(wert)],
+                TrackKind::Fx => vec![Plan::Effekt(bool_wert(&wert))],
+                TrackKind::Audio => vec![Plan::Audio {
+                    event: wert
+                        .get("event")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    an: bool_wert(&wert),
+                }],
+            });
+        }
+        p
+    };
+    let mut gewirkt = Vec::new();
+    for p in plane {
+        match p {
+            Plan::Camera(wert) => {
+                let pos = arr3(&wert, "position").ok_or("camera: 'position' fehlt")?;
+                let yaw = pfad_f64(&wert, &["yaw"]).unwrap_or(0.0) as f32;
+                let pitch = pfad_f64(&wert, &["pitch"]).unwrap_or(0.0) as f32;
+                let mut stg = crate::lock(st)?;
+                stg.camera.position = glam::Vec3::from_array(pos);
+                stg.camera.yaw = yaw;
+                stg.camera.pitch = pitch;
+                drop(stg);
+                gewirkt.push(json!({ "spur": "kamera", "position": pos }));
+            }
+            Plan::Eigenschaft { entity, wert } => {
+                let ziel = arr3(&wert, "translation").ok_or("property: 'translation' fehlt")?;
+                let mut w = lock_world(w)?;
+                let e = w
+                    .entities()
+                    .into_iter()
+                    .find(|e| e.index() == entity)
+                    .ok_or_else(|| format!("Entity {entity} existiert nicht"))?;
+                let alt = *w.get::<Transform>(e).ok_or("Transform fehlt")?;
+                *w.get_mut::<Transform>(e).expect("vorher gelesen") = Transform {
+                    translation: ziel,
+                    ..alt
+                };
+                drop(w);
+                gewirkt.push(json!({ "spur": "eigenschaft", "entity": entity }));
+            }
+            Plan::Anim(wert) => {
+                let zeit = pfad_f64(&wert, &["zeit"]).ok_or("anim: 'zeit' fehlt")?;
+                let mut a = a.lock().map_err(|_| "Anim-Sperre vergiftet".to_string())?;
+                a.seek(zeit as f32);
+                drop(a);
+                gewirkt.push(json!({ "spur": "anim", "zeit": zeit }));
+            }
+            Plan::Effekt(an) => {
+                // Effekt-Glanz ist Inhalt: scheitert die
+                // Vorschau (z. B. Graph ohne Emitter), meldet
+                // die Spur ihren Fehler — die Wiedergabe der
+                // übrigen Spuren läuft ehrlich weiter.
+                let mut v = v.lock().map_err(|_| "Vfx-Sperre vergiftet".to_string())?;
+                let wirkung = if an {
+                    match v.abspielen() {
+                        Ok(platz) => json!({ "spur": "effekt", "an": true, "platz": platz }),
+                        Err(e) => json!({ "spur": "effekt", "fehler": e }),
+                    }
+                } else {
+                    v.stoppen(None);
+                    json!({ "spur": "effekt", "an": false })
+                };
+                drop(v);
+                gewirkt.push(wirkung);
+            }
+            Plan::Audio { event, an } => {
+                // Audio-Keys sind Schalter: Die Definitions-
+                // sperre des Audio-Dokuments ist frei, ehe
+                // die Engine-Sperre nimmt. Fehlt das
+                // Ereignis, meldet die Spur ihren Fehler —
+                // die Wiedergabe der übrigen Spuren laeuft
+                // ehrlich weiter.
+                let wirkung = if an {
+                    let ereignis = {
+                        let adoc = ad
+                            .lock()
+                            .map_err(|_| "Audio-Sperre vergiftet".to_string())?;
+                        match adoc.events.iter().find(|e| e.name == event) {
+                            Some(e) => e.clone(),
+                            None => {
+                                gewirkt.push(json!({
+                                    "spur": "audio",
+                                    "fehler": format!("Ereignis '{event}' existiert nicht"),
+                                }));
+                                continue;
+                            }
+                        }
+                    };
+                    let stimme = ae
+                        .lock()
+                        .map_err(|_| "Audio-Engine-Sperre vergiftet".to_string())?
+                        .spielen(&ereignis);
+                    json!({ "spur": "audio", "event": event, "an": true, "stimme": stimme })
+                } else {
+                    let anzahl = ae
+                        .lock()
+                        .map_err(|_| "Audio-Engine-Sperre vergiftet".to_string())?
+                        .stoppen(Some(&event));
+                    json!({ "spur": "audio", "event": event, "an": false, "gestoppt": anzahl })
+                };
+                gewirkt.push(wirkung);
+            }
+        }
+    }
+    Ok(json!({ "t": t, "spuren": gewirkt }))
+}
+
+// ── M15-3: Laufzeit-Spieler ────────────────────────────────────────────
+
+/// Standard-Sekunden für die Kamera-Übernahme, wenn `cutscene.play`
+/// nicht selbst blendet.
+pub const BLENDE_DEFAULT: f64 = 0.5;
+
+/// Der Spieler: trägt das aktuelle Dokument auf eigener Uhr. Eine
+/// Zelle — Türen, Application-Takt und Statusleser teilen genau sie
+/// (Paritäts-Doktrin, ADR-0007).
+#[derive(Debug, Default)]
+pub struct CutscenePlayer {
+    /// true, solange eine Folge läuft.
+    pub laufend: bool,
+    /// Folgen-Uhr in Sekunden.
+    pub zeit: f64,
+    /// Länge des spielenden Dokuments (bei Play abgelesen).
+    pub dauer: f64,
+    /// Am Ende von vorn weitermachen.
+    pub schleife: bool,
+    /// Der Spieler verbirgt die Editor-Flächen — der Anspruch gilt
+    /// nur, solange er läuft; das Fenster liest ihn aus dem Status.
+    pub ui_versteckt: bool,
+    /// Das Dokument trägt eine Kamera-Spur — der Spieler übernimmt
+    /// während der Wiedergabe Tastatur und Mausblick.
+    pub kamera_pfad: bool,
+    /// Blendezeit der Kamera-Übernahme (nur bei Start bei Null).
+    pub blende: f64,
+    /// Gespielte Sekunden seit Start — Wandlinie der Blende.
+    pub verstrichen: f64,
+    /// Kamera vor der Übernahme (Position, Yaw, Pitch) — Startpunkt
+    /// der Blende.
+    pub vorher_kamera: Option<([f32; 3], f32, f32)>,
+    /// Die letzte Meldung, die der Spieler sich selbst gab
+    /// („durchgelaufen“, „gestoppt“, „übersprungen“).
+    pub meldung: Option<String>,
+}
+
+/// Die Spieler-Zelle (Arc — Türen und Application teilen sie).
+pub type SharedCutscenePlayer = Arc<Mutex<CutscenePlayer>>;
+
+fn spieler_lock(
+    sp: &SharedCutscenePlayer,
+) -> Result<std::sync::MutexGuard<'_, CutscenePlayer>, String> {
+    sp.lock().map_err(|_| "Player-Sperre vergiftet".to_string())
+}
+
+/// Eine Folge aus der Bibliothek einlesen (mit benannter Diagnose) —
+/// `seq.lib.open` und `cutscene.play` gehen denselben Leseweg.
+fn sequenz_einlesen(ws: &crate::workspace::Workspace, name: &str) -> Result<SeqDoc, String> {
+    let pfad = sequenz_pfad(ws, name)?;
+    let text =
+        std::fs::read_to_string(&pfad).map_err(|e| format!("lesen {}: {e}", pfad.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("datei '{name}' ist keine Sequenz: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1419,6 +1790,11 @@ mod tests {
             "seq.lib.rename",
             "seq.lib.duplicate",
             "seq.lib.delete",
+            "cutscene.play",
+            "cutscene.stop",
+            "cutscene.skip",
+            "cutscene.tick",
+            "cutscene.status",
         ] {
             assert!(ctx.has(name), "fehlt: {name}");
         }
@@ -1648,6 +2024,177 @@ mod tests {
         assert_eq!(
             ctx.seq_bibliothek.lock().unwrap().aktiv.as_deref().unwrap(),
             "titel"
+        );
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    // ── M15-3: der Laufzeit-Spieler ──────────────────────────────────
+
+    #[test]
+    fn spieler_taktet_auf_eigener_uhr_und_endet_ehrlich() {
+        let ctx = m15_welt("spieler");
+        ctx.call("seq.demo", json!({})).unwrap();
+        let dauer = ctx.call("seq.get", json!({})).unwrap()["dauer"]
+            .as_f64()
+            .unwrap();
+        assert!(dauer > 0.0);
+        // Play: der erste Rahmen wirkt, die Kamera-Spur erhebt den
+        // Eingabe-Anspruch, das UI bleibt, weil keiner verlangt wurde.
+        let start = ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+        assert_eq!(start["laeuft"], json!(true));
+        assert_eq!(start["zeit"], json!(0.0));
+        let status = ctx.call("cutscene.status", json!({})).unwrap();
+        assert_eq!(
+            status["eingabe_gesperrt"],
+            json!(true),
+            "Kamera-Spur fängt die Eingabe"
+        );
+        assert_eq!(status["ui_versteckt"], json!(false));
+        // Der Takt rueckt die eigene Uhr.
+        let takt = ctx.call("cutscene.tick", json!({ "dt": 1.0 })).unwrap();
+        assert_eq!(takt["laeuft"], json!(true));
+        assert!((takt["zeit"].as_f64().unwrap() - 1.0).abs() < 1e-9);
+        // Stop: der Anspruch ist weg, die Uhr bleibt stehen.
+        ctx.call("cutscene.stop", json!({})).unwrap();
+        let status = ctx.call("cutscene.status", json!({})).unwrap();
+        assert_eq!(status["laeuft"], json!(false));
+        assert_eq!(status["eingabe_gesperrt"], json!(false));
+        // Von aussen getaktet ist der stille Player ein Nichtstuer.
+        let still = ctx.call("cutscene.tick", json!({ "dt": 1.0 })).unwrap();
+        assert_eq!(still["laeuft"], json!(false));
+        let unveraendert = ctx.call("cutscene.status", json!({})).unwrap();
+        assert!((unveraendert["zeit"].as_f64().unwrap() - 1.0).abs() < 1e-9);
+        // Skip im Stillstand: ehrliche Abweisung.
+        assert!(ctx
+            .call("cutscene.skip", json!({}))
+            .unwrap_err()
+            .contains("läuft nicht"));
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn spieler_schleift_und_laeuft_aus() {
+        let ctx = m15_welt("schleife");
+        ctx.call("seq.demo", json!({})).unwrap();
+        let dauer = ctx.call("seq.get", json!({})).unwrap()["dauer"]
+            .as_f64()
+            .unwrap();
+        ctx.call("cutscene.play", json!({ "schleife": true, "blende": 0.0 }))
+            .unwrap();
+        let umlauf = ctx
+            .call("cutscene.tick", json!({ "dt": dauer + 0.25 }))
+            .unwrap();
+        assert_eq!(umlauf["laeuft"], json!(true), "die Schleife spielt weiter");
+        assert!(umlauf["zeit"].as_f64().unwrap() < dauer);
+        ctx.call("cutscene.stop", json!({})).unwrap();
+        // Ohne Schleife laeuft er aus — die Meldung sagt es.
+        ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+        let fertig = ctx
+            .call("cutscene.tick", json!({ "dt": dauer + 0.5 }))
+            .unwrap();
+        assert_eq!(fertig["fertig"], json!(true));
+        assert_eq!(fertig["laeuft"], json!(false));
+        let status = ctx.call("cutscene.status", json!({})).unwrap();
+        assert_eq!(status["meldung"], json!("durchgelaufen"));
+        assert!((status["zeit"].as_f64().unwrap() - dauer).abs() < 1e-9);
+        // Skip waehrend der Fahrt: Endstellung, dann Stille.
+        ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+        ctx.call("cutscene.tick", json!({ "dt": 0.25 })).unwrap();
+        let sprung = ctx.call("cutscene.skip", json!({})).unwrap();
+        assert_eq!(sprung["uebersprungen"], json!(true));
+        assert!((sprung["zeit"].as_f64().unwrap() - dauer).abs() < 1e-9);
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn spieler_blendet_die_kamera_uebernahme() {
+        let ctx = m15_welt("blende");
+        ctx.call("seq.demo", json!({})).unwrap();
+        let ursprung = glam::Vec3::ZERO;
+        // Vergleich A: ohne Blende — die Spur schreibt unverkuerzt.
+        {
+            let mut s = ctx.state.lock().unwrap();
+            s.camera.position = ursprung;
+            s.camera.yaw = 0.0;
+            s.camera.pitch = 0.0;
+        }
+        ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+        ctx.call("cutscene.tick", json!({ "dt": 0.25 })).unwrap();
+        let pur = ctx.state.lock().unwrap().camera.position;
+        assert!(
+            pur.distance(ursprung) > 0.5,
+            "demo-Kamera ist nicht der Ursprung"
+        );
+        // Vergleich B: einsekundenblende — nach 0,25 s steht die Kamera
+        // beim Viertel des Weges, nicht beim ganzen.
+        ctx.call("cutscene.stop", json!({})).unwrap();
+        {
+            let mut s = ctx.state.lock().unwrap();
+            s.camera.position = ursprung;
+            s.camera.yaw = 0.0;
+            s.camera.pitch = 0.0;
+        }
+        let start = ctx.call("cutscene.play", json!({ "blende": 1.0 })).unwrap();
+        assert_eq!(start["kamera_pfad"], json!(true));
+        ctx.call("cutscene.tick", json!({ "dt": 0.25 })).unwrap();
+        let gemischt = ctx.state.lock().unwrap().camera.position;
+        assert!(
+            pur.distance(gemischt) > 0.1,
+            "geblendet ist nicht die nackte Spur: {gemischt:?} vs {pur:?}"
+        );
+        assert!(
+            gemischt.distance(ursprung) < pur.distance(ursprung),
+            "die Blende hoelt die Kamera naeher am frieheren Stand"
+        );
+        // Nach der Blendezeit herrscht die Spur allein.
+        ctx.call("cutscene.tick", json!({ "dt": 1.0 })).unwrap();
+        ctx.call("cutscene.stop", json!({})).unwrap();
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn spieler_holt_folgen_aus_der_bibliothek_undo_sicher() {
+        let ctx = m15_welt("buehne");
+        ctx.call("seq.demo", json!({})).unwrap();
+        ctx.call("seq.lib.save", json!({ "name": "ouvert" }))
+            .unwrap();
+        ctx.call("seq.lib.new", json!({ "name": "stumm" })).unwrap();
+        // Leeres Dokument: der Spieler startet ehrlich nicht.
+        assert!(ctx
+            .call("cutscene.play", json!({}))
+            .unwrap_err()
+            .contains("keine Keys"));
+        // Play mit Namen: das Dokument folgt undo-sicher, die
+        // Bibliothek merkt sich die Aktive, der erste Rahmen wirkt.
+        let start = ctx
+            .call(
+                "cutscene.play",
+                json!({ "sequenz": "ouvert", "blende": 0.0 }),
+            )
+            .unwrap();
+        assert_eq!(start["laeuft"], json!(true));
+        assert!(start["spuren"].as_u64().unwrap() > 0);
+        assert_eq!(
+            ctx.call("seq.lib.list", json!({})).unwrap()["aktiv"],
+            json!("ouvert")
+        );
+        assert!(
+            ctx.call("cutscene.status", json!({})).unwrap()["sequenz"].as_str() == Some("ouvert")
+        );
+        ctx.call("cutscene.stop", json!({})).unwrap();
+        ctx.call("editor.undo", json!({})).unwrap();
+        assert!(ctx.call("seq.get", json!({})).unwrap()["spuren"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        // Unbekannte Folge: ehrlicher Lesefehler, der Player bleibt still.
+        let fehler = ctx
+            .call("cutscene.play", json!({ "sequenz": "gespenst" }))
+            .unwrap_err();
+        assert!(fehler.contains("lesen"), "{fehler}");
+        assert_eq!(
+            ctx.call("cutscene.status", json!({})).unwrap()["laeuft"],
+            json!(false)
         );
         let _ = std::fs::remove_dir_all(ctx.workspace.root());
     }
