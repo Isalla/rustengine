@@ -654,6 +654,14 @@ normal assets — the simulation core stays deterministic)**
       transport) — tools execute through the very registry the MCP
       export serves, under the Box AF budget, with an approval hook
       that blocks every tool call unless the run is approved
+- [x] Central settings windows: exactly two — one for the engine
+      (generic fields persisted in an engine file, plus the one provider
+      setting; boot order: file, then environment override) and one for
+      the project (fields that travel inside the `.wbproj` and mark it
+      dirty). Every knob is a registry door — `engine.cfg.*`,
+      `project.cfg.*`, `settings.window` — shared by mouse, console, MCP
+      and agent; the windows are overlays that appear only when a door
+      opens them
 - [ ] Voice operation: microphone speech recognition (on-device or
       behind a provider trait) transcribing into the very tool
       registry the assistant uses — place, build and edit objects

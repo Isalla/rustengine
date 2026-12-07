@@ -27,7 +27,15 @@ spätere KI-Ketten lesen, `agent.config.get` meldet sie
 (Schlüsselvariablen-Name, nie ein Wert), und
 `RE_AGENT_KIND`/`RE_AGENT_BASE_URL`/`RE_AGENT_MODEL` booten sie
 optional beim Start — kein Baustein merkt sich einen eigenen
-Provider.
+Provider. Box AH machte das Bild fertig: zwei zentrale
+Einstell-Fenster, eines für die Engine (allgemeine Felder in einer
+Engine-Datei — `RE_ENGINE_SETTINGS` benennt sie, XDG/HOME ist der
+Fallback — plus der Provider-Abschnitt, Boot erst Datei dann
+Umgebung) und eines fürs Projekt (Felder, die im .wbproj
+mitwandern). `engine.cfg.*`, `project.cfg.*` und `settings.window`
+sind die einzigen Türen; die Fenster sind Overlays, die ausschließlich
+durch sie aufgehen — die Agentin kann dasselbe Fenster öffnen wie die
+Maus.
 
 ## Welt-Werkzeuge
 

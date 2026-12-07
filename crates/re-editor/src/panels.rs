@@ -17,6 +17,20 @@ use crate::layout::{Command, Menu};
 /// Obergrenze des Konsolen-Puffers.
 const LOG_CAP: usize = 200;
 
+/// Editier-Puffer eines Einstell-Fensters (Box AH).
+#[derive(Clone, Debug, Default)]
+pub struct SettingsPuffer {
+    pub schluessel: String,
+    pub wert: String,
+    pub meldung: String,
+    /// Nur im Engine-Fenster: die vier Felder der einen
+    /// Provider-Einstellung (der Schluessel ist ein Variablenname).
+    pub provider_kind: String,
+    pub provider_basis: String,
+    pub provider_modell: String,
+    pub provider_schluessel: String,
+}
+
 /// Panel-übergreifender UI-Zustand über Frames.
 #[derive(Default)]
 pub struct PanelState {
@@ -47,6 +61,9 @@ pub struct PanelState {
     pub drag_ended: bool,
     /// Aktive Drop-Zone während des Umlager-Drag (Ziel-Panel + Kante).
     pub drop: Option<(String, DockEdge)>,
+    /// Puffer der beiden zentralen Einstell-Fenster (Box AH).
+    pub settings_engine: SettingsPuffer,
+    pub settings_projekt: SettingsPuffer,
 }
 
 impl PanelState {
@@ -2681,6 +2698,275 @@ pub fn draw_panel(
         "material" => draw_material(ui, pl, theme, atlas, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
+}
+
+/// Das zentrale Einstell-Fenster (Box AH): Engine oder Projekt — eine
+/// Uhr, ein Titel, ein Weg. Jede Tat geht durch eine Tuer
+/// (`engine.cfg.*`, `project.cfg.*`, `agent.config`, `settings.window`)
+/// — dieselbe Tuer wie fuer Konsole, MCP und Agentin (ADR-0001,
+/// ADR-0007). Das Fenster oeffnet nur, wenn eine Tuer die Flagge hebt.
+pub fn draw_settings_window(
+    ui: &mut Ui,
+    screen: Rect,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+    engine: bool,
+) {
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    // Schleier darueber — das Fenster ist die oberste Ebene.
+    ui.draw.rect(screen, [0.0, 0.0, 0.0, 0.35]);
+    let w = (screen.w * 0.62).clamp(360.0, 620.0).min(screen.w - 24.0);
+    let h = (screen.h * 0.72).clamp(280.0, 520.0).min(screen.h - 24.0);
+    let win = Rect::new(
+        screen.x + (screen.w - w) * 0.5,
+        screen.y + (screen.h - h) * 0.5,
+        w,
+        h,
+    );
+    let prae = if engine { "engine.cfg" } else { "project.cfg" };
+    let titel = if engine {
+        "Engine-Einstellungen"
+    } else {
+        "Projekt-Einstellungen"
+    };
+
+    ui.draw.rect(win, theme.colors.panel);
+    ui.draw.stroke(win, 1.0, theme.colors.border);
+    let head = Rect::new(win.x, win.y, win.w, row);
+    ui.draw.rect(head, theme.colors.header);
+    ui.draw.text(
+        atlas,
+        1,
+        titel,
+        win.x + pad,
+        head.y + ((head.h - line_h) * 0.5).max(0.0),
+        line_h,
+        theme.colors.text,
+    );
+    let close_w = atlas.measure(0, "Schließen", 0.0)[0] + pad * 2.0;
+    if ui.button(
+        &format!("settings.{prae}.close"),
+        Rect::new(
+            win.right() - close_w - 2.0,
+            head.y + 1.0,
+            close_w,
+            head.h - 2.0,
+        ),
+        "Schließen",
+    ) {
+        let _ = ctx.call(
+            "settings.window",
+            json!({ "fenster": if engine { "engine" } else { "projekt" }, "zustand": "aus" }),
+        );
+    }
+
+    let mut y = head.bottom() + pad * 0.5;
+    // Engine-Fenster: die EINE Provider-Einstellung zuerst — sie wird
+    // durch agent.config gesetzt, dieselbe Tuer wie fuer die Agentin.
+    if engine {
+        let p = ctx
+            .call("agent.config.get", json!({}))
+            .unwrap_or(Value::Null);
+        let zeile = if p["gesetzt"].as_bool().unwrap_or(false) {
+            format!(
+                "Provider: {} · {} {} · Modell {} · Schlüssel {}",
+                p["quelle"].as_str().unwrap_or("?"),
+                p["kind"].as_str().unwrap_or("?"),
+                p["base_url"].as_str().unwrap_or("?"),
+                p["model"].as_str().unwrap_or("?"),
+                p["api_key_env"].as_str().unwrap_or("—"),
+            )
+        } else {
+            "Provider: keiner — unten setzen (nur http://)".to_string()
+        };
+        ui.draw.text(
+            atlas,
+            0,
+            &zeile,
+            win.x + pad,
+            y,
+            line_h,
+            theme.colors.text_dim,
+        );
+        y += line_h + pad * 0.5;
+        let feld_w = ((win.w - pad * 5.0) / 4.0).max(40.0);
+        let puffer = &mut st.settings_engine;
+        let keys = ["kind", "basis", "modell", "key"];
+        for (i, key) in keys.iter().enumerate() {
+            let r = Rect::new(
+                win.x + pad + i as f32 * (feld_w + pad * 0.5),
+                y,
+                feld_w,
+                row,
+            );
+            {
+                let feld = match i {
+                    0 => &mut puffer.provider_kind,
+                    1 => &mut puffer.provider_basis,
+                    2 => &mut puffer.provider_modell,
+                    _ => &mut puffer.provider_schluessel,
+                };
+                ui.text_field(&format!("settings.engine.provider.{key}"), r, feld);
+            }
+            if i == 0 {
+                let bw = atlas.measure(0, "Provider setzen", 0.0)[0] + pad * 2.0;
+                let button_r = Rect::new(win.right() - bw - pad, y + row + pad * 0.5, bw, row);
+                if ui.button("settings.engine.provider.set", button_r, "Provider setzen") {
+                    let mut args = json!({
+                        "kind": puffer.provider_kind.trim(),
+                        "base_url": puffer.provider_basis.trim(),
+                        "model": puffer.provider_modell.trim(),
+                    });
+                    if !puffer.provider_schluessel.trim().is_empty() {
+                        args["api_key_env"] = json!(puffer.provider_schluessel.trim());
+                    }
+                    match ctx.call("agent.config", args) {
+                        Ok(v) => puffer.meldung = format!("provider → {}", summarize(&v)),
+                        Err(e) => puffer.meldung = format!("provider FEHLER: {e}"),
+                    }
+                }
+            }
+        }
+        y += row * 2.0 + pad * 1.5;
+    }
+
+    let puffer = if engine {
+        &mut st.settings_engine
+    } else {
+        &mut st.settings_projekt
+    };
+    if !puffer.meldung.is_empty() {
+        ui.draw.text(
+            atlas,
+            0,
+            &puffer.meldung.clone(),
+            win.x + pad,
+            y,
+            line_h,
+            theme.colors.accent,
+        );
+        y += line_h + 2.0;
+    }
+
+    // Blatt: Liste mit Loesch-Knoepfen — Daten nur durch die Tuer.
+    let daten = ctx
+        .call(&format!("{prae}.list"), json!({}))
+        .unwrap_or_else(|e| {
+            let mut v = Value::Null;
+            v["_fehler"] = json!(e);
+            v
+        });
+    let fehler = daten["_fehler"].as_str().unwrap_or("").to_string();
+    let felder: Vec<(String, String)> = daten["felder"]
+        .as_object()
+        .map(|m| m.iter().map(|(k, v)| (k.clone(), summarize(v))).collect())
+        .unwrap_or_default();
+    let zeile_h = row;
+    let boden_h = row * 2.0 + pad * 2.0 + line_h;
+    let liste = Rect::new(
+        win.x + 1.0,
+        y,
+        win.w - 2.0,
+        (win.bottom() - pad - boden_h - y).max(0.0),
+    );
+    let content_h = if fehler.is_empty() {
+        felder.len() as f32 * zeile_h
+    } else {
+        line_h
+    };
+    let off = ui.scroll(&format!("settings.{prae}.scroll"), liste, content_h);
+    ui.draw.push_clip(liste);
+    if !fehler.is_empty() {
+        ui.draw.text(
+            atlas,
+            0,
+            &fehler,
+            liste.x + pad,
+            liste.y,
+            line_h,
+            theme.colors.text_dim,
+        );
+    }
+    let loesch_w = atlas.measure(0, "löschen", 0.0)[0] + pad;
+    for (i, (k, v)) in felder.iter().enumerate() {
+        let zy = liste.y + i as f32 * zeile_h - off;
+        if zy > liste.bottom() {
+            continue;
+        }
+        let text = format!("{k} = {v}");
+        ui.draw.text(
+            atlas,
+            0,
+            &text,
+            liste.x + pad,
+            zy + (zeile_h - line_h) * 0.5,
+            line_h,
+            theme.colors.text,
+        );
+        if ui.button(
+            &format!("settings.{prae}.del/{k}"),
+            Rect::new(liste.right() - loesch_w - pad, zy, loesch_w, zeile_h),
+            "löschen",
+        ) {
+            match ctx.call(&format!("{prae}.unset"), json!({ "schluessel": k })) {
+                Ok(r) => puffer.meldung = format!("{} → {}", prae, summarize(&r)),
+                Err(e) => puffer.meldung = format!("{prae} FEHLER: {e}"),
+            }
+        }
+    }
+    ui.draw.pop_clip();
+
+    // Unterster Rand: Neu/Setzen — Schluessel + JSON-Wert (oder Text).
+    let boden = Rect::new(
+        win.x + pad,
+        win.bottom() - pad - row,
+        win.w - pad * 2.0,
+        row,
+    );
+    let knopf_w = atlas.measure(0, "Setzen", 0.0)[0] + pad * 2.0;
+    let feld_w = ((boden.w - knopf_w - pad * 3.0) * 0.42).max(30.0);
+    let mut kbuf = puffer.schluessel.clone();
+    let mut vbuf = puffer.wert.clone();
+    ui.text_field(
+        &format!("settings.{prae}.neu.key"),
+        Rect::new(boden.x, boden.y, feld_w, row),
+        &mut kbuf,
+    );
+    ui.text_field(
+        &format!("settings.{prae}.neu.wert"),
+        Rect::new(boden.x + feld_w + pad * 0.5, boden.y, feld_w * 1.4, row),
+        &mut vbuf,
+    );
+    if ui.button(
+        &format!("settings.{prae}.neu.set"),
+        Rect::new(boden.right() - knopf_w, boden.y, knopf_w, row),
+        "Setzen",
+    ) {
+        let wert = serde_json::from_str::<Value>(&vbuf).unwrap_or_else(|_| json!(vbuf));
+        match ctx.call(
+            &format!("{prae}.set"),
+            json!({ "schluessel": kbuf, "wert": wert }),
+        ) {
+            Ok(r) => puffer.meldung = format!("{} → {}", prae, summarize(&r)),
+            Err(e) => puffer.meldung = format!("{prae} FEHLER: {e}"),
+        }
+    }
+    puffer.schluessel = kbuf;
+    puffer.wert = vbuf;
+    let hinweis = "Wert: JSON (0.8, true, [1,2], \"text\") — sonst Text";
+    ui.draw.text(
+        atlas,
+        0,
+        hinweis,
+        win.x + pad,
+        boden.y - line_h - 2.0,
+        line_h,
+        theme.colors.text_dim,
+    );
 }
 
 #[cfg(test)]

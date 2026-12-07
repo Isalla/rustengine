@@ -23,7 +23,15 @@ provider is one central setting for everything: `agent.config` writes
 the single cell that panels, the window and later AI pipelines read,
 `agent.config.get` reports it (variable name, never a key value), and
 `RE_AGENT_KIND`/`RE_AGENT_BASE_URL`/`RE_AGENT_MODEL` optionally boot
-it at startup — no component stores a provider of its own.
+it at startup — no component stores a provider of its own. Box AH
+completed the picture with two central settings windows: one for the
+engine (generic fields in an engine file — `RE_ENGINE_SETTINGS` names
+it, XDG/HOME is the fallback — plus the provider section, booted from
+file first, then environment) and one for the project (fields that
+travel inside the `.wbproj`). `engine.cfg.*`, `project.cfg.*` and
+`settings.window` are the only doors; the windows are overlays that
+open exclusively through them, so the agent can literally open the
+same window the mouse uses.
 
 ## World tools
 

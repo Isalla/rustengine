@@ -710,6 +710,14 @@ normale Assets — der Simulationskern bleibt deterministisch)**
       MCP-Export bedient, unter dem Box-AF-Budget und mit einem
       Freigabe-Hook, der ohne ausdrückliche Genehmigung jeden
       Werkzeugruf blockt
+- [x] Zentrale Einstell-Fenster: genau zwei — eines für die Engine
+      (allgemeine Felder, persistiert in einer Engine-Datei, plus die
+      eine Provider-Einstellung; Boot-Reihenfolge: Datei, dann
+      Umgebung als Überschreibung) und eines fürs Projekt (Felder, die im
+      .wbproj mitwandern und es dirty machen). Jede Schraube ist eine
+      Registry-Tür — `engine.cfg.*`, `project.cfg.*`, `settings.window` —
+      geteilt von Maus, Konsole, MCP und Agentin; die Fenster sind
+      Overlays, die nur eine geöffnete Tür zeigt
 - [ ] Sprachsteuerung: Mikrofon-Erkennung (lokal oder hinter einem
       Provider-Trait), die in dieselbe Werkzeug-Registry wie der
       Assistent übersetzt — Objekte per Zuruf platzieren, bauen und

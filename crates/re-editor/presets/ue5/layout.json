@@ -42,7 +42,9 @@
       "id": "menu.edit",
       "items": [
         { "id": "editor.undo", "capability": "editor.undo" },
-        { "id": "editor.redo", "capability": "editor.redo" }
+        { "id": "editor.redo", "capability": "editor.redo" },
+        { "id": "settings.window.engine", "capability": "settings.window", "args": { "fenster": "engine", "zustand": "an" } },
+        { "id": "settings.window.projekt", "capability": "settings.window", "args": { "fenster": "projekt", "zustand": "an" } }
       ]
     },
     {

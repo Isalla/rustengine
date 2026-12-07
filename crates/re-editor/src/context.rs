@@ -77,18 +77,30 @@ pub struct EditorContext {
     /// alles — Panel, Fenster, Agentin; `agent.run` verweigert ohne
     /// sie ehrlich.
     pub agent_cfg: SharedAgentCfg,
+    /// Box AH: das Engine-Blatt — die flachen zentralen
+    /// Engine-Einstellungen, die im Engine-Fenster liegen und in der
+    /// Engine-Datei wohnen.
+    pub engine_cfg: crate::settings::SharedEngineDoc,
+    /// Die Datei, in die das Blatt schreibt; `None` = persistence
+    /// ehrlich aus (keine RE_ENGINE_SETTINGS, kein HOME/XDG).
+    pub engine_datei: Option<std::path::PathBuf>,
+    /// Die zwei zentralen Fenster: Engine und Projekt — Flaggen,
+    /// die `settings.window` setzt und der Viewport liest.
+    pub fenster: crate::settings::SharedFenster,
 }
 
 /// Die zentrale Provider-Einstellung (Box AG): genau ein Ort gilt
 /// fuer alle — Panels und Fenster lesen dieselbe Zelle, `agent.run`
 /// und spaetere KI-Ketten (Sprachsteuerung, KI-Sound) zapfen genau
 /// hier, und `agent.config` ist die einzige Schraube. Beim Start
-/// bootet die Umgebung (RE_AGENT_*) in dieselbe Zelle.
+/// booten erst die Engine-Datei, dann die Umgebung (RE_AGENT_*) in
+/// dieselbe Zelle — die Umgebung hat das letzte Wort.
 #[derive(Clone, Debug, Default)]
 pub struct AgentCfg {
     pub konfig: Option<re_agent::ProviderConfig>,
-    /// Woher sie kommt: None = keine, "umgebung" = RE_AGENT_*,
-    /// "sitzung" = von `agent.config` in diesem Lauf gesetzt.
+    /// Woher sie kommt: None = keine, "datei" = Provider-Abschnitt
+    /// der Engine-Datei, "umgebung" = RE_AGENT_*, "sitzung" = von
+    /// `agent.config` in diesem Lauf gesetzt.
     pub quelle: Option<&'static str>,
 }
 
@@ -183,7 +195,22 @@ impl re_agent::PermissionHook for NichtsGenehmigt {
 impl EditorContext {
     /// Kontext mit leerer Welt, Startkamera und den eingebauten
     /// inspizierbaren Components (`Transform`, `Name`, `Visible`).
+    /// Bootet aus der Umgebung: Engine-Datei zuerst, RE_AGENT_* hat
+    /// das letzte Wort.
     pub fn new(start: Vec3) -> Self {
+        let boot = crate::settings::engine_laden(crate::settings::engine_datei_pfad().as_deref());
+        let umgebung = agent_cfg_aus_umgebung(|k| std::env::var(k).ok());
+        Self::new_gebootet(start, boot, umgebung)
+    }
+
+    /// Der Konstruktor mit offenem Boot: Tests bauen ihre Welt aus
+    /// expliziten Teilen, statt die Prozessumgebung anzufassen —
+    /// Parallelitaet ohne Wettlauf um die Umgebung.
+    pub fn new_gebootet(
+        start: Vec3,
+        boot: crate::settings::EngineBoot,
+        umgebung: Option<(re_agent::ProviderConfig, &'static str)>,
+    ) -> Self {
         let state: SharedEditorState = Arc::new(Mutex::new(EditorState::new(start)));
         let undo: SharedCommandStack<EditorState> =
             Arc::new(Mutex::new(CommandStack::new(UNDO_LIMIT)));
@@ -303,17 +330,30 @@ impl EditorContext {
         // Maus, Konsole, MCP und Agentin. Der Lauf ruftwerkzeuge
         // durch dieselbe Tafel (die Registry-Zelle ist Arc-teilbar),
         // und die Telemetrie-Deckel aus Box AF deckeln ihn mit.
+        // Box AH: was die Engine-Datei mitbringt, bootet zuerst —
+        // das Blatt und der Provider-Abschnitt in seine eine Zelle.
+        let engine_cfg: crate::settings::SharedEngineDoc = Arc::new(Mutex::new(boot.doc));
+        let engine_datei = boot.datei;
         let agent_cfg: SharedAgentCfg = Arc::new(Mutex::new(AgentCfg::default()));
+        let fenster: crate::settings::SharedFenster =
+            Arc::new(Mutex::new(crate::settings::FensterFlagge::default()));
+        if let Some(konfig) = boot.provider {
+            let mut zelle = agent_cfg.lock().expect("Agent-Konfiguration-Sperre");
+            zelle.konfig = Some(konfig);
+            zelle.quelle = Some("datei");
+        }
         // Der zentrale Boot: was die Umgebung mitbringt, steht ab
         // jetzt in genau dieser einen Zelle — Panels, Fenster und
         // Agentin lesen dasselbe, `agent.config` ueberschreibt.
-        if let Some((konfig, quelle)) = agent_cfg_aus_umgebung(|k| std::env::var(k).ok()) {
+        if let Some((konfig, quelle)) = umgebung {
             let mut zelle = agent_cfg.lock().expect("Agent-Konfiguration-Sperre");
             zelle.konfig = Some(konfig);
             zelle.quelle = Some(quelle);
         }
         {
             let cfg = agent_cfg.clone();
+            let engine_doc = engine_cfg.clone();
+            let engine_pfad = engine_datei.clone();
             capabilities.register(
                 ToolSpec::new(
                     "agent.config",
@@ -343,17 +383,34 @@ impl EditorContext {
                         .get("api_key_env")
                         .and_then(|v| v.as_str())
                         .map(String::from);
-                    let mut zelle = cfg.lock().expect("Agent-Konfiguration-Sperre");
-                    *zelle = AgentCfg {
-                        konfig: Some(re_agent::ProviderConfig {
-                            kind: art,
-                            base_url: basis,
-                            model: text("model")?,
-                            api_key_env: schluessel,
-                        }),
-                        quelle: Some("sitzung"),
+                    let konfig = re_agent::ProviderConfig {
+                        kind: art,
+                        base_url: basis,
+                        model: text("model")?,
+                        api_key_env: schluessel,
                     };
-                    Ok(agent_bericht(&zelle))
+                    {
+                        let mut zelle = cfg.lock().expect("Agent-Konfiguration-Sperre");
+                        *zelle = AgentCfg {
+                            konfig: Some(konfig.clone()),
+                            quelle: Some("sitzung"),
+                        };
+                    }
+                    // Box AH: die eine Zelle liegt auch in der
+                    // Engine-Datei — nach dem naechsten Start zeigt
+                    // das Engine-Fenster genau das, was hier gesetzt
+                    // wurde. Ein Schreibfehler wird gemeldet, nicht
+                    // versteckt.
+                    let mut bericht = agent_bericht(&cfg.lock().expect("Agent-Konfiguration-Sperre"));
+                    let dokument = engine_doc.lock().expect("Engine-Einstellungen-Sperre");
+                    let persistent =
+                        crate::settings::engine_speichern(engine_pfad.as_deref(), &dokument, Some(&konfig));
+                    drop(dokument);
+                    if let Err(fehler) = &persistent {
+                        tracing::warn!(problem = %fehler, "Engine-Datei nicht geschrieben");
+                    }
+                    bericht["persistiert"] = serde_json::json!(persistent.is_ok());
+                    Ok(bericht)
                 },
             );
         }
@@ -362,9 +419,285 @@ impl EditorContext {
             capabilities.register(
                 ToolSpec::simple(
                     "agent.config.get",
-                    "Die eine zentrale Provider-Einstellung melden: kind, base_url, model, api_key_env und woher sie kommt (umgebung/sitzung) — niemals den Schlüsselwert",
+                    "Die eine zentrale Provider-Einstellung melden: kind, base_url, model, api_key_env und woher sie kommt (datei/umgebung/sitzung) — niemals den Schlüsselwert",
                 ),
                 move |_| Ok(agent_bericht(&cfg.lock().expect("Agent-Konfiguration-Sperre"))),
+            );
+        }
+        // Box AH: die zentralen Einstellungen — Engine-Blatt (mit
+        // Datei) und Projekt-Blatt (wandert im .wbproj mit), plus die
+        // Fenster-Flaggen. Fenster und Agentin gehen durch
+        // genau dieselben Tueren (Paritaets-Doktrin).
+        {
+            let doc = engine_cfg.clone();
+            let pfad = engine_datei.clone();
+            capabilities.register(
+                ToolSpec::simple(
+                    "engine.cfg.list",
+                    "Das Engine-Blatt melden: alle zentralen Engine-Einstellungen als sortierte Paare plus die Datei, in der sie liegen",
+                ),
+                move |_| {
+                    let d = doc.lock().expect("Engine-Einstellungen-Sperre");
+                    Ok(serde_json::json!({
+                        "felder": d.bericht(),
+                        "datei": pfad
+                            .as_ref()
+                            .map_or_else(|| "keine".to_string(), |p| p.display().to_string()),
+                    }))
+                },
+            );
+        }
+        {
+            let doc = engine_cfg.clone();
+            capabilities.register(
+                ToolSpec::new(
+                    "engine.cfg.get",
+                    "Ein Feld des Engine-Blatts abfragen (schluessel) — ehrlicher Fehler, wenn es das Feld nicht gibt",
+                    serde_json::json!({ "typ": "object", "felder": {
+                        "schluessel": { "typ": "string" }
+                    } }),
+                ),
+                move |args| {
+                    let schluessel = args
+                        .get("schluessel")
+                        .and_then(|v| v.as_str())
+                        .ok_or("'schluessel' fehlt")?;
+                    let d = doc.lock().expect("Engine-Einstellungen-Sperre");
+                    d.get(schluessel)
+                        .cloned()
+                        .map(|wert| serde_json::json!({ "schluessel": schluessel, "wert": wert }))
+                        .ok_or_else(|| format!("kein Engine-Feld '{schluessel}'"))
+                },
+            );
+        }
+        {
+            let doc = engine_cfg.clone();
+            let pfad = engine_datei.clone();
+            let agent = agent_cfg.clone();
+            capabilities.register(
+                ToolSpec::new(
+                    "engine.cfg.set",
+                    "Ein zentrales Engine-Feld setzen (schluessel, wert als JSON) und in die Engine-Datei schreiben — der Provider laeuft dagegen durch agent.config",
+                    serde_json::json!({ "typ": "object", "felder": {
+                        "schluessel": { "typ": "string" },
+                        "wert": {}
+                    } }),
+                ),
+                move |args| {
+                    let schluessel = args
+                        .get("schluessel")
+                        .and_then(|v| v.as_str())
+                        .ok_or("'schluessel' fehlt")?
+                        .to_string();
+                    crate::settings::SettingsDoc::schlüssel_prüfen(&schluessel)?;
+                    if schluessel == crate::settings::SCHLUESSEL_PROVIDER {
+                        return Err(
+                            "der Provider hat seine eigene Zelle — setze ihn mit agent.config"
+                                .to_string(),
+                        );
+                    }
+                    let wert = args.get("wert").cloned().ok_or("'wert' fehlt")?;
+                    let mut d = doc.lock().expect("Engine-Einstellungen-Sperre");
+                    d.set(&schluessel, wert);
+                    let provider = agent.lock().expect("Agent-Konfiguration-Sperre").konfig.clone();
+                    let persistent =
+                        crate::settings::engine_speichern(pfad.as_deref(), &d, provider.as_ref());
+                    if let Err(fehler) = &persistent {
+                        tracing::warn!(problem = %fehler, "Engine-Datei nicht geschrieben");
+                    }
+                    Ok(serde_json::json!({
+                        "gesetzt": schluessel,
+                        "persistiert": persistent.is_ok(),
+                    }))
+                },
+            );
+        }
+        {
+            let doc = engine_cfg.clone();
+            let pfad = engine_datei.clone();
+            let agent = agent_cfg.clone();
+            capabilities.register(
+                ToolSpec::new(
+                    "engine.cfg.unset",
+                    "Ein Feld aus dem Engine-Blatt entfernen und die Datei nachziehen (schluessel)",
+                    serde_json::json!({ "typ": "object", "felder": {
+                        "schluessel": { "typ": "string" }
+                    } }),
+                ),
+                move |args| {
+                    let schluessel = args
+                        .get("schluessel")
+                        .and_then(|v| v.as_str())
+                        .ok_or("'schluessel' fehlt")?
+                        .to_string();
+                    let mut d = doc.lock().expect("Engine-Einstellungen-Sperre");
+                    let entfernt = d.unset(&schluessel);
+                    let provider = agent
+                        .lock()
+                        .expect("Agent-Konfiguration-Sperre")
+                        .konfig
+                        .clone();
+                    let persistent =
+                        crate::settings::engine_speichern(pfad.as_deref(), &d, provider.as_ref());
+                    if let Err(fehler) = &persistent {
+                        tracing::warn!(problem = %fehler, "Engine-Datei nicht geschrieben");
+                    }
+                    Ok(serde_json::json!({
+                        "entfernt": entfernt,
+                        "persistiert": persistent.is_ok(),
+                    }))
+                },
+            );
+        }
+        {
+            let projekt = project.clone();
+            capabilities.register(
+                ToolSpec::simple(
+                    "project.cfg.list",
+                    "Das Projekt-Blatt melden: alle Einstellungen des offenen Projekts — sie wandern im .wbproj mit; ohne Projekt scheitert die Tür ehrlich",
+                ),
+                move |_| {
+                    let doc = projekt.lock().expect("Projekt-Sperre");
+                    let p = doc
+                        .project
+                        .as_ref()
+                        .ok_or("kein Projekt geladen — erst project.new oder project.open")?;
+                    let mut map = serde_json::Map::new();
+                    for (k, v) in &p.einstellungen {
+                        map.insert(k.clone(), v.clone());
+                    }
+                    Ok(serde_json::json!({ "felder": serde_json::Value::Object(map) }))
+                },
+            );
+        }
+        {
+            let projekt = project.clone();
+            capabilities.register(
+                ToolSpec::new(
+                    "project.cfg.get",
+                    "Ein Feld des Projekt-Blatts abfragen (schluessel)",
+                    serde_json::json!({ "typ": "object", "felder": {
+                        "schluessel": { "typ": "string" }
+                    } }),
+                ),
+                move |args| {
+                    let schluessel = args
+                        .get("schluessel")
+                        .and_then(|v| v.as_str())
+                        .ok_or("'schluessel' fehlt")?;
+                    let doc = projekt.lock().expect("Projekt-Sperre");
+                    let p = doc
+                        .project
+                        .as_ref()
+                        .ok_or("kein Projekt geladen — erst project.new oder project.open")?;
+                    p.einstellungen
+                        .get(schluessel)
+                        .cloned()
+                        .map(|wert| serde_json::json!({ "schluessel": schluessel, "wert": wert }))
+                        .ok_or_else(|| format!("kein Projekt-Feld '{schluessel}'"))
+                },
+            );
+        }
+        {
+            let projekt = project.clone();
+            capabilities.register(
+                ToolSpec::new(
+                    "project.cfg.set",
+                    "Eine Projekteinstellung setzen (schluessel, wert als JSON) — das Projekt wird dirty, die Einstellung wandert beim Speichern mit",
+                    serde_json::json!({ "typ": "object", "felder": {
+                        "schluessel": { "typ": "string" },
+                        "wert": {}
+                    } }),
+                ),
+                move |args| {
+                    let schluessel = args
+                        .get("schluessel")
+                        .and_then(|v| v.as_str())
+                        .ok_or("'schluessel' fehlt")?
+                        .to_string();
+                    crate::settings::SettingsDoc::schlüssel_prüfen(&schluessel)?;
+                    let wert = args.get("wert").cloned().ok_or("'wert' fehlt")?;
+                    let mut doc = projekt.lock().expect("Projekt-Sperre");
+                    let p = doc
+                        .project
+                        .as_mut()
+                        .ok_or("kein Projekt geladen — erst project.new oder project.open")?;
+                    p.einstellungen.insert(schluessel.clone(), wert);
+                    doc.mark_dirty();
+                    Ok(serde_json::json!({ "gesetzt": schluessel, "dirty": true }))
+                },
+            );
+        }
+        {
+            let projekt = project.clone();
+            capabilities.register(
+                ToolSpec::new(
+                    "project.cfg.unset",
+                    "Eine Projekteinstellung entfernen (schluessel) — das Projekt wird dirty, wenn etwas entfernt wurde",
+                    serde_json::json!({ "typ": "object", "felder": {
+                        "schluessel": { "typ": "string" }
+                    } }),
+                ),
+                move |args| {
+                    let schluessel = args
+                        .get("schluessel")
+                        .and_then(|v| v.as_str())
+                        .ok_or("'schluessel' fehlt")?;
+                    let mut doc = projekt.lock().expect("Projekt-Sperre");
+                    let p = doc
+                        .project
+                        .as_mut()
+                        .ok_or("kein Projekt geladen — erst project.new oder project.open")?;
+                    let entfernt = p.einstellungen.remove(schluessel).is_some();
+                    if entfernt {
+                        doc.mark_dirty();
+                    }
+                    Ok(serde_json::json!({ "entfernt": entfernt }))
+                },
+            );
+        }
+        {
+            let flaggen = fenster.clone();
+            capabilities.register(
+                ToolSpec::new(
+                    "settings.window",
+                    "Eines der zwei zentralen Fenster oeffnen, schliessen oder umschalten: fenster 'engine' | 'projekt', zustand 'an' | 'aus' | 'umschalten' (Default)",
+                    serde_json::json!({ "typ": "object", "felder": {
+                        "fenster": { "typ": "string" },
+                        "zustand": { "typ": "string" }
+                    } }),
+                ),
+                move |args| {
+                    let welche = args
+                        .get("fenster")
+                        .and_then(|v| v.as_str())
+                        .ok_or("'fenster' fehlt — 'engine' oder 'projekt'")?;
+                    let zustand = args
+                        .get("zustand")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("umschalten");
+                    let mut f = flaggen.lock().expect("Fenster-Flaggen-Sperre");
+                    let schalter = match welche {
+                        "engine" => &mut f.engine,
+                        "projekt" => &mut f.projekt,
+                        fremd => {
+                            return Err(format!(
+                                "Fenster '{fremd}' unbekannt — 'engine' oder 'projekt'"
+                            ))
+                        }
+                    };
+                    match zustand {
+                        "an" => *schalter = true,
+                        "aus" => *schalter = false,
+                        "umschalten" => *schalter = !*schalter,
+                        fremd => {
+                            return Err(format!(
+                                "Zustand '{fremd}' unbekannt — 'an', 'aus' oder 'umschalten'"
+                            ))
+                        }
+                    }
+                    Ok(serde_json::json!({ "engine": f.engine, "projekt": f.projekt }))
+                },
             );
         }
         {
@@ -580,6 +913,9 @@ impl EditorContext {
             prof,
             material: material_doc,
             agent_cfg,
+            engine_cfg,
+            engine_datei,
+            fenster,
         }
     }
 
@@ -728,6 +1064,227 @@ mod tests {
             }
         };
         assert!(agent_cfg_aus_umgebung(fremd).is_none());
+    }
+
+    // ── Box AH: die zentralen Einstellungen ──────────────────────────
+
+    fn ah_datei(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("re-box-ah-{}-{}", name, std::process::id()))
+    }
+
+    fn ah_boot(pfad: std::path::PathBuf) -> crate::settings::EngineBoot {
+        crate::settings::EngineBoot {
+            doc: crate::settings::SettingsDoc::default(),
+            provider: None,
+            datei: Some(pfad),
+        }
+    }
+
+    #[test]
+    fn engine_blatt_roundtrip_und_zweiter_kontext_bootet_aus_der_datei() {
+        let datei = ah_datei("roundtrip");
+        let _ = std::fs::remove_file(&datei);
+        let ctx = EditorContext::new_gebootet(Vec3::ZERO, ah_boot(datei.clone()), None);
+        assert_eq!(ctx.engine_datei.as_deref(), Some(datei.as_path()));
+        let gesetzt = ctx
+            .call(
+                "engine.cfg.set",
+                serde_json::json!({ "schluessel": "audio.standard", "wert": 0.8 }),
+            )
+            .expect("setzen");
+        assert_eq!(gesetzt["persistiert"], serde_json::json!(true));
+        assert!(datei.exists(), "die Datei muss das Blatt tragen");
+        let bericht = ctx.call("engine.cfg.list", serde_json::json!({})).unwrap();
+        assert_eq!(bericht["felder"]["audio.standard"], serde_json::json!(0.8));
+        assert_eq!(
+            bericht["datei"],
+            serde_json::json!(datei.display().to_string())
+        );
+        // Ein zweiter Kontext bootet aus genau dieser Datei.
+        let zweiter = EditorContext::new_gebootet(
+            Vec3::ZERO,
+            crate::settings::engine_laden(Some(datei.as_path())),
+            None,
+        );
+        assert_eq!(
+            zweiter
+                .call(
+                    "engine.cfg.get",
+                    serde_json::json!({ "schluessel": "audio.standard" })
+                )
+                .unwrap()["wert"],
+            serde_json::json!(0.8)
+        );
+        let entfernt = ctx
+            .call(
+                "engine.cfg.unset",
+                serde_json::json!({ "schluessel": "audio.standard" }),
+            )
+            .unwrap();
+        assert_eq!(entfernt["entfernt"], serde_json::json!(true));
+        assert!(ctx
+            .call(
+                "engine.cfg.get",
+                serde_json::json!({ "schluessel": "audio.standard" })
+            )
+            .is_err());
+        let _ = std::fs::remove_file(&datei);
+    }
+
+    #[test]
+    fn provider_nur_durch_agent_config_und_die_datei_traegt_ihn() {
+        let datei = ah_datei("provider");
+        let _ = std::fs::remove_file(&datei);
+        let ctx = EditorContext::new_gebootet(Vec3::ZERO, ah_boot(datei.clone()), None);
+        // Ueber das Blatt ist der Provider nicht zu erreichen.
+        let fremd = ctx.call(
+            "engine.cfg.set",
+            serde_json::json!({ "schluessel": "provider", "wert": { "kind": "ollama" } }),
+        );
+        assert!(fremd.is_err());
+        assert!(fremd.unwrap_err().contains("agent.config"));
+        let gesetzt = ctx
+            .call(
+                "agent.config",
+                serde_json::json!({
+                    "kind": "llama",
+                    "base_url": "http://127.0.0.1:9",
+                    "model": "klein",
+                    "api_key_env": "AH_TEST_NUR_NAME",
+                }),
+            )
+            .expect("Konfiguration");
+        assert_eq!(gesetzt["persistiert"], serde_json::json!(true));
+        assert_eq!(gesetzt["quelle"], serde_json::json!("sitzung"));
+        let text = std::fs::read_to_string(&datei).expect("Datei");
+        assert!(text.contains("\"provider\""), "{text}");
+        // Nach dem "Neustart": dieselbe Einstellung, Herkunft Datei.
+        let zweiter = EditorContext::new_gebootet(
+            Vec3::ZERO,
+            crate::settings::engine_laden(Some(datei.as_path())),
+            None,
+        );
+        let bericht = zweiter
+            .call("agent.config.get", serde_json::json!({}))
+            .unwrap();
+        assert_eq!(bericht["quelle"], serde_json::json!("datei"));
+        assert_eq!(bericht["model"], serde_json::json!("klein"));
+        let _ = std::fs::remove_file(&datei);
+    }
+
+    #[test]
+    fn umgebung_ueberschreibt_die_datei_beim_boot() {
+        let aus_datei = re_agent::ProviderConfig {
+            kind: re_agent::ProviderKind::Ollama,
+            base_url: "http://127.0.0.1:1".into(),
+            model: "aus-datei".into(),
+            api_key_env: None,
+        };
+        let aus_umgebung = re_agent::ProviderConfig {
+            kind: re_agent::ProviderKind::LlamaCpp,
+            base_url: "http://127.0.0.1:2".into(),
+            model: "aus-umgebung".into(),
+            api_key_env: None,
+        };
+        let boot = crate::settings::EngineBoot {
+            doc: crate::settings::SettingsDoc::default(),
+            provider: Some(aus_datei),
+            datei: None,
+        };
+        let ctx =
+            EditorContext::new_gebootet(Vec3::ZERO, boot.clone(), Some((aus_umgebung, "umgebung")));
+        let bericht = ctx.call("agent.config.get", serde_json::json!({})).unwrap();
+        assert_eq!(bericht["quelle"], serde_json::json!("umgebung"));
+        assert_eq!(bericht["model"], serde_json::json!("aus-umgebung"));
+        // Ohne Umgebung siegt die Datei.
+        let zweiter = EditorContext::new_gebootet(Vec3::ZERO, boot, None);
+        assert_eq!(
+            zweiter
+                .call("agent.config.get", serde_json::json!({}))
+                .unwrap()["quelle"],
+            serde_json::json!("datei")
+        );
+    }
+
+    #[test]
+    fn projekt_blatt_ohne_projekt_ehrlich_mit_projekt_dirty() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let leer = ctx.call("project.cfg.list", serde_json::json!({}));
+        assert!(leer.is_err());
+        assert!(leer.unwrap_err().contains("kein Projekt"));
+        ctx.call("project.new", serde_json::json!({ "name": "box-ah" }))
+            .expect("neues Projekt");
+        let gesetzt = ctx
+            .call(
+                "project.cfg.set",
+                serde_json::json!({ "schluessel": "build.ziel", "wert": "pc" }),
+            )
+            .unwrap();
+        assert_eq!(gesetzt["dirty"], serde_json::json!(true));
+        assert_eq!(
+            ctx.call(
+                "project.cfg.get",
+                serde_json::json!({ "schluessel": "build.ziel" })
+            )
+            .unwrap()["wert"],
+            serde_json::json!("pc")
+        );
+        let info = ctx.call("project.info", serde_json::json!({})).unwrap();
+        assert_eq!(info["dirty"], serde_json::json!(true));
+        let entfernt = ctx
+            .call(
+                "project.cfg.unset",
+                serde_json::json!({ "schluessel": "build.ziel" }),
+            )
+            .unwrap();
+        assert_eq!(entfernt["entfernt"], serde_json::json!(true));
+        assert!(ctx
+            .call(
+                "project.cfg.get",
+                serde_json::json!({ "schluessel": "build.ziel" })
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn fenster_flaggen_eine_zelle_fuer_maus_und_agentin() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let offen = ctx
+            .call(
+                "settings.window",
+                serde_json::json!({ "fenster": "engine", "zustand": "an" }),
+            )
+            .unwrap();
+        assert_eq!(offen["engine"], serde_json::json!(true));
+        assert_eq!(offen["projekt"], serde_json::json!(false));
+        // Das Fenster liest dieselbe Zelle — keine zweite Wahrheit.
+        assert!(ctx.fenster.lock().unwrap().engine);
+        let um = ctx
+            .call(
+                "settings.window",
+                serde_json::json!({ "fenster": "engine" }),
+            )
+            .unwrap();
+        assert_eq!(um["engine"], serde_json::json!(false));
+        ctx.call(
+            "settings.window",
+            serde_json::json!({ "fenster": "projekt", "zustand": "an" }),
+        )
+        .unwrap();
+        assert!(ctx.fenster.lock().unwrap().projekt);
+        // Ehrliche Schranken.
+        assert!(ctx
+            .call(
+                "settings.window",
+                serde_json::json!({ "fenster": "editor" })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "settings.window",
+                serde_json::json!({ "fenster": "engine", "zustand": "vielleicht" })
+            )
+            .is_err());
     }
 
     #[test]

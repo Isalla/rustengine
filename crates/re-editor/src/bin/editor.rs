@@ -354,6 +354,32 @@ impl EditorUi {
             &self.ctx,
             &self.panels,
         );
+        // Box AH: die zwei zentralen Fenster — sie erscheinen nur,
+        // wenn eine Tuer ihre Flagge hebt (Idle-Bild unveraendert).
+        let flaggen = *self.ctx.fenster.lock().expect("Fenster-Flaggen-Sperre");
+        let screen = Rect::new(0.0, 0.0, w, h);
+        if flaggen.engine {
+            re_editor::panels::draw_settings_window(
+                &mut ui,
+                screen,
+                &self.theme,
+                &self.atlas,
+                &self.ctx,
+                &mut self.panels,
+                true,
+            );
+        }
+        if flaggen.projekt {
+            re_editor::panels::draw_settings_window(
+                &mut ui,
+                screen,
+                &self.theme,
+                &self.atlas,
+                &self.ctx,
+                &mut self.panels,
+                false,
+            );
+        }
         re_editor::panels::draw_menu_popup(
             &mut ui,
             &self.manifest.menu_bar,

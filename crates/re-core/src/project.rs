@@ -126,6 +126,12 @@ pub struct Project {
     pub name: String,
     pub scene: Scene,
     pub library: Library,
+    /// Box AH: die Projektebene der zentralen Einstellungen — flache
+    /// Schlüssel mit JSON-Werten, die mit dem Projekt wandern (zweite
+    /// Einstellungs-Datei ist das Projekt selbst, kein Sonderpfad).
+    /// `serde(default)`: ältere `.wbproj`-Dateien laden unverändert.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub einstellungen: BTreeMap<String, serde_json::Value>,
 }
 
 impl Project {
@@ -134,6 +140,7 @@ impl Project {
             name: name.into(),
             scene: Scene::new(),
             library: Library::default(),
+            einstellungen: BTreeMap::new(),
         }
     }
 

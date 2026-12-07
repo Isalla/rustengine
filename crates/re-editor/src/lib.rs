@@ -32,6 +32,7 @@ pub mod profile;
 pub mod project;
 pub mod scene_view;
 pub mod seq;
+pub mod settings;
 pub mod terrain;
 pub mod undo;
 pub mod vfx;

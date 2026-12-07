@@ -27,6 +27,8 @@
   "labels": {
     "menu.file": "Datei",
     "menu.edit": "Bearbeiten",
+    "settings.window.engine": "Engine-Einstellungen",
+    "settings.window.projekt": "Projekt-Einstellungen",
     "menu.view": "Ansicht",
     "menu.create": "Erstellen",
     "menu.tools": "Hilfsmittel",

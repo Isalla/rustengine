@@ -27,6 +27,8 @@
   "labels": {
     "menu.file": "File",
     "menu.edit": "Edit",
+    "settings.window.engine": "Engine Settings",
+    "settings.window.projekt": "Project Settings",
     "menu.fx": "FX",
     "menu.help": "Help",
     "panel.outliner": "Outliner",
