@@ -826,9 +826,10 @@ M15 ergänzt die Bibliothek, den Player und den Regiesessel.*
       rename/duplicate/delete` wachsen das eine Sequencer-Dokument
       zur Bibliothek; Speichern atomar, Namen durch eine
       Dateinamen-Schranke, jeder Schritt folgt den Workspace-Regeln
-- [ ] Verwaltungs-Panel: Liste, Anlage, Umbenennen, Duplizieren,
-      Löschen — jeder Schritt eine Registry-Tür, Maus wie Agentin
-      durch dieselbe
+- [x] Verwaltungs-Panel: die Bibliothekszeilen des Sequenzers — jede
+      gespeicherte Folge ein Klickpunkt (Öffnen), dazu Neu/Öffnen/
+      Sichern/Löschen sowie Umbenennen/Duplizieren der aktiven Folge —
+      jeder Schritt eine Registry-Tür, Maus wie Agentin durch dieselbe
 - [ ] Player zur Laufzeit: `cutscene.play/stop/skip/status` auf der
       geteilten Capability-Registry — Kamera-Blenden,
       Eingabe-Übernahme und UI-Verstecken sind Pflichten des Players,

@@ -104,7 +104,9 @@ CPU-Abtastung) mit seiner Sequenz-Bibliothek (`seq.lib.*`: benannte
 Intro-/Kapitel-/Abspann-Dokumente als `sequenzen/<name>.seq.json` im
 Workspace — Listen, Neu, Öffnen, Sichern, Umbenennen, Kopieren und
 Löschen sind je eigene Türen, die aktive Sequenz ist eine von Panel
-und Agentin geteilte Zelle) und der Audio-Editor (`audio.*`: Busse, undo-sichere
+und Agentin geteilte Zelle — die Bibliothekszeilen des Panels listen
+jede Folge als Klickpunkt und benennen die aktive um oder kopieren
+sie durch genau diese Türen) und der Audio-Editor (`audio.*`: Busse, undo-sichere
 Klang-Ereignisse über deterministische Sinus-/Sweep-/Rausch-Synthese,
 Offline-Mix mit Peak/RMS, Live-Wiedergabe auf virtueller Uhr,
 WAV-Ausgabe). Ebenso der Verhaltensgraph-Editor (`behavior.*`: endliche

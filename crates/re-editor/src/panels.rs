@@ -1062,10 +1062,8 @@ pub fn draw_seq(
     // vier Knöpfe durch die seq.lib.*-Türen (Parität mit der Agentin).
     let bib_y = ay + row + pad * 0.5;
     let aktiver = ctx.call("seq.lib.list", json!({})).unwrap_or(Value::Null);
-    let aktiv = aktiver["aktiv"]
-        .as_str()
-        .unwrap_or("(unbenannt)")
-        .to_string();
+    let aktiv_name: Option<String> = aktiver["aktiv"].as_str().map(str::to_string);
+    let aktiv = aktiv_name.as_deref().unwrap_or("(unbenannt)").to_string();
     let hinweis = format!("aktiv: {aktiv}");
     ui.draw.text(
         atlas,
@@ -1122,6 +1120,104 @@ pub fn draw_seq(
         bx += bw + pad * 0.5;
     }
 
+    // M15-2: Verwaltungszeile — jeder Bibliothekseintrag ein Klickpunkt
+    // (öffnet durch seq.lib.open, die aktive Folge ist unterstrichen),
+    // rechts Umbenennen und Duplizieren der aktiven Sequenz; der
+    // Zielname steht im Namensfeld oben. Keine neue Tür, keine zweite
+    // Wahrheit — das Panel geht durch genau die seq.lib.*-Türen.
+    let bib2_y = bib_y + row + pad * 0.5;
+    let eintrag_liste = aktiver["sequenzen"].as_array().cloned().unwrap_or_default();
+    let dup_beschriftung = theme.label("seq.lib.duplizieren").to_string();
+    let um_beschriftung = theme.label("seq.lib.umbenennen").to_string();
+    let dup_w = atlas.measure(0, &dup_beschriftung, 0.0)[0] + pad * 2.0;
+    let um_w = atlas.measure(0, &um_beschriftung, 0.0)[0] + pad * 2.0;
+    let dup_x = body.right() - pad - dup_w;
+    let um_x = dup_x - pad * 0.5 - um_w;
+    if ui.button(
+        "seq.lib.umbenennen",
+        Rect::new(um_x, bib2_y, um_w, row),
+        &um_beschriftung,
+    ) {
+        let ziel = st.seq_lib_name.trim().to_string();
+        match &aktiv_name {
+            Some(alt) => {
+                let args = json!({ "name": alt.clone(), "neu": ziel });
+                match ctx.call("seq.lib.rename", args) {
+                    Ok(v) => st.log(format!("seq.lib.rename → {}", summarize(&v))),
+                    Err(e) => st.log(format!("seq.lib.rename FEHLER: {e}")),
+                }
+            }
+            None => st.log("seq.lib.rename FEHLER: keine aktive Sequenz".to_string()),
+        }
+    }
+    if ui.button(
+        "seq.lib.duplizieren",
+        Rect::new(dup_x, bib2_y, dup_w, row),
+        &dup_beschriftung,
+    ) {
+        let ziel = st.seq_lib_name.trim().to_string();
+        match &aktiv_name {
+            Some(quell) => {
+                let args = json!({ "name": quell.clone(), "neu": ziel });
+                match ctx.call("seq.lib.duplicate", args) {
+                    Ok(v) => st.log(format!("seq.lib.duplicate → {}", summarize(&v))),
+                    Err(e) => st.log(format!("seq.lib.duplicate FEHLER: {e}")),
+                }
+            }
+            None => st.log("seq.lib.duplicate FEHLER: keine aktive Sequenz".to_string()),
+        }
+    }
+    if eintrag_liste.is_empty() {
+        ui.draw.text(
+            atlas,
+            0,
+            theme.label("seq.lib.leer"),
+            body.x + pad,
+            bib2_y + ((row - line_h) * 0.5).max(0.0),
+            line_h,
+            theme.colors.text_dim,
+        );
+    }
+    let gesamt = eintrag_liste.len();
+    let mut gemalt = 0usize;
+    let grenze = um_x - pad;
+    let mut ex = body.x + pad;
+    for e in &eintrag_liste {
+        let name = e["name"].as_str().unwrap_or("?").to_string();
+        let ist_aktiv = aktiv_name.as_deref() == Some(name.as_str());
+        let w = atlas.measure(0, &name, 0.0)[0] + pad * 2.0;
+        if ex + w > grenze {
+            break;
+        }
+        gemalt += 1;
+        let id = format!("seq.lib.eintrag/{name}");
+        if ui.button(&id, Rect::new(ex, bib2_y, w, row), &name) {
+            match ctx.call("seq.lib.open", json!({ "name": name.clone() })) {
+                Ok(v) => st.log(format!("seq.lib.open → {}", summarize(&v))),
+                Err(e) => st.log(format!("seq.lib.open FEHLER: {e}")),
+            }
+        }
+        if ist_aktiv {
+            ui.draw.rect(
+                Rect::new(ex + pad, bib2_y + row - 2.0, (w - pad * 2.0).max(1.0), 2.0),
+                theme.colors.accent,
+            );
+        }
+        ex += w + pad * 0.5;
+    }
+    if gesamt > gemalt {
+        let rest = format!("+{}", gesamt - gemalt);
+        ui.draw.text(
+            atlas,
+            0,
+            &rest,
+            ex + pad * 0.5,
+            bib2_y + ((row - line_h) * 0.5).max(0.0),
+            line_h,
+            theme.colors.text_dim,
+        );
+    }
+
     // Statuszeile: Spuren, Keys, Dauer — Zahlen aus der Registry.
     let spuren = data["spuren"].as_array().map(|a| a.len()).unwrap_or(0);
     let keys: usize = data["spuren"]
@@ -1134,7 +1230,7 @@ pub fn draw_seq(
         })
         .unwrap_or(0);
     let stats = format!("Spuren {spuren} · Keys {keys} · Dauer {}", trim_real(dauer));
-    let stats_y = bib_y + row + pad * 0.5;
+    let stats_y = bib2_y + row + pad * 0.5;
     ui.draw.text(
         atlas,
         0,
@@ -3346,6 +3442,135 @@ mod tests {
             serde_json::json!(3),
             "Szenen-Klick muss die Haut binden"
         );
+    }
+
+    // ── M15-2: Verwaltungszeile der Bibliothek ──────────────────────
+
+    #[test]
+    fn verwaltungszeile_oeffnet_umbenennt_dupliziert_klickend() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let ordner = std::env::temp_dir().join(format!("re-m152-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        let ctx = EditorContext::new_gebootet_mit_workspace(
+            Vec3::ZERO,
+            crate::settings::EngineBoot::default(),
+            None,
+            std::sync::Arc::new(crate::workspace::Workspace::new(&ordner)),
+        );
+        // Zwei Folgen durch die Tueren: demo→intro, leer→outro.
+        ctx.call("seq.demo", json!({})).unwrap();
+        ctx.call("seq.lib.save", json!({ "name": "intro" }))
+            .unwrap();
+        ctx.call("seq.lib.new", json!({ "name": "outro" })).unwrap();
+        ctx.call("seq.lib.save", json!({})).unwrap();
+
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let pl = PanelPlacement {
+            panel: "seq".into(),
+            rect: Rect::new(0.0, 0.0, 560.0, 380.0),
+            tabs: vec![],
+        };
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let inp = input();
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_panel(&mut ui, &pl, theme, &atlas, &inp, &ctx, &mut pst);
+            ui.end();
+            assert!(!ui.draw.cmds().is_empty(), "Draw-List ist leer");
+        }
+
+        let pad = theme.metrics.pad;
+        let row = theme.metrics.row_h;
+        // Geometrie wie in draw_seq: body unter dem Titelstreifen,
+        // bib2_y die Verwaltungszeile; Klick mittig in ihre Zeile.
+        let body = Rect::new(pl.rect.x, pl.rect.y + row, pl.rect.w, pl.rect.h - row);
+        let ay = body.y + pad;
+        let bib_y = ay + row + pad * 0.5;
+        let bib2_y = bib_y + row + pad * 0.5;
+        let mittig = bib2_y + row * 0.5;
+
+        // Erster Eintrag ("intro") — der Klick oeffnet durch seq.lib.open.
+        // Der Knopf feuert auf der Loslass-Kante — ein Frame mit
+        // Pressung und Loslass an Ort und Stelle genuegt.
+        let w_intro = atlas.measure(0, "intro", 0.0)[0] + pad * 2.0;
+        let mut klick = input();
+        klick.pressed = true;
+        klick.released = true;
+        klick.pointer = Some([body.x + pad + w_intro * 0.5, mittig]);
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &klick);
+            draw_panel(&mut ui, &pl, theme, &atlas, &klick, &ctx, &mut pst);
+            ui.end();
+        }
+        assert_eq!(
+            ctx.call("seq.lib.list", json!({})).unwrap()["aktiv"],
+            json!("intro"),
+            "Eintrag-Klick muss die Folge oeffnen"
+        );
+
+        // Umbenennen: Zielname im Namensfeld, Quelle ist die aktive Folge.
+        let dup_l = theme.label("seq.lib.duplizieren").to_string();
+        let um_l = theme.label("seq.lib.umbenennen").to_string();
+        let dup_w = atlas.measure(0, &dup_l, 0.0)[0] + pad * 2.0;
+        let um_w = atlas.measure(0, &um_l, 0.0)[0] + pad * 2.0;
+        let dup_x = body.right() - pad - dup_w;
+        let um_x = dup_x - pad * 0.5 - um_w;
+        pst.seq_lib_name = "kapitel-1".into();
+        let mut klick = input();
+        klick.pressed = true;
+        klick.released = true;
+        klick.pointer = Some([um_x + um_w * 0.5, mittig]);
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &klick);
+            draw_panel(&mut ui, &pl, theme, &atlas, &klick, &ctx, &mut pst);
+            ui.end();
+        }
+        let liste = ctx.call("seq.lib.list", json!({})).unwrap();
+        let namen: Vec<&str> = liste["sequenzen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["name"].as_str().unwrap())
+            .collect();
+        assert!(
+            namen.contains(&"kapitel-1") && !namen.contains(&"intro"),
+            "{namen:?}"
+        );
+        assert_eq!(
+            liste["aktiv"],
+            json!("kapitel-1"),
+            "die Aktive folgt dem Namen"
+        );
+
+        // Duplizieren: aktive Folge, Ziel aus dem Feld — Aktive bleibt.
+        pst.seq_lib_name = "kapitel-1-kopie".into();
+        let mut klick = input();
+        klick.pressed = true;
+        klick.released = true;
+        klick.pointer = Some([dup_x + dup_w * 0.5, mittig]);
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &klick);
+            draw_panel(&mut ui, &pl, theme, &atlas, &klick, &ctx, &mut pst);
+            ui.end();
+        }
+        let liste = ctx.call("seq.lib.list", json!({})).unwrap();
+        let namen: Vec<&str> = liste["sequenzen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["name"].as_str().unwrap())
+            .collect();
+        assert!(namen.contains(&"kapitel-1-kopie"), "{namen:?}");
+        assert_eq!(
+            liste["aktiv"],
+            json!("kapitel-1"),
+            "Kopieren laesst die Aktive in Ruhe"
+        );
+        let _ = std::fs::remove_dir_all(&ordner);
     }
 
     /// Vollständiger Preset-Aufbau: Manifest → Platzierungen → alle

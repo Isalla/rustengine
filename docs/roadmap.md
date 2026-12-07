@@ -764,9 +764,10 @@ the director's chair.*
       rename/duplicate/delete` grow the sequencer's single document
       into a library; saves are atomic, names pass a filename gate,
       and every step follows the workspace rules
-- [ ] Management panel: list, create, rename, duplicate, delete —
-      every step a registry door, mouse and agent through the same
-      one
+- [x] Management panel: the sequencer's library rows — every stored
+      sequence a click target (open), plus Neu/Öffnen/Sichern/Löschen
+      and Umbenennen/Duplizieren of the active one — every step a
+      registry door, mouse and agent through the same one
 - [ ] Runtime player: `cutscene.play/stop/skip/status` on the shared
       capability registry — camera blends, input takeover and UI
       hiding are the player's duty, not a per-call script
