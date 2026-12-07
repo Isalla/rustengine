@@ -59,6 +59,8 @@
     "seq.strip.empty": "Keine Spuren — lade seq.demo oder seq.from_text",
     "panel.audio": "Audio",
     "audio.action.demo": "Demo",
+    "audio.ki.erzeugen": "KI-Klang",
+    "audio.ki.musik": "KI-Musik",
     "audio.action.mix": "Mischen",
     "audio.action.stop": "Alle aus",
     "audio.unit.s": "s",

@@ -696,9 +696,13 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
 **KI-Inhaltspipelines (Provider hinter Traits, Ergebnisse werden
 normale Assets — der Simulationskern bleibt deterministisch)**
 
-- [ ] KI-Sound: Generierung von Effekten und Musik, an das Schall-
-      ereignissystem angeschlossen (Prompt → Asset → Timeline oder
-      Spiel)
+- [x] KI-Sound: prompt-gesteuerte Erzeugung von Effekten und Musik,
+      an das Schallereignissystem angeschlossen — `audio.ai.generate`/
+      `audio.ai.music` fragen den einen Provider nach einem strengen
+      JSON-Synthese-Patch (dieselben Schranken wie `audio.event.add`),
+      angenommen als undo-sichere Ereignisse; Agentin und die
+      KI-Zeile des Panels gehen durch genau diese Türen, und die
+      bestehenden Sequenzer-Audiokeys setzen sie auf die Timeline
 - [ ] KI-Stimmen: NPC-Dialog zur Laufzeit über LLM-Provider mit
       Budget- und Sicherheitsebene, TTS für die Stimme, Lip-Sync als
       Animation gebacken

@@ -458,6 +458,9 @@ pub struct AudioPlugin {
     workspace: Arc<Workspace>,
     state: SharedEditorState,
     stack: SharedCommandStack<EditorState>,
+    /// Box AI: die eine Provider-Zelle — KI-Klang laeuft durch
+    /// denselben HttpProvider wie die Agentin.
+    provider: crate::context::SharedAgentCfg,
 }
 
 impl AudioPlugin {
@@ -467,6 +470,7 @@ impl AudioPlugin {
         workspace: Arc<Workspace>,
         state: SharedEditorState,
         stack: SharedCommandStack<EditorState>,
+        provider: crate::context::SharedAgentCfg,
     ) -> Self {
         Self {
             desc: audio_descriptor(),
@@ -475,6 +479,7 @@ impl AudioPlugin {
             workspace,
             state,
             stack,
+            provider,
         }
     }
 }
@@ -497,6 +502,7 @@ impl EnginePlugin for AudioPlugin {
             self.workspace.clone(),
             self.state.clone(),
             self.stack.clone(),
+            self.provider.clone(),
         );
         panels.add_panel(
             &self.desc,
@@ -545,6 +551,135 @@ fn edit(
         },
     )?;
     Ok(ergebnis)
+}
+
+/// Klang-Patch-Auftrag: die Schranke, die auch `audio.event.add`
+/// prueft — die Agentin schreibt nur, was von Hand ebenso
+/// gangbar waere.
+const PATCH_SYSTEM: &str = concat!(
+    "Du bist Klang-Synthesizer einer Engine. Antworte NUR mit einem ",
+    "JSON-Objekt ohne Text drumherum: {\"art\":\"sinus|sweep|rauschen\", ",
+    "\"freq\": Hz 20-20000, \"freq_ziel\": Hz, \"dauer\": Sekunden ",
+    "0.05-60, \"gain\": 0-2, \"pan\": -1..1, \"seed\": ganze Zahl}. ",
+    "Keine Erklaerung, kein Markdown."
+);
+
+/// JSON aus der Modell-Antwort lesen: reines Objekt oder Array, notfalls
+/// in Markdown-Zaunen — Klammern-treuer Scan (String-Inhalte zahlen
+/// nicht). Ohne vollstaendiges JSON: ehrlicher Fehler.
+fn json_aus_antwort(text: &str) -> Result<Value, String> {
+    let zeichen: Vec<char> = text.chars().collect();
+    let mut start = None;
+    let mut tiefe = 0usize;
+    let mut in_string = false;
+    let mut entkommen = false;
+    let mut ende = None;
+    for (i, c) in zeichen.iter().enumerate() {
+        if in_string {
+            if entkommen {
+                entkommen = false;
+            } else if *c == '\\' {
+                entkommen = true;
+            } else if *c == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match c {
+            '{' | '[' => {
+                if start.is_none() {
+                    start = Some(i);
+                }
+                tiefe += 1;
+            }
+            '}' | ']' => {
+                tiefe = tiefe.saturating_sub(1);
+                if tiefe == 0 && start.is_some() {
+                    ende = Some(i);
+                    break;
+                }
+            }
+            '"' => in_string = true,
+            _ => {}
+        }
+    }
+    let (a, b) = match (start, ende) {
+        (Some(a), Some(b)) => (a, b),
+        _ => return Err("die Modell-Antwort traegt kein vollstaendiges JSON".into()),
+    };
+    let brocken: String = zeichen[a..=b].iter().collect();
+    serde_json::from_str(&brocken).map_err(|e| format!("JSON unlesbar: {e}"))
+}
+
+/// Die erlaubten Patch-Felder — unbekanntes wird beim Namen genannt.
+const PATCH_FELDER: [&str; 7] = ["art", "freq", "freq_ziel", "dauer", "gain", "pan", "seed"];
+
+/// Patch -> Klang-Ereignis: dieselben Klemmbereiche wie bei
+/// `audio.event.add`; der Bus kommt spaeter von der Tür.
+fn patch_zu_event(name: &str, patch: &Value, seed_basis: u64) -> Result<SoundEvent, String> {
+    let objekt = patch.as_object().ok_or("Patch ist kein JSON-Objekt")?;
+    let fremde: Vec<String> = objekt
+        .keys()
+        .filter(|k| !PATCH_FELDER.contains(&k.as_str()))
+        .cloned()
+        .collect();
+    if !fremde.is_empty() {
+        return Err(format!("unbekannte Patch-Felder: {}", fremde.join(", ")));
+    }
+    let form = SoundForm::parse(
+        objekt
+            .get("art")
+            .and_then(|v| v.as_str())
+            .ok_or("Patch-Feld 'art' fehlt")?,
+    )?;
+    let freq = geklemmt(patch, "freq", 440.0, 20.0, 20_000.0);
+    Ok(SoundEvent {
+        name: name.to_string(),
+        form,
+        freq,
+        freq_ziel: geklemmt(patch, "freq_ziel", freq, 20.0, 20_000.0),
+        dauer: geklemmt(patch, "dauer", 0.5, 0.05, 60.0),
+        gain: geklemmt(patch, "gain", 1.0, 0.0, 2.0),
+        looping: false,
+        bus: String::new(),
+        pan: geklemmt(patch, "pan", 0.0, -1.0, 1.0),
+        seed: objekt
+            .get("seed")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(seed_basis),
+    })
+}
+
+/// Die eine KI-Anfrage ohne Werkzeug-Schleife: Zelle kurz fassen,
+/// Sperre frei, dann HTTP — Panels und Agentinnen-Türen rufen
+/// dasselbe.
+fn ki_sprechen(
+    zelle: &crate::context::SharedAgentCfg,
+    system: &str,
+    user: &str,
+) -> Result<Value, String> {
+    let konfig = zelle
+        .lock()
+        .map_err(|_| "Agent-Konfiguration-Sperre vergiftet".to_string())?
+        .konfig
+        .clone()
+        .ok_or(concat!(
+            "kein Provider konfiguriert — agent.config oder ",
+            "RE_AGENT_KIND/RE_AGENT_BASE_URL/RE_AGENT_MODEL"
+        ))?;
+    let mut provider = re_agent::HttpProvider::new(konfig);
+    let anfrage = re_agent::ChatRequest {
+        messages: vec![
+            re_agent::ChatMessage::system(system),
+            re_agent::ChatMessage::user(user),
+        ],
+        ..Default::default()
+    };
+    use re_agent::AiProvider as _;
+    let antwort = provider
+        .complete(&anfrage)
+        .map_err(|e| format!("Provider: {e}"))?;
+    json_aus_antwort(antwort.text())
 }
 
 /// Demo-Dokument fuer Panel-Knopf und Tests.
@@ -612,6 +747,7 @@ pub fn register_audio_tools(
     workspace: Arc<Workspace>,
     state: SharedEditorState,
     stack: SharedCommandStack<EditorState>,
+    provider: crate::context::SharedAgentCfg,
 ) {
     {
         let (d, e) = (doc.clone(), engine.clone());
@@ -988,6 +1124,143 @@ pub fn register_audio_tools(
             },
         );
     }
+    // ── Box AI: KI-Klang — Prompt -> Patch -> undo-sicheres Ereignis ──
+    {
+        let (d, st, k, pv) = (doc.clone(), state.clone(), stack.clone(), provider.clone());
+        seam.register(
+            ToolSpec::new(
+                "audio.ai.generate",
+                "Aus einer Klang-Beschreibung (prompt) ein Ereignis erzeugen: die Agentin schreibt den Synthese-Patch als JSON — gleiche Schranken wie audio.event.add, ein Provider muss gesetzt sein",
+                json!({ "typ": "object", "felder": {
+                    "prompt": { "typ": "string" },
+                    "name": { "typ": "string" },
+                    "bus": { "typ": "string" }
+                } }),
+            ),
+            move |args| {
+                let prompt = args
+                    .get("prompt")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or("Parameter 'prompt' fehlt")?
+                    .trim()
+                    .to_string();
+                let bus = args
+                    .get("bus")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("master")
+                    .to_string();
+                let antwort = ki_sprechen(&pv, PATCH_SYSTEM, &prompt)?;
+                let ereignis = {
+                    let name = match args.get("name").and_then(|v| v.as_str()) {
+                        Some(n) if !n.trim().is_empty() => n.trim().to_string(),
+                        _ => {
+                            let doc = lock_doc(&d)?;
+                            let mut i = 1;
+                            while doc.events.iter().any(|e| e.name == format!("ki-{i}")) {
+                                i += 1;
+                            }
+                            format!("ki-{i}")
+                        }
+                    };
+                    let mut e = patch_zu_event(&name, &antwort, 1)?;
+                    e.bus = bus;
+                    e
+                };
+                let meldung = json!({
+                    "ereignis": ereignis.name,
+                    "art": ereignis.form.as_str(),
+                    "dauer": ereignis.dauer,
+                    "quelle": "ki",
+                });
+                edit(&d, &st, &k, &format!("KI-Ereignis '{}' erzeugt", ereignis.name), move |doc| {
+                    if !doc.bus_exists(&ereignis.bus) {
+                        return Err(format!("Bus '{}' existiert nicht", ereignis.bus));
+                    }
+                    if doc.events.iter().any(|ev| ev.name == ereignis.name) {
+                        return Err(format!("Ereignis '{}' existiert schon", ereignis.name));
+                    }
+                    doc.events.push(ereignis);
+                    Ok(meldung)
+                })
+            },
+        );
+    }
+    {
+        let (d, st, k, pv) = (doc.clone(), state.clone(), stack.clone(), provider.clone());
+        seam.register(
+            ToolSpec::new(
+                "audio.ai.music",
+                "Aus einer Beschreibung ein Bund Klang-Ereignisse (Musik-Bausteine) erzeugen: die Agentin antwortet mit einem JSON-Feld von Patchen (1..=8) — einer undo-Schritt, benannt name-1..n",
+                json!({ "typ": "object", "felder": {
+                    "prompt": { "typ": "string" },
+                    "name": { "typ": "string" },
+                    "bus": { "typ": "string" }
+                } }),
+            ),
+            move |args| {
+                let prompt = args
+                    .get("prompt")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or("Parameter 'prompt' fehlt")?
+                    .trim()
+                    .to_string();
+                let basis = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("musik")
+                    .trim()
+                    .to_string();
+                let bus = args
+                    .get("bus")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("master")
+                    .to_string();
+                let antwort = ki_sprechen(
+                    &pv,
+                    &format!(
+                        "{PATCH_SYSTEM} Für Musik: antworte mit ein JSON-Feld [..] von 1 bis 8 solcher Objekte."
+                    ),
+                    &prompt,
+                )?;
+                let liste = antwort
+                    .as_array()
+                    .ok_or("die Modell-Antwort ist kein JSON-Feld")?;
+                if liste.is_empty() || liste.len() > 8 {
+                    return Err(format!(
+                        "das Feld traegt {} Patches — 1..=8 erlaubt",
+                        liste.len()
+                    ));
+                }
+                let mut buendel = Vec::with_capacity(liste.len());
+                for (i, patch) in liste.iter().enumerate() {
+                    let mut e = patch_zu_event(&format!("{basis}-{}", i + 1), patch, (i as u64) + 1)?;
+                    e.bus = bus.clone();
+                    buendel.push(e);
+                }
+                let meldung = json!({
+                    "ereignisse": buendel.iter().map(|e| e.name.clone()).collect::<Vec<_>>(),
+                    "anzahl": buendel.len(),
+                    "quelle": "ki",
+                });
+                let beschreibung = format!("KI-Musik '{basis}' erzeugt ({} Patches)", buendel.len());
+                edit(&d, &st, &k, &beschreibung, move |doc| {
+                    if !doc.bus_exists(&bus) {
+                        return Err(format!("Bus '{bus}' existiert nicht"));
+                    }
+                    for e in &buendel {
+                        if doc.events.iter().any(|ev| ev.name == e.name) {
+                            return Err(format!("Ereignis '{}' existiert schon", e.name));
+                        }
+                    }
+                    doc.events.extend(buendel);
+                    Ok(meldung)
+                })
+            },
+        );
+    }
     {
         let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
         seam.register(
@@ -1056,6 +1329,55 @@ pub fn register_audio_tools(
 
 #[cfg(test)]
 mod tests {
+    // ── Box AI: die Helfer ──────────────────────────────────────────
+
+    #[test]
+    fn json_aus_antwort_liest_rein_und_zaunt() {
+        let rein = json_aus_antwort(r#"{"art":"sinus","freq":440}"#).unwrap();
+        assert_eq!(rein["art"], serde_json::json!("sinus"));
+        let gezaeunt =
+            json_aus_antwort("Hier dein Patch:\n```json\n{\"art\":\"sweep\"}\n```\n").unwrap();
+        assert_eq!(gezaeunt["art"], serde_json::json!("sweep"));
+        // Geschweiftes in Strings zaehlt nicht mit.
+        let text = json_aus_antwort(r#"{"art":"rauschen","kommentar":"} { \""}"#).unwrap();
+        assert_eq!(text["art"], serde_json::json!("rauschen"));
+        // Ein Feld statt eines Objekts geht ebenfalls.
+        let feld = json_aus_antwort("```\n[{\"art\":\"sinus\"}]\n```").unwrap();
+        assert!(feld.is_array());
+        assert!(json_aus_antwort("Ich kann das nicht.").is_err());
+        assert!(json_aus_antwort("offenes { Objekt ohne Ende").is_err());
+    }
+
+    #[test]
+    fn patch_klemmt_und_weist_fremde_felder_zurueck() {
+        let patch = serde_json::json!({
+            "art": "sweep", "freq": 5.0, "freq_ziel": 99999.0,
+            "dauer": 500.0, "gain": -3.0, "pan": 2.0, "seed": 7
+        });
+        let e = patch_zu_event("ki-1", &patch, 1).unwrap();
+        assert_eq!(
+            (e.freq, e.freq_ziel, e.dauer, e.gain, e.pan, e.seed),
+            (20.0, 20_000.0, 60.0, 0.0, 1.0, 7)
+        );
+        assert_eq!(e.form, SoundForm::Sweep);
+        // Fehlende Felder: Standards; freq_ziel folgt freq.
+        let knapp = patch_zu_event(
+            "ki-2",
+            &serde_json::json!({"art": "sinus", "freq": 100.0}),
+            9,
+        )
+        .unwrap();
+        assert_eq!(knapp.freq_ziel, 100.0);
+        assert_eq!(knapp.seed, 9);
+        assert!(knapp.bus.is_empty());
+        // Fremde Felder werden beim Namen genannt.
+        let fremd =
+            patch_zu_event("ki-3", &serde_json::json!({"art": "sinus", "bpm": 90}), 1).unwrap_err();
+        assert!(fremd.contains("bpm"), "{fremd}");
+        assert!(patch_zu_event("ki-4", &serde_json::json!({"art": "saege"}), 1).is_err());
+        assert!(patch_zu_event("ki-5", &serde_json::json!("kein objekt"), 1).is_err());
+    }
+
     use super::*;
     use crate::EditorContext;
 

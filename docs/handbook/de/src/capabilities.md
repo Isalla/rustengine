@@ -35,7 +35,12 @@ Umgebung) und eines fürs Projekt (Felder, die im .wbproj
 mitwandern). `engine.cfg.*`, `project.cfg.*` und `settings.window`
 sind die einzigen Türen; die Fenster sind Overlays, die ausschließlich
 durch sie aufgehen — die Agentin kann dasselbe Fenster öffnen wie die
-Maus.
+Maus. `audio.ai.generate` und `audio.ai.music` verwandeln eine Idee in
+Klang: Der eine Provider antwortet mit einem strengen JSON-Synthese-
+Patch, den die Tür genau gegen die Schranken von `audio.event.add`
+prüft und als einen undo-sicheren Schritt anwendet — Agentin und
+KI-Zeile des Audio-Panels teilen die Tür, Sequenzer-Audiokeys setzen
+das Ergebnis auf die Timeline.
 
 ## Welt-Werkzeuge
 

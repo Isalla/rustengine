@@ -838,6 +838,7 @@ impl EditorContext {
                     workspace.clone(),
                     state.clone(),
                     undo.clone(),
+                    agent_cfg.clone(),
                 ))
                 .with_plugin(crate::behavior::BehaviorPlugin::new(
                     behavior_doc.clone(),
@@ -1064,6 +1065,178 @@ mod tests {
             }
         };
         assert!(agent_cfg_aus_umgebung(fremd).is_none());
+    }
+
+    // ── Box AI: KI-Klang durch die Tur ──────────────────────────────
+
+    /// Mock-Provider: ein Thread, eine Verbindung pro Anfrage,
+    /// OpenAI-Antwort mit vorgegebenem Inhalt.
+    fn ai_mock(inhalt: &'static str) -> u16 {
+        use std::io::{Read, Write};
+        let lauscher = std::net::TcpListener::bind("127.0.0.1:0").expect("Mock-Port");
+        let port = lauscher.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for verbindung in lauscher.incoming() {
+                let Ok(mut strom) = verbindung else { continue };
+                let mut puffer: Vec<u8> = Vec::new();
+                let mut byte = [0u8; 1];
+                let mut kopf = String::new();
+                loop {
+                    match strom.read(&mut byte) {
+                        Ok(0) => break,
+                        Ok(_) => {
+                            puffer.push(byte[0]);
+                            if puffer.ends_with(b"\r\n\r\n") {
+                                kopf = String::from_utf8_lossy(&puffer).to_lowercase();
+                                break;
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                if kopf.is_empty() {
+                    continue;
+                }
+                let laenge = kopf
+                    .lines()
+                    .find_map(|l| {
+                        l.trim()
+                            .strip_prefix("content-length:")
+                            .and_then(|v| v.trim().parse::<usize>().ok())
+                    })
+                    .unwrap_or(0);
+                let mut leib = vec![0u8; laenge];
+                if laenge > 0 && strom.read_exact(&mut leib).is_err() {
+                    continue;
+                }
+                let antwort =
+                    serde_json::json!({ "choices": [{ "message": { "content": inhalt } }] });
+                let text = antwort.to_string();
+                let senden = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    text.len(),
+                    text
+                );
+                let _ = strom.write_all(senden.as_bytes());
+                let _ = strom.flush();
+            }
+        });
+        port
+    }
+
+    fn ai_kontext(port: u16) -> EditorContext {
+        let ctx =
+            EditorContext::new_gebootet(Vec3::ZERO, crate::settings::EngineBoot::default(), None);
+        ctx.call(
+            "agent.config",
+            serde_json::json!({
+                "kind": "openai",
+                "base_url": format!("http://127.0.0.1:{port}"),
+                "model": "ki-test",
+            }),
+        )
+        .expect("Provider gesetzt");
+        ctx
+    }
+
+    #[test]
+    fn ki_klang_ohne_provider_scheitert_ehrlich() {
+        let ctx =
+            EditorContext::new_gebootet(Vec3::ZERO, crate::settings::EngineBoot::default(), None);
+        let fehler = ctx
+            .call(
+                "audio.ai.generate",
+                serde_json::json!({ "prompt": "ein horn" }),
+            )
+            .unwrap_err();
+        assert!(fehler.contains("kein Provider"), "{fehler}");
+    }
+
+    #[test]
+    fn ki_klang_patch_wird_ereignis_und_undo_holt_zurueck() {
+        let port = ai_mock(concat!(
+            "Klar:\n```json\n",
+            "{\"art\":\"sweep\",\"freq\":220,\"freq_ziel\":660,\"dauer\":0.8,\"gain\":0.7,\"pan\":0.0,\"seed\":3}\n",
+            "```"
+        ));
+        let ctx = ai_kontext(port);
+        let bericht = ctx
+            .call(
+                "audio.ai.generate",
+                serde_json::json!({ "prompt": "ein anschwellendes horn" }),
+            )
+            .expect("KI-Ereignis");
+        assert_eq!(bericht["quelle"], serde_json::json!("ki"));
+        assert_eq!(bericht["ereignis"], serde_json::json!("ki-1"));
+        assert_eq!(bericht["art"], serde_json::json!("sweep"));
+        let audio = ctx.call("audio.get", serde_json::json!({})).unwrap();
+        let namen: Vec<&str> = audio["ereignisse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["name"].as_str().unwrap())
+            .collect();
+        assert!(namen.contains(&"ki-1"), "{namen:?}");
+        // Der Editor-Historienweg: editor.undo nimmt das Ereignis zurueck.
+        ctx.call("editor.undo", serde_json::json!({}))
+            .expect("undo");
+        let audio = ctx.call("audio.get", serde_json::json!({})).unwrap();
+        let noch: Vec<&str> = audio["ereignisse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["name"].as_str().unwrap())
+            .collect();
+        assert!(!noch.contains(&"ki-1"), "{noch:?}");
+    }
+
+    #[test]
+    fn ki_musik_buendelt_und_doppelnamen_wehrt_sich() {
+        let port = ai_mock(concat!(
+            "[{\"art\":\"sinus\",\"freq\":261.63,\"dauer\":0.5},",
+            "{\"art\":\"sinus\",\"freq\":329.63,\"dauer\":0.5},",
+            "{\"art\":\"rauschen\",\"freq\":100,\"dauer\":0.25}]"
+        ));
+        let ctx = ai_kontext(port);
+        let bericht = ctx
+            .call(
+                "audio.ai.music",
+                serde_json::json!({ "prompt": "dur-dreiklang", "name": "akkord" }),
+            )
+            .expect("Musik");
+        assert_eq!(bericht["anzahl"], serde_json::json!(3));
+        let namen: Vec<&str> = bericht["ereignisse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_str().unwrap())
+            .collect();
+        assert_eq!(namen, vec!["akkord-1", "akkord-2", "akkord-3"]);
+        // Nochmals dieselben Namen: ehrliche Abweisung, kein halbes Buendel.
+        let zweiter = ctx
+            .call(
+                "audio.ai.music",
+                serde_json::json!({ "prompt": "nochmal", "name": "akkord" }),
+            )
+            .unwrap_err();
+        assert!(zweiter.contains("existiert schon"), "{zweiter}");
+        let audio = ctx.call("audio.get", serde_json::json!({})).unwrap();
+        assert_eq!(audio["ereignisse"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn ki_unlesbare_antwort_ohne_seiteneffekt() {
+        let port = ai_mock("Das kann ich nicht.");
+        let ctx = ai_kontext(port);
+        let fehler = ctx
+            .call(
+                "audio.ai.generate",
+                serde_json::json!({ "prompt": "irgendwas" }),
+            )
+            .unwrap_err();
+        assert!(fehler.contains("JSON"), "{fehler}");
+        let audio = ctx.call("audio.get", serde_json::json!({})).unwrap();
+        assert_eq!(audio["ereignisse"].as_array().unwrap().len(), 0);
     }
 
     // ── Box AH: die zentralen Einstellungen ──────────────────────────

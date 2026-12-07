@@ -64,6 +64,8 @@ pub struct PanelState {
     /// Puffer der beiden zentralen Einstell-Fenster (Box AH).
     pub settings_engine: SettingsPuffer,
     pub settings_projekt: SettingsPuffer,
+    /// Box AI: Prompt-Feld der KI-Zeile im Audio-Panel.
+    pub ki_prompt: String,
 }
 
 impl PanelState {
@@ -1925,9 +1927,44 @@ pub fn draw_audio(
         theme.colors.text_dim,
     );
 
+    // Box AI: die KI-Zeile — Prompt-Feld und zwei Knöpfe durch die
+    // Türen audio.ai.generate / audio.ai.music (Parität mit der
+    // Agentin: derselbe Weg, dieselben Schranken).
+    let ki_y = stats_y + line_h + pad * 0.5;
+    let ki_labeln = ["audio.ki.erzeugen", "audio.ki.musik"];
+    let ki_tueren = ["audio.ai.generate", "audio.ai.music"];
+    let ki_breiten: Vec<f32> = ki_labeln
+        .iter()
+        .map(|k| atlas.measure(0, theme.label(k), 0.0)[0] + pad * 2.0)
+        .collect();
+    let feld_w = (body.w - ki_breiten.iter().sum::<f32>() - pad * 3.0).max(60.0);
+    {
+        let prompt_feld = Rect::new(body.x + pad, ki_y, feld_w, row);
+        let prompt = st.ki_prompt.clone();
+        let mut puffer = prompt;
+        ui.text_field("audio.ki.prompt", prompt_feld, &mut puffer);
+        st.ki_prompt = puffer;
+    }
+    let mut kx = body.x + pad + feld_w + pad * 0.5;
+    for ((k, tuer), bw) in ki_labeln.iter().zip(ki_tueren).zip(&ki_breiten) {
+        let label = theme.label(k);
+        if ui.button(k, Rect::new(kx, ki_y, *bw, row), label) {
+            let prompt = st.ki_prompt.trim().to_string();
+            if prompt.is_empty() {
+                st.log(format!("{tuer} FEHLER: leerer Prompt"));
+            } else {
+                match ctx.call(tuer, json!({ "prompt": prompt })) {
+                    Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+                    Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+                }
+            }
+        }
+        kx += bw + pad * 0.5;
+    }
+
     // Ereignis-Zeilen: ein Klick wirft das Ereignis live an
     // (audio.play — dieselbe Tür wie für die Agentin).
-    let liste_y = stats_y + line_h + pad * 0.5;
+    let liste_y = ki_y + row + pad * 0.5;
     if ereignisse == 0 {
         ui.draw.text(
             atlas,

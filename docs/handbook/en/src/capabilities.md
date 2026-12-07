@@ -31,7 +31,12 @@ file first, then environment) and one for the project (fields that
 travel inside the `.wbproj`). `engine.cfg.*`, `project.cfg.*` and
 `settings.window` are the only doors; the windows are overlays that
 open exclusively through them, so the agent can literally open the
-same window the mouse uses.
+same window the mouse uses. `audio.ai.generate` and `audio.ai.music`
+turn a spoken idea into sound: the one provider answers with a strict
+JSON synth patch, which the door validates against exactly the bounds
+`audio.event.add` enforces and applies as a single undo step — the
+assistant and the audio panel's KI row share the door, and sequencer
+audio keys place the result on the timeline.
 
 ## World tools
 

@@ -643,8 +643,12 @@ one sentence can drive what used to take a hundred clicks.*
 **AI content pipelines (providers behind traits, results baked as
 normal assets — the simulation core stays deterministic)**
 
-- [ ] AI sound: SFX and music generation wired into the sound-event
-      system (prompt → asset → placed on the timeline or in-game)
+- [x] AI sound: prompt-driven SFX and music generation wired into the
+      sound-event system — `audio.ai.generate`/`audio.ai.music` ask the
+      one provider for a strict JSON synth patch (same bounds as
+      `audio.event.add`), accepted as undo-safe events; the assistant
+      and the panel's KI row go through these very doors, and existing
+      sequencer audio keys place them on the timeline
 - [ ] AI voices: runtime NPC dialogue via LLM providers with budget &
       safety layer, TTS for delivery, lip-sync baked to animation
 - [x] Assistant in the editor: `agent.run` drives the in-process agent
