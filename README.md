@@ -47,7 +47,7 @@ server, the build farm, and the WEBGPU web build with a CI pixel
 proof) and the shipping tooling (M10: package filesystem, sealed
 release staging, certification helpers) are landed. The AI-native
 editor (M11) is nearly through: editor-breadth panels ship as tier-1
-plug-ins behind one capability registry — currently 196 registry
+plug-ins behind one capability registry — currently 198 registry
 tools and 15 panels, machine-audited so mouse and agent always walk
 the same door (`re-editor --registry-audit`) — plus a three-mode
 assistant panel (passive, live, chat); dynamic plugin loading, the
@@ -59,9 +59,11 @@ one sentence into a reviewed, undo-safe sequence, the action &
 signal track (crossed keys reach gameplay through one signal box,
 `signal.poll`) and a deterministic frame bake (`seq.bake`,
 `re-offline frames`) are landed. M12
-(procedural worlds) has started with its seed-derivation kernel
-(`pcg.*`): worlds as content addresses, per-layer streams, numbered
-variations; the map-and-mask generation is still open. M14 (water) is
+(procedural worlds) has started with its seed-derivation and
+generator core (`pcg.*`): worlds as content addresses, per-layer
+streams, numbered variations, and deterministic chunk generation
+with a content stamp — the description travels, not the geometry;
+the streamer hookup and control-bitmap masks are still open. M14 (water) is
 planned but not yet started;
 M13 (device profiles) closes the roadmap; behind the ladder sits one
 honour box: a demo tour that walks the whole engine once the
@@ -166,17 +168,24 @@ log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 - **M8** — media stack ✅: audio (spatial output, AI-voice rail, immersive seam & BWF/FLAC interchange), VFX (GPU particles, effect graph documents + panel), physics, animation (CPU pose kernel, GPU skinning incl. skinned shadows, timeline & curve panel, scene-viewport skin playback)
 - **M9** — online: the Go side ✅: netcode service `netd` + Rust mirror `re-net` over a live UDP line, headless dedicated server, build farm & launcher tools, WebGPU web build with a browser pixel proof in CI ([docs/netcode.md](docs/netcode.md), [docs/buildfarm.md](docs/buildfarm.md), [docs/web.md](docs/web.md))
 - **M10** — consoles & shipping 🟡: package filesystem `RPAK1` ✅, sealed releases + certification helpers ✅ (sidecars `buildkit verify` accepts, [docs/packagefs.md](docs/packagefs.md)); the NDA-bound console SDK backends stay in private repos by design (Consoles)
-- **M11** — AI-native editor 🟡: one assistant panel (passive/live/chat) ✅, every editor capability a registry tool for humans and agents alike ✅ — machine-checked by the audit door (196 tools, 15 panels as of December 2026); open: dynamic plugin loading, the Lua scripting layer (ADR-0008), AI voices, voice operation ([docs/ki-integration.md](docs/ki-integration.md), ADR-0002)
+- **M11** — AI-native editor 🟡: one assistant panel (passive/live/chat) ✅, every editor capability a registry tool for humans and agents alike ✅ — machine-checked by the audit door (198 tools, 15 panels as of December 2026); open: dynamic plugin loading, the Lua scripting layer (ADR-0008), AI voices, voice operation ([docs/ki-integration.md](docs/ki-integration.md), ADR-0002)
 - **M12** — procedural worlds 🟡: the seed-derivation kernel has landed
       (`re_editor::pcg`) — worlds are content addresses (FNV-1a over the
       canonical, key-sorted parameter document), each layer draws its own
       random stream from its own text so editing one layer re-rolls only
       that layer, variations are numbered suffixes („ten more like this“),
       the stream is SplitMix64 (same seed, same sequence on every
-      machine); exposed through three registry doors (`pcg.describe`,
-      `pcg.strom`, `pcg.variation`) with guards before any hashing;
-      still open: biome maps and density graphs driving terrain and
-      scatter through the same `CellSource`, control bitmaps as
+      machine); on top sits the deterministic generator core — `pcg.feld`
+      samples the shared terrain noise field at world coordinates on a
+      layer's derived seed, `pcg.chip` runs density rules as budgeted
+      rejection sampling with a quarter-millimetre quantised point list
+      and a content stamp (same description, same stamp on every
+      machine — a golden stamp test pins it across platforms), so
+      multiplayer can ship the description instead of geometry; five
+      registry doors (`pcg.describe`, `pcg.strom`, `pcg.variation`,
+      `pcg.feld`, `pcg.chip`) guard form and caps before any work;
+      still open: chunk generation wired into the streamer's
+      `CellSource`, control bitmaps as
       inpainting masks, PCG graphs as ECS schedules, generate → author
       deltas
 - **M14** — water ⬜ (not started): rivers as flowing splines (curve, not cell path), FFT ocean with storms and breaking crests (whitecaps + shore break), two-tier physics coupling (a ship's wake breaks at the bank, a wader only ripples) ([docs/rendering.md](docs/rendering.md) §7) — lands before M13 so the engine can be explored early

@@ -19,9 +19,20 @@
 //!   Terrain-Rauschkern, hier ohne Gitter).
 //!
 //! Alles ist rein — ein Dokument hinein, Bytes heraus. Die Türen
-//! `pcg.describe`, `pcg.strom` und `pcg.variation` reichen den
-//! Kernel eins zu eins durch (Paritäts-Doktrin: Maus und Agentin
-//! klicken dieselbe Tür).
+//! `pcg.describe`, `pcg.strom`, `pcg.variation`, `pcg.feld` und
+//! `pcg.chip` reichen den Kernel eins zu eins durch
+//! (Paritäts-Doktrin: Maus und Agentin klicken dieselbe Tür).
+//!
+//! M12-2, der Generator-Kern, sitzt obendrauf: [`feld`] sampelt das
+//! Rauschfeld einer Schicht *im Weltkoordinaten-Raum* (derselbe
+//! Rauschkern wie das Terrain — ein Code, nie ein zweiter Weg), und
+//! [`chip`] wertet Streuregeln auf dem abgeleiteten Schichtstrom aus:
+//! lehnen-verwerfendes Setzen gedichtegesteuerter Punkte mit
+//! Rauschmodulation, dazu ein **Inhaltsstempel** über den
+//! quantisierten Punktlisten. Gleiche Beschreibung, gleicher Stempel
+//! auf jeder Maschine — Multiplayer überträgt die Beschreibung (oder
+//! ihre Inhaltsadresse), nie die Geometrie. Nur IEEE-Arithmetik und
+//! Polynome, keine Transzendenten: bitstabil über Plattformen.
 
 use serde_json::{json, Value};
 
@@ -83,6 +94,10 @@ impl EnginePlugin for PcgPlugin {
 const MAX_DOK: usize = 64 * 1024;
 /// Kappe der Stromlänge je Abhebung.
 const MAX_ABHEB: usize = 1024;
+/// Kappe der Kapitelkante (Meter) — Rauschen und Setzen bleiben begrenzt.
+const MAX_KANTE: f64 = 512.0;
+/// Erwartete Punkte je Kapitel — wer drüber will, muss dichten senken.
+const MAX_PUNKTE: f64 = 2048.0;
 
 /// FNV-1a (64 Bit) — plattformneutral, keine Fremdkiste.
 fn fnv1a(text: &str) -> u64 {
@@ -180,6 +195,124 @@ pub fn strom(keim: u64, anzahl: usize) -> Vec<u64> {
         zahlen.push(z ^ (z >> 31));
     }
     zahlen
+}
+
+/// Weltkoordinaten → Einheitskoordinaten des Rauschfelds: 64 m sind
+/// eine Rauscheinheit, damit benachbarte Kapitel dasselbe Wellenbild
+/// lesen. Der Wert liegt in [−0.5, 0.5]; nur IEEE-Arithmetik und
+/// Polynome — bitstabil auf jeder Plattform.
+pub fn feld(keim: u64, okaven: u32, x: f64, z: f64) -> Result<f64, String> {
+    if !x.is_finite() || !z.is_finite() {
+        return Err("Feldkoordinaten müssen endlich sein".to_string());
+    }
+    Ok(crate::terrain::rauschen(keim, okaven, (x / 64.0) as f32, (z / 64.0) as f32) as f64)
+}
+
+/// Ein Punkt des Generators — quantisiert auf Viertelmillimeter,
+/// damit der Stempel überall dieselben Bytes sieht.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Punkt {
+    pub x: i64,
+    pub z: i64,
+    pub skala: i64,
+}
+
+fn quant(wert: f64) -> i64 {
+    (wert * 4096.0).round() as i64
+}
+
+/// Ein Kapitel Streuung: die Schicht trägt die Regel (`dichte`,
+/// `okaven`, `skala_min`, `skala_max`). Gewürfelt wird auf dem
+/// Schichtstrom, namespaceiert pro Kapitel — Nachbarkapitel rühren
+/// einander nicht an. Der Rückgabe-Wert trägt die Punkte und den
+/// Inhaltsstempel: gleiche Beschreibung, gleiche Punkte, jede
+/// Maschine dasselbe Bild.
+pub fn chip(
+    dok: &Value,
+    schicht: &str,
+    zaehler: u64,
+    cx: i64,
+    cz: i64,
+    kante: f64,
+) -> Result<Value, String> {
+    let keim = schicht_keim(dok, schicht, zaehler)?;
+    if !(4.0..=MAX_KANTE).contains(&kante) {
+        return Err(format!("Kapitelkante {kante} ausserhalb 4..={MAX_KANTE}"));
+    }
+    if cx.abs() > 1_000_000 || cz.abs() > 1_000_000 {
+        return Err("Kapitelkoordinaten uebersteigen 1e6".to_string());
+    }
+    let reg = dok
+        .as_object()
+        .and_then(|k| k.get(schicht))
+        .ok_or_else(|| format!("Schicht '{schicht}' fehlt im Dokument"))?;
+    let zahl = |name: &str, default: f64| -> Result<f64, String> {
+        match reg.get(name) {
+            None | Some(Value::Null) => Ok(default),
+            Some(v) => v
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| format!("'{name}' muss eine Zahl sein")),
+        }
+    };
+    let dichte = zahl("dichte", 0.002)?;
+    let okaven = zahl("okaven", 3.0)?.clamp(1.0, 6.0) as u32;
+    let s_min = zahl("skala_min", 0.75)?;
+    let s_max = zahl("skala_max", 1.25)?;
+    if dichte < 0.0 {
+        return Err("'dichte' muss >= 0 sein".to_string());
+    }
+    if s_min < 0.0 || s_max < s_min {
+        return Err("skala_min/skala_max unsinnig".to_string());
+    }
+    let erwartet = dichte * kante * kante;
+    if erwartet > MAX_PUNKTE {
+        return Err(format!(
+            "erwartete Punkte {erwartet:.0} uebersteigen die Kappe {MAX_PUNKTE:.0} (dichte senken oder kante kleiner)"
+        ));
+    }
+    // Ablehnungsprobe mit festem Budget — endet immer.
+    let budget = ((erwartet * 4.0).ceil() as usize).clamp(64, 16_384);
+    let kapitel_keim = fnv1a(&format!("{}#{cx},{cz}", hex16(keim)));
+    let wurfe = strom(kapitel_keim, budget * 4);
+    let u = |i: usize| -> f64 { (wurfe[i] >> 11) as f64 * (1.0 / 9_007_199_254_740_992.0) };
+    let mut punkte: Vec<Punkt> = Vec::new();
+    let mut i = 0usize;
+    for _n in 0..budget {
+        let fx = u(i);
+        let fz = u(i + 1);
+        i += 2;
+        let wx = (cx as f64 + fx) * kante;
+        let wz = (cz as f64 + fz) * kante;
+        // Rauschmodulation: 0.5..=1.5 der Nenn-Dichte, wellig im Feld.
+        let modulation = 1.0 + feld(keim, okaven, wx, wz)?;
+        let p_annahme = (dichte * kante * kante / budget as f64) * modulation;
+        if u(i) < p_annahme {
+            let s = u(i + 1);
+            punkte.push(Punkt {
+                x: quant(wx),
+                z: quant(wz),
+                skala: quant(s_min + (s_max - s_min) * s),
+            });
+        }
+        i += 2;
+    }
+    let text: String = punkte
+        .iter()
+        .map(|pt| format!("{},{},{};", pt.x, pt.z, pt.skala))
+        .collect();
+    let stempel = hex16(fnv1a(&text));
+    Ok(json!({
+        "kapitel": [cx, cz],
+        "kante": kante,
+        "schicht": schicht,
+        "zaehler": zaehler,
+        "keim": hex16(keim),
+        "punkte_erwartet": erwartet,
+        "anzahl": punkte.len(),
+        "stempel": stempel,
+        "punkte": punkte.iter().map(|pt| json!([pt.x, pt.z, pt.skala])).collect::<Vec<_>>(),
+    }))
 }
 
 /// Hängt die PCG-Werkzeuge an die Naht — reine Adressaten des
@@ -288,6 +421,91 @@ pub fn register_pcg_tools(seam: &mut Seam) {
                 .map(|z| json!({ "zaehler": z, "welt_id": welt_id(dok, z).unwrap_or_default() }))
                 .collect();
             Ok(json!({ "grund_id": grund, "variationen": variationen }))
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "pcg.feld",
+            "Das Rauschfeld einer Schicht an einer Weltkoordinate sampeln: 'dokument', 'schicht', 'x', 'z', optional 'zaehler' und 'okaven' — derselbe Rauschkern wie das Terrain, bitstabil auf jeder Plattform",
+            json!({ "typ": "object", "felder": {
+                "dokument": {},
+                "schicht": { "typ": "string" },
+                "x": { "typ": "number" },
+                "z": { "typ": "number" },
+                "zaehler": { "typ": "number" },
+                "okaven": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let dok = args
+                .get("dokument")
+                .filter(|v| !v.is_null())
+                .ok_or("Parameter 'dokument' fehlt")?;
+            let schicht = args
+                .get("schicht")
+                .and_then(|v| v.as_str())
+                .ok_or("Parameter 'schicht' fehlt")?;
+            let zaehler = args
+                .get("zaehler")
+                .and_then(|v| v.as_f64())
+                .filter(|z| z.is_finite() && *z >= 0.0)
+                .map(|z| z as u64)
+                .unwrap_or(0);
+            let okaven = args
+                .get("okaven")
+                .and_then(|v| v.as_f64())
+                .map(|o| o.clamp(1.0, 6.0) as u32)
+                .unwrap_or(3);
+            let x = args
+                .get("x")
+                .and_then(|v| v.as_f64())
+                .ok_or("Parameter 'x' fehlt")?;
+            let z = args
+                .get("z")
+                .and_then(|v| v.as_f64())
+                .ok_or("Parameter 'z' fehlt")?;
+            let keim = schicht_keim(dok, schicht, zaehler)?;
+            let wert = feld(keim, okaven, x, z)?;
+            Ok(json!({ "schicht": schicht, "koordinaten": [x, z], "wert": wert }))
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "pcg.chip",
+            "Ein Kapitel Streuung deterministisch erzeugen: 'dokument', 'schicht', 'cx', 'cz', optional 'kante' (4..=512 m) und 'zaehler' — die Schicht traegt die Regel (dichte, okaven, skala_min, skala_max); Punkte sind auf Viertelmillimeter gequantelt, der Inhaltsstempel beweist: gleiche Beschreibung, gleiche Punkte, auf jeder Maschine",
+            json!({ "typ": "object", "felder": {
+                "dokument": {},
+                "schicht": { "typ": "string" },
+                "cx": { "typ": "number" },
+                "cz": { "typ": "number" },
+                "kante": { "typ": "number" },
+                "zaehler": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let dok = args
+                .get("dokument")
+                .filter(|v| !v.is_null())
+                .ok_or("Parameter 'dokument' fehlt")?;
+            let schicht = args
+                .get("schicht")
+                .and_then(|v| v.as_str())
+                .ok_or("Parameter 'schicht' fehlt")?;
+            let punkt = |name: &str| -> Result<i64, String> {
+                args.get(name)
+                    .and_then(|v| v.as_f64())
+                    .filter(|v| v.is_finite() && v.fract() == 0.0)
+                    .map(|v| v as i64)
+                    .ok_or_else(|| format!("'{name}' muss eine ganze Zahl sein"))
+            };
+            let kante = args.get("kante").and_then(|v| v.as_f64()).unwrap_or(64.0);
+            let zaehler = args
+                .get("zaehler")
+                .and_then(|v| v.as_f64())
+                .filter(|z| z.is_finite() && *z >= 0.0)
+                .map(|z| z as u64)
+                .unwrap_or(0);
+            chip(dok, schicht, zaehler, punkt("cx")?, punkt("cz")?, kante)
         },
     );
 }
@@ -413,6 +631,138 @@ mod tests {
             .is_err());
         // Ohne Dokument: Absage, bevor irgendein Hashing beginnt.
         assert!(ctx.call("pcg.describe", json!({})).is_err());
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    // ── M12-2: Generator-Kern ─────────────────────────────────────────
+
+    fn streusaat(dichte: f64) -> Value {
+        json!({
+            "gelaende": { "okaven": 4, "hoehe": 12.0 },
+            "streusaat": { "dichte": dichte, "okaven": 3, "skala_min": 0.8, "skala_max": 1.2 },
+        })
+    }
+
+    #[test]
+    fn chip_stempel_ist_stabil_und_kapitel_sind_verschieden() {
+        let dok = streusaat(0.004);
+        let a = chip(&dok, "streusaat", 0, 3, -2, 64.0).unwrap();
+        let b = chip(&dok, "streusaat", 0, 3, -2, 64.0).unwrap();
+        assert_eq!(a, b, "gleiche Beschreibung, gleiche Punkte — immer");
+        assert!(
+            a["anzahl"].as_u64().unwrap() > 0,
+            "Nullpunkte waeren ein Feind"
+        );
+        let nachbar = chip(&dok, "streusaat", 0, 4, -2, 64.0).unwrap();
+        assert_ne!(
+            a["stempel"], nachbar["stempel"],
+            "benachbarte Kapitel wuerfeln sich verschieden"
+        );
+        // Points are quantized integers.
+        let p0 = &a["punkte"][0];
+        assert!(
+            p0[0].as_i64().is_some() && p0[1].as_i64().is_some() && p0[2].as_i64().is_some(),
+            "Punkte werden gequantelt geliefert"
+        );
+    }
+
+    #[test]
+    fn fremde_schicht_laesst_das_kapitel_ruhen() {
+        let grund = streusaat(0.004);
+        let geaendert = json!({
+            "gelaende": { "okaven": 5, "hoehe": 30.0 },
+            "streusaat": grund["streusaat"].clone(),
+        });
+        assert_eq!(
+            chip(&grund, "streusaat", 0, 1, 1, 64.0).unwrap()["stempel"],
+            chip(&geaendert, "streusaat", 0, 1, 1, 64.0).unwrap()["stempel"],
+            "eine editierte Fremdschicht darf das Kapitel nicht versehren"
+        );
+        let eigene = json!({
+            "gelaende": grund["gelaende"].clone(),
+            "streusaat": { "dichte": 0.004, "okaven": 3, "skala_min": 0.8, "skala_max": 1.21 },
+        });
+        assert_ne!(
+            chip(&grund, "streusaat", 0, 1, 1, 64.0).unwrap()["stempel"],
+            chip(&eigene, "streusaat", 0, 1, 1, 64.0).unwrap()["stempel"],
+            "die eigene Schicht wuerfelt sich neu"
+        );
+    }
+
+    #[test]
+    fn dichte_und_kappen_wehren() {
+        let leer = streusaat(0.0);
+        assert_eq!(
+            chip(&leer, "streusaat", 0, 0, 0, 64.0).unwrap()["anzahl"],
+            json!(0)
+        );
+        let wucht = streusaat(1.0); // 1.0 * 512^2 weit ueber der Kappe
+        let fehler = chip(&wucht, "streusaat", 0, 0, 0, 512.0).unwrap_err();
+        assert!(fehler.contains("Kappe"), "{fehler}");
+        assert!(chip(&streusaat(0.004), "streusaat", 0, 0, 0, 2.0)
+            .unwrap_err()
+            .contains("ausserhalb"));
+        assert!(chip(&streusaat(0.004), "streusaat", 0, 2_000_000, 0, 64.0)
+            .unwrap_err()
+            .contains("1e6"));
+    }
+
+    #[test]
+    fn feld_ist_weltfest_abgeleitet_und_ehrlich() {
+        let dok = streusaat(0.004);
+        let keim = schicht_keim(&dok, "streusaat", 0).unwrap();
+        let a = feld(keim, 3, 1234.5, -678.25).unwrap();
+        let b = feld(keim, 3, 1234.5, -678.25).unwrap();
+        assert_eq!(a, b, "derselbe Ort, derselbe Wert — bitgenau");
+        assert!(
+            (-0.5..=0.5).contains(&a),
+            "Wert {a} ausserhalb der Feldgrenze"
+        );
+        let andre_keim = schicht_keim(&dok, "gelaende", 0).unwrap();
+        assert_ne!(a, feld(andre_keim, 3, 1234.5, -678.25).unwrap());
+        assert!(feld(keim, 3, f64::NAN, 0.0).is_err());
+    }
+
+    #[test]
+    fn goldener_stempel_haelt_ueber_plattformen() {
+        // Die drei Goldwerte sind auf dem Pi (ARM) gewuerfelt und
+        // fest genagelt. Laeuft dieser Test auch auf x86-CE gruen,
+        // ist die Plattformgleichheit des Kernels bewiesen — der
+        // Multiplayer darf die Beschreibung schicken, nie Geometrie.
+        let dok = streusaat(0.004);
+        let bericht = chip(&dok, "streusaat", 0, 3, -2, 64.0).unwrap();
+        assert_eq!(bericht["keim"], json!("e484792483399a80"));
+        assert_eq!(bericht["anzahl"], json!(16));
+        assert_eq!(bericht["stempel"], json!("44654470aed6b910"));
+    }
+
+    #[test]
+    fn generator_tueren_melden_was_der_kernel_rechnet() {
+        let ctx = welt("generator");
+        let dok = streusaat(0.004);
+        let bericht = ctx
+            .call(
+                "pcg.chip",
+                json!({ "dokument": dok, "schicht": "streusaat", "cx": 2, "cz": 5 }),
+            )
+            .unwrap();
+        let kernel = chip(&dok, "streusaat", 0, 2, 5, 64.0).unwrap();
+        assert_eq!(bericht, kernel, "Tuer und Kernel — ein Code, ein Wort");
+        let feld_tuer = ctx
+            .call(
+                "pcg.feld",
+                json!({ "dokument": dok, "schicht": "streusaat", "x": 40.0, "z": -9.5 }),
+            )
+            .unwrap();
+        let keim = schicht_keim(&dok, "streusaat", 0).unwrap();
+        assert_eq!(feld_tuer["wert"], json!(feld(keim, 3, 40.0, -9.5).unwrap()));
+        // Krumme Kapitelzahl: ehrliche Absage.
+        assert!(ctx
+            .call(
+                "pcg.chip",
+                json!({ "dokument": dok, "schicht": "streusaat", "cx": 2.5, "cz": 5 })
+            )
+            .is_err());
         let _ = std::fs::remove_dir_all(ctx.workspace.root());
     }
 }

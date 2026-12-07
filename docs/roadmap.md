@@ -676,7 +676,7 @@ normal assets — the simulation core stays deterministic)**
       before they run, and the telemetry doors themselves stay
       budget-free so an exhausted run can still audit and reset itself
 
-## M12 — Procedural worlds (runtime + editor) ⬜
+## M12 — Procedural worlds (runtime + editor) 🟡
 
 *Rising World and Minecraft proved that players accept a generated
 world as the game itself. The engine's deterministic headless core
@@ -697,10 +697,16 @@ way around. No seed lottery.*
       edits work like inpainting in image generation: the control
       bitmaps are the mask — a painted change re-rolls only the chunks
       that read it (plus a blend margin), never the whole world
-- [ ] Deterministic generator core: noise fields and rule evaluation
+- [x] Deterministic generator core: noise fields and rule evaluation
       on the derived streams — reproducible across platforms, so
       multiplayer syncs the description (or its hash) instead of
-      geometry
+      geometry (`pcg.feld` samples the shared terrain noise core at
+      world coordinates on a layer's derived seed; `pcg.chip` runs a
+      density rule as budgeted rejection sampling on the layer
+      stream, namespace per chunk so neighbours never disturb each
+      other, points quantised to quarter-millimetres plus a content
+      stamp — same description, same stamp on every machine; pure
+      IEEE arithmetic, no transcendentals, door parity proven)
 - [ ] Runtime chunk generation: the streamer treats generated cells
       like file-backed ones (same `CellSource` trait) — infinite
       terrain under the existing budget, tier and HLOD rules

@@ -733,7 +733,7 @@ normale Assets — der Simulationskern bleibt deterministisch)**
       Telemetrie-Türen bleiben deckelfrei, damit ein erschöpfter Lauf
       sich noch prüfen und zurücksetzen kann
 
-## M12 — Prozedurale Welten (Runtime + Editor) ⬜
+## M12 — Prozedurale Welten (Runtime + Editor) 🟡
 
 *Rising World und Minecraft haben gezeigt: Spieler akzeptieren eine
 generierte Welt als das Spiel selbst. Der deterministische Headless-
@@ -754,10 +754,19 @@ Kein Seed-Glücksspiel.*
       Inpainting in der Bildgenerierung: die Control-Bitmaps sind die
       Maske — eine gemalte Änderung würfelt nur die Zellen neu, die
       sie lesen (plus Blend-Rand), nie die ganze Welt
-- [ ] Deterministischer Generator-Kern: Noise-Felder und
+- [x] Deterministischer Generator-Kern: Noise-Felder und
       Regelauswertung auf den abgeleiteten Strömen —
       plattformübergreifend reproduzierbar, im Multiplayer wandert die
       Beschreibung (oder ihr Hash) statt Geometrie
+      (`pcg.feld` sampelt den geteilten Terrain-Rauschkern an
+      Weltkoordinaten auf dem abgeleiteten Schicht-Keim; `pcg.chip`
+      wertet eine Dichte-Regel als Ablehnungsprobe mit festem Budget
+      auf dem Schichtstrom aus — Namespace pro Kapitel, Nachbarn
+      rühren sich nicht an; Punkte auf Viertelmillimeter gequantelt
+      plus Inhaltsstempel: gleiche Beschreibung, gleicher Stempel auf
+      jeder Maschine; nur IEEE-Arithmetik ohne Transzendente, ein
+      goldener Stempel nagelt den Beweis über Plattformen fest,
+      Tür-Parität ist getestet)
 - [ ] Runtime-Chunk-Generierung: der Streamer behandelt generierte
       Zellen wie Datei-Zellen (derselbe `CellSource`-Trait) —
       unendliche Terrain unter den bestehenden Budget-, Tier- und
