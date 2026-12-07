@@ -836,6 +836,13 @@ M15 ergänzt die Bibliothek, den Player und den Regiesessel.*
       kein Skript pro Aufruf
 - [x] Taktgekoppelte Auslöser: Audio-Cues und VFX-Ereignisse feuern
       im Spiel nach der Uhr der Sequenz, nicht nur im Editor
+- [ ] Aktions- & Signal-Spur: die Gameplay-Haken — ein Spur-Typ, dessen
+      Keys ein benanntes Signal (Einheit spawnen, Dialogoption
+      anbieten, Level-Ereignis zünden) an das Spiel übergeben, sobald
+      der Playhead sie überquert, auf demselben Cue-Fenster, das
+      Audio- und Effekt-Keys schon nutzen; das „Signale ins
+      Gameplay" aus dem Kino-Konzept wird eine tür-sichtbare Spur
+      ([docs/cinema.de.md](cinema.de.md))
 - [x] Intros und Boot-Ablauf: ein Projekt kann eine Intro-Sequenz
       bestimmen, die beim Start läuft — mit Skip-Taste und sauberer
       Übergabe ins Spiel

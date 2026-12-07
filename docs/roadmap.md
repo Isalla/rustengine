@@ -773,6 +773,12 @@ the director's chair.*
       hiding are the player's duty, not a per-call script
 - [x] Clock-coupled triggers: audio cues and VFX events fire on the
       sequence's own clock in the game, not only in the editor
+- [ ] Action & signal track: the gameplay hooks — a track type whose
+      keys hand a named signal (spawn a unit, offer a dialog choice,
+      fire a level event) to the game as the playhead crosses them,
+      on the same cue window audio and effect keys already use; the
+      cinema concept's "signals to gameplay" become a door-visible
+      track ([docs/cinema.md](cinema.md))
 - [x] Intros and the boot flow: a project can designate an intro
       sequence that plays at start — with a skip key and a clean
       handoff into gameplay
