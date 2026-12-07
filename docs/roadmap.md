@@ -773,7 +773,7 @@ the director's chair.*
       hiding are the player's duty, not a per-call script
 - [x] Clock-coupled triggers: audio cues and VFX events fire on the
       sequence's own clock in the game, not only in the editor
-- [ ] Intros and the boot flow: a project can designate an intro
+- [x] Intros and the boot flow: a project can designate an intro
       sequence that plays at start — with a skip key and a clean
       handoff into gameplay
 - [ ] Text → cutscene (moved here from M11): one sentence becomes

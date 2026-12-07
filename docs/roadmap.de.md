@@ -836,7 +836,7 @@ M15 ergänzt die Bibliothek, den Player und den Regiesessel.*
       kein Skript pro Aufruf
 - [x] Taktgekoppelte Auslöser: Audio-Cues und VFX-Ereignisse feuern
       im Spiel nach der Uhr der Sequenz, nicht nur im Editor
-- [ ] Intros und Boot-Ablauf: ein Projekt kann eine Intro-Sequenz
+- [x] Intros und Boot-Ablauf: ein Projekt kann eine Intro-Sequenz
       bestimmen, die beim Start läuft — mit Skip-Taste und sauberer
       Übergabe ins Spiel
 - [ ] Text → Cutscene (aus M11 hierher gezogen): aus einem Satz

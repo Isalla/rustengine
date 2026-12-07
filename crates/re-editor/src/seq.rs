@@ -1790,6 +1790,35 @@ fn sequenz_einlesen(ws: &crate::workspace::Workspace, name: &str) -> Result<SeqD
     serde_json::from_str(&text).map_err(|e| format!("datei '{name}' ist keine Sequenz: {e}"))
 }
 
+/// M15-5: Intro-Boot-Ablauf — nennt das Projektblatt unter 'intro'
+/// eine Folge, startet sie durch dieselbe Tuer, die auch die Agentin
+/// benutzt (`cutscene.play`, mit UI-Anspruch); die Skip-Taste des
+/// Fensters reicht sie durch `cutscene.skip` weiter. Ohne Feld, mit
+/// leerem Wert oder unbekannter Folge meldet der Helfer ehrlich und
+/// der Player bleibt still.
+pub fn intro_start(ctx: &crate::EditorContext) -> Value {
+    let name = match ctx.call("project.cfg.get", json!({ "schluessel": "intro" })) {
+        Ok(v) => match v["wert"].as_str().map(str::trim) {
+            Some(s) if !s.is_empty() => s.to_string(),
+            _ => {
+                return json!({ "gespielt": false, "grund": "kein Intro gesetzt" });
+            }
+        },
+        Err(_) => {
+            return json!({ "gespielt": false, "grund": "kein Intro-Feld" });
+        }
+    };
+    match ctx.call("cutscene.play", json!({ "sequenz": name, "ui": true })) {
+        Ok(v) => json!({
+            "gespielt": true,
+            "sequenz": name,
+            "dauer": v["dauer"],
+            "ui": v["ui_versteckt"],
+        }),
+        Err(e) => json!({ "gespielt": false, "sequenz": name, "grund": e }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2410,6 +2439,67 @@ mod tests {
         assert_eq!(sprung["uebersprungen"], json!(true));
         assert!(sprung["spuren"].as_u64().unwrap() <= 1);
         ctx.call("cutscene.stop", json!({})).unwrap();
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn intro_boot_flow_spielt_gesetzte_folge_und_sonst_stumm() {
+        let ctx = m15_welt("boot");
+        // Ohne Projekt: ehrlich still — der Player ruehrt sich nicht.
+        let stumm = crate::seq::intro_start(&ctx);
+        assert_eq!(stumm["gespielt"], json!(false));
+        assert_eq!(
+            ctx.call("cutscene.status", json!({})).unwrap()["laeuft"],
+            json!(false)
+        );
+        // Projekt anlegen, Folge sichern, als Intro bestimmen.
+        ctx.call("project.new", json!({ "name": "Bootwelt" }))
+            .unwrap();
+        ctx.call("seq.demo", json!({})).unwrap();
+        ctx.call("seq.lib.save", json!({ "name": "titel" }))
+            .unwrap();
+        ctx.call(
+            "project.cfg.set",
+            json!({ "schluessel": "intro", "wert": "titel" }),
+        )
+        .unwrap();
+        let an = crate::seq::intro_start(&ctx);
+        assert_eq!(an["gespielt"], json!(true));
+        assert_eq!(an["sequenz"], json!("titel"));
+        let status = ctx.call("cutscene.status", json!({})).unwrap();
+        assert_eq!(status["laeuft"], json!(true));
+        assert_eq!(status["sequenz"], json!("titel"));
+        assert_eq!(
+            status["ui_versteckt"],
+            json!(true),
+            "das Intro raeumt die Flaeche"
+        );
+        // Skip gibt sauber frei: Endstellung wirkt, der Player schweigt.
+        ctx.call("cutscene.skip", json!({})).unwrap();
+        assert_eq!(
+            ctx.call("cutscene.status", json!({})).unwrap()["laeuft"],
+            json!(false)
+        );
+        // Unbekannte Intro-Folge: ehrlich nicht gespielt, still.
+        ctx.call(
+            "project.cfg.set",
+            json!({ "schluessel": "intro", "wert": "gespenst" }),
+        )
+        .unwrap();
+        let fehl = crate::seq::intro_start(&ctx);
+        assert_eq!(fehl["gespielt"], json!(false));
+        assert!(fehl["grund"].as_str().unwrap().contains("lesen"));
+        assert_eq!(
+            ctx.call("cutscene.status", json!({})).unwrap()["laeuft"],
+            json!(false)
+        );
+        // Leerer Wert ist auch kein Intro.
+        ctx.call(
+            "project.cfg.set",
+            json!({ "schluessel": "intro", "wert": "  " }),
+        )
+        .unwrap();
+        assert_eq!(crate::seq::intro_start(&ctx)["gespielt"], json!(false));
         let _ = std::fs::remove_dir_all(ctx.workspace.root());
     }
 

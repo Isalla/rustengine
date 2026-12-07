@@ -189,6 +189,9 @@ struct EditorUi {
     /// dem Viewport das ganze Fenster (die Menüleiste bleibt).
     cutsperre: bool,
     schnitt_ui: bool,
+    /// M15-5: laeuft der Player — so lange gehoert ihm die Esc-Taste
+    /// (Skip), erst danach schliesst Esc wieder die Sitzung.
+    cutlief: bool,
 }
 
 impl EditorUi {
@@ -224,6 +227,7 @@ impl EditorUi {
             viewport: Rect::new(0.0, 0.0, 0.0, 0.0),
             cutsperre: false,
             schnitt_ui: false,
+            cutlief: false,
         })
     }
 
@@ -627,6 +631,16 @@ fn load_scene(ctx: &re_editor::EditorContext, path: &std::path::Path, zeit: f32)
         "Szene geladen: {} — {knoten} Knoten, {häute} Häute",
         path.display()
     );
+    // M15-5: Intro-Boot-Ablauf — nennt das Projektblatt unter 'intro'
+    // eine Folge, startet sie durch die Spieler-Tuer; ohne Feld bleibt
+    // alles still. Fenster und ui-png/headless gehen denselben Weg.
+    let intro = re_editor::seq::intro_start(ctx);
+    if intro["gespielt"].as_bool().unwrap_or(false) {
+        eprintln!(
+            "Intro gestartet: {} (Dauer {} s, UI-Anspruch {})",
+            intro["sequenz"], intro["dauer"], intro["ui"]
+        );
+    }
     Ok(())
 }
 
@@ -1110,6 +1124,13 @@ mod live {
                                         &mut self.ui.panels,
                                         &cmd,
                                     );
+                                } else if key == Key::Escape && self.ui.cutlief {
+                                    // M15-5: Skip-Taste — laeuft der Player,
+                                    // gehoert Esc ihm; er weicht durch
+                                    // dieselbe Tuer, die auch die Agentin
+                                    // benutzt. Danach ist Esc wieder Ende.
+                                    let _ =
+                                        self.ui.ctx.call("cutscene.skip", serde_json::json!({}));
                                 } else if key == Key::Escape {
                                     return AppResponse::Exit;
                                 } else if key == Key::G && !self.ui.hat_fokus() {
@@ -1206,6 +1227,7 @@ mod live {
                     if let Ok(s) = self.ui.ctx.call("cutscene.status", serde_json::json!({})) {
                         self.ui.cutsperre = s["eingabe_gesperrt"].as_bool().unwrap_or(false);
                         self.ui.schnitt_ui = s["ui_versteckt"].as_bool().unwrap_or(false);
+                        self.ui.cutlief = s["laeuft"].as_bool().unwrap_or(false);
                     }
                     // Flugsteuerung nur ohne Textfeld-Fokus — getippter
                     // Text gehört dem Widget, nicht der Kamera.
