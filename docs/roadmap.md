@@ -782,10 +782,15 @@ the director's chair.*
 - [x] Intros and the boot flow: a project can designate an intro
       sequence that plays at start — with a skip key and a clean
       handoff into gameplay
-- [ ] Text → cutscene (moved here from M11): one sentence becomes
+- [x] Text → cutscene (moved here from M11): one sentence becomes
       storyboard, shot list, camera keys, blocking and edits on the
       sequencer; reviewable, re-editable by hand, renderable via the
       path-tracing bake — riding on box AG's assistant transport
+      (`seq.ai.direct` — the assistant writes storyboard + recipe as
+      one JSON, the same parser that gates `seq.from_text` validates
+      it, the edit lands undo-safe in the active document, and the
+      panel's Regie row clicks that one door; the bake itself is the
+      next box)
 - [ ] Frame bake: any sequence rendered deterministically through
       `re-offline` — same document, same frames on every machine
 

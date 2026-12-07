@@ -68,6 +68,8 @@ pub struct PanelState {
     pub ki_prompt: String,
     /// M15-1: Namensfeld der Bibliotheks-Zeile im Sequenzer.
     pub seq_lib_name: String,
+    /// M15-6: Satz-Feld der Regie-Zeile im Sequenzer.
+    pub seq_regie: String,
 }
 
 impl PanelState {
@@ -1241,6 +1243,44 @@ pub fn draw_seq(
         theme.colors.text_dim,
     );
 
+    // M15-6: Regie-Zeile ganz unten — ein Satz ins Feld, ein Knopf
+    // durch dieselbe Tür wie für die Agentin (seq.ai.direct). Was sie
+    // zurückliefert, liegt als Dokument auf den Spuren: übersehbar,
+    // nachbearbeitbar, über Sichern speicherbar.
+    let regie_y = body.bottom() - pad - row;
+    let regie_k = "seq.regie.knopf";
+    let regie_l = theme.label(regie_k);
+    let regie_w = atlas.measure(0, regie_l, 0.0)[0] + pad * 2.0;
+    {
+        let mut puffer = st.seq_regie.clone();
+        ui.text_field(
+            "seq.regie.text",
+            Rect::new(
+                body.x + pad,
+                regie_y,
+                (body.w - pad * 3.0 - regie_w).max(50.0),
+                row,
+            ),
+            &mut puffer,
+        );
+        st.seq_regie = puffer;
+    }
+    if ui.button(
+        regie_k,
+        Rect::new(body.right() - pad - regie_w, regie_y, regie_w, row),
+        regie_l,
+    ) {
+        let satz = st.seq_regie.trim().to_string();
+        if satz.is_empty() {
+            st.log("seq.ai.direct FEHLER: Satz fehlt".to_string());
+        } else {
+            match ctx.call("seq.ai.direct", json!({ "text": satz })) {
+                Ok(v) => st.log(format!("seq.ai.direct → {}", summarize(&v))),
+                Err(e) => st.log(format!("seq.ai.direct FEHLER: {e}")),
+            }
+        }
+    }
+
     // Keys-Streifen: bis zu vier Spur-Reihen, jeder Key ein Klickpunkt
     // — ein Klick wirkt die Folge zu dieser Zeit (wieder seq.apply,
     // dieselbe Tür). Ohne Spuren steht der Weg in die Rezeptur.
@@ -1265,7 +1305,7 @@ pub fn draw_seq(
     let tracks = data["spuren"].as_array().cloned().unwrap_or_default();
     for (ti, tr) in tracks.iter().take(4).enumerate() {
         let y = streifen_y + ti as f32 * (h + 2.0);
-        if y + h > body.bottom() - pad {
+        if y + h > regie_y - pad * 0.5 {
             break;
         }
         let name = tr["name"].as_str().unwrap_or("?");
@@ -3571,6 +3611,61 @@ mod tests {
             "Kopieren laesst die Aktive in Ruhe"
         );
         let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    // ── M15-6: Regie-Zeile ───────────────────────────────────────────
+
+    #[test]
+    fn regiezeile_klickt_dieselbe_tuer_wie_die_agentin() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        // Ohne Provider muss der Klick die Tuer ehrlich scheitern
+        // lassen — das Protokoll beweist, dass das Panel durch genau
+        // die seq.ai.direct-Tuer geht wie die Agentin.
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let pl = PanelPlacement {
+            panel: "seq".into(),
+            rect: Rect::new(0.0, 0.0, 560.0, 380.0),
+            tabs: vec![],
+        };
+        let mut state = UiState::default();
+        let mut pst = PanelState {
+            seq_regie: "Ein Drohnenflug naehert sich einem Turm.".to_string(),
+            ..PanelState::default()
+        };
+        let inp = input();
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_panel(&mut ui, &pl, theme, &atlas, &inp, &ctx, &mut pst);
+            ui.end();
+        }
+        let pad = theme.metrics.pad;
+        let row = theme.metrics.row_h;
+        let body = Rect::new(pl.rect.x, pl.rect.y + row, pl.rect.w, pl.rect.h - row);
+        let regie_y = body.bottom() - pad - row;
+        let kn_l = theme.label("seq.regie.knopf");
+        let kn_w = atlas.measure(0, kn_l, 0.0)[0] + pad * 2.0;
+        let mut klick = input();
+        klick.pressed = true;
+        klick.released = true;
+        klick.pointer = Some([body.right() - pad - kn_w * 0.5, regie_y + row * 0.5]);
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &klick);
+            draw_panel(&mut ui, &pl, theme, &atlas, &klick, &ctx, &mut pst);
+            ui.end();
+        }
+        assert!(
+            pst.log.iter().any(|l| l.contains("seq.ai.direct FEHLER")),
+            "{:?}",
+            pst.log
+        );
+        assert!(
+            pst.log.iter().any(|l| l.contains("kein Provider")),
+            "die Tuer muss ehrlich ihren Grund melden: {:?}",
+            pst.log
+        );
     }
 
     /// Vollständiger Preset-Aufbau: Manifest → Platzierungen → alle

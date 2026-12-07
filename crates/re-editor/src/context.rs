@@ -860,6 +860,7 @@ impl EditorContext {
                     workspace.clone(),
                     seq_bibliothek.clone(),
                     cutscene.clone(),
+                    agent_cfg.clone(),
                 ))
                 .with_plugin(crate::audio::AudioPlugin::new(
                     audio_doc.clone(),

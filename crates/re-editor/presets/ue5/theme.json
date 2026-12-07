@@ -64,6 +64,7 @@
     "seq.lib.duplizieren": "Duplizieren",
     "seq.lib.leer": "Keine Sequenzen — Sichern schreibt die erste",
     "seq.strip.empty": "Keine Spuren — lade seq.demo oder seq.from_text",
+    "seq.regie.knopf": "Regie",
     "panel.audio": "Audio",
     "audio.action.demo": "Demo",
     "audio.ki.erzeugen": "KI-Klang",

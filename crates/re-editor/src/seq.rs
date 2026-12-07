@@ -526,6 +526,9 @@ pub struct SeqPlugin {
     workspace: Arc<crate::workspace::Workspace>,
     bibliothek: SharedSeqBibliothek,
     spieler: SharedCutscenePlayer,
+    /// M15-6: derselbe Assistenten-Transport wie die Audio-KI —
+    /// eine Provider-Zelle, kein zweiter Weg zum Modell.
+    provider: crate::context::SharedAgentCfg,
 }
 
 impl SeqPlugin {
@@ -542,6 +545,7 @@ impl SeqPlugin {
         workspace: Arc<crate::workspace::Workspace>,
         bibliothek: SharedSeqBibliothek,
         spieler: SharedCutscenePlayer,
+        provider: crate::context::SharedAgentCfg,
     ) -> Self {
         Self {
             desc: seq_descriptor(),
@@ -556,6 +560,7 @@ impl SeqPlugin {
             workspace,
             bibliothek,
             spieler,
+            provider,
         }
     }
 }
@@ -584,6 +589,7 @@ impl EnginePlugin for SeqPlugin {
             self.workspace.clone(),
             self.bibliothek.clone(),
             self.spieler.clone(),
+            self.provider.clone(),
         );
         panels.add_panel(
             &self.desc,
@@ -648,6 +654,31 @@ key klang 0.0 ereignis tick aus
 key klang 1.0 ereignis tick an
 ";
 
+/// Die Regie-Anweisung ans Modell (M15-6): sie beschreibt exakt die
+/// Rezeptur-Grammatik, die `SeqDoc::from_text` durchsetzt — was der
+/// Parser nicht frisst, kommt als Fehler zurueck, nie als halbe Folge.
+const REGIE_SYSTEM: &str = "\
+Du bist der Schnitt-Assistent eines spielinternen Sequenzers. Antworte nur \
+mit EINEM JSON-Objekt ohne jeden weiteren Text:
+{\"titel\":\"...\",\"einstellungen\":[{\"zeit\":0.0,\"bild\":\"...\"}],\"rezept\":\"...\"}
+Felder: 'titel' kurz; 'einstellungen' zwei bis sechs Shot-Notizen (Zeit in \
+Sekunden, Bildbeschreibung in Deutsch); 'rezept' die Text-Rezeptur als ein \
+String, Zeilen durch Zeilenumbrüche getrennt, in exakt dieser Grammatik:
+  spur <name> camera                 Kameraspur
+  spur <name> anim                   Animations-Koppler
+  spur <name> fx                     Effekt-Schalter
+  spur <name> audio                  Audio-Schalter
+  key <name> <t> pos x y z [yaw a] [pitch b]   (camera; Winkel in Radiant)
+  key <name> <t> zeit <t2>           (anim)
+  key <name> <t> an|aus              (fx)
+  key <name> <t> ereignis <n> an|aus (audio)
+Regeln: ein bis drei Spuren, mindestens eine camera-Spur; höchstens zwölf \
+Keys; Zeiten aufsteigend zwischen 0 und 20 Sekunden; sanfte Fahrten \
+(Positionsänderungen unter 15 Einheiten, Drehungen unter 1 Radiant pro \
+Schnitt). Property-Spuren ('spur <name> property entity=<id>') nur, wenn \
+die Aufgabe eine Entity nennt.\
+";
+
 /// Haengt die Sequenzer-Werkzeuge an die Naht.
 #[allow(clippy::too_many_arguments)]
 pub fn register_seq_tools(
@@ -663,6 +694,7 @@ pub fn register_seq_tools(
     workspace: Arc<crate::workspace::Workspace>,
     bibliothek: SharedSeqBibliothek,
     spieler: SharedCutscenePlayer,
+    provider: crate::context::SharedAgentCfg,
 ) {
     {
         let d = doc.clone();
@@ -906,6 +938,67 @@ pub fn register_seq_tools(
                     Ok(json!({ "akzeptiert": true }))
                 })?;
                 Ok(summary)
+            },
+        );
+    }
+
+    // ── M15-6: Text → Cutscene — der Assistent führt Regie ──────────
+    {
+        let (d, st, k, p) = (doc.clone(), state.clone(), stack.clone(), provider.clone());
+        seam.register(
+            ToolSpec::new(
+                "seq.ai.direct",
+                "Aus einem Satz wird eine Folge: der Assistent schreibt Storyboard und Rezeptur, diese Tür prüft und setzt sie als aktives Dokument (undo-sicher wie seq.from_text); optional 'vorgabe' als Zusatz-Anweisung",
+                json!({ "typ": "object", "felder": {
+                    "text": { "typ": "string" },
+                    "vorgabe": { "typ": "string" }
+                } }),
+            ),
+            move |args| {
+                let text = args
+                    .get("text")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'text' fehlt")?
+                    .trim();
+                if text.is_empty() {
+                    return Err("'text' ist leer — ein Satz fehlt".into());
+                }
+                let user = match args.get("vorgabe").and_then(|v| v.as_str()) {
+                    Some(z) if !z.trim().is_empty() => format!("{text}\nZusatz: {}", z.trim()),
+                    _ => text.to_string(),
+                };
+                let antwort = crate::audio::ki_sprechen(&p, REGIE_SYSTEM, &user)?;
+                let objekt = antwort
+                    .as_object()
+                    .ok_or("die Modell-Antwort ist kein JSON-Objekt")?;
+                let rezept = objekt
+                    .get("rezept")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Antwort-Feld 'rezept' fehlt")?;
+                if rezept.len() > 32_000 {
+                    return Err("die Rezeptur ist zu lang (ueber 32 KB)".into());
+                }
+                // Erst prüfen, dann anfassen: eine halbe Folge gibt es
+                // nicht — der Parser entscheidet, ob etwas eingesetzt wird.
+                let neuer = SeqDoc::from_text(rezept)?;
+                if neuer.tracks.is_empty() {
+                    return Err("der Vorschlag traegt keine Spuren".into());
+                }
+                let mut bericht = neuer.summary();
+                bericht["titel"] = objekt
+                    .get("titel")
+                    .cloned()
+                    .unwrap_or(json!("Assistenten-Folge"));
+                bericht["einstellungen"] = objekt
+                    .get("einstellungen")
+                    .cloned()
+                    .unwrap_or_else(|| json!([]));
+                bericht["quelle"] = json!("assistent");
+                edit(&d, &st, &k, "Assistenten-Folge einsetzen", move |doc| {
+                    *doc = neuer.clone();
+                    Ok(json!({ "akzeptiert": true }))
+                })?;
+                Ok(bericht)
             },
         );
     }
@@ -1874,6 +1967,7 @@ mod tests {
             "seq.apply",
             "seq.from_text",
             "seq.demo",
+            "seq.ai.direct",
             "seq.lib.list",
             "seq.lib.new",
             "seq.lib.open",
@@ -2617,5 +2711,178 @@ mod tests {
             .unwrap();
         assert_eq!(s["wert"]["position"], json!([1.0, 2.0, 3.0]));
         let _ = id;
+    }
+
+    // ── M15-6: Text → Cutscene ─────────────────────────────────────────
+    //
+    // Dieselbe Transport-Zelle wie die Audio-KI (Box AG/AI): die Tests
+    // stellen einen localhost-Mock ein und rufen genau die Tuer, die
+    // auch das Panel klickt.
+
+    /// Mini-Mock-Endpunkt: eine Verbindung pro Anfrage, OpenAI-Leib
+    /// mit vorgegebenem Inhalt (dasselbe Muster wie in context.rs).
+    fn regie_mock(inhalt: &'static str) -> u16 {
+        use std::io::{Read, Write};
+        let lauscher = std::net::TcpListener::bind("127.0.0.1:0").expect("Mock-Port");
+        let port = lauscher.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for verbindung in lauscher.incoming() {
+                let Ok(mut strom) = verbindung else {
+                    continue;
+                };
+                let mut puffer: Vec<u8> = Vec::new();
+                let mut byte = [0u8; 1];
+                let mut kopf = String::new();
+                loop {
+                    match strom.read(&mut byte) {
+                        Ok(0) => break,
+                        Ok(_) => {
+                            puffer.push(byte[0]);
+                            if puffer.ends_with(b"\r\n\r\n") {
+                                kopf = String::from_utf8_lossy(&puffer).to_lowercase();
+                                break;
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                if kopf.is_empty() {
+                    continue;
+                }
+                let laenge = kopf
+                    .lines()
+                    .find_map(|l| {
+                        l.trim()
+                            .strip_prefix("content-length:")
+                            .and_then(|v| v.trim().parse::<usize>().ok())
+                    })
+                    .unwrap_or(0);
+                let mut leib = vec![0u8; laenge];
+                if laenge > 0 && strom.read_exact(&mut leib).is_err() {
+                    continue;
+                }
+                let antwort = json!({ "choices": [{ "message": { "content": inhalt } }] });
+                let text = antwort.to_string();
+                let senden = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    text.len(),
+                    text
+                );
+                let _ = strom.write_all(senden.as_bytes());
+                let _ = strom.flush();
+            }
+        });
+        port
+    }
+
+    /// Kontext, dessen eine Provider-Zelle auf den Mock zeigt.
+    fn regie_welt(inhalt: &'static str) -> EditorContext {
+        let port = regie_mock(inhalt);
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        ctx.call(
+            "agent.config",
+            json!({
+                "kind": "openai",
+                "base_url": format!("http://127.0.0.1:{port}"),
+                "model": "regie-test",
+            }),
+        )
+        .expect("Provider gesetzt");
+        ctx
+    }
+
+    #[test]
+    fn regie_ohne_provider_scheitert_ehrlich_und_laesst_dokument_heil() {
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        let vorher = ctx.call("seq.get", json!({})).unwrap();
+        let fehler = ctx
+            .call(
+                "seq.ai.direct",
+                json!({ "text": "Drohnenflug auf den Turm." }),
+            )
+            .unwrap_err();
+        assert!(fehler.contains("kein Provider"), "{fehler}");
+        assert_eq!(
+            ctx.call("seq.get", json!({})).unwrap(),
+            vorher,
+            "ohne Provider darf nichts angefasst sein"
+        );
+    }
+
+    #[test]
+    fn regie_ohne_satz_stoert_das_modell_nicht() {
+        // Kein Mock, kein Provider: die Tuer muss vor dem Transport
+        // ablehnen — sonst haengte dieser Test am Verbindungsversuch.
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        let fehler = ctx
+            .call("seq.ai.direct", json!({ "text": "   " }))
+            .unwrap_err();
+        assert!(fehler.contains("Satz"), "{fehler}");
+    }
+
+    #[test]
+    fn regie_aus_dem_mock_wird_folge_und_undo_holt_zurueck() {
+        // Eingekleidert in Plauder-Text und Markdown-Zaun — genau das
+        // liefert ein echtes Modell; der Extraktor muss den Kern finden.
+        let ctx = regie_welt(concat!(
+            "Selbstverstaendlich:\n```json\n",
+            "{\"titel\":\"Anflug\",\"einstellungen\":[",
+            "{\"zeit\":0.0,\"bild\":\"kalte Totale\"},",
+            "{\"zeit\":2.0,\"bild\":\"Gesicht im Licht\"}],",
+            "\"rezept\":\"spur blick camera\\n",
+            "key blick 0.0 pos -6 3 8 yaw 0.7 pitch -0.1\\n",
+            "key blick 2.0 pos 0 2 4 yaw 0.0 pitch -0.05\"}\n",
+            "```"
+        ));
+        let vorher = ctx.call("seq.get", json!({})).unwrap();
+        let bericht = ctx
+            .call(
+                "seq.ai.direct",
+                json!({ "text": "Ein Drohnenflug naehert sich nachts einem Turm." }),
+            )
+            .expect("Regie-Vorschlag");
+        assert_eq!(bericht["quelle"], json!("assistent"));
+        assert_eq!(bericht["titel"], json!("Anflug"));
+        assert_eq!(bericht["einstellungen"].as_array().unwrap().len(), 2);
+        assert_eq!(bericht["spuren"].as_array().unwrap().len(), 1);
+        assert_eq!(bericht["dauer"], json!(2.0));
+        let zustand = ctx.call("seq.get", json!({})).unwrap();
+        assert_eq!(zustand["spuren"][0]["name"], json!("blick"));
+        assert_eq!(zustand["spuren"][0]["keys"], json!(2));
+        assert_eq!(zustand["dauer"], json!(2.0));
+        //undo nimmt den Vorschlag zurueck — der Weg ist normaler Historien-Edit.
+        ctx.call("editor.undo", json!({})).expect("undo");
+        assert_eq!(
+            ctx.call("seq.get", json!({})).unwrap(),
+            vorher,
+            "undo muss das alte Dokument zuruecksetzen"
+        );
+    }
+
+    #[test]
+    fn regie_unlesbare_rezeptur_laesst_dokument_heil() {
+        // 'pos 1 2' fehlt die dritte Zahl: der Parser nennt es, bevor
+        // das Dokument angefasst wird — keine halben Folgen.
+        let ctx = regie_welt(
+            "{\"titel\":\"Murks\",\"rezept\":\"spur tanz camera\\nkey tanz 1.0 pos 1 2\\n\"}",
+        );
+        let vorher = ctx.call("seq.get", json!({})).unwrap();
+        let fehler = ctx
+            .call("seq.ai.direct", json!({ "text": "irgendwas" }))
+            .unwrap_err();
+        assert!(fehler.contains("pos"), "{fehler}");
+        assert_eq!(ctx.call("seq.get", json!({})).unwrap(), vorher);
+    }
+
+    #[test]
+    fn regie_plauder_antwort_ohne_json_ist_fehler() {
+        let ctx = regie_welt("Ich wuerde eine langsame Fahrt vorschlagen, aber fertig.");
+        let vorher = ctx.call("seq.get", json!({})).unwrap();
+        let fehler = ctx
+            .call("seq.ai.direct", json!({ "text": "fahrt" }))
+            .unwrap_err();
+        assert!(fehler.contains("JSON"), "{fehler}");
+        assert_eq!(ctx.call("seq.get", json!({})).unwrap(), vorher);
     }
 }

@@ -653,7 +653,10 @@ fn patch_zu_event(name: &str, patch: &Value, seed_basis: u64) -> Result<SoundEve
 /// Die eine KI-Anfrage ohne Werkzeug-Schleife: Zelle kurz fassen,
 /// Sperre frei, dann HTTP — Panels und Agentinnen-Türen rufen
 /// dasselbe.
-fn ki_sprechen(
+/// Ein einzeller Satz ans Modell, ein JSON zurueck — derselbe
+/// HttpProvider und dieselbe Zelle wie bei der Agentin; auch der
+/// Sequenzer (`seq.ai.direct`) geht durch diesen Transport.
+pub(crate) fn ki_sprechen(
     zelle: &crate::context::SharedAgentCfg,
     system: &str,
     user: &str,

@@ -846,11 +846,15 @@ M15 ergänzt die Bibliothek, den Player und den Regiesessel.*
 - [x] Intros und Boot-Ablauf: ein Projekt kann eine Intro-Sequenz
       bestimmen, die beim Start läuft — mit Skip-Taste und sauberer
       Übergabe ins Spiel
-- [ ] Text → Cutscene (aus M11 hierher gezogen): aus einem Satz
+- [x] Text → Cutscene (aus M11 hierher gezogen): aus einem Satz
       werden Storyboard, Shot-Liste, Kamera-Keys, Blocking und
       Schnitte im Sequencer; nachlesbar, von Hand nacheditierbar,
       über den Pfadtracer-Bake renderbar — reitet auf Box AGs
-      Agenten-Transport
+      Agenten-Transport (`seq.ai.direct` — der Assistent schreibt
+      Storyboard und Rezeptur als ein JSON, derselbe Parser, der
+      `seq.from_text` prüft, nimmt ab, der Einsatz liegt undo-sicher
+      im aktiven Dokument, und die Regie-Zeile des Panels klickt
+      genau diese Tür; der Backen selbst ist der nächste Kasten)
 - [ ] Bildbake: jede Sequenz deterministisch über `re-offline`
       gerendert — gleiches Dokument, gleiche Bilder auf jeder
       Maschine
