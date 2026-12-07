@@ -91,7 +91,11 @@ through the same CPU kernel the mouse uses, the window cycling kinds
 with G),
 the sequencer
 (`seq.*`: camera/property/anim/fx/audio tracks, text recipes, CPU
-sampling) and the audio editor (`audio.*`: buses, undo-safe sound
+sampling) with its sequence library (`seq.lib.*`: named intro/
+chapter/outro documents stored as `sequenzen/<name>.seq.json` in the
+workspace — list, new, open, save, rename, duplicate and delete are
+doors of their own, the active sequence is one cell shared by panel
+and agent) and the audio editor (`audio.*`: buses, undo-safe sound
 events over deterministic sine/sweep/noise synthesis, offline mix with
 peak/RMS stats, live playback on a virtual clock, WAV export) all ship
 over this seam. The behavior-graph editor (`behavior.*`: finite state

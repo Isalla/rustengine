@@ -66,6 +66,8 @@ pub struct PanelState {
     pub settings_projekt: SettingsPuffer,
     /// Box AI: Prompt-Feld der KI-Zeile im Audio-Panel.
     pub ki_prompt: String,
+    /// M15-1: Namensfeld der Bibliotheks-Zeile im Sequenzer.
+    pub seq_lib_name: String,
 }
 
 impl PanelState {
@@ -1056,6 +1058,70 @@ pub fn draw_seq(
         ax += w + pad * 0.5;
     }
 
+    // M15-1: die Bibliotheks-Zeile — aktive Sequenz, Namensfeld und
+    // vier Knöpfe durch die seq.lib.*-Türen (Parität mit der Agentin).
+    let bib_y = ay + row + pad * 0.5;
+    let aktiver = ctx.call("seq.lib.list", json!({})).unwrap_or(Value::Null);
+    let aktiv = aktiver["aktiv"]
+        .as_str()
+        .unwrap_or("(unbenannt)")
+        .to_string();
+    let hinweis = format!("aktiv: {aktiv}");
+    ui.draw.text(
+        atlas,
+        0,
+        &hinweis,
+        body.x + pad,
+        bib_y + ((row - line_h) * 0.5).max(0.0),
+        line_h,
+        theme.colors.text_dim,
+    );
+    let lib_labels = [
+        "seq.lib.neu",
+        "seq.lib.oeffnen",
+        "seq.lib.sichern",
+        "seq.lib.loeschen",
+    ];
+    let lib_tueren = [
+        "seq.lib.new",
+        "seq.lib.open",
+        "seq.lib.save",
+        "seq.lib.delete",
+    ];
+    let lib_breiten: Vec<f32> = lib_labels
+        .iter()
+        .map(|k| atlas.measure(0, theme.label(k), 0.0)[0] + pad * 2.0)
+        .collect();
+    let anzeige_w = atlas.measure(0, &hinweis, 0.0)[0] + pad;
+    let feld_w = (body.w - anzeige_w - lib_breiten.iter().sum::<f32>() - pad * 6.0).max(50.0);
+    let fx = body.x + pad + anzeige_w + pad;
+    {
+        let mut puffer = st.seq_lib_name.clone();
+        ui.text_field(
+            "seq.lib.name",
+            Rect::new(fx, bib_y, feld_w, row),
+            &mut puffer,
+        );
+        st.seq_lib_name = puffer;
+    }
+    let mut bx = fx + feld_w + pad;
+    for ((k, tuer), bw) in lib_labels.iter().zip(lib_tueren).zip(&lib_breiten) {
+        let label = theme.label(k);
+        if ui.button(k, Rect::new(bx, bib_y, *bw, row), label) {
+            let name = st.seq_lib_name.trim().to_string();
+            let args = if name.is_empty() {
+                json!({})
+            } else {
+                json!({ "name": name })
+            };
+            match ctx.call(tuer, args) {
+                Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+                Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+            }
+        }
+        bx += bw + pad * 0.5;
+    }
+
     // Statuszeile: Spuren, Keys, Dauer — Zahlen aus der Registry.
     let spuren = data["spuren"].as_array().map(|a| a.len()).unwrap_or(0);
     let keys: usize = data["spuren"]
@@ -1068,7 +1134,7 @@ pub fn draw_seq(
         })
         .unwrap_or(0);
     let stats = format!("Spuren {spuren} · Keys {keys} · Dauer {}", trim_real(dauer));
-    let stats_y = ay + row + pad * 0.5;
+    let stats_y = bib_y + row + pad * 0.5;
     ui.draw.text(
         atlas,
         0,

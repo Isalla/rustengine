@@ -820,10 +820,12 @@ und bleibt unter M11 verdient; der Sequencer fährt bereits Kamera-,
 Animations-, Effekt- und Eigenschaftsspuren durch Registry-Türen.
 M15 ergänzt die Bibliothek, den Player und den Regiesessel.*
 
-- [ ] Sequenz als Projekt-Asset: benannte mehrspurige Dokumente
-      (Intro, Kapitel, Abspann) neben der Szene gespeichert — das
-      eine Sequencer-Dokument wächst zur Bibliothek; Laden und
-      Speichern folgen den Workspace-Regeln
+- [x] Sequenz als Projekt-Asset: benannte mehrspurige Dokumente
+      (Intro, Kapitel, Abspann) neben der Szene als
+      `sequenzen/<name>.seq.json` — `seq.lib.list/new/open/save/
+      rename/duplicate/delete` wachsen das eine Sequencer-Dokument
+      zur Bibliothek; Speichern atomar, Namen durch eine
+      Dateinamen-Schranke, jeder Schritt folgt den Workspace-Regeln
 - [ ] Verwaltungs-Panel: Liste, Anlage, Umbenennen, Duplizieren,
       Löschen — jeder Schritt eine Registry-Tür, Maus wie Agentin
       durch dieselbe

@@ -758,10 +758,12 @@ already drives camera, animation, effect and property tracks through
 registry doors. What M15 adds is the library, the runtime player and
 the director's chair.*
 
-- [ ] Sequence as a project asset: named multi-track documents
-      (intro, chapter, outro) stored beside the scene — the
-      sequencer's single document grows into a library; load and
-      save follow the workspace rules
+- [x] Sequence as a project asset: named multi-track documents
+      (intro, chapter, outro) stored beside the scene as
+      `sequenzen/<name>.seq.json` — `seq.lib.list/new/open/save/
+      rename/duplicate/delete` grow the sequencer's single document
+      into a library; saves are atomic, names pass a filename gate,
+      and every step follows the workspace rules
 - [ ] Management panel: list, create, rename, duplicate, delete —
       every step a registry door, mouse and agent through the same
       one

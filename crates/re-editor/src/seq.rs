@@ -369,6 +369,80 @@ fn lerp_value(a: &Value, b: &Value, f: f64) -> Option<Value> {
 /// Shared-Handle fuer Panel, Werkzeuge und Wiedergabe.
 pub type SharedSeqDoc = Arc<Mutex<SeqDoc>>;
 
+// ── M15-1: Sequenzen als Projekt-Assets ──────────────────────────────
+
+/// Der Bibliothekszustand: WELCHE Sequenz im Editor liegt. Eine
+/// Zelle — Tueren und Panel lesen und schreiben genau sie
+/// (Paritaets-Doktrin, ADR-0007).
+#[derive(Debug, Default)]
+pub struct SeqBibliothek {
+    /// Name der aktiven Sequenz; None = ein unbenannter Stand.
+    pub aktiv: Option<String>,
+}
+
+/// Die Bibliothekszelle (Arc — Tueren und Panel teilen sie).
+pub type SharedSeqBibliothek = Arc<Mutex<SeqBibliothek>>;
+
+/// Der Bibliotheksordner im Workspace.
+pub const BIBLIOTHEKS_ORDNER: &str = "sequenzen";
+
+/// Namensschranke: dateiname-tauglich, kein Pfad-Tricksen.
+fn sequenz_name_pruefen(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.chars().count() > 64 {
+        return Err("Sequenz-Name leer oder laenger als 64 Zeichen".into());
+    }
+    if name.chars().any(|c| {
+        c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+    }) || name.contains("..")
+    {
+        return Err(format!("Sequenz-Name '{name}' ist kein sicherer Dateiname"));
+    }
+    Ok(())
+}
+
+/// Pflicht-Textfeld ('name', 'neu') — getrimmt, nicht leer.
+fn sequenz_arg(args: &Value, feld: &str) -> Result<String, String> {
+    args.get(feld)
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("Parameter '{feld}' fehlt"))
+}
+
+/// Der Dateipfad einer Sequenz — durch die Workspace-Schranke.
+fn sequenz_pfad(
+    ws: &crate::workspace::Workspace,
+    name: &str,
+) -> Result<std::path::PathBuf, String> {
+    ws.resolve(&format!("{BIBLIOTHEKS_ORDNER}/{name}.seq.json"))
+}
+
+/// Die aktive Sequenz benennen (oder die Benennung loeschen).
+fn sequenz_aktiv_setzen(bib: &SharedSeqBibliothek, name: Option<String>) -> Result<(), String> {
+    let mut z = bib
+        .lock()
+        .map_err(|_| "Bibliotheks-Sperre vergiftet".to_string())?;
+    z.aktiv = name;
+    Ok(())
+}
+
+/// Atomar schreiben: tmp + rename, Elternordner werden angelegt.
+fn sequenz_schreiben(
+    ws: &crate::workspace::Workspace,
+    name: &str,
+    doc: &SeqDoc,
+) -> Result<(), String> {
+    let pfad = sequenz_pfad(ws, name)?;
+    let text = serde_json::to_string_pretty(doc).map_err(|e| format!("serialisieren: {e}"))?;
+    if let Some(dir) = pfad.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("Ordner {}: {e}", dir.display()))?;
+    }
+    let tmp = pfad.with_extension("json.tmp");
+    std::fs::write(&tmp, text).map_err(|e| format!("schreiben {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &pfad).map_err(|e| format!("umbenennen -> {}: {e}", pfad.display()))?;
+    Ok(())
+}
+
 fn lock_doc(d: &SharedSeqDoc) -> Result<MutexGuard<'_, SeqDoc>, String> {
     d.lock()
         .map_err(|_| "Sequenzer-Sperre vergiftet".to_string())
@@ -447,6 +521,9 @@ pub struct SeqPlugin {
     audio_engine: SharedAudioEngine,
     state: SharedEditorState,
     stack: SharedCommandStack<EditorState>,
+    /// M15-1: Workspace (Dateiabahn) und die eine Bibliothekszelle.
+    workspace: Arc<crate::workspace::Workspace>,
+    bibliothek: SharedSeqBibliothek,
 }
 
 impl SeqPlugin {
@@ -460,6 +537,8 @@ impl SeqPlugin {
         audio_engine: SharedAudioEngine,
         state: SharedEditorState,
         stack: SharedCommandStack<EditorState>,
+        workspace: Arc<crate::workspace::Workspace>,
+        bibliothek: SharedSeqBibliothek,
     ) -> Self {
         Self {
             desc: seq_descriptor(),
@@ -471,6 +550,8 @@ impl SeqPlugin {
             audio_engine,
             state,
             stack,
+            workspace,
+            bibliothek,
         }
     }
 }
@@ -496,6 +577,8 @@ impl EnginePlugin for SeqPlugin {
             self.audio_engine.clone(),
             self.state.clone(),
             self.stack.clone(),
+            self.workspace.clone(),
+            self.bibliothek.clone(),
         );
         panels.add_panel(
             &self.desc,
@@ -572,6 +655,8 @@ pub fn register_seq_tools(
     audio_engine: SharedAudioEngine,
     state: SharedEditorState,
     stack: SharedCommandStack<EditorState>,
+    workspace: Arc<crate::workspace::Workspace>,
+    bibliothek: SharedSeqBibliothek,
 ) {
     {
         let d = doc.clone();
@@ -941,6 +1026,264 @@ pub fn register_seq_tools(
             },
         );
     }
+
+    // ── M15-1: die Bibliotheks-Tueren — Maus und Agentin, ein Weg ───
+    {
+        let (ws, bib) = (workspace.clone(), bibliothek.clone());
+        seam.register(
+            ToolSpec::simple(
+                "seq.lib.list",
+                "Die Sequenz-Bibliothek melden: alle sequenzen/*.seq.json mit Spur- und Dauernoten (kaputte Dateien ehrlich als Fehler), dazu die aktive Sequenz",
+            ),
+            move |_| {
+                let ordner = ws.root().join(BIBLIOTHEKS_ORDNER);
+                let mut eintraege = Vec::new();
+                if let Ok(dir) = std::fs::read_dir(&ordner) {
+                    let mut namen: Vec<String> = dir
+                        .flatten()
+                        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+                        .filter(|n| n.ends_with(".seq.json"))
+                        .map(|n| n.trim_end_matches(".seq.json").to_string())
+                        .collect();
+                    namen.sort();
+                    for name in namen {
+                        let text =
+                            std::fs::read_to_string(ordner.join(format!("{name}.seq.json")))
+                                .unwrap_or_default();
+                        match serde_json::from_str::<SeqDoc>(&text) {
+                            Ok(doc) => eintraege.push(json!({
+                                "name": name,
+                                "spuren": doc.tracks.len(),
+                                "dauer": doc.dauer(),
+                            })),
+                            Err(e) => {
+                                eintraege.push(json!({ "name": name, "fehler": e.to_string() }))
+                            }
+                        }
+                    }
+                }
+                let aktiv = bib
+                    .lock()
+                    .map_err(|_| "Bibliotheks-Sperre vergiftet".to_string())?
+                    .aktiv
+                    .clone();
+                Ok(json!({ "sequenzen": eintraege, "aktiv": aktiv }))
+            },
+        );
+    }
+    {
+        let (ws, bib, d, st, k) = (
+            workspace.clone(),
+            bibliothek.clone(),
+            doc.clone(),
+            state.clone(),
+            stack.clone(),
+        );
+        seam.register(
+            ToolSpec::new(
+                "seq.lib.new",
+                "Eine leere Sequenz anlegen und als aktive einsetzen: 'name' — der Editor-Stand wird ersetzt (undo-sicher); die Datei schreibt erst seq.lib.save",
+                json!({ "typ": "object", "felder": { "name": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let name = sequenz_arg(&args, "name")?;
+                sequenz_name_pruefen(&name)?;
+                if sequenz_pfad(&ws, &name)?.exists() {
+                    return Err(format!("Sequenz '{name}' existiert schon"));
+                }
+                let meldung = edit(
+                    &d,
+                    &st,
+                    &k,
+                    &format!("Sequenz '{name}' angelegt"),
+                    move |doc| {
+                        *doc = SeqDoc::default();
+                        Ok(json!({ "name": name, "spuren": 0 }))
+                    },
+                )?;
+                sequenz_aktiv_setzen(&bib, Some(meldung["name"].as_str().unwrap_or_default().into()))?;
+                Ok(meldung)
+            },
+        );
+    }
+    {
+        let (ws, bib, d, st, k) = (
+            workspace.clone(),
+            bibliothek.clone(),
+            doc.clone(),
+            state.clone(),
+            stack.clone(),
+        );
+        seam.register(
+            ToolSpec::new(
+                "seq.lib.open",
+                "Eine Sequenz aus der Bibliothek in den Editor holen (undo-sicher): 'name' — kaputte Dateien scheitern ehrlich, ohne den Stand anzufassen",
+                json!({ "typ": "object", "felder": { "name": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let name = sequenz_arg(&args, "name")?;
+                sequenz_name_pruefen(&name)?;
+                let pfad = sequenz_pfad(&ws, &name)?;
+                let text = std::fs::read_to_string(&pfad)
+                    .map_err(|e| format!("lesen {}: {e}", pfad.display()))?;
+                let neuer: SeqDoc = serde_json::from_str(&text)
+                    .map_err(|e| format!("datei '{name}' ist keine Sequenz: {e}"))?;
+                let meldung = edit(
+                    &d,
+                    &st,
+                    &k,
+                    &format!("Sequenz '{name}' geoeffnet"),
+                    move |doc| {
+                        *doc = neuer.clone();
+                        Ok(json!({
+                            "name": name,
+                            "spuren": doc.tracks.len(),
+                            "dauer": doc.dauer(),
+                        }))
+                    },
+                )?;
+                sequenz_aktiv_setzen(&bib, Some(meldung["name"].as_str().unwrap_or_default().into()))?;
+                Ok(meldung)
+            },
+        );
+    }
+    {
+        let (ws, bib, d) = (workspace.clone(), bibliothek.clone(), doc.clone());
+        seam.register(
+            ToolSpec::new(
+                "seq.lib.save",
+                "Die aktive Sequenz als sequenzen/<name>.seq.json in den Workspace schreiben (atomar): 'name' — Standard ist die aktive Sequenz",
+                json!({ "typ": "object", "felder": { "name": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let name = match args.get("name").and_then(|v| v.as_str()) {
+                    Some(n) if !n.trim().is_empty() => n.trim().to_string(),
+                    _ => bib
+                        .lock()
+                        .map_err(|_| "Bibliotheks-Sperre vergiftet".to_string())?
+                        .aktiv
+                        .clone()
+                        .ok_or("keine aktive Sequenz — 'name' angeben")?,
+                };
+                sequenz_name_pruefen(&name)?;
+                let stand = lock_doc(&d)?.clone();
+                sequenz_schreiben(&ws, &name, &stand)?;
+                sequenz_aktiv_setzen(&bib, Some(name.clone()))?;
+                Ok(json!({
+                    "ok": true,
+                    "name": name,
+                    "pfad": format!("{BIBLIOTHEKS_ORDNER}/{name}.seq.json"),
+                }))
+            },
+        );
+    }
+    {
+        let (ws, bib) = (workspace.clone(), bibliothek.clone());
+        seam.register(
+            ToolSpec::new(
+                "seq.lib.rename",
+                "Eine Sequenz umbenennen: 'name', 'neu' — folgt die aktive Sequenz mit, bleibt sie aktiv",
+                json!({ "typ": "object", "felder": {
+                    "name": { "typ": "string" },
+                    "neu": { "typ": "string" }
+                } }),
+            ),
+            move |args| {
+                let alt = sequenz_arg(&args, "name")?;
+                let neu = sequenz_arg(&args, "neu")?;
+                sequenz_name_pruefen(&alt)?;
+                sequenz_name_pruefen(&neu)?;
+                if alt == neu {
+                    return Err("neuer Name wie alter Name".into());
+                }
+                let alt_pfad = sequenz_pfad(&ws, &alt)?;
+                let neu_pfad = sequenz_pfad(&ws, &neu)?;
+                if !alt_pfad.exists() {
+                    return Err(format!("Sequenz '{alt}' existiert nicht"));
+                }
+                if neu_pfad.exists() {
+                    return Err(format!("Sequenz '{neu}' existiert schon"));
+                }
+                std::fs::rename(&alt_pfad, &neu_pfad)
+                    .map_err(|e| format!("umbenennen: {e}"))?;
+                let mut z = bib
+                    .lock()
+                    .map_err(|_| "Bibliotheks-Sperre vergiftet".to_string())?;
+                if z.aktiv.as_deref() == Some(alt.as_str()) {
+                    z.aktiv = Some(neu.clone());
+                }
+                Ok(json!({ "name": neu, "war_aktiv": z.aktiv.as_deref() == Some(neu.as_str()) }))
+            },
+        );
+    }
+    {
+        let ws = workspace.clone();
+        seam.register(
+            ToolSpec::new(
+                "seq.lib.duplicate",
+                "Eine Sequenz kopieren: 'name', 'neu' — die aktive Sequenz bleibt, wo sie war",
+                json!({ "typ": "object", "felder": {
+                    "name": { "typ": "string" },
+                    "neu": { "typ": "string" }
+                } }),
+            ),
+            move |args| {
+                let quel = sequenz_arg(&args, "name")?;
+                let neu = sequenz_arg(&args, "neu")?;
+                sequenz_name_pruefen(&quel)?;
+                sequenz_name_pruefen(&neu)?;
+                if quel == neu {
+                    return Err("Ziel wie Quelle".into());
+                }
+                let quell_pfad = sequenz_pfad(&ws, &quel)?;
+                let ziel_pfad = sequenz_pfad(&ws, &neu)?;
+                if !quell_pfad.exists() {
+                    return Err(format!("Sequenz '{quel}' existiert nicht"));
+                }
+                if ziel_pfad.exists() {
+                    return Err(format!("Sequenz '{neu}' existiert schon"));
+                }
+                let text =
+                    std::fs::read_to_string(&quell_pfad).map_err(|e| format!("lesen: {e}"))?;
+                if let Some(dir) = ziel_pfad.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| format!("Ordner: {e}"))?;
+                }
+                std::fs::write(&ziel_pfad, text).map_err(|e| format!("schreiben: {e}"))?;
+                Ok(json!({ "name": neu, "von": quel }))
+            },
+        );
+    }
+    {
+        let (ws, bib) = (workspace.clone(), bibliothek.clone());
+        seam.register(
+            ToolSpec::new(
+                "seq.lib.delete",
+                "Eine Sequenz aus der Bibliothek loeschen: 'name' — das Editor-Dokument bleibt unveraendert liegen; war die Geloeschte aktiv, ist keine mehr aktiv",
+                json!({ "typ": "object", "felder": { "name": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let name = sequenz_arg(&args, "name")?;
+                sequenz_name_pruefen(&name)?;
+                let pfad = sequenz_pfad(&ws, &name)?;
+                if !pfad.exists() {
+                    return Err(format!("Sequenz '{name}' existiert nicht"));
+                }
+                std::fs::remove_file(&pfad).map_err(|e| format!("loeschen: {e}"))?;
+                let mut z = bib
+                    .lock()
+                    .map_err(|_| "Bibliotheks-Sperre vergiftet".to_string())?;
+                let war_aktiv = z.aktiv.as_deref() == Some(name.as_str());
+                if war_aktiv {
+                    z.aktiv = None;
+                }
+                Ok(json!({
+                    "geloescht": name,
+                    "war_aktiv": war_aktiv,
+                    "editor_dokument": "unveraendert",
+                }))
+            },
+        );
+    }
 }
 
 /// Formpruefung eines von aussen gesetzten Werts (Spur-Art genuegend).
@@ -1069,6 +1412,13 @@ mod tests {
             "seq.apply",
             "seq.from_text",
             "seq.demo",
+            "seq.lib.list",
+            "seq.lib.new",
+            "seq.lib.open",
+            "seq.lib.save",
+            "seq.lib.rename",
+            "seq.lib.duplicate",
+            "seq.lib.delete",
         ] {
             assert!(ctx.has(name), "fehlt: {name}");
         }
@@ -1144,6 +1494,162 @@ mod tests {
         // Rezeptur-Edit-Zaehlt (eine).
         let hist = ctx.call("editor.history", json!({})).unwrap();
         assert_eq!(hist["anzahl"], json!(1), "{hist}");
+    }
+
+    // ── M15-1: die Bibliothek ───────────────────────────────────────
+
+    fn m15_welt(name: &str) -> EditorContext {
+        let ordner = std::env::temp_dir().join(format!("re-m15-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        EditorContext::new_gebootet_mit_workspace(
+            glam::Vec3::ZERO,
+            crate::settings::EngineBoot::default(),
+            None,
+            Arc::new(crate::workspace::Workspace::new(&ordner)),
+        )
+    }
+
+    fn m15_namen(liste: &Value) -> Vec<String> {
+        liste["sequenzen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["name"].as_str().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn sequenz_bibliothek_roundtrip_durch_die_tueren() {
+        let ctx = m15_welt("rundgang");
+        ctx.call("seq.demo", json!({})).unwrap();
+        assert_eq!(
+            ctx.call("seq.lib.save", json!({ "name": "intro" }))
+                .unwrap()["ok"],
+            json!(true)
+        );
+        assert!(ctx
+            .workspace
+            .resolve("sequenzen/intro.seq.json")
+            .unwrap()
+            .exists());
+        assert_eq!(
+            ctx.call("seq.lib.list", json!({})).unwrap()["aktiv"],
+            json!("intro")
+        );
+        // Eine neue Sequenz ersetzt den Stand und schreibt noch keine
+        // Datei — erst Sichern nimmt sie in die Bibliothek auf.
+        ctx.call("seq.lib.new", json!({ "name": "outro" })).unwrap();
+        assert_eq!(
+            ctx.call("seq.get", json!({})).unwrap()["spuren"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(
+            m15_namen(&ctx.call("seq.lib.list", json!({})).unwrap()),
+            ["intro"]
+        );
+        ctx.call("seq.lib.save", json!({})).unwrap();
+        ctx.call("seq.lib.open", json!({ "name": "intro" }))
+            .unwrap();
+        assert!(!ctx.call("seq.get", json!({})).unwrap()["spuren"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        // Umbenennen (aktive folgt) und duplizieren (bleibt, wo sie war).
+        ctx.call(
+            "seq.lib.rename",
+            json!({ "name": "intro", "neu": "kapitel-1" }),
+        )
+        .unwrap();
+        assert_eq!(
+            ctx.call("seq.lib.list", json!({})).unwrap()["aktiv"],
+            json!("kapitel-1")
+        );
+        ctx.call(
+            "seq.lib.duplicate",
+            json!({ "name": "kapitel-1", "neu": "kapitel-1-kopie" }),
+        )
+        .unwrap();
+        assert_eq!(
+            m15_namen(&ctx.call("seq.lib.list", json!({})).unwrap()),
+            vec!["kapitel-1", "kapitel-1-kopie", "outro"]
+        );
+        // Loeschen der Aktiven: Datei weg, keine Aktiv-Flagge, Dokument bleibt.
+        let meldung = ctx
+            .call("seq.lib.delete", json!({ "name": "kapitel-1" }))
+            .unwrap();
+        assert_eq!(meldung["war_aktiv"], json!(true));
+        assert_eq!(
+            ctx.call("seq.lib.list", json!({})).unwrap()["aktiv"],
+            Value::Null
+        );
+        assert!(!ctx
+            .workspace
+            .resolve("sequenzen/kapitel-1.seq.json")
+            .unwrap()
+            .exists());
+        assert!(!ctx.call("seq.get", json!({})).unwrap()["spuren"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn sequenz_namen_und_feindiagnose_ehrlich() {
+        let ctx = m15_welt("schranken");
+        assert!(ctx
+            .call("seq.lib.save", json!({ "name": "mit/slash" }))
+            .unwrap_err()
+            .contains("Dateiname"));
+        assert!(ctx
+            .call("seq.lib.open", json!({ "name": "fehlt" }))
+            .unwrap_err()
+            .contains("lesen"));
+        // Kaputte Datei: offener Fehler, das Dokument bleibt unangetastet.
+        ctx.call("seq.demo", json!({})).unwrap();
+        let vorher = ctx.call("seq.get", json!({})).unwrap();
+        let pfad = ctx.workspace.resolve("sequenzen/kaputt.seq.json").unwrap();
+        std::fs::create_dir_all(pfad.parent().unwrap()).unwrap();
+        std::fs::write(&pfad, "{ keine sequenz").unwrap();
+        let fehler = ctx
+            .call("seq.lib.open", json!({ "name": "kaputt" }))
+            .unwrap_err();
+        assert!(fehler.contains("keine Sequenz"), "{fehler}");
+        assert_eq!(
+            ctx.call("seq.get", json!({})).unwrap()["spuren"],
+            vorher["spuren"]
+        );
+        // Die Liste meldet die kaputte Datei ehrlich als Fehler.
+        let liste = ctx.call("seq.lib.list", json!({})).unwrap();
+        assert!(liste["sequenzen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e.get("fehler").is_some()));
+        // Ohne aktive Sequenz will save einen Namen — ehrlich.
+        let ctx2 = m15_welt("namenlos");
+        assert!(ctx2
+            .call("seq.lib.save", json!({}))
+            .unwrap_err()
+            .contains("name"));
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+        let _ = std::fs::remove_dir_all(ctx2.workspace.root());
+    }
+
+    #[test]
+    fn bibliothekszelle_teilt_maus_und_agentin() {
+        let ctx = m15_welt("zelle");
+        ctx.call("seq.lib.new", json!({ "name": "titel" })).unwrap();
+        // Die Tuer hebt die Flagge — das Fenster (dieselbe Zelle) sieht sie.
+        assert_eq!(
+            ctx.seq_bibliothek.lock().unwrap().aktiv.as_deref().unwrap(),
+            "titel"
+        );
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
     }
 
     #[test]

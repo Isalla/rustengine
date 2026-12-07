@@ -100,7 +100,11 @@ Duplizieren/Reihe mit Gier-Schritt, `level.pick*`-Auswahl über
 pixelgezogene Arme und Ringe durch denselben CPU-Kern wie die Maus,
 das Fenster schaltet die Art per G), der Sequencer (`seq.*`:
 Kamera-/Eigenschafts-/Anim-/FX-/Audio-Spuren, Text-Rezepturen,
-CPU-Abtastung) und der Audio-Editor (`audio.*`: Busse, undo-sichere
+CPU-Abtastung) mit seiner Sequenz-Bibliothek (`seq.lib.*`: benannte
+Intro-/Kapitel-/Abspann-Dokumente als `sequenzen/<name>.seq.json` im
+Workspace — Listen, Neu, Öffnen, Sichern, Umbenennen, Kopieren und
+Löschen sind je eigene Türen, die aktive Sequenz ist eine von Panel
+und Agentin geteilte Zelle) und der Audio-Editor (`audio.*`: Busse, undo-sichere
 Klang-Ereignisse über deterministische Sinus-/Sweep-/Rausch-Synthese,
 Offline-Mix mit Peak/RMS, Live-Wiedergabe auf virtueller Uhr,
 WAV-Ausgabe). Ebenso der Verhaltensgraph-Editor (`behavior.*`: endliche

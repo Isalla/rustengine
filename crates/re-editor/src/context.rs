@@ -55,6 +55,9 @@ pub struct EditorContext {
     pub level: crate::level::SharedLevelSettings,
     /// Sequenzer-Dokument (Spuren fuer Kamera, Eigenschaft, Anim, FX).
     pub seq: crate::seq::SharedSeqDoc,
+    /// M15-1: die Sequenz-Bibliothek — eine Zelle fuer die aktive
+    /// Sequenz; Tueren und Panel teilen sie (keine zweite Wahrheit).
+    pub seq_bibliothek: crate::seq::SharedSeqBibliothek,
     /// Audio-Dokument (Busse und Klang-Ereignisse des Audio-Editors).
     pub audio: crate::audio::SharedAudioDoc,
     /// Live-Mischer des Editors (Stimmen, Takt, letzte Mix-Statistik).
@@ -211,6 +214,23 @@ impl EditorContext {
         boot: crate::settings::EngineBoot,
         umgebung: Option<(re_agent::ProviderConfig, &'static str)>,
     ) -> Self {
+        Self::new_gebootet_mit_workspace(
+            start,
+            boot,
+            umgebung,
+            Arc::new(Workspace::from_env_or_cwd()),
+        )
+    }
+
+    /// Wie `new_gebootet`, aber mit gesetzter Workspace-Wurzel:
+    /// Bibliotheks-Tests bauen ihre Sandkiste selbst, die
+    /// Prozessumgebung (RE_WORKSPACE_ROOT) bleibt unberuehrt.
+    pub fn new_gebootet_mit_workspace(
+        start: Vec3,
+        boot: crate::settings::EngineBoot,
+        umgebung: Option<(re_agent::ProviderConfig, &'static str)>,
+        workspace: Arc<Workspace>,
+    ) -> Self {
         let state: SharedEditorState = Arc::new(Mutex::new(EditorState::new(start)));
         let undo: SharedCommandStack<EditorState> =
             Arc::new(Mutex::new(CommandStack::new(UNDO_LIMIT)));
@@ -218,6 +238,8 @@ impl EditorContext {
         let world: SharedWorld = Arc::new(Mutex::new(World::new()));
         let vfx: SharedVfxDoc = Arc::new(Mutex::new(crate::vfx::VfxDoc::new()));
         let anim: SharedAnimDoc = Arc::new(Mutex::new(crate::anim::AnimDoc::new()));
+        let seq_bibliothek: crate::seq::SharedSeqBibliothek =
+            Arc::new(Mutex::new(crate::seq::SeqBibliothek::default()));
 
         let mut reg = ComponentRegistry::new();
         reg.register::<Transform>("Transform");
@@ -229,7 +251,6 @@ impl EditorContext {
         let registry: SharedRegistry = Arc::new(reg);
 
         let mut capabilities = CapabilityRegistry::new();
-        let workspace = Arc::new(Workspace::from_env_or_cwd());
         // Das Audit-Werkzeug meldet sich zuerst an — sein Lesezeichen
         // füllt sich am Boot-Ende. So kennt das Audit (und das
         // Konsole-Panel) seine eigene Tür.
@@ -831,6 +852,8 @@ impl EditorContext {
                     audio_engine.clone(),
                     state.clone(),
                     undo.clone(),
+                    workspace.clone(),
+                    seq_bibliothek.clone(),
                 ))
                 .with_plugin(crate::audio::AudioPlugin::new(
                     audio_doc.clone(),
@@ -904,6 +927,7 @@ impl EditorContext {
             panels,
             level,
             seq,
+            seq_bibliothek,
             audio: audio_doc,
             audio_engine,
             behavior: behavior_doc,
