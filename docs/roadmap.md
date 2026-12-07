@@ -748,7 +748,7 @@ stack once the media basics are through. Plan details:
       setting a storm are registry tools for humans and agents (M11
       double addressability)
 
-## M15 — Cutscenes & Intros ⬜
+## M15 — Cutscenes & Intros ✅
 
 *The M7 concept ([cinema](cinema.md)) becomes its own milestone at
 the product owner's request (December 2026): whole sequences and game
@@ -797,8 +797,14 @@ the director's chair.*
       it, the edit lands undo-safe in the active document, and the
       panel's Regie row clicks that one door; the bake itself is the
       next box)
-- [ ] Frame bake: any sequence rendered deterministically through
+- [x] Frame bake: any sequence rendered deterministically through
       `re-offline` — same document, same frames on every machine
+      (`re_editor::bake::frames` is the one kernel: the `seq.bake`
+      door bakes the active sequence into the workspace, the
+      `re-offline frames --dok` command bakes a file — both through
+      the CPU reference core over the ground hall, caps guarded
+      before the first pixel, a location-neutral manifest beside the
+      frames; reruns are byte-identical, proven in the suite)
 
 ## M13 — Device profiles & auto-downgrade ⬜
 

@@ -49,19 +49,19 @@ Versand-Werkzeuge (M10: Paket-Dateisystem, gesiegelte
 Release-Auslage, Zertifizierungs-Helfer) sind gelandet. Der
 KI-native Editor (M11) ist fast durch: Editor-Flächen-Panels laufen
 als Tier-1-Plug-ins hinter einer einzigen Capability-Registry —
-aktuell 192 Registry-Tools und 15 Panels, maschinell geprüft, damit
+aktuell 193 Registry-Tools und 15 Panels, maschinell geprüft, damit
 Maus und Agentin stets durch dieselbe Tür gehen
 (`re-editor --registry-audit`) — dazu ein Assistenten-Panel mit drei
 Betriebsarten (Passiv, Live, Chat); offene Kästen sind dynamisches
 Plug-in-Laden, die Lua-Skript-Ebene, KI-Stimmen und
-Sprachsteuerung. Zwischensequenzen und Intros (M15) sind im Gang:
+Sprachsteuerung. Zwischensequenzen und Intros (M15) sind durch:
 Sequenz-Bibliothek, Laufzeit-Spieler auf eigener Uhr mit
-taktgekoppelten Cues, eine Intro-Sequenz beim Booten und eine
+taktgekoppelten Cues, eine Intro-Sequenz beim Booten, eine
 Assistenten-Tür, die aus einem Satz eine geprüfte, undo-sicher
-eingesetzte Folge macht, sind geliefert; die Aktions- & Signal-Spur
-ist frisch gelandet (überquerte Keys legen ihr Signal in eine Kasse,
-die `signal.poll` fürs Gameplay meldet und leert) — das Frame-Backen
-steht aus. M12 (prozedurale Welten) und M14 (Wasser)
+eingesetzte Folge macht, die Aktions- & Signal-Spur (überquerte Keys
+erreichen das Gameplay über eine Signal-Kasse, `signal.poll`) und
+das deterministische Frame-Backen (`seq.bake`,
+`re-offline frames`) sind geliefert. M12 (prozedurale Welten) und M14 (Wasser)
 sind geplant, aber noch nicht begonnen; M13 (Geräte-Profile)
 beschließt die Roadmap; dahinter steht ein Ehrenkasten: eine
 Demo-Tour, die nach den Meilensteinen die ganze Engine vorführt
@@ -168,10 +168,10 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 - **M8** — Medien-Stack ✅: Audio (räumliche Ausgabe, KI-Stimmen-Schiene, Immersive-Nahtstelle & Austausch-Träger BWF/FLAC), VFX (GPU-Partikel, Effekt-Graph-Dokumente + Panel), Physik, Animation (Pose-Kern, GPU-Skinning inkl. häuteter Schatten, Timeline- & Kurven-Panel, Szenen-Viewport-Wiedergabe)
 - **M9** — Online, die Go-Seite ✅: Netcode-Dienst `netd` + Rust-Spiegel `re-net` über eine echte UDP-Leitung, kopfloser dedizierter Server, Buildfarm- & Launcher-Werkzeuge, WebGPU-Web-Build mit Browser-Pixelbeweis in der CI ([docs/netcode.de.md](docs/netcode.de.md), [docs/buildfarm.de.md](docs/buildfarm.de.md), [docs/web.de.md](docs/web.de.md))
 - **M10** — Konsolen & Versand 🟡: Paket-Dateisystem `RPAK1` ✅, gesiegelte Releases + Zertifizierungs-Helfer ✅ (Seitenwagen, die `buildkit verify` akzeptiert, [docs/packagefs.de.md](docs/packagefs.de.md)); die NDA-pflichtigen Konsolen-SDK-Backends bleiben per Design in privaten Repos (Konsolen)
-- **M11** — KI-nativer Editor 🟡: ein Assistenten-Panel (Passiv/Live/Chat) ✅, jede Editor-Fähigkeit ein Registry-Tool für Menschen und Agenten gleichermaßen ✅ — maschinell geprüft durch die Audit-Tür (192 Tools, 15 Panels, Stand Dezember 2026); offen: dynamisches Plug-in-Laden, Lua-Skript-Ebene (ADR-0008), KI-Stimmen, Sprachsteuerung ([docs/ki-integration.de.md](docs/ki-integration.de.md), ADR-0002)
+- **M11** — KI-nativer Editor 🟡: ein Assistenten-Panel (Passiv/Live/Chat) ✅, jede Editor-Fähigkeit ein Registry-Tool für Menschen und Agenten gleichermaßen ✅ — maschinell geprüft durch die Audit-Tür (193 Tools, 15 Panels, Stand Dezember 2026); offen: dynamisches Plug-in-Laden, Lua-Skript-Ebene (ADR-0008), KI-Stimmen, Sprachsteuerung ([docs/ki-integration.de.md](docs/ki-integration.de.md), ADR-0002)
 - **M12** — Prozedurale Welten ⬜ (noch nicht begonnen): Autoren-Beschreibung zuerst, Seed daraus abgeleitet (Content-Adresse); Runtime-Chunk-Gen über denselben `CellSource`, PCG-Graphen als ECS-Schedules, Erzeugen → Nachbearbeiten
 - **M14** — Wasser ⬜ (noch nicht begonnen): Flüsse als fließende Splines (Kurve, nicht Zellpfad), FFT-Meer mit Sturm und brechenden Kämmen (Weiße Hauben + Brandung), Physik-Kopplung in zwei Stufen (Schiffs-Nachlauf bricht am Ufer, ein Watender macht nur Kreise) ([docs/rendering.de.md](docs/rendering.de.md) §7) — landet vor M13, damit die Engine früh anfassbar wird
-- **M15** — Zwischensequenzen & Intros 🟡: Sequenz-Bibliothek auf der Platte (`sequenzen/*.seq.json`, `seq.lib.*`) ✅, Verwaltungs-Panel ✅, Laufzeit-Spieler auf der Uhr der Sequenz (`cutscene.*` — Kamera-Blends, Eingabe-Übernahme, UI ausblenden; überquerte Audio-/Effekt-Keys feuern genau einmal als Cues) ✅, Projekt-Intro, das beim Start spielt und mit Esc über dieselbe Tür übersprungen wird ✅, Text → Cutscene (`seq.ai.direct`: aus einem Satz Storyboard plus Rezeptur, geprüft und undo-sicher eingesetzt; die Regie-Zeile des Panels klickt dieselbe Tür) ✅, Aktions- & Signal-Spur (`signal`-Keys, `sende <name>` in der Rezeptur-Grammatik, optionaler `daten`-Anhang; Kanten feuern nur im Takt, Scrub und Skip bleiben Niveau) ✅; offen: Frame-Backen ([docs/cinema.de.md](docs/cinema.de.md))
+- **M15** — Zwischensequenzen & Intros ✅: Sequenz-Bibliothek auf der Platte (`sequenzen/*.seq.json`, `seq.lib.*`) ✅, Verwaltungs-Panel ✅, Laufzeit-Spieler auf der Uhr der Sequenz (`cutscene.*` — Kamera-Blends, Eingabe-Übernahme, UI ausblenden; überquerte Audio-/Effekt-Keys feuern genau einmal als Cues) ✅, Projekt-Intro, das beim Start spielt und mit Esc über dieselbe Tür übersprungen wird ✅, Text → Cutscene (`seq.ai.direct`: aus einem Satz Storyboard plus Rezeptur, geprüft und undo-sicher eingesetzt; die Regie-Zeile des Panels klickt dieselbe Tür) ✅, Aktions- & Signal-Spur (`signal`-Keys, `sende <name>` in der Rezeptur-Grammatik, optionaler `daten`-Anhang; Kanten feuern nur im Takt, Scrub und Skip bleiben Niveau) ✅, Frame-Backen (`re_editor::bake::frames` als der eine Kernel hinter der Tür `seq.bake` und dem Befehl `re-offline frames --dok` — CPU-Referenzkern, zeichengliche Wiederholungen, ortsneutrales Manifest) ✅ ([docs/cinema.de.md](docs/cinema.de.md))
 - **M13** — Geräte-Profile & Auto-Downgrade ⬜ (noch nicht begonnen, zuletzt): Profile als Daten (Pi 3/4/5 → Desktop), Profil-Prüfer, rückholbare Downgrade-Werkzeugkette (Mip-Kappung, LODs, Sprite-Backen, Vorwärts-Fallback) ([docs/roadmap.de.md](docs/roadmap.de.md)) — der letzte Punkt, gemessen am vollständigen Funktionsstand
 - **Leitfeature** — Strategie↔Ego: Kameraflug in die Einheit ohne Ladebildschirm; die Steuerungs-Übergabe selbst funktioniert bereits mitten im Flug (M3e), die volle Flug-Choreografie folgt mit [docs/cinema.de.md](docs/cinema.de.md)
 

@@ -1642,6 +1642,37 @@ pub fn register_seq_tools(
             },
         );
     }
+
+    // ── M15-7: Frame-Backen — der deterministische Weg Bild für Bild ──
+    {
+        let d = doc.clone();
+        let ws = workspace.clone();
+        seam.register(
+            ToolSpec::new(
+                "seq.bake",
+                "Die aktive Folge Bild für Bild in den Workspace backen ('aus' Ordner, optional 'fps', 'breite', 'hoehe', 'passes') — CPU-Referenzkern, deterministisch: gleicher Dokument, gleiche Frames auf jeder Maschine; die camera-Spur treibt den Pfadtracer, bildlose Spuren meldet der Bericht ehrlich",
+                json!({ "typ": "object", "felder": {
+                    "aus": { "typ": "string" },
+                    "fps": { "typ": "number" },
+                    "breite": { "typ": "number" },
+                    "hoehe": { "typ": "number" },
+                    "passes": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                let cfg = crate::bake::BakeCfg::aus_args(&args)?;
+                let rel = args
+                    .get("aus")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("baken/aktive")
+                    .to_string();
+                let pfad = ws.resolve(&rel)?;
+                let doc = lock_doc(&d)?;
+                crate::bake::frames(&doc, &cfg, &pfad)
+            },
+        );
+    }
 }
 
 /// Formpruefung eines von aussen gesetzten Werts (Spur-Art genuegend).

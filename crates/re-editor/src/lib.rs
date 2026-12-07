@@ -18,6 +18,7 @@
 
 pub mod anim;
 pub mod audio;
+pub mod bake;
 pub mod behavior;
 pub mod context;
 pub mod import;

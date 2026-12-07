@@ -27,7 +27,10 @@ Tracks**, die auf dieselbe Scene-Mathematik schreiben:
 Wichtig: **Auswertung ist eine reine Funktion** `eval(sequence, t) →
 Scene-Zustand`. Dadurch ist alles scrubbar, rückspulbar und
 deterministisch — Vorbedingung für Editor-Timeline UND für Offline-
-Render der KI.
+Render der KI. Der Back hat dieses Versprechen eingelöst: `seq.bake`
+(und `re-offline frames --dok`) gehen die Folge Bild für Bild über
+den CPU-Referenzkern — gleiches Dokument, zeichengleiche Frames auf
+jeder Maschine, ein ortsneutrales Manifest daneben.
 
 ## Editor (M7)
 

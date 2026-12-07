@@ -26,7 +26,10 @@ the same scene math:
 Important: **evaluation is a pure function** `eval(sequence, t) → scene
 state`. That makes everything scrubbable, rewindable and deterministic —
 the precondition for the editor timeline AND for offline rendering by
-the AI.
+the AI. The bake kept that promise: `seq.bake` (and `re-offline
+frames --dok`) walk the sequence frame by frame over the CPU
+reference core — same document, byte-identical frames on every
+machine, location-neutral manifest beside them.
 
 ## Editor (M7)
 

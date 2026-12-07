@@ -1,6 +1,6 @@
 //! re-offline — Standbilder und Bakes aus dem Offline-Modus (M7 Box 3).
 //!
-//! Zwei Befehle, ein Kopf:
+//! Drei Befehle, ein Kopf:
 //!
 //! * `re-offline still [out.png] [--passes N] [--width N] [--height N]
 //!   [--denoise] [--ev100 X]` — fährt den progressiven Path-Tracer
@@ -13,33 +13,26 @@
 //!   Bestrahlungsstärke des Bodenfelds (CPU-Referenzkern, damit die
 //!   Ausgabe plattformneutral bitstabil ist) als little-endian
 //!   f32-Tripel; `--png` legt eine tonemapped Vorschau daneben.
+//! * `re-offline frames [out-ordner] --dok folge.seq.json
+//!   [--fps N] [--breite N] [--hoehe N] [--passes N]` — backt eine
+//!   Sequenz Bild für Bild (M15-7): die camera-Spur treibt den
+//!   Pfadtracer über derselben Halle, der Kernel ist
+//!   `re_editor::bake::frames` — dieselbe Tür wie `seq.bake` im
+//!   Editor.
 //!
-//! Beide Ausgaben sind deterministisch: gleicher Aufruf, gleiche
+//! Alle Ausgaben sind deterministisch: gleicher Aufruf, gleiche
 //! Bytes. Das ist das Pi-/CI-Gate der Box 3 jenseits der
-//! Spiegel-Parity-Tore.
+//! Spiegel-Parity-Tore — und die Grundlage des Frame-Backens.
 
 use std::path::PathBuf;
 
 use anyhow::{bail, Result};
 use image::RgbaImage;
+use re_editor::bake::{self, BakeCfg};
 use re_render::bake::{bake, BakePatch};
 use re_render::offline::{encode, still_linear};
-use re_render::pt::{PtCam, PtCfg, PtScene};
+use re_render::pt::{PtCam, PtScene};
 use re_render::rr::RrCfg;
-use re_render::sdf::{SdfPrim, SdfScene, V3};
-
-/// Die Bodenhalle — dieselbe Szene wie in den Spiegel-Toren.
-fn halle() -> (SdfScene, Vec<V3>) {
-    let black = [0.0; 3];
-    let sdf = SdfScene::from_prims(vec![
-        SdfPrim::plane([0.0; 3], [0.0, 1.0, 0.0], black),
-        SdfPrim::sphere([0.0, 6.0, 0.0], 2.0, [6.0, 4.5, 3.0]),
-        SdfPrim::sphere([1.4, 0.8, 0.0], 0.8, black),
-        SdfPrim::sphere([-1.6, 0.6, -0.8], 0.6, black),
-    ]);
-    let albedo = vec![[0.6, 0.6, 0.62], black, [0.8, 0.25, 0.15], [0.2, 0.4, 0.8]];
-    (sdf, albedo)
-}
 
 fn kamera(breite: u32) -> PtCam {
     PtCam::look_at(
@@ -49,15 +42,6 @@ fn kamera(breite: u32) -> PtCam {
         breite as f32,
         1.4,
     )
-}
-
-fn tracer_cfg() -> PtCfg {
-    PtCfg {
-        max_depth: 3,
-        tmax: 40.0,
-        max_steps: 64,
-        ..Default::default()
-    }
 }
 
 /// Bodenfeld in Hallenmitte, 1 cm über der Platte.
@@ -83,7 +67,8 @@ fn main() -> Result<()> {
     match befehl {
         "still" => still(&args[1..]),
         "bake" => bake_cmd(&args[1..]),
-        other => bail!("unbekannter Befehl {other} — erwartet: still | bake"),
+        "frames" => frames_cmd(&args[1..]),
+        other => bail!("unbekannter Befehl {other} — erwartet: still | bake | frames"),
     }
 }
 
@@ -110,6 +95,11 @@ fn erster_freier_pfad(args: &[String]) -> Option<PathBuf> {
         "--samples",
         "--seed",
         "--png",
+        "--fps",
+        "--breite",
+        "--hoehe",
+        "--passes",
+        "--dok",
     ];
     args.iter()
         .enumerate()
@@ -138,11 +128,11 @@ fn still(args: &[String]) -> Result<()> {
         .transpose()?
         .unwrap_or(1.0);
     let denoise = flag(args, "--denoise");
-    let (sdf, albedo) = halle();
+    let (sdf, albedo) = bake::halle();
     let sc = PtScene {
         sdf: &sdf,
         albedo: &albedo,
-        cfg: tracer_cfg(),
+        cfg: bake::tracer_cfg(),
     };
     let cam = kamera(w);
     let rr = RrCfg::default();
@@ -186,11 +176,11 @@ fn bake_cmd(args: &[String]) -> Result<()> {
         .map(|v| v.parse())
         .transpose()?
         .unwrap_or(9);
-    let (sdf, albedo) = halle();
+    let (sdf, albedo) = bake::halle();
     let sc = PtScene {
         sdf: &sdf,
         albedo: &albedo,
-        cfg: tracer_cfg(),
+        cfg: bake::tracer_cfg(),
     };
     // Der Backofen läuft auf dem Referenzkern — die Ausgabe soll auf
     // jeder Plattform bitgleich werden (Buildfarm-Grundlage).
@@ -212,5 +202,37 @@ fn bake_cmd(args: &[String]) -> Result<()> {
         schreibe_png(&vorschau, res, res, &rgba)?;
         println!("vorschau: {}", vorschau.display());
     }
+    Ok(())
+}
+
+/// M15-7: die Folge Bild für Bild — derselbe Kernel wie die Tür `seq.bake`.
+fn frames_cmd(args: &[String]) -> Result<()> {
+    let ausweg = erster_freier_pfad(args).unwrap_or_else(|| PathBuf::from("frames"));
+    let dok_pfad = opt(args, "--dok")
+        .map(PathBuf::from)
+        .ok_or_else(|| anyhow::anyhow!("--dok <folge.seq.json> fehlt — ohne Dokument kein Back"))?;
+    let text = std::fs::read_to_string(&dok_pfad)?;
+    let doc: re_editor::SeqDoc = serde_json::from_str(&text)?;
+    let zahl = |key: &str, default: u32| -> Result<u32> {
+        Ok(opt(args, key)
+            .map(|v| v.parse())
+            .transpose()?
+            .unwrap_or(default))
+    };
+    let cfg = BakeCfg {
+        fps: zahl("--fps", 12)?,
+        breite: zahl("--breite", 96)?,
+        hoehe: zahl("--hoehe", 54)?,
+        passes: zahl("--passes", 4)?,
+    };
+    let bericht = bake::frames(&doc, &cfg, &ausweg).map_err(anyhow::Error::msg)?;
+    println!(
+        "frames {}: {} Bilder à {} x {}, {} Pässe — Manifest daneben",
+        ausweg.display(),
+        bericht["frames"],
+        bericht["breite"],
+        bericht["hoehe"],
+        bericht["passes"]
+    );
     Ok(())
 }

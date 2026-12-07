@@ -810,7 +810,7 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       Sturm setzen sind Registry-Werkzeuge für Menschen und Agenten
       (M11-doppelte Adressierbarkeit)
 
-## M15 — Zwischensequenzen & Intros ⬜
+## M15 — Zwischensequenzen & Intros ✅
 
 *M7s Konzept ([cinema.de](cinema.de.md)) wird auf ausdrücklichen
 Wunsch der Produktverantwortung (Dezember 2026) ein eigener
@@ -861,9 +861,15 @@ M15 ergänzt die Bibliothek, den Player und den Regiesessel.*
       `seq.from_text` prüft, nimmt ab, der Einsatz liegt undo-sicher
       im aktiven Dokument, und die Regie-Zeile des Panels klickt
       genau diese Tür; der Backen selbst ist der nächste Kasten)
-- [ ] Bildbake: jede Sequenz deterministisch über `re-offline`
+- [x] Bildbake: jede Sequenz deterministisch über `re-offline`
       gerendert — gleiches Dokument, gleiche Bilder auf jeder
       Maschine
+      (`re_editor::bake::frames` ist der eine Kernel: die Tür
+      `seq.bake` backt die aktive Folge in den Workspace, der Befehl
+      `re-offline frames --dok` backt eine Datei — beide über den
+      CPU-Referenzkern auf der Bodenhalle, Kappen vor dem ersten
+      Pixel geprüft, ein ortsneutrales Manifest neben den Frames;
+      Wiederholungen sind zeichengleich, im Test bewiesen)
 
 ## M13 — Geräte-Profile & Auto-Downgrade ⬜
 
