@@ -643,9 +643,6 @@ one sentence can drive what used to take a hundred clicks.*
 **AI content pipelines (providers behind traits, results baked as
 normal assets — the simulation core stays deterministic)**
 
-- [ ] Text → cutscene: one sentence becomes storyboard, shot list,
-      camera keys, blocking and edits on the sequencer; reviewable,
-      re-editable by hand, renderable via the path-tracing bake
 - [ ] AI sound: SFX and music generation wired into the sound-event
       system (prompt → asset → placed on the timeline or in-game)
 - [ ] AI voices: runtime NPC dialogue via LLM providers with budget &
@@ -739,9 +736,41 @@ stack once the media basics are through. Plan details:
       setting a storm are registry tools for humans and agents (M11
       double addressability)
 
+## M15 — Cutscenes & Intros ⬜
+
+*The M7 concept ([cinema](cinema.md)) becomes its own milestone at
+the product owner's request (December 2026): whole sequences and game
+intros, built and played inside the game — no external video editor.
+The basis is delivered and stays credited under M11: the sequencer
+already drives camera, animation, effect and property tracks through
+registry doors. What M15 adds is the library, the runtime player and
+the director's chair.*
+
+- [ ] Sequence as a project asset: named multi-track documents
+      (intro, chapter, outro) stored beside the scene — the
+      sequencer's single document grows into a library; load and
+      save follow the workspace rules
+- [ ] Management panel: list, create, rename, duplicate, delete —
+      every step a registry door, mouse and agent through the same
+      one
+- [ ] Runtime player: `cutscene.play/stop/skip/status` on the shared
+      capability registry — camera blends, input takeover and UI
+      hiding are the player's duty, not a per-call script
+- [ ] Clock-coupled triggers: audio cues and VFX events fire on the
+      sequence's own clock in the game, not only in the editor
+- [ ] Intros and the boot flow: a project can designate an intro
+      sequence that plays at start — with a skip key and a clean
+      handoff into gameplay
+- [ ] Text → cutscene (moved here from M11): one sentence becomes
+      storyboard, shot list, camera keys, blocking and edits on the
+      sequencer; reviewable, re-editable by hand, renderable via the
+      path-tracing bake — riding on box AG's assistant transport
+- [ ] Frame bake: any sequence rendered deterministically through
+      `re-offline` — same document, same frames on every machine
+
 ## M13 — Device profiles & auto-downgrade ⬜
 
-*Work order: the **last** milestone of this roadmap — it lands after M14, so the profile checker and the downgrade chain measure against the complete feature set (water included).*
+*Work order: the **last** milestone of this roadmap — it lands after the content milestones (M12, M14, M15), so the profile checker and the downgrade chain measure against the complete feature set (water and cutscenes included).*
 
 *Primary target is the modern desktop PC with 8–16 GB VRAM
 ([ADR-0005](adr/0005-primary-target-desktop.md)). The Pi test case

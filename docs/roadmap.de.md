@@ -696,9 +696,6 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
 **KI-Inhaltspipelines (Provider hinter Traits, Ergebnisse werden
 normale Assets — der Simulationskern bleibt deterministisch)**
 
-- [ ] Text → Cutscene: aus einem Satz werden Storyboard, Shot-Liste,
-      Kamera-Keys, Blocking und Schnitte im Sequencer; nachlesbar, von
-      Hand nacheditierbar, über den Pfadtracer-Bake renderbar
 - [ ] KI-Sound: Generierung von Effekten und Musik, an das Schall-
       ereignissystem angeschlossen (Prompt → Asset → Timeline oder
       Spiel)
@@ -801,9 +798,44 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       Sturm setzen sind Registry-Werkzeuge für Menschen und Agenten
       (M11-doppelte Adressierbarkeit)
 
+## M15 — Zwischensequenzen & Intros ⬜
+
+*M7s Konzept ([cinema.de](cinema.de.md)) wird auf ausdrücklichen
+Wunsch der Produktverantwortung (Dezember 2026) ein eigener
+Meilenstein: ganze Sequenzen und Spiel-Intros, gebaut und abgespielt
+im Spiel — ohne externen Videoschnitt. Die Grundlage ist geliefert
+und bleibt unter M11 verdient; der Sequencer fährt bereits Kamera-,
+Animations-, Effekt- und Eigenschaftsspuren durch Registry-Türen.
+M15 ergänzt die Bibliothek, den Player und den Regiesessel.*
+
+- [ ] Sequenz als Projekt-Asset: benannte mehrspurige Dokumente
+      (Intro, Kapitel, Abspann) neben der Szene gespeichert — das
+      eine Sequencer-Dokument wächst zur Bibliothek; Laden und
+      Speichern folgen den Workspace-Regeln
+- [ ] Verwaltungs-Panel: Liste, Anlage, Umbenennen, Duplizieren,
+      Löschen — jeder Schritt eine Registry-Tür, Maus wie Agentin
+      durch dieselbe
+- [ ] Player zur Laufzeit: `cutscene.play/stop/skip/status` auf der
+      geteilten Capability-Registry — Kamera-Blenden,
+      Eingabe-Übernahme und UI-Verstecken sind Pflichten des Players,
+      kein Skript pro Aufruf
+- [ ] Taktgekoppelte Auslöser: Audio-Cues und VFX-Ereignisse feuern
+      im Spiel nach der Uhr der Sequenz, nicht nur im Editor
+- [ ] Intros und Boot-Ablauf: ein Projekt kann eine Intro-Sequenz
+      bestimmen, die beim Start läuft — mit Skip-Taste und sauberer
+      Übergabe ins Spiel
+- [ ] Text → Cutscene (aus M11 hierher gezogen): aus einem Satz
+      werden Storyboard, Shot-Liste, Kamera-Keys, Blocking und
+      Schnitte im Sequencer; nachlesbar, von Hand nacheditierbar,
+      über den Pfadtracer-Bake renderbar — reitet auf Box AGs
+      Agenten-Transport
+- [ ] Bildbake: jede Sequenz deterministisch über `re-offline`
+      gerendert — gleiches Dokument, gleiche Bilder auf jeder
+      Maschine
+
 ## M13 — Geräte-Profile & Auto-Downgrade ⬜
 
-*Reihenfolge: der **letzte** Punkt dieser Roadmap — landet nach M14, damit Profil-Prüfer und Downgrade-Kette gegen den vollständigen Funktionsstand messen (Wasser eingeschlossen).*
+*Reihenfolge: der **letzte** Punkt dieser Roadmap — landet nach den Inhalts-Meilensteinen (M12, M14, M15), damit Profil-Prüfer und Downgrade-Kette gegen den vollständigen Funktionsstand messen (Wasser und Zwischensequenzen eingeschlossen).*
 
 *Primäres Ziel ist der aktuelle Desktop-PC mit 8–16 GB VRAM
 ([ADR-0005](adr/0005-primary-target-desktop.de.md)). Der Pi-Testfall
