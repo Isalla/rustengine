@@ -43,38 +43,30 @@ the word "telemetry" inside this repo means local performance counters
 
 | Crate | Purpose | Status |
 |---|---|---|
-| `re-core` | Data model: scene, mesh, material, animation & skeleton, terrain & tilesets, worldbuilder project; plus the runtime pose kernel (`anim`): clip→pose evaluation, blends, masked layers, fixed-step animator, CCD IK | done |
-| `re-io` | Import/export: glTF 2.0, OBJ/MTL, FBX, USD (ASCII); textures PNG/JPEG/TGA/BMP/QOI/DDS/KTX2/EXR | done |
+| `re-core` | Data model: scene, mesh, material, animation & skeleton, terrain, project; plus the pose kernel | done |
+| `re-io` | Import/export: glTF 2.0, OBJ, FBX, USD; textures PNG/JPEG/TGA/BMP/QOI/DDS/KTX2/EXR | done |
 | `re-ecs` | Entity-component-system: world, sparse-set storage, schedule | done |
-| `re-world` | World partition: grid cells, clipmap streaming, quality tiers T0..T4, streaming budget, HLOD, IO telemetry, ego handoff, ECS pose system (`PoseRig`/`PoseSystem` → bone matrices with tier-shared state machine) | done |
-| `re-render` | Backend-neutral render layer (`GfxBackend`): camera, billboards + the deferred pipeline's CPU reference (G-buffer, clustered lighting, cascaded shadows, HDR, FSR1), render graph, UI toolkit, GI cores (radiance cascades, SDF, mesh-DF, clipmap + surface cache) | in progress |
-| `re-wgpu` | wgpu backend: Vulkan/Metal/WebGPU (DirectX via wgpu); runs the deferred chain on the GPU, pixel-verified against the CPU reference; linear blend skinning (JOINTS/WEIGHTS slots, 64-bone blocks) on the forward and deferred geometry/shadow paths; ships `re-demo`, `stream-demo` and `web-demo` (browser runtime on wasm32 via the `web` feature, see `docs/web.md`) | in progress |
-| `re-native` | Native Vulkan path (ash, runtime-loaded `libvulkan`): hardware ray tracing as an optional quality switch — `VK_KHR_ray_query` compute kernels, BLAS/TLAS, gates vs `re_render::meshdf` (feature `rt`, default off) | in progress (RT switch landed, M6) |
+| `re-world` | World partition: grid cells, clipmap streaming, quality tiers, HLOD, ego handoff | done |
+| `re-render` | Backend-neutral render layer: deferred pipeline CPU reference, render graph, UI toolkit, GI cores | in progress |
+| `re-wgpu` | wgpu backend (Vulkan/Metal/WebGPU), pixel-verified against the CPU reference; ships `re-demo`, `stream-demo`, `web-demo` | in progress |
+| `re-native` | Native Vulkan path (ash): hardware ray tracing as an optional quality switch; planned: DLSS upscaler | in progress |
 | `re-platform` | Windows, input, event loop, time (winit; headless for tests) | done |
-| `re-audio` | Rust runtime mixer (M8): buses + sends, sidechain ducking, Schroeder reverb zones, 3D pan & attenuation, sample playback, SFX events, WAV codec, spatial output layouts (stereo, binaural ILD/ITD/head-shadow, 5.1 VBAP bed, 2D FOA ambisonics), the AI-voice streaming rail (`VoiceStream` ring + `VoiceEngine` contract) and the immersive seam (`ObjectTap` dry-object recording, open REOF object-stream format, `SinkCaps`/`EaxPreset` capability routing, BWF carrier embedding REOF as a `reof` chunk) — dependency-free core with a silent backend; cpal device output behind feature `device`, lossless FLAC delivery rail behind feature `flac` | in progress (mixer, SFX, WAV, spatial output, AI-voice rail, immersive seam & interchange carrier landed, M8) |
-| `re-physics` | Rigid-body physics (M8): spheres, cuboids & planes, two-pass sequential-impulse solver (warm-started contacts, friction cones, Baumgarte position pass), sleeping — bit-exact replay on identical builds (glam-only dependency) | in progress (core landed; ECS docking & broadphase scaling next, M8) |
-| `re-vfx` | Effect chains & particle sim (M8): deterministic CPU core — SoA pools per play, emitters with rate/burst & spread cone, gravity/drag/swirl modules, life gradients, splitmix64 spawn noise, hard particle budget; splat raster core mirrors pixel-exact on the GPU (`re_wgpu::fx`); effect graphs as Serde documents with a chain compiler, curve gradients | CPU core, GPU docking, graph/curve documents & editor panel landed (M8) |
-| `re-agent` | Capability registry + AI provider bindings with a std-only HTTP transport (Ollama, llama.cpp, OpenAI-compatible) + agent-facing world tools + `agent.run` in-process assistant loop + per-run usage ledger (cost/latency caps, honest refusal) | in progress |
-| `re-editor` | Editor: scene view, undo/redo, outliner & live inspector, docking UI, import pipelines, project loader, capability console + RPC bridge, VFX graph panel (`vfx` preset), animation timeline & curve panel (`anim` preset), scene viewport rendering the loaded project (meshes, tilemaps) with glTF skin playback driven by the timeline (`--scene`); editor-breadth panels ship as tier-1 plug-ins (level with `PickBox` selection and click-through move/rotate/scale gizmos, sequencer with a sequence library of named workspace files (`seq.lib.*`) and a runtime player on its own clock (`cutscene.*` — play/stop/skip/status, camera blends, input takeover and UI hiding are the player's duty; on each tick, crossed audio, effect and signal keys fire exactly once as clock-coupled cues (signal messages land in one box that `signal.poll` reports and clears for gameplay); a project sheet's `intro` field names a boot sequence that plays at scene load, skippable with Esc through the same door; the assistant door `seq.ai.direct` turns one sentence into a storyboard plus recipe, validated and applied undo-safe on the same path as `seq.from_text`), audio over `re-audio`, behavior graphs, nav grid with A*, 3D obstacle volumes and jump links, terrain heightfield with a deterministic noise kernel, landscape paint layers and seeded scatter rules meshed into the viewport, rolling profiler panel with frame-time and GPU pass telemetry, material node graph with a CPU interpreter, deterministic WGSL codegen, viewport pipeline variants and texture-input nodes), and two central settings windows — one for the engine (engine file persistence plus the one provider setting), one for the project (fields travelling in the `.wbproj`) — all as capabilities | done (M4); VFX & animation editing, the scene viewport and the level/sequencer/audio/behavior/nav/terrain/profiler/material plug-in panels landed (M8/M11) |
-| `re-net` | Netcode mirror of `services/netd` (M9): varint, `WBN1`/`WBD1` wire codec, UDP frame layer, interest law, client view and hub host — std-only, byte-identical via cross-language goldens; ships the headless `re-dedicated` server | landed (M9) |
-| `re-pack` | Package filesystem (M10): mountable compressed game-data archives (`RPAK1`, MPQE/.pak style) — seek table with per-file SHA-256, per-block zstd, range reads that decompress only touched blocks, patches as overlay archives; certification helpers: sealed packages (buildkit-conform sidecars), `release.toml` staging with Semver gates, `doctor` audit; ships the `re-pack` tool | landed (M10) |
+| `re-audio` | Dependency-free runtime mixer: buses, sidechain, reverb, 3D pan, WAV/FLAC, spatial layouts (stereo → 5.1/FOA), AI-voice streaming rail; cpal device output behind feature `device` | in progress |
+| `re-physics` | Rigid-body physics: two-pass solver, sleeping — bit-exact replay | in progress |
+| `re-vfx` | Deterministic particle simulation & effect-graph documents — CPU core + pixel-exact GPU mirror | in progress |
+| `re-script` | Lua scripting layer (ADR-0008): vendored Lua 5.4 behind one seam door | done (M11) |
+| `re-plugin` | Plugin seam (ADR-0007): tier-1 static plugins; dynamic `.so`/`.dll` loading behind feature `dynamic` (example: `re-plugin-hello`) | done (stage 1 + 2) |
+| `re-agent` | Capability registry + AI provider bindings over std-only HTTP (Ollama, llama.cpp, OpenAI-compatible) + assistant loop + budget | in progress |
+| `re-editor` | Editor: all panels (level, sequencer, audio, behavior, nav, terrain, profiler, material, voice …) as registry capabilities — audited 208 tools / 17 panels | done (M4); breadth grows (M8/M11) |
+| `re-net` | Netcode mirror of `services/netd`: byte-identical via cross-language golden tests; ships the headless dedicated server | landed (M9) |
+| `re-pack` | Package filesystem `RPAK1` (seek table, per-block zstd, patch overlays) + sealed releases & certification helpers | landed (M10) |
 
-Planned: DLSS upscalers in `re-native` (M7). Landed under
-`services/` (M9): `netd`, the Go netcode service — server-side
-interest law, snapshot/delta wire contract, JSONL control plane and
-a UDP frame plane (hello/snapshot/delta), stdlib-only
-(ADR-0006, docs/netcode.md). `crates/re-net` mirrors that contract on
-the Rust side and end-to-end gates prove both halves speak it over a
-real UDP line. `services/buildkit` adds the build-farm and launcher
-file tools (M9): deterministic manifest/plan/verify/diff JSONL — same
-tree, same bytes, offline (docs/buildfarm.md). The runtime also runs
-in the browser: the `web` feature builds `web-demo` to
-wasm32-unknown-unknown with WEBGPU and an honest WebGL2 fallback, and
-the CI job `web-pixel-proof` proves a headless browser really paints
-the scene (docs/web.md). `crates/re-pack` is
-the package filesystem (M10): mountable compressed game-data archives
-(`RPAK1`) with a seek table, per-block zstd and patch overlays —
-random reads without unpacking (docs/packagefs.md).
+On the Go side under `services/` (M9): `netd`, the netcode
+service — `re-net` mirrors its contract over a real UDP line — and
+`buildkit`, build-farm & launcher tools with byte-identical
+manifests. The `web` feature builds the browser demo (WEBGPU,
+honest WebGL2 fallback) whose painting is pixel-proven in CI
+([docs/netcode.md](docs/netcode.md), [docs/buildfarm.md](docs/buildfarm.md), [docs/web.md](docs/web.md)).
 
 ## Quick start
 

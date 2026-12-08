@@ -44,40 +44,30 @@ steht, sind lokale Leistungszähler gemeint
 
 | Crate | Zweck | Status |
 |---|---|---|
-| `re-core` | Datenmodell: Szene, Mesh, Material, Animation & Skelett, Terrain & Tilesets, Worldbuilder-Projekt; dazu der Laufzeit-Pose-Kern (`anim`): Clip→Pose-Auswertung, Blends, maskierte Ebenen, feste-Schritt-Animator, CCD-IK | fertig |
-| `re-io` | Import/Export: glTF 2.0, OBJ/MTL, FBX, USD (ASCII); Texturen PNG/JPEG/TGA/BMP/QOI/DDS/KTX2/EXR | fertig |
+| `re-core` | Datenmodell: Szene, Mesh, Material, Animation & Skelett, Terrain, Projekt; dazu der Pose-Kern | fertig |
+| `re-io` | Import/Export: glTF 2.0, OBJ, FBX, USD; Texturen PNG/JPEG/TGA/BMP/QOI/DDS/KTX2/EXR | fertig |
 | `re-ecs` | Entity-Component-System: Welt, Sparse-Set-Speicher, Schedule | fertig |
-| `re-world` | World-Partition: Rasterzellen, Clipmap-Streaming, Quality-Tiers T0..T4, Streaming-Budget, HLOD, IO-Telemetrie, Ego-Übergabe, ECS-Pose-System (`PoseRig`/`PoseSystem` → Bone-Matrizen mit stufen-geteilter Zustandsmaschine) | fertig |
-| `re-render` | Backend-neutrale Render-Schicht (`GfxBackend`): Kamera, Billboards + CPU-Referenz der Deferred-Pipeline (G-Buffer, gebündelte Beleuchtung, Kaskaden-Schatten, HDR, FSR1), Render-Graph, UI-Toolkit, GI-Kerne (Radiance-Cascades, SDF, Mesh-DF, Clipmap + Surface-Cache) | in Arbeit |
-| `re-wgpu` | wgpu-Backend: Vulkan/Metal/WebGPU (DirectX über wgpu); führt die Deferred-Kette auf der GPU aus, pixelgleich gegen die CPU-Referenz verifiziert; Linear-Blend-Skinning (JOINTS/WEIGHTS-Slots, 64-Bone-Blöcke) im Vorwärts- und im Deferred-Geometrie-/Schattenpfad; liefert `re-demo`, `stream-demo` und `web-demo` (Browser-Runtime auf wasm32 über das `web`-Feature, siehe `docs/web.de.md`) | in Arbeit |
-| `re-native` | Natives Vulkan-Backend (ash, Laufzeit-Laden von `libvulkan`): Hardware-Raytracing als optionaler Qualitätsschalter — `VK_KHR_ray_query`-Compute-Kernel, BLAS/TLAS, Tore gegen `re_render::meshdf` (Feature `rt`, default aus) | in Arbeit (RT-Schalter gelandet, M6) |
+| `re-world` | World-Partition: Rasterzellen, Clipmap-Streaming, Quality-Tiers, HLOD, Ego-Übergabe | fertig |
+| `re-render` | Backend-neutrale Render-Schicht: CPU-Referenz der Deferred-Pipeline, Render-Graph, UI-Toolkit, GI-Kerne | in Arbeit |
+| `re-wgpu` | wgpu-Backend (Vulkan/Metal/WebGPU), pixelgleich gegen die CPU-Referenz; liefert `re-demo`, `stream-demo`, `web-demo` | in Arbeit |
+| `re-native` | Natives Vulkan-Backend (ash): Hardware-Raytracing als optionaler Qualitätsschalter; geplant: DLSS-Upscaler | in Arbeit |
 | `re-platform` | Fenster, Eingabe, Event-Loop, Zeit (winit; headless für Tests) | fertig |
-| `re-audio` | Rust-Runtime-Mixer (M8): Busse + Sends, Sidechain-Ducking, Schroeder-Hall-Zonen, 3D-Pan & Dämpfung, Sample-Wiedergabe, SFX-Events, WAV-Codec, räumliche Ausgangs-Layouts (Stereo, binaural ILD/ITD/Kopfschatten, 5.1-VBAP-Bett, 2D-FOA-Ambisonik), die KI-Stimmen-Streaming-Schiene (`VoiceStream`-Ring + `VoiceEngine`-Vertrag) und die Immersive-Nahtstelle (`ObjectTap`-Trockenmitschnitt, offenes REOF-Objektstrom-Format, `SinkCaps`/`EaxPreset`-Fähigkeitsweiche, BWF-Träger der REOF als `reof`-Chunk einbettet) — dependency-freier Kern mit stummem Backend; cpal-Geräteausgabe hinter Feature `device`, verlustfreie FLAC-Liefer-Schiene hinter Feature `flac` | in Arbeit (Mixer, SFX, WAV, räumlicher Ausgang, KI-Stimmen-Schiene, Immersive-Nahtstelle & Austausch-Träger gelandet, M8) |
-| `re-physics` | Starre Körper-Physik (M8): Kugeln, Quader & Ebenen, Zwei-Pass-Sequenzimpuls-Löser (Warmlauf-Kontakte, Reibungskegel, Baumgarte-Positionspass), Schlaf — bitgenaues Replay auf gleichem Build (Abhängigkeit nur glam) | in Arbeit (Kern gelandet; ECS-Docking & Broadphase-Skalierung folgen) |
-| `re-vfx` | Effekt-Ketten & Teilchen-Simulation (M8): deterministischer CPU-Kern — SoA-Pools pro Platz, Emittenten mit Rate/Burst & Streukegel, Schwerkraft/Dämpfung/Wirbel, Lebens-Gradienten, Splitmix64-Spawn-Zufall, hartes Teilchen-Budget; der Splat-Rasterkern spiegelt pixelgenau auf der GPU (`re_wgpu::fx`); Effekt-Graphen als Serde-Dokumente mit Ketten-Compiler, Kurven-Gradienten | CPU-Kern, GPU-Andockung, Graph-/Kurven-Dokumente & Editor-Panel gelandet (M8) |
-| `re-agent` | Capability-Registry + KI-Provider-Anbindung über Std-only-HTTP-Transport (Ollama, llama.cpp, OpenAI-kompatibel) + Welt-Werkzeuge für Agenten + In-Process-Assistent `agent.run` plus Lauf-Buchhaltung (Kosten-/Latenz-Deckel, ehrliche Ablehnung) | in Arbeit |
-| `re-editor` | Editor: Szenen-Ansicht, Undo/Redo, Outliner & Live-Inspector, Docking-Oberfläche, Import-Pipelines, Projekt-Loader, Capability-Konsole + RPC-Brücke, VFX-Graph-Panel (`vfx`-Preset), Animations-Timeline- & Kurven-Panel (`anim`-Preset), Szenen-Viewport mit Darstellung des geladenen Projekts (Meshes, Tilemaps) und glTF-Haut-Wiedergabe entlang der Timeline (`--scene`); die Breiten-Panels kommen als Stufen-1-Plugins (Level mit `PickBox`-Auswahl und Durchklick-Schiebe-/Dreh-/Skala-Gizmo, Sequenzer mit einer Sequenz-Bibliothek benannter Workspace-Dateien (`seq.lib.*`) und einem Laufzeit-Spieler auf eigener Uhr (`cutscene.*` — Play/Stop/Skip/Status; Kamera-Blenden, Eingabe-Übernahme und UI-Verstecken sind Pflicht des Players; pro Takt feuern überquerte Audio-, Effekt- und Signal-Keys genau einmal als taktgekoppelte Cues (Signal-Nachrichten landen in einer Kasse, die `signal.poll` fürs Gameplay meldet und leert); das Projektblatt kann unter `intro` eine Boot-Folge nennen, die beim Szenen-Lauf startet und per Esc durch dieselbe Tür übersprungen wird; die Assistenten-Tür `seq.ai.direct` macht aus einem Satz ein Storyboard plus Rezeptur, geprüft und undo-sicher auf demselben Weg wie `seq.from_text` eingesetzt), Audio auf `re-audio`, Verhaltensgraphen, Navgitter mit A*, 3D-Hinderungsvolumina und Sprunglinks, Terrain-Höhenfeld mit deterministischem Rausch-Kern, Landschafts-Farblayer und Saat-Regeln mit Seed, als Relief-Mesh mit Farbblatt im Viewport, Rolling-Profiler-Panel mit Framezeit- und GPU-Pass-Telemetrie, Material-Knotengraph mit CPU-Interpreter, deterministischer WGSL-Codegen, Viewport-Pipeline-Varianten und Textur-Eingängen), sowie zwei zentrale Einstell-Fenster — eines für die Engine (Engine-Datei plus die eine Provider-Einstellung), eines fürs Projekt (Felder, die im `.wbproj` mitwandern) — alles als Capabilities | fertig (M4); VFX- & Animations-Editor, Szenen-Viewport sowie die Level-/Sequenzer-/Audio-/Verhaltens-/Nav-/Terrain-/Profiler-/Material-Plugin-Panels gelandet (M8/M11) |
-| `re-net` | Netcode-Spiegel von `services/netd` (M9): Varint, `WBN1`/`WBD1`-Leitungsformat, UDP-Frame-Ebene, Interest-Gesetz, Kunden-Ansicht und Hub-Gastgeber — nur Standardbibliothek, über sprachübergreifende Golden-Fixtures byte-identisch; liefert den kopflosen `re-dedicated`-Server | gelandet (M9) |
-| `re-pack` | Paket-Dateisystem (M10): montierbare komprimierte Spieldaten-Archive (`RPAK1`, MPQE/.pak-Stil) — Seek-Tabelle mit SHA-256 je Datei, zstd je Block, Bereichslesungen die nur berührte Blöcke entpacken, Patches als Overlay-Archive; Zertifizierungs-Helfer: gesiegelte Pakete (Seitenwagen im buildkit-Vertrag), `release.toml`-Auslage mit Semver-Toren, `doctor`-Prüfung; liefert das Werkzeug `re-pack` | gelandet (M10) |
+| `re-audio` | Dependency-freier Runtime-Mischer: Busse, Sidechain, Hall, 3D-Pan, WAV/FLAC, räumliche Layouts (Stereo → 5.1/FOA), KI-Stimmen-Streaming-Schiene; cpal-Geräteausgabe hinter Feature `device` | in Arbeit |
+| `re-physics` | Starre Körper: Zwei-Pass-Löser, Schlaf — bitgenaues Replay | in Arbeit |
+| `re-vfx` | Deterministische Teilchen-Simulation & Effekt-Graph-Dokumente — CPU-Kern + pixelgenauer GPU-Spiegel | in Arbeit |
+| `re-script` | Lua-Skript-Ebene (ADR-0008): vendored Lua 5.4 hinter einer Naht-Tür | fertig (M11) |
+| `re-plugin` | Plug-in-Naht (ADR-0007): Stufen-1-Plug-ins; dynamisches Laden hinter Feature `dynamic` (Beispiel: `re-plugin-hello`) | gelandet (Stufe 1 + 2) |
+| `re-agent` | Capability-Registry + KI-Provider-Anbindung über Std-only-HTTP (Ollama, llama.cpp, OpenAI-kompatibel) + Assistenten-Schleife + Budget | in Arbeit |
+| `re-editor` | Editor: alle Panels (Level, Sequenzer, Audio, Verhalten, Nav, Terrain, Profiler, Material, Stimmen …) als Registry-Capabilities — geprüft 208 Tools / 17 Panels | fertig (M4); Breite wächst (M8/M11) |
+| `re-net` | Netcode-Spiegel von `services/netd`: byte-identisch über sprachübergreifende Golden-Tests; liefert den kopflosen dedizierten Server | gelandet (M9) |
+| `re-pack` | Paket-Dateisystem `RPAK1` (Seek-Tabelle, zstd je Block, Patch-Overlays) + gesiegelte Releases & Zertifizierungs-Helfer | gelandet (M10) |
 
-Geplant: DLSS-Upscaler in `re-native` (M7). Gelandet unter `services/`
-(M9): `netd`, der Go-Netcode-Dienst — serverseitiges Interest-Gesetz,
-Schnappschuss-/Delta-Leitungsformat, JSONL-Steuerung und eine
-UDP-Frame-Ebene (Hello/Schnappschuss/Delta), rein mit
-Standardbibliothek (ADR-0006, docs/netcode.de.md). `crates/re-net`
-spiegelt diesen Vertrag auf der Rust-Seite; End-zu-End-Tore beweisen,
-dass beide Hälften ihn über eine echte UDP-Leitung sprechen.
-`services/buildkit` liefert die Buildfarm- und Launcher-Werkzeuge (M9):
-deterministische Manifest/Plan/Prüf/Diff-JSONL — gleicher Baum,
-gleiche Bytes, offline (docs/buildfarm.de.md). Die Runtime läuft zudem
-im Browser: das `web`-Feature baut `web-demo` auf
-wasm32-unknown-unknown mit WEBGPU und ehrlichem WebGL2-Fallback, und
-der CI-Job `web-pixel-proof` beweist, dass ein Headless-Browser die
-Szene wirklich malt (docs/web.de.md). `crates/re-pack`
-ist das Paket-Dateisystem (M10): montierbare komprimierte
-Spieldaten-Archive (`RPAK1`) mit Seek-Tabelle, Block-zu-Block-zstd
-und Patch-Overlays — Zufallslesungen ohne Entpacken
-(docs/packagefs.de.md).
+Auf der Go-Seite unter `services/` (M9): `netd`, der Netcode-Dienst
+— `re-net` spiegelt seinen Vertrag über eine echte UDP-Leitung —
+und `buildkit`, Buildfarm- & Launcher-Werkzeuge mit bytegleichen
+Manifesten. Das `web`-Feature baut den Browser-Demo (WEBGPU,
+ehrlicher WebGL2-Fallback), dessen Malen in der CI per Pixel
+bewiesen wird ([docs/netcode.de.md](docs/netcode.de.md), [docs/buildfarm.de.md](docs/buildfarm.de.md), [docs/web.de.md](docs/web.de.md)).
 
 ## Schnellstart
 
