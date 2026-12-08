@@ -26,59 +26,13 @@ derselbe Stapel Strategie, Shooter und MMO. Das erste Projekt, das sie
 damit prüft, ist ein Strategiespiel; Shooter und MMO sind als weitere
 Testfelder geplant. Details: [docs/architecture.de.md](docs/architecture.de.md).
 
-**Status:** frühe Entwicklung. Kern-Datenmodell, Import/Export, erstes
-Backend, Fenster-Layer, ECS und der World-Streaming-Kern sind
-funktionsfähig — inklusive asynchroner Datei-IO, GPU-Handoff,
-Fernfeld-HLOD, IO-Telemetrie und der Steuerungs-Übergabe Strategie↔Ego
-mitten im Flug, demonstriert vom `stream-demo`-Rundflug. Der Editor
-(M4) ist fertig: dockbare Panels, Live-Inspektor, Import-Pipelines und
-eine Capability-Konsole, headless bis aufs Pixel testbar. Die
-Render-Pipeline V2 (M5) ist komplett: Deferred HDR, Schatten 2.0,
-Upscaling bis zum temporalen Pfad und GPU-getriebene Draws. Dynamische
-GI und Reflexionen (M6) sind komplett: ein Lumen-artiger
-Software-Raytracing-Pfad mit Welt-Distanzfeld und Surface-Cache, plus
-Hardware-Raytracing als optionaler Qualitätsschalter. Path-Tracing
-(M7) ist komplett: der progressive Path-Tracer, die Ray-Reconstruction
-zum Entrauschen sowie die Offline- und Bake-Modi
-(CPU-Referenzkerne plus Zug-für-Zug-WGSL-Spiegel, CLI `re-offline`).
-Der Medien-Stack (M8: Audio, VFX, Physik, Animation), die Online-Seite
-(M9: der Go-Netcode-Dienst und sein Rust-Spiegel über eine echte
-UDP-Leitung, der kopflose dedizierte Server, die Buildfarm und der
-WebGPU-Web-Build mit Browser-Pixelbeweis in der CI) und die
-Versand-Werkzeuge (M10: Paket-Dateisystem, gesiegelte
-Release-Auslage, Zertifizierungs-Helfer) sind gelandet. Der
-KI-native Editor (M11) ist fast durch: Editor-Flächen-Panels laufen
-als Tier-1-Plug-ins hinter einer einzigen Capability-Registry —
-aktuell 208 Registry-Tools und 17 Panels, maschinell geprüft, damit
-Maus und Agentin stets durch dieselbe Tür gehen
-(`re-editor --registry-audit`) — dazu ein Assistenten-Panel mit drei
-Betriebsarten (Passiv, Live, Chat) und eine Lua-Skript-Ebene auf
-derselben Naht (`re-script`: vendored Lua 5.4, eine Tür `editor.call`,
-Lauf mit Budget); natives dynamisches Plug-in-Laden ist als
-Opt-in-Stufe 2 der Naht gelandet (Feature `dynamic`, Türen
-`plugin.load`/`plugin.list`), und KI-Stimmen laufen als
-`re-voice-editor` (offline Referenzkern, opt-in TTS-Endpunkt, Dialog
-hinter JSON-Vertrag, Lipsync direkt in Animations-Clips gebacken);
-offene Kästen sind die Wasm-Sandkiste für Fremd-Plugins und die
-Sprachsteuerung. Zwischensequenzen und Intros (M15) sind durch:
-Sequenz-Bibliothek, Laufzeit-Spieler auf eigener Uhr mit
-taktgekoppelten Cues, eine Intro-Sequenz beim Booten, eine
-Assistenten-Tür, die aus einem Satz eine geprüfte, undo-sicher
-eingesetzte Folge macht, die Aktions- & Signal-Spur (überquerte Keys
-erreichen das Gameplay über eine Signal-Kasse, `signal.poll`) und
-das deterministische Frame-Backen (`seq.bake`,
-`re-offline frames`) sind geliefert. M12 (prozedurale Welten) hat mit
-seinem Keim-Ableitungs- und Generator-Kern (`pcg.*`) begonnen: Welten als
-Content-Adressen, Ströme je Schicht, gezählte Variationen und eine
-deterministische Kapitel-Erzeugung mit Inhaltsstempel — die Beschreibung
-wandert, nicht die Geometrie; der Anschluss an den Streamer und die
-Steuer-Bitmap-Masken stehen noch aus. M14 (Wasser) ist
-geplant, aber noch nicht begonnen; M13 (Geräte-Profile)
-beschließt die Roadmap; dahinter steht ein Ehrenkasten: eine
-Demo-Tour, die nach den Meilensteinen die ganze Engine vorführt
-(siehe die Roadmap). Siehe die Meilenstein-Liste unten. Die
-NDA-pflichtigen Konsolen-SDK-Backends bleiben in privaten Repos
-(Konsolen).
+**Status:** frühe Entwicklung, aber schon breit: M1–M10 sind durch — Kern-Datenmodell, Import/Export, erstes Backend, Fenster-Layer, ECS und World-Streaming ✅, Editor ✅ (M4), Render-Pipeline V2 ✅ (M5), dynamische GI und Reflexionen ✅ (M6), Path-Tracing ✅ (M7), Medien-Stack ✅ (M8), Online-Seite (Go-Netcode, dedizierter Server, Buildfarm, WebGPU-Web-Build) ✅ (M9) und Versand-Werkzeuge ✅ (M10). Baustellen:
+
+- **M11** — KI-nativer Editor, fast durch: 208 Registry-Tools und 17 Panels hinter einer einzigen Capability-Registry, maschinell geprüft durch `re-editor --registry-audit`; offen: Wasm-Sandkiste und Sprachsteuerung
+- **M12** — prozedurale Welten begonnen (`pcg.*`); offen: der Streamer-Anschluss
+- **M15** — Zwischensequenzen und Intros durch
+
+Details in der Meilenstein-Liste unten und in [docs/roadmap.de.md](docs/roadmap.de.md); M13 (Geräte-Profile) und M14 (Wasser) sind geplant, dahinter steht ein Ehrenkasten: eine Demo-Tour durch die ganze Engine. Die NDA-pflichtigen Konsolen-SDK-Backends bleiben in privaten Repos (Konsolen).
 
 **Privatsphäre:** keine Telemetrie, kein Phone-Home, keine
 Update-Checks. Engine-Binaries kontaktieren ausschließlich Endpunkte,
@@ -179,7 +133,12 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 - **M8** — Medien-Stack ✅: Audio (räumliche Ausgabe, KI-Stimmen-Schiene, Immersive-Nahtstelle & Austausch-Träger BWF/FLAC), VFX (GPU-Partikel, Effekt-Graph-Dokumente + Panel), Physik, Animation (Pose-Kern, GPU-Skinning inkl. häuteter Schatten, Timeline- & Kurven-Panel, Szenen-Viewport-Wiedergabe)
 - **M9** — Online, die Go-Seite ✅: Netcode-Dienst `netd` + Rust-Spiegel `re-net` über eine echte UDP-Leitung, kopfloser dedizierter Server, Buildfarm- & Launcher-Werkzeuge, WebGPU-Web-Build mit Browser-Pixelbeweis in der CI ([docs/netcode.de.md](docs/netcode.de.md), [docs/buildfarm.de.md](docs/buildfarm.de.md), [docs/web.de.md](docs/web.de.md))
 - **M10** — Konsolen & Versand 🟡: Paket-Dateisystem `RPAK1` ✅, gesiegelte Releases + Zertifizierungs-Helfer ✅ (Seitenwagen, die `buildkit verify` akzeptiert, [docs/packagefs.de.md](docs/packagefs.de.md)); die NDA-pflichtigen Konsolen-SDK-Backends bleiben per Design in privaten Repos (Konsolen)
-- **M11** — KI-nativer Editor 🟡: ein Assistenten-Panel (Passiv/Live/Chat) ✅, jede Editor-Fähigkeit ein Registry-Tool für Menschen und Agenten gleichermaßen ✅ — maschinell geprüft durch die Audit-Tür (208 Tools, 17 Panels, Stand Dezember 2026); die Lua-Skript-Ebene (ADR-0008) läuft als `re-script` ✅ — vendored Lua 5.4 über die Naht mit `script.run`, `script.run_file` und dem Panel `script`; natives dynamisches Plug-in-Laden (ADR-0007 Stufe 2) läuft hinter dem Opt-in-Feature `dynamic` ✅ — Lader mit Versions-Handshake, Stufen-Wache und den Türen `plugin.load`/`plugin.list` (`--plugin` im Audit-Kanal, Beispiel-`cdylib` `re-plugin-hello`); KI-Stimmen laufen als `re-voice-editor` ✅ — `voice.say` strömt durch die M8-`VoiceStream`-Schiene, `voice.dialogue` lässt das Modell den Satz hinter einem JSON-Vertrag schreiben (Budget, Steuerzeichenfilter), `voice.lipsync`/`voice.bake` backen die Mundkurve direkt in Animations-Clips ([docs/ki-integration.de.md](docs/ki-integration.de.md), ADR-0002); der Ton-Kasten bringt echtes Hören hinter dem Opt-in-Feature `sound` ✅ — die Türen `audio.geraet.an`/`audio.geraet.aus` legen den geteilten Mischer aufs Gerät (cpal), der Apparat lebt auf einem eigenen Tonfaden, damit jede Tür `Send` bleibt; offen: Wasm-Sandkiste für Fremd-Plugins, Sprachsteuerung (Mikrofon — die Aufnahme-zu-Aufnahme-Wandlung dockt an dieselbe Kern-Naht an)
+- **M11** — KI-nativer Editor 🟡: ein Assistenten-Panel (Passiv/Live/Chat) ✅, jede Editor-Fähigkeit ein Registry-Tool für Menschen und Agenten gleichermaßen ✅ — maschinell geprüft durch die Audit-Tür (208 Tools, 17 Panels, Stand Dezember 2026)
+    - Lua-Skript-Ebene (ADR-0008): `re-script` ✅ — vendored Lua 5.4 über die Naht, Türen `script.run`/`script.run_file`, Panel `script`
+    - Dynamische Plug-ins (ADR-0007 Stufe 2): Opt-in-Feature `dynamic` ✅ — Lader mit Versions-Handshake und Stufen-Wache, Türen `plugin.load`/`plugin.list` (`--plugin` im Audit-Kanal, Beispiel-`cdylib` `re-plugin-hello`)
+    - KI-Stimmen: `re-voice-editor` ✅ — `voice.say` strömt durch die M8-`VoiceStream`-Schiene, `voice.dialogue` schreibt den Satz hinter einem JSON-Vertrag (Budget, Steuerzeichenfilter), `voice.lipsync`/`voice.bake` backen die Mundkurve in Animations-Clips ([docs/ki-integration.de.md](docs/ki-integration.de.md), ADR-0002)
+    - Ton am Gerät: Opt-in-Feature `sound` ✅ — die Türen `audio.geraet.an`/`audio.geraet.aus` legen den geteilten Mischer aufs cpal-Gerät, auf einem eigenen Tonfaden, damit jede Tür `Send` bleibt
+    - Offen: Wasm-Sandkiste für Fremd-Plugins, Sprachsteuerung (Mikrofon — die Aufnahme-zu-Aufnahme-Wandlung dockt an dieselbe Kern-Naht an)
 - **M12** — Prozedurale Welten 🟡: der Keim-Ableitungs-Kern ist gelandet
       (`re_editor::pcg`) — Welten als Content-Adressen (FNV-1a über den
       kanonischen, schlüssel-sortierten Parameter-Text), jede Schicht
@@ -201,7 +160,7 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
       Steuer-Bitmaps als Inpainting-Masken, PCG-Graphen als
       ECS-Schedules, Erzeugen → Nachbearbeiten
 - **M14** — Wasser ⬜ (noch nicht begonnen): Flüsse als fließende Splines (Kurve, nicht Zellpfad), FFT-Meer mit Sturm und brechenden Kämmen (Weiße Hauben + Brandung), Physik-Kopplung in zwei Stufen (Schiffs-Nachlauf bricht am Ufer, ein Watender macht nur Kreise) ([docs/rendering.de.md](docs/rendering.de.md) §7) — landet vor M13, damit die Engine früh anfassbar wird
-- **M15** — Zwischensequenzen & Intros ✅: Sequenz-Bibliothek auf der Platte (`sequenzen/*.seq.json`, `seq.lib.*`) ✅, Verwaltungs-Panel ✅, Laufzeit-Spieler auf der Uhr der Sequenz (`cutscene.*` — Kamera-Blends, Eingabe-Übernahme, UI ausblenden; überquerte Audio-/Effekt-Keys feuern genau einmal als Cues) ✅, Projekt-Intro, das beim Start spielt und mit Esc über dieselbe Tür übersprungen wird ✅, Text → Cutscene (`seq.ai.direct`: aus einem Satz Storyboard plus Rezeptur, geprüft und undo-sicher eingesetzt; die Regie-Zeile des Panels klickt dieselbe Tür) ✅, Aktions- & Signal-Spur (`signal`-Keys, `sende <name>` in der Rezeptur-Grammatik, optionaler `daten`-Anhang; Kanten feuern nur im Takt, Scrub und Skip bleiben Niveau) ✅, Frame-Backen (`re_editor::bake::frames` als der eine Kernel hinter der Tür `seq.bake` und dem Befehl `re-offline frames --dok` — CPU-Referenzkern, zeichengliche Wiederholungen, ortsneutrales Manifest) ✅ ([docs/cinema.de.md](docs/cinema.de.md))
+- **M15** — Zwischensequenzen & Intros ✅: Sequenz-Bibliothek auf der Platte (`sequenzen/*.seq.json`, `seq.lib.*`) mit Verwaltungs-Panel ✅, Laufzeit-Spieler auf der Uhr der Sequenz (`cutscene.*` — Kamera-Blends, Eingabe-Übernahme, UI ausblenden; überquerte Audio-/Effekt-Keys feuern genau einmal als Cues) ✅, Projekt-Intro beim Start, per Esc durch dieselbe Tür übersprungen ✅, Text → Cutscene (`seq.ai.direct`: aus einem Satz Storyboard plus Rezeptur, geprüft und undo-sicher eingesetzt; die Regie-Zeile des Panels klickt dieselbe Tür) ✅, Aktions- & Signal-Spur (`sende <name>` in der Rezeptur-Grammatik, optionaler `daten`-Anhang; `signal.poll` reicht die Nachrichten ans Gameplay) ✅, Frame-Backen (`seq.bake`, `re-offline frames` — CPU-Referenzkern, zeichengliche Wiederholungen) ✅ ([docs/cinema.de.md](docs/cinema.de.md))
 - **M13** — Geräte-Profile & Auto-Downgrade ⬜ (noch nicht begonnen, zuletzt): Profile als Daten (Pi 3/4/5 → Desktop), Profil-Prüfer, rückholbare Downgrade-Werkzeugkette (Mip-Kappung, LODs, Sprite-Backen, Vorwärts-Fallback) ([docs/roadmap.de.md](docs/roadmap.de.md)) — der letzte Punkt, gemessen am vollständigen Funktionsstand
 - **Leitfeature** — Strategie↔Ego: Kameraflug in die Einheit ohne Ladebildschirm; die Steuerungs-Übergabe selbst funktioniert bereits mitten im Flug (M3e), die volle Flug-Choreografie folgt mit [docs/cinema.de.md](docs/cinema.de.md)
 
