@@ -671,6 +671,15 @@ normal assets — the simulation core stays deterministic)**
       filtered, character budget); recording-to-recording conversion
       (`StimmKern::wandle`, honestly refused until a provider exists)
       opens with the microphone box
+- [x] Sound on the device: real listening behind the opt-in feature
+      `sound` (cpal's `device` backend in `re-audio`) — doors
+      `audio.geraet.an`/`audio.geraet.aus`, and `audio.tick` reports the
+      hearing status; the windowed loop ticks the audio clock per frame
+      so playback truly sounds in the editor. The device lives on its
+      own audio thread (cpal's stream is deliberately `!Send`) and the
+      mixer is shared behind one lock: mouse, agent and speaker hear
+      one truth. Without the feature or device the clear refusal stays
+      and the silent proof path remains untouched.
 - [x] Assistant in the editor: `agent.run` drives the in-process agent
       loop over a std-only HTTP transport (Ollama and any
       OpenAI-compatible endpoint, including llama.cpp's server; TLS

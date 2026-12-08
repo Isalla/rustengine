@@ -727,6 +727,15 @@ normale Assets — der Simulationskern bleibt deterministisch)**
       Aufnahme-zu-Aufnahme-Wandlung (`StimmKern::wandle`, ehrlich
       verweigert bis es einen Endpunkt gibt) eröffnet der
       Mikrofon-Kasten
+- [x] Ton am Gerät: echtes Hören hinter dem Opt-in-Feature `sound`
+      (cpals `device`-Backend in `re-audio`) — Türen `audio.geraet.an`/
+      `audio.geraet.aus`, und `audio.tick` meldet den Hörstatus; der
+      Fenstertakt lässt die Audio-Uhr pro Frame laufen, damit Wiedergabe
+      im Editor wirklich klingt. Das Gerät lebt auf einem eigenen
+      Tonfaden (cpals Strom ist bewusst `!Send`), der Mischer wird über
+      eine Sperre geteilt: Maus, Agentin und Lautsprecher hoeren eine
+      Wahrheit. Ohne Feature oder Gerät bleibt die klare Absage und der
+      stumme Beweispfad unverletzt.
 - [x] Assistent im Editor: `agent.run` treibt den In-Process-Agenten
       über einen Std-only-HTTP-Transport (Ollama und jeder
       OpenAI-kompatible Endpunkt, auch llama.cpps Server; TLS und

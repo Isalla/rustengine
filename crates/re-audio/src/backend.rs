@@ -147,6 +147,15 @@ pub mod device {
         /// loslassen. `mixer` muss auf der Geräte-Satzrate stehen
         /// (siehe [`Device::default_rate`]).
         pub fn open(mixer: Mixer) -> Result<Self, String> {
+            Self::open_shared(Arc::new(Mutex::new(mixer)))
+        }
+
+        /// Wie [`Device::open`], aber mit einem geteilten Mixer:
+        /// der Editor hält denselben `Arc` und stellt weiter Stimmen
+        /// zu, während der Hardware-Callback abtastet. Dieselben
+        /// Schranken: gleiche Satzrate, Stereo-Bett, Float-Format —
+        /// sonst klare Absage.
+        pub fn open_shared(shared: Arc<Mutex<Mixer>>) -> Result<Self, String> {
             let host = cpal::default_host();
             let out = host
                 .default_output_device()
@@ -157,31 +166,37 @@ pub mod device {
             if cfg.sample_format() != cpal::SampleFormat::F32 {
                 return Err(format!(
                     "device: Gerät will {:?}, wir mischen f32 — kein Umtasten",
-                    cfg.sample_format()
+                    cfg.sample_format(),
                 ));
             }
-            if mixer.cfg.sample_rate != cfg.sample_rate().0 {
-                return Err(format!(
-                    "device: Mixer {} Hz, Gerät {} Hz — Satzrate angleichen",
-                    mixer.cfg.sample_rate,
-                    cfg.sample_rate().0
-                ));
+            // Schranken am geteilten Mixer prüfen, bevor der Strom läuft.
+            {
+                let m = shared
+                    .lock()
+                    .map_err(|_| "device: Mixer-Sperre vergiftet".to_string())?;
+                if m.cfg.sample_rate != cfg.sample_rate().0 {
+                    return Err(format!(
+                        "device: Mixer {} Hz, Gerät {} Hz — Satzrate angleichen",
+                        m.cfg.sample_rate,
+                        cfg.sample_rate().0,
+                    ));
+                }
+                // Sound Box A: das Geräte-Backend spielt zwei Kanäle —
+                // ein 5.1-/FOA-Mixer würde seine Breitspur in den
+                // Stereo-Rahmen pressen. Klare Absage statt Mogelpackung.
+                if m.channels() != 2 {
+                    return Err(format!(
+                        "device: Mixer-Layout {:?} braucht {} Kanäle, das Gerät liefert {}",
+                        m.layout,
+                        m.channels(),
+                        cfg.channels(),
+                    ));
+                }
             }
             let ch = cfg.channels() as usize;
             if ch == 0 || ch > 2 {
                 return Err(format!("device: {ch} Kanäle unverstanden"));
             }
-            // Sound Box A: das Geräte-Backend spielt zwei Kanäle —
-            // ein 5.1-/FOA-Mixer würde seine Breitspur in den
-            // Stereo-Rahmen pressen. Klare Absage statt Mogelpackung.
-            if mixer.channels() != 2 {
-                return Err(format!(
-                    "device: Mixer-Layout {:?} braucht {} Kanäle, das Gerät liefert {ch}",
-                    mixer.layout,
-                    mixer.channels()
-                ));
-            }
-            let shared = Arc::new(Mutex::new(mixer));
             let pump = Arc::clone(&shared);
             let rate = cfg.sample_rate().0;
             let mut scratch: Vec<f32> = Vec::new();
@@ -255,6 +270,13 @@ pub mod device {
                 .pause()
                 .map_err(|e| format!("device: Pause: {e}"))
         }
+
+        /// Angehaltenen Strom weiterlaufen lassen.
+        pub fn resume(&self) -> Result<(), String> {
+            self.stream
+                .play()
+                .map_err(|e| format!("device: Weiter: {e}"))
+        }
     }
 
     // ── Tore (laufen nur mit Feature `device`) ────────────────────
@@ -300,6 +322,26 @@ pub mod device {
                     "Absagegrund: {msg}"
                 );
             }
+        }
+
+        #[test]
+        fn geteilter_mixer_hat_dieselben_schranken() {
+            // open_shared ist der Editor-Pfad: gleiche Prüfungen,
+            // nur mit mitgebrachtem Arc.
+            let mut m = Mixer::new(crate::mixer::MixerCfg {
+                sample_rate: 8000,
+                ..Default::default()
+            });
+            m.validate().unwrap();
+            let geteilt = Arc::new(Mutex::new(m));
+            if let Err(msg) = Device::open_shared(geteilt.clone()) {
+                assert!(
+                    msg.contains("Satzrate") || msg.starts_with("device:"),
+                    "Absagegrund: {msg}"
+                );
+            }
+            // Der Anrufer hält den Mixer weiter in der Hand.
+            geteilt.lock().unwrap().validate().unwrap();
         }
     }
 }

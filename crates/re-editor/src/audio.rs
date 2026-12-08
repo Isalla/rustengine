@@ -284,13 +284,22 @@ pub struct StromStimme {
 /// Der Live-Mischer des Editors: Stimmen, Takt, letzte Misch-Statistik.
 /// Das Dokument bleibt davon unberuehrt — Wiedergabe aendert nie Historie.
 pub struct AudioEngine {
-    mixer: Mixer,
+    /// Der Mischer hinter `Arc<Mutex<..>>`, damit ein offenes
+    /// Ausgabegerät (Feature `sound`) denselben Mix antasten kann,
+    /// den die Tore stellen — Maus, Agentin und Lautsprecher hoeren
+    /// eine Wahrheit.
+    mixer: Arc<Mutex<Mixer>>,
     stimmen: Vec<LebendeStimme>,
     /// Stimmen aus geliefertem PCM (voice.say und Geschwister).
     stroeme: Vec<StromStimme>,
     takt: u64,
     rate: u32,
     letzter_mix: Option<MixStats>,
+    /// `true`, waehrend der Lautsprecherpfad offen ist (siehe
+    /// `hoer_status`). Das Geraet selbst lebt auf einem eigenen
+    /// Tonfaden: cpals Strom ist bewusst nicht `Send` — so bleiben
+    /// Engine und samtliche Werkzeug-Handler `Send`.
+    hoeren: bool,
 }
 
 impl Default for AudioEngine {
@@ -310,12 +319,13 @@ impl AudioEngine {
         // Mixer bewusst Stille.
         let _ = mixer.validate();
         Self {
-            mixer,
+            mixer: Arc::new(Mutex::new(mixer)),
             stimmen: Vec::new(),
             stroeme: Vec::new(),
             takt: 0,
             rate: 48_000,
             letzter_mix: None,
+            hoeren: false,
         }
     }
 
@@ -350,7 +360,8 @@ impl AudioEngine {
     /// Ein Ereignis live anwerfen (Synthese wie im Offline-Mix).
     pub fn spielen(&mut self, e: &SoundEvent) -> u32 {
         let s = Sample::mono(synthetisiere(e, self.rate)).at(self.rate);
-        let h = self.mixer.play(
+        let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        let h = mixer.play(
             s,
             VoiceCmd {
                 gain: e.gain,
@@ -359,6 +370,7 @@ impl AudioEngine {
                 ..Default::default()
             },
         );
+        drop(mixer);
         let ende = if e.looping {
             u64::MAX
         } else {
@@ -374,12 +386,13 @@ impl AudioEngine {
 
     /// Stimmen stoppen (alle oder nach Name); liefert die Zahl.
     pub fn stoppen(&mut self, name: Option<&str>) -> usize {
+        let mut mischer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
         let stimmen = std::mem::take(&mut self.stimmen);
         let mut anzahl = 0;
         let mut behalten = Vec::with_capacity(stimmen.len());
         for s in stimmen {
             if name.is_none_or(|n| s.ereignis == n) {
-                self.mixer.stop(s.griff);
+                mischer.stop(s.griff);
                 anzahl += 1;
             } else {
                 behalten.push(s);
@@ -390,7 +403,7 @@ impl AudioEngine {
         let mut behaltene = Vec::with_capacity(stroeme.len());
         for s in stroeme {
             if name.is_none_or(|n| s.name == n) {
-                self.mixer.stop(s.feed.handle);
+                mischer.stop(s.feed.handle);
                 anzahl += 1;
             } else {
                 behaltene.push(s);
@@ -398,6 +411,68 @@ impl AudioEngine {
         }
         self.stroeme = behaltene;
         anzahl
+    }
+
+    /// Ausgabegeraet oeffnen: von nun klingt der Mixer wirklich.
+    /// Der Hardware-Callback zehrt am selben Mischer, den die Tore
+    /// fuuettern — auf dem Tonfaden, der das Geraet besitzt (cpals
+    /// Strom verlaesst diesen Faden nie). Ohne Feature `sound`, ohne
+    /// Geraet oder bei Streit: lesbare Absage, die Taktspur bleibt
+    /// stumm und unverletzt. Am besten beim Boot aufrufen: eine
+    /// Satzraten-Angleichung stopft laufende Stimmen.
+    #[cfg(feature = "sound")]
+    pub fn geraet_an(&mut self) -> Result<String, String> {
+        use re_audio::backend::device::Device;
+        if self.hoeren {
+            return Ok("Gerät already offen".to_string());
+        }
+        let rate = self.rate;
+        let ziel = Device::default_rate();
+        if ziel > 0 && rate != ziel {
+            // Satzraten-Streit: das Geraet hat Vorrang. Erst Stimmen
+            // abziehen (ihre Enden stehen in Rahmen der alten Uhr),
+            // dann Mischer und Takt umstellen.
+            self.stoppen(None);
+            {
+                let mut m = self
+                    .mixer
+                    .lock()
+                    .map_err(|_| "Mischer-Sperre vergiftet".to_string())?;
+                m.cfg.sample_rate = ziel;
+                m.validate()
+                    .map_err(|e| format!("Mischer nach Satzrate: {e}"))?;
+            }
+            self.rate = ziel;
+            self.takt = 0;
+        }
+        let info = tono::an(self.mixer.clone())?;
+        self.hoeren = true;
+        Ok(if rate != self.rate {
+            format!("{info}, stumm war: {rate} Hz")
+        } else {
+            info
+        })
+    }
+
+    /// Geraet schließen: zurueck in die Stille (Pi/CI-Beweispfad).
+    #[cfg(feature = "sound")]
+    pub fn geraet_aus(&mut self) -> Result<String, String> {
+        if !self.hoeren {
+            return Ok("kein Gerät offen".to_string());
+        }
+        let info = tono::aus()?;
+        self.hoeren = false;
+        Ok(info)
+    }
+
+    /// Hoerstatus: `"geraet"` wenn der Lautsprecher laeuft, sonst
+    /// `"stumm"` — damit Panels und Agentin die Wahrheit sehen.
+    pub fn hoer_status(&self) -> &'static str {
+        if self.hoeren {
+            "geraet"
+        } else {
+            "stumm"
+        }
     }
 
     /// Geliefertes Mono-PCM als Strom-Stimme anwerfen (voice.say und
@@ -420,7 +495,8 @@ impl AudioEngine {
             bus: MASTER,
             ..Default::default()
         };
-        match VoiceFeed::start(&mut self.mixer, &engine, befehl) {
+        let mut mischer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        match VoiceFeed::start(&mut mischer, &engine, befehl) {
             Some(feed) => {
                 self.stroeme.push(StromStimme {
                     name: name.to_string(),
@@ -439,27 +515,45 @@ impl AudioEngine {
     pub fn tick(&mut self, sekunden: f32) -> usize {
         let rahmen = (sekunden as f64 * self.rate as f64).round() as usize;
         if rahmen > 0 {
-            let kanal = self.mixer.channels();
-            let mut senker = vec![0.0f32; rahmen * kanal];
-            if self.stroeme.is_empty() {
-                self.mixer.render(rahmen, &mut senker);
-            } else {
-                // Strom-Stimmen: pumpt in Bloegen von hoechstens 4096
-                // Rahmen und rendert dann — mehr fasst der Ring nicht,
-                // der Erzeuger darf dem Hoerer nicht davonlaufen.
-                let mut gegessen = 0usize;
-                while gegessen < rahmen {
-                    let block = (rahmen - gegessen).min(4096);
-                    for _ in 0..(block / 512 + 1) {
+            // Am offenen Geraet zehrt der Hardware-Callback den Mixer —
+            // hier wird nur nachgeliefert, nie selbst gerendert (der
+            // Schrank waere sonst doppelt gemolkener Ton).
+            let am_geraet = self.hoeren;
+            if am_geraet {
+                if !self.stroeme.is_empty() {
+                    let mut mischer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+                    for _ in 0..(rahmen / 4096 + 1) {
                         if self.stroeme.is_empty() {
                             break;
                         }
                         self.stroeme
-                            .retain_mut(|s| s.feed.pump(&mut self.mixer, &mut s.engine));
+                            .retain_mut(|s| s.feed.pump(&mut mischer, &mut s.engine));
                     }
-                    let bis = (gegessen + block) * kanal;
-                    self.mixer.render(block, &mut senker[gegessen * kanal..bis]);
-                    gegessen += block;
+                }
+            } else {
+                let mut mischer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+                let kanal = mischer.channels();
+                let mut senker = vec![0.0f32; rahmen * kanal];
+                if self.stroeme.is_empty() {
+                    mischer.render(rahmen, &mut senker);
+                } else {
+                    // Strom-Stimmen: pumpt in Bloegen von hoechstens 4096
+                    // Rahmen und rendert dann — mehr fasst der Ring nicht,
+                    // der Erzeuger darf dem Hoerer nicht davonlaufen.
+                    let mut gegessen = 0usize;
+                    while gegessen < rahmen {
+                        let block = (rahmen - gegessen).min(4096);
+                        for _ in 0..(block / 512 + 1) {
+                            if self.stroeme.is_empty() {
+                                break;
+                            }
+                            self.stroeme
+                                .retain_mut(|s| s.feed.pump(&mut mischer, &mut s.engine));
+                        }
+                        let bis = (gegessen + block) * kanal;
+                        mischer.render(block, &mut senker[gegessen * kanal..bis]);
+                        gegessen += block;
+                    }
                 }
             }
             self.takt += rahmen as u64;
@@ -467,6 +561,108 @@ impl AudioEngine {
             self.stimmen.retain(|s| s.ende > bis);
         }
         self.stimmen.len() + self.stroeme.len()
+    }
+}
+
+/// Tonfaden (nur mit Feature `sound`): der einzige Besitzer des
+/// Ausgabegeraets. cpals Strom ist bewusst nicht `Send` — statt die
+/// Engine (und damit jede Werkzeug-Tuer) anzustecken, lebt das Geraet
+/// auf diesem einen Faden, der Befehle per Kanal empfängt und den
+/// Mixer ueber dasselbe `Arc<Mutex<..>>` zapft, das die Tore fuetten.
+#[cfg(feature = "sound")]
+mod tono {
+    use re_audio::backend::device::Device;
+    use re_audio::mixer::Mixer;
+    use std::sync::mpsc::{channel, Sender};
+    use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+
+    type Gemischt = Arc<Mutex<Mixer>>;
+
+    enum Befehl {
+        An {
+            mischer: Gemischt,
+            antwort: Sender<Result<String, String>>,
+        },
+        Aus {
+            antwort: Sender<String>,
+        },
+    }
+
+    struct Tono {
+        sender: Sender<Befehl>,
+    }
+
+    static TONO: OnceLock<Mutex<Tono>> = OnceLock::new();
+
+    fn faden() -> MutexGuard<'static, Tono> {
+        TONO.get_or_init(|| Mutex::new(Tono::start()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    impl Tono {
+        fn start() -> Self {
+            let (tx, rx) = channel::<Befehl>();
+            std::thread::Builder::new()
+                .name("re-ton".into())
+                .spawn(move || {
+                    let mut geraet: Option<Device> = None;
+                    for befehl in rx {
+                        match befehl {
+                            Befehl::An { mischer, antwort } => {
+                                let ausgang = match Device::open_shared(mischer) {
+                                    Ok(g) => {
+                                        let info = format!("Gerät offen: {} Hz", g.rate());
+                                        geraet = Some(g);
+                                        Ok(info)
+                                    }
+                                    Err(e) => {
+                                        geraet = None;
+                                        Err(e)
+                                    }
+                                };
+                                let _ = antwort.send(ausgang);
+                            }
+                            Befehl::Aus { antwort } => {
+                                let info = match geraet.take() {
+                                    Some(g) => {
+                                        let _ = g.pause();
+                                        drop(g);
+                                        "Gerät geschlossen".to_string()
+                                    }
+                                    None => "kein Gerät offen".to_string(),
+                                };
+                                let _ = antwort.send(info);
+                            }
+                        }
+                    }
+                })
+                .expect("Tonfaden lässt sich starten");
+            Self { sender: tx }
+        }
+    }
+
+    pub fn an(mischer: Gemischt) -> Result<String, String> {
+        let (tx, rx) = channel();
+        faden()
+            .sender
+            .send(Befehl::An {
+                mischer,
+                antwort: tx,
+            })
+            .map_err(|_| "Tonfaden ist tot".to_string())?;
+        rx.recv()
+            .map_err(|_| "Tonfaden antwortet nicht".to_string())?
+    }
+
+    pub fn aus() -> Result<String, String> {
+        let (tx, rx) = channel();
+        faden()
+            .sender
+            .send(Befehl::Aus { antwort: tx })
+            .map_err(|_| "Tonfaden ist tot".to_string())?;
+        rx.recv()
+            .map_err(|_| "Tonfaden antwortet nicht".to_string())
     }
 }
 
@@ -1203,7 +1399,57 @@ pub fn register_audio_tools(
                 let sek = sek.clamp(0.005, 10.0);
                 let mut eng = lock_engine(&e)?;
                 let aktive = eng.tick(sek);
-                Ok(json!({ "aktive": aktive, "takt": eng.takt() }))
+                Ok(json!({
+                    "aktive": aktive,
+                    "takt": eng.takt(),
+                    "hoeren": eng.hoer_status(),
+                }))
+            },
+        );
+    }
+    // ── Kasten "Ton": das Ausgabegerät (Feature `sound`) ────────────
+    {
+        let e = engine.clone();
+        seam.register(
+            ToolSpec::simple(
+                "audio.geraet.an",
+                "Ausgabegerät öffnen — der Mischer klingt dann wirklich (Lautsprecher). Ohne Feature 'sound' oder ohne Gerät: ehrliche Absage, die stumme Taktspur bleibt unverletzt",
+            ),
+            move |_| {
+                #[cfg(feature = "sound")]
+                {
+                    let info = lock_engine(&e)?.geraet_an()?;
+                    Ok(json!({ "offen": true, "info": info }))
+                }
+                #[cfg(not(feature = "sound"))]
+                {
+                    let _ = &e;
+                    Err(
+                        "Ton-Kasten ist nicht gebaut: Feature 'sound' fehlt (Editor mit --features sound starten)"
+                            .to_string(),
+                    )
+                }
+            },
+        );
+    }
+    {
+        let e = engine.clone();
+        seam.register(
+            ToolSpec::simple(
+                "audio.geraet.aus",
+                "Ausgabegerät schließen — zurück in die Stille",
+            ),
+            move |_| {
+                #[cfg(feature = "sound")]
+                {
+                    let info = lock_engine(&e)?.geraet_aus()?;
+                    Ok(json!({ "offen": false, "info": info }))
+                }
+                #[cfg(not(feature = "sound"))]
+                {
+                    let _ = &e;
+                    Err("Ton-Kasten ist nicht gebaut: Feature 'sound' fehlt".to_string())
+                }
             },
         );
     }
@@ -1490,6 +1736,8 @@ mod tests {
             "audio.play",
             "audio.stop",
             "audio.tick",
+            "audio.geraet.an",
+            "audio.geraet.aus",
             "audio.demo",
             "audio.save",
             "audio.load",
@@ -1502,6 +1750,46 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&json!("audio")));
+    }
+
+    #[test]
+    fn geraet_tueren_melden_die_wahrheit() {
+        let ctx = ctx();
+        // Ohne gebauten Kasten lehnen beide Türen ehrlich ab; mit
+        // Kasten ist das Schließen ohne offenes Gerät ein Nichtstuer.
+        #[cfg(feature = "sound")]
+        {
+            let aus = ctx.call("audio.geraet.aus", json!({})).unwrap();
+            assert_eq!(aus["offen"], json!(false));
+        }
+        // Oeffnen: mit Feature `sound` mag ein Geraet kommen oder die
+        // klare Absage (headless ohne Apparat) — ohne Feature immer
+        // die Absage mit Grund. Panikfrei ist in beiden Welten Pflicht.
+        let an = ctx.call("audio.geraet.an", json!({}));
+        #[cfg(feature = "sound")]
+        {
+            match an {
+                Ok(v) => {
+                    assert_eq!(v["offen"], json!(true));
+                    let tick = ctx.call("audio.tick", json!({ "sekunden": 0.05 })).unwrap();
+                    assert_eq!(tick["hoeren"], json!("geraet"));
+                    let zu = ctx.call("audio.geraet.aus", json!({})).unwrap();
+                    assert_eq!(zu["offen"], json!(false));
+                }
+                Err(e) => assert!(
+                    e.starts_with("device:") || e.contains("sound"),
+                    "Absage ohne Grund: {e}"
+                ),
+            }
+        }
+        #[cfg(not(feature = "sound"))]
+        {
+            let e = an.unwrap_err();
+            assert!(e.contains("sound"), "Absage ohne Grund: {e}");
+        }
+        // Der stumme Takt bleibt unverletzt: hoeren meldet Stille.
+        let tick = ctx.call("audio.tick", json!({ "sekunden": 0.05 })).unwrap();
+        assert_eq!(tick["hoeren"], json!("stumm"));
     }
 
     #[test]

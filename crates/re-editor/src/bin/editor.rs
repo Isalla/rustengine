@@ -1457,6 +1457,14 @@ mod live {
                         .ui
                         .ctx
                         .call("cutscene.tick", serde_json::json!({ "dt": TICK_DT }));
+                    // Kasten "Ton": Audio-Uhr pro Frame vorlaufen lassen —
+                    // Synthese-Stimmen, Strom-Stimmen und (bei offenem
+                    // Geraet) der Lautsprecher haengen an derselben Uhr.
+                    // Ohne laufende Stimmen ein sauberer Nichtstuer.
+                    let _ = self
+                        .ui
+                        .ctx
+                        .call("audio.tick", serde_json::json!({ "sekunden": TICK_DT }));
                     let panels_start = std::time::Instant::now();
                     let mut dl = self.ui.frame(self.size, &ui_input);
                     let panels_ms = panels_start.elapsed().as_secs_f32() * 1000.0;
@@ -1891,6 +1899,7 @@ mod live {
         seed_x1: f64,
         scene: Option<PathBuf>,
         scene_time: f32,
+        ton: bool,
     ) -> Result<()> {
         // Welt backen.
         std::fs::remove_dir_all(&cells_dir).ok();
@@ -1908,6 +1917,16 @@ mod live {
             (seed_x1 - seed_x0)
         );
         let mut app = EditorApp::new(cells_dir, preset, seed_x0, seed_x1, scene, scene_time)?;
+        // Kasten "Ton": `--sound` oeffnet beim Boot das Ausgabegeraet —
+        // ohne Feature `sound`, ohne Geraet oder bei Satzraten-Streit
+        // bleibt alles stumm und wird auf stderr gemeldet (der Ton-
+        // faller wirft niemals das Fenster hinaus).
+        if ton {
+            match app.ui.ctx.call("audio.geraet.an", serde_json::json!({})) {
+                Ok(v) => eprintln!("sound: {v}"),
+                Err(e) => eprintln!("sound: kein Ton — {e}"),
+            }
+        }
         let options = WindowOptions {
             title: "RE — Editor (scene view)".into(),
             width: 1280,
@@ -2143,6 +2162,15 @@ fn main() -> Result<()> {
         argv.drain(i..i + 2);
         plugin_pfade.push(PathBuf::from(name));
     }
+    // `--sound` (M11 Kasten "Ton"): Fenster-/Live-Modus offnet beim Boot
+    // das Ausgabegeraet (dafir muss der Editor mit Feature `sound` gebaut
+    // sein). Frueh aus dem argv gedraht, damit die Beweispfade
+    // (--ui-png, --headless) in ihren Positionen unverrueckt bleiben.
+    let mut ton = false;
+    if let Some(i) = argv.iter().position(|a| a == "--sound") {
+        argv.remove(i);
+        ton = true;
+    }
     // `--registry-audit` (M11 Box K, ADR-0007): Boot den Kompositions-
     // wurzel, frage das Audit der doppelten Adressierbarkeit ab und
     // melde Probleme als Exit-Fehler — der CI-Kanal für das Naht-Tor.
@@ -2210,11 +2238,20 @@ fn main() -> Result<()> {
     );
     #[cfg(feature = "window")]
     {
-        live::run_windowed(cells, &preset, -SEED_AHEAD, SEED_AHEAD, scene, scene_time)
+        live::run_windowed(
+            cells,
+            &preset,
+            -SEED_AHEAD,
+            SEED_AHEAD,
+            scene,
+            scene_time,
+            ton,
+        )
     }
     #[cfg(not(feature = "window"))]
     {
         let _ = cells;
+        let _ = ton;
         anyhow::bail!("window feature deaktiviert");
     }
 }
