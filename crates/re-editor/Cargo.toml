@@ -10,6 +10,9 @@ license.workspace = true
 # kompiliert auf Pi/CI ohne Display — analog zu re-wgpu/re-platform.
 default = ["window"]
 window = ["dep:re-platform", "dep:re-wgpu"]
+# ADR-0007 Stufe 2: dynamische Plugins (.so/.dll) über die Tür
+# `plugin.load`. Ausgepflanzt bleibt der Editor rein statisch.
+dynamic = ["re-plugin/dynamic"]
 
 [dependencies]
 re-core.workspace = true

@@ -2075,6 +2075,27 @@ mod live {
 }
 
 // ── main ──────────────────────────────────────────────────────────────
+/// Operators-Weg für dynamische Plugins (ADR-0007 Stufe 2): ohne das
+/// Feature `dynamic` gibt es keinen Lader — dann ist `--plugin` ein
+/// Fehler, kein stiller Nichtfall.
+#[cfg(feature = "dynamic")]
+fn lade_stufe2(ctx: &re_editor::EditorContext, pfade: &[PathBuf]) -> Result<()> {
+    for p in pfade {
+        // # Sicherheit: bewusste Operator-Entscheidung (Startzeile);
+        // die Stufen-Wache und der Handshake stecken im Lader.
+        unsafe { re_editor::dynplugin::lade_operator(p, ctx) }.map_err(anyhow::Error::msg)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "dynamic"))]
+fn lade_stufe2(_ctx: &re_editor::EditorContext, pfade: &[PathBuf]) -> Result<()> {
+    if pfade.is_empty() {
+        return Ok(());
+    }
+    anyhow::bail!("--plugin braucht das Feature `dynamic`: cargo build --features dynamic")
+}
+
 fn main() -> Result<()> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     // `--preset <name>` (default | ue5 | vfx) ist überall erlaubt — es wird
@@ -2108,11 +2129,26 @@ fn main() -> Result<()> {
             .context("--scene-time braucht eine Zahl")?;
         argv.drain(i..i + 2);
     }
+    // `--plugin <pfad>` (M11 Stufe 2, ADR-0007, Feature `dynamic`,
+    // wiederholbar): Operators Weg, den Lader vor dem Audit zu füttern
+    // — der Beweiskanal, dass dynamisch Angemeldetes durch dieselbe
+    // Audit-Tür sichtbar wird. Beim normalen Boot ist die Tür
+    // `plugin.load` der Weg für Mensch und Agentin.
+    let mut plugin_pfade: Vec<PathBuf> = Vec::new();
+    while let Some(i) = argv.iter().position(|a| a == "--plugin") {
+        let name = argv
+            .get(i + 1)
+            .cloned()
+            .context("--plugin braucht einen Pfad")?;
+        argv.drain(i..i + 2);
+        plugin_pfade.push(PathBuf::from(name));
+    }
     // `--registry-audit` (M11 Box K, ADR-0007): Boot den Kompositions-
     // wurzel, frage das Audit der doppelten Adressierbarkeit ab und
     // melde Probleme als Exit-Fehler — der CI-Kanal für das Naht-Tor.
     if argv.first().map(|s| s.as_str()) == Some("--registry-audit") {
         let ctx = EditorContext::new(Vec3::ZERO);
+        lade_stufe2(&ctx, &plugin_pfade)?;
         let report = ctx
             .call("editor.registry.audit", serde_json::json!({}))
             .map_err(|e| anyhow::anyhow!("audit-Werkzeug: {e}"))?;
@@ -2124,6 +2160,12 @@ fn main() -> Result<()> {
             anyhow::bail!("registry-audit rot — Panel-Türen oder Preset-Bindungen fehlen");
         }
         return Ok(());
+    }
+    if !plugin_pfade.is_empty() {
+        anyhow::bail!(
+            "--plugin läuft (noch) nur mit --registry-audit; \
+             beim normalen Boot ist die Tür plugin.load der Weg"
+        );
     }
     if argv.first().map(|s| s.as_str()) == Some("--ui-png") {
         let out = PathBuf::from(

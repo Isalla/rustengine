@@ -518,7 +518,12 @@ one sentence can drive what used to take a hundred clicks.*
       sandboxed third-party plugins opt-in (native `.so` or Wasm)
       — decided in [ADR-0007](adr/0007-plugin-architecture.md);
       stage 1 landed (seam, tier-1 static plugins for VFX and
-      animation, API-version contract), stage 2 (dynamic loading) open
+      animation, API-version contract); stage 2 native dynamic loading
+      landed as opt-in feature `dynamic` (`re-plugin::dynamic` loader
+      with version handshake and tier guard, doors `plugin.load` and
+      `plugin.list`, `--plugin` on the audit channel, example cdylib
+      `re-plugin-hello`); the sandboxed third-party (Wasm) tier is
+      still open
 - [x] Double addressability rule: no editor feature ships without a
       capability-registry tool; the UI is a client of the same tools
       (undo-safe, batchable by the agent) — machine-checked audit per

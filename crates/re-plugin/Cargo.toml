@@ -4,10 +4,17 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# ADR-0007 Stufe 2: natives dynamisches Laden (`.so`/`.dll`) über
+# libloading. Ausgepflanzt bleibt die Naht rein statisch — das Produkt
+# enthält dann keinen lader.
+dynamic = ["dep:libloading"]
+
 [dependencies]
 re-agent.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+libloading = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true

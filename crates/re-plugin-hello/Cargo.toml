@@ -1,0 +1,19 @@
+[package]
+name = "re-plugin-hello"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Erst-Einbieter-Beispiel für dynamische Plugin-Stufe 2 (ADR-0007): eine .so mit hello.punch"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Der Eintrags-Helfer lives in re-plugin's dynamic module — the plugin
+# itself does not load anything, it only needs the entry-side half.
+re-plugin = { workspace = true, features = ["dynamic"] }
+re-agent.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

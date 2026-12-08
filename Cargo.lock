@@ -2184,10 +2184,20 @@ dependencies = [
 name = "re-plugin"
 version = "0.2.0"
 dependencies = [
+ "libloading",
  "re-agent",
  "serde_json",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "re-plugin-hello"
+version = "0.2.0"
+dependencies = [
+ "re-agent",
+ "re-plugin",
+ "serde_json",
 ]
 
 [[package]]

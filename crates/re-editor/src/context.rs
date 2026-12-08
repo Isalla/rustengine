@@ -14,14 +14,14 @@ use re_agent::capability::CapabilityRegistry;
 use re_agent::ToolSpec;
 use re_core::transform::Transform;
 use re_ecs::World;
-use re_plugin::{PanelSpec, PluginHost, PluginSet};
+use re_plugin::{PluginHost, PluginSet};
 use serde_json::Value;
 
 use crate::anim::{AnimPlugin, SharedAnimDoc};
 use crate::layout::LayoutManifest;
 use crate::outliner::SharedWorld;
 use crate::plugin::{
-    builtin_panels, registry_audit, AuditReport, EditorCapabilityDock, EditorPanelDock,
+    builtin_panels, registry_audit, EditorCapabilityDock, EditorPanelDock, SharedPanelCatalog,
 };
 use crate::project::ProjectDoc;
 use crate::scene_view::BoneTable;
@@ -47,9 +47,19 @@ pub struct EditorContext {
     pub anim: SharedAnimDoc,
     pub workspace: Arc<Workspace>,
     pub capabilities: CapabilityRegistry,
-    /// Panel-Katalog: Kern-Panels plus die der Stufen-1-Plugins.
-    /// Jedes Eintrag nennt mindestens eine Capability-Tür (ADR-0007).
-    pub panels: Vec<PanelSpec>,
+    /// Panel-Katalog als gemeinsame Zelle: Kern-Panels plus die der
+    /// Stufen-1-Plugins (und, mit Feature `dynamic`, der später
+    /// geladenen). Jedes Eintrag nennt mindestens eine Capability-Tür
+    /// (ADR-0007).
+    pub panels: SharedPanelCatalog,
+    /// Handles dynamischer Bibliotheken (Stufe 2, Feature `dynamic`):
+    /// sie halten jede `.so` so lange im Adressraum, wie ihre
+    /// Werkzeuge leben — ein Entladen wäre der hängende Zeiger.
+    #[cfg(feature = "dynamic")]
+    pub plugin_halte: crate::dynplugin::HalteZelle,
+    /// Was `plugin.list` meldet: die Dateinamen in Ladeordnung.
+    #[cfg(feature = "dynamic")]
+    pub plugin_liste: crate::dynplugin::ListeZelle,
     /// Raster-Einstellungen des Level-Editors (Panel und Werkzeuge
     /// teilen denselben Stand).
     pub level: crate::level::SharedLevelSettings,
@@ -256,21 +266,28 @@ impl EditorContext {
         let registry: SharedRegistry = Arc::new(reg);
 
         let mut capabilities = CapabilityRegistry::new();
-        // Das Audit-Werkzeug meldet sich zuerst an — sein Lesezeichen
-        // füllt sich am Boot-Ende. So kennt das Audit (und das
-        // Konsole-Panel) seine eigene Tür.
-        let audit: Arc<Mutex<AuditReport>> = Arc::new(Mutex::new(AuditReport::default()));
+        // Das Audit-Werkzeug meldet sich zuerst an — es rechnet live,
+        // nicht als Boot-Snapshot: was später dynamisch angemeldet
+        // wird (Stufe 2, Feature `dynamic`), bleibt darin sichtbar.
+        // Der Panel-Katalog ist dieselbe Zelle, die `ctx.panels` trägt.
+        let caps_fuer_audit = capabilities.clone();
+        let panels: SharedPanelCatalog = Arc::new(Mutex::new(Vec::new()));
         {
-            let a = Arc::clone(&audit);
+            let zelle = Arc::clone(&panels);
             capabilities.register(
                 ToolSpec::simple(
                     "editor.registry.audit",
                     "Audit der doppelten Adressierbarkeit: Panel-Türen und Preset-Bindungen (ADR-0007)",
                 ),
                 move |_| {
-                    Ok(a.lock()
-                        .map(|r| r.to_value())
-                        .unwrap_or_else(|_| serde_json::json!({ "probleme": ["Audit-Schloss defekt"] })))
+                    let presets: Vec<LayoutManifest> = ["default", "ue5", "vfx", "anim"]
+                        .iter()
+                        .filter_map(|n| LayoutManifest::embedded_named(n).ok())
+                        .collect();
+                    let pan = zelle
+                        .lock()
+                        .map_err(|_| "Audit-Zelle defekt".to_string())?;
+                    Ok(registry_audit(&caps_fuer_audit, &pan, &presets).to_value())
                 },
             );
         }
@@ -917,20 +934,53 @@ impl EditorContext {
                 .expect("Stufe-1-Plugins müssen sich an der Naht anmelden");
             tracing::info!(plugins = ?angemeldet, "Naht-Plugins angemeldet");
         }
-        // Panel-Katalog: Kern-Panels plus Plugin-Panels; dann das Audit
-        // über alles, was die Registry und die Presets jetzt wissen.
-        let mut panels = builtin_panels();
-        panels.extend(panel_dock.specs);
+        // Stufe-2-Türen (ADR-0007, Feature `dynamic`): plugin.load und
+        // plugin.list. Ohne das Feature gibt es dieses Modul und diese
+        // Türen nicht — der Editor bleibt dann rein statisch.
+        #[cfg(feature = "dynamic")]
+        let (plugin_halte, plugin_liste) = crate::dynplugin::neue_zellen();
+        #[cfg(feature = "dynamic")]
+        {
+            let tafel_klon = capabilities.clone();
+            let pan_klon = Arc::clone(&panels);
+            let mut caps_dock = EditorCapabilityDock {
+                reg: &mut capabilities,
+            };
+            let mut seam = re_plugin::Seam::new(
+                &mut caps_dock,
+                re_plugin::PluginDescriptor {
+                    id: "re-dynplugin".into(),
+                    major: 1,
+                    min_api: re_plugin::PLUGIN_API_VERSION,
+                    tool_prefix: "plugin.".into(),
+                    summary: "Stufe-2-Lader: plugin.load und plugin.list (ADR-0007)".into(),
+                },
+            );
+            crate::dynplugin::anmelden(
+                &mut seam,
+                workspace.clone(),
+                tafel_klon,
+                pan_klon,
+                plugin_halte.clone(),
+                plugin_liste.clone(),
+            );
+        }
+        // Panel-Katalog: Kern-Panels plus Plugin-Panels — in die
+        // gemeinsame Zelle, damit Audit, UI und Stufe-2-Lader aus
+        // derselben Liste lesen. Dann das Boot-Protokoll: ein rotes
+        // Audit beim Boot ist ein Kernfehler.
+        let mut pan_katalog = builtin_panels();
+        pan_katalog.extend(panel_dock.specs);
+        if let Ok(mut z) = panels.lock() {
+            *z = pan_katalog.clone();
+        }
         let presets: Vec<LayoutManifest> = ["default", "ue5", "vfx", "anim"]
             .iter()
             .filter_map(|n| LayoutManifest::embedded_named(n).ok())
             .collect();
-        let report = registry_audit(&capabilities, &panels, &presets);
+        let report = registry_audit(&capabilities, &pan_katalog, &presets);
         for p in &report.problems {
             tracing::error!(problem = %p, "Registry-Audit");
-        }
-        if let Ok(mut a) = audit.lock() {
-            *a = report;
         }
 
         Self {
@@ -944,6 +994,10 @@ impl EditorContext {
             workspace,
             capabilities,
             panels,
+            #[cfg(feature = "dynamic")]
+            plugin_halte,
+            #[cfg(feature = "dynamic")]
+            plugin_liste,
             level,
             seq,
             seq_bibliothek,
@@ -1735,7 +1789,7 @@ mod tests {
         assert!(report["werkzeuge"].as_u64().unwrap() >= 40);
         // Der Panel-Katalog im Kontext ist dieselbe Liste, die das Audit prüft.
         assert_eq!(
-            ctx.panels.len() as u64,
+            ctx.panels.lock().unwrap().len() as u64,
             panels.len() as u64,
             "Katalog und Audit berichten verschiedene Panel-Zahlen"
         );

@@ -11,8 +11,14 @@
 use re_agent::CapabilityRegistry;
 use re_plugin::{PanelSpec, PluginDescriptor, PluginError, Tier};
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
 
 use crate::layout::LayoutManifest;
+
+/// Der Panel-Katalog als gemeinsame Zelle: Boot füllt ihn, die
+/// Audit-Tür liest ihn, und mit Feature `dynamic` melden sich später
+/// geladene Plugins in derselben Liste an (keine zweite Wahrheit).
+pub type SharedPanelCatalog = Arc<Mutex<Vec<PanelSpec>>>;
 
 /// Capability-Dock des Editors: Präfixregeln der Naht hart geprüft,
 /// Duplikate abgewiesen (ein zweites `vfx.get` ist ein Unfall, kein
@@ -52,21 +58,52 @@ pub struct EditorPanelDock {
     pub specs: Vec<PanelSpec>,
 }
 
+/// Die Regeln der doppelten Adressierbarkeit für Panel-Anmeldungen
+/// (ADR-0007): mindestens eine Capability-Tür, keine Doppel-Ids.
+/// Beide Docks — der Boot-Katalog und die gemeinsame Zelle — prüfen
+/// durch dieses Helperchen, damit es keine zweite Wahrheit gibt.
+fn pruefe_panel_anmeldung(
+    specs: &[PanelSpec],
+    desc: &PluginDescriptor,
+    spec: &PanelSpec,
+) -> Result<(), PluginError> {
+    if spec.capabilities.is_empty() {
+        return Err(PluginError::Dock(format!(
+            "Panel '{}' aus Plugin '{}' ohne Capability-Tür",
+            spec.id, desc.id
+        )));
+    }
+    if specs.iter().any(|p| p.id == spec.id) {
+        return Err(PluginError::Dock(format!(
+            "Panel '{}' wurde doppelt angemeldet",
+            spec.id
+        )));
+    }
+    Ok(())
+}
+
 impl re_plugin::PanelDock for EditorPanelDock {
     fn add_panel(&mut self, desc: &PluginDescriptor, spec: PanelSpec) -> Result<(), PluginError> {
-        if spec.capabilities.is_empty() {
-            return Err(PluginError::Dock(format!(
-                "Panel '{}' aus Plugin '{}' ohne Capability-Tür",
-                spec.id, desc.id
-            )));
-        }
-        if self.specs.iter().any(|p| p.id == spec.id) {
-            return Err(PluginError::Dock(format!(
-                "Panel '{}' wurde doppelt angemeldet",
-                spec.id
-            )));
-        }
+        pruefe_panel_anmeldung(&self.specs, desc, &spec)?;
         self.specs.push(spec);
+        Ok(())
+    }
+}
+
+/// Panel-Dock über der gemeinsamen Katalogzelle: zur Laufzeit geladene
+/// Plugins (Stufe 2, Feature `dynamic`) melden sich in dieselbe Liste
+/// wie die Boot-Panels — Audit und UI sehen eine Wahrheit. Dieselben
+/// Regeln wie beim Boot-Dock: mindestens eine Tür, keine Doppel-Ids.
+pub struct SharedPanelDock(pub SharedPanelCatalog);
+
+impl re_plugin::PanelDock for SharedPanelDock {
+    fn add_panel(&mut self, desc: &PluginDescriptor, spec: PanelSpec) -> Result<(), PluginError> {
+        let mut g = self
+            .0
+            .lock()
+            .map_err(|_| PluginError::Dock("Panel-Zelle defekt".into()))?;
+        pruefe_panel_anmeldung(&g, desc, &spec)?;
+        g.push(spec);
         Ok(())
     }
 }

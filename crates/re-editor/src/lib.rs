@@ -21,6 +21,8 @@ pub mod audio;
 pub mod bake;
 pub mod behavior;
 pub mod context;
+#[cfg(feature = "dynamic")]
+pub mod dynplugin;
 pub mod import;
 pub mod layout;
 pub mod level;
@@ -72,6 +74,7 @@ pub use outliner::{
 pub use panels::PanelState;
 pub use plugin::{
     builtin_panels, registry_audit, AuditReport, EditorCapabilityDock, EditorPanelDock,
+    SharedPanelCatalog, SharedPanelDock,
 };
 pub use profile::{
     profile_descriptor, register_profile_tools, Abschnitt, Profiler, ProfilerPlugin, SharedProfiler,

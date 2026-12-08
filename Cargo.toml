@@ -17,6 +17,7 @@ members = [
     "crates/re-editor",
     "crates/re-native",
     "crates/re-plugin",
+    "crates/re-plugin-hello",
     "crates/re-script",
 ]
 
@@ -54,10 +55,11 @@ re-script = { path = "crates/re-script" }
 # `re-script`-Crate.
 mlua = { version = "0.12", features = ["lua54", "vendored"] }
 # libloading: dlopen-Mantel fuer ADR-0007 Stufe 2 (dynamische
-# Erstanbieter-Plugins, opt-in per Feature `dynamic`). Nur erklaert —
-# geladen wird es erst mit dem Plugin-Kasten; ohne Feature bleibt das
-# Produkt frei davon.
-libloading = "0.9"
+# Erstanbieter-Plugins, opt-in per Feature `dynamic`). Version 0.8,
+# weil der wgpu-Stapel diese Version schon im Graphen haelt — eine
+# Kopie statt zwei. Nur erklaert — geladen wird es erst mit dem
+# Plugin-Kasten; ohne Feature bleibt das Produkt frei davon.
+libloading = "0.8"
 # cpal: Geräteausgabe hinter dem Feature `device` (M8 Box B); hound:
 # reiner WAV-Codec für Import/Export (ebenfalls Box B). Beide nur
 # erklärt — ohne Feature-Benutzung baut und testet der Kern ohne

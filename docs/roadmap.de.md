@@ -555,7 +555,12 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       versioniert, fremde Plugins sandboxed (natives `.so` oder Wasm)
       — entschieden in [ADR-0007](adr/0007-plugin-architecture.de.md);
       Stufe 1 gelandet (Naht, statische Stufen-1-Plugins für VFX und
-      Animation, API-Versionsvertrag), Stufe 2 (dynamisches Laden) offen
+      Animation, API-Versionsvertrag); Stufe 2 natives dynamisches
+      Laden gelandet als Opt-in-Feature `dynamic`
+      (`re-plugin::dynamic`-Lader mit Versions-Handshake und
+      Stufen-Wache, Türen `plugin.load` und `plugin.list`, `--plugin`
+      im Audit-Kanal, Beispiel-`cdylib` `re-plugin-hello`); die
+      sandboxed Dritte-Sande-Stufe (Wasm) bleibt offen
 - [x] Regel der doppelten Adressierbarkeit: keine Editor-Funktion ohne
       Registry-Werkzeug; die UI ist Kunde derselben Werkzeuge
       (undo-sicher, von der Agentin stapelbar) — maschinengeprüftes

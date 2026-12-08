@@ -15,6 +15,9 @@
 //! Mindestversion im [`PluginDescriptor`] und der Gastgeber weist eine
 //! Major-Diskrepanz beim Start ab.
 
+#[cfg(feature = "dynamic")]
+pub mod dynamic;
+
 use re_agent::ToolSpec;
 use std::fmt;
 
@@ -90,6 +93,8 @@ pub enum PluginError {
     DuplicateId(String),
     #[error("Dock-Fehler: {0}")]
     Dock(String),
+    #[error("dynamisches Plugin '{file}': {reason}")]
+    Dynamic { file: String, reason: String },
 }
 
 /// Prüft einen Descriptor gegen die laufende API. Major-Diskrepanz
@@ -188,14 +193,25 @@ impl<'a> Seam<'a> {
             + Sync
             + 'static,
     {
-        if let Err(e) = self.dock.register(
-            &self.desc,
-            Tier::Static,
-            spec.clone(),
-            std::sync::Arc::new(f),
-        ) {
+        if let Err(e) = self.register_try(spec.clone(), f) {
             tracing::error!(tool = %spec.name, error = %e, "Naht: Anmeldung abgewiesen");
         }
+    }
+
+    /// Wie [`Seam::register`], aber der Abweisungsfehler erreicht das
+    /// Plugin: Pflicht für Stufe-2-Anmeldungen, wo eine abgewiesene
+    /// Tür (Duplikat, Präfxverstoß) den Ladeversuch scheitern lassen
+    /// muss — ein geladenes Plugin, das meldet, aber nichts anmeldet,
+    /// fälscht seinen eigenen Beweis.
+    pub fn register_try<F>(&mut self, spec: ToolSpec, f: F) -> Result<(), PluginError>
+    where
+        F: Fn(re_agent::capability::Json) -> Result<re_agent::capability::Json, String>
+            + Send
+            + Sync
+            + 'static,
+    {
+        self.dock
+            .register(&self.desc, Tier::Static, spec, std::sync::Arc::new(f))
     }
 }
 
