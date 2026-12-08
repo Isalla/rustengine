@@ -41,6 +41,11 @@ pub struct PanelState {
     pub log: Vec<String>,
     /// Kommandozeile der Konsole.
     pub cmdline: String,
+    /// Code-Feld des Skript-Panels (ADR-0008 — Lua für Makros).
+    pub skript_feld: String,
+    /// Bericht des letzten Skript-Laufs: Protokollzeilen, letzte
+    /// Zeile Rückgabe und Schritt-Zahl (erste Zeile `FEHLER:` bei Abbruch).
+    pub skript_bericht: Vec<String>,
     /// Eingabefeld des Assistant-Docks.
     pub assistant_line: String,
     /// Geöffnetes Aufklapp-Menü (Menü-id) oder None.
@@ -2934,8 +2939,104 @@ pub fn draw_panel(
         "nav" => draw_nav(ui, pl, theme, atlas, ctx, st),
         "terrain" => draw_terrain(ui, pl, theme, atlas, ctx, st),
         "prof" => draw_prof(ui, pl, theme, atlas, ctx, st),
+        "script" => draw_script(ui, pl, theme, atlas, input, ctx, st),
         "material" => draw_material(ui, pl, theme, atlas, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
+    }
+}
+
+/// Das Skript-Panel (M11, ADR-0008): eine Zeile Lua, ein Knopf, ein
+/// Bericht. Alles läuft durch `script.run` — dasselbe Werkzeug wie
+/// für Konsole und Agentin; das Panel ist nur ein Kunde dieser Tür.
+pub fn draw_script(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    input: &UiInput,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+
+    // Knopfreihe: nur Ausführen — Dateien laufen durch die Konsole
+    // (`script.run_file {"pfad": …}`), das Feld ist für den schnellen Takt.
+    let key = "script.action.run";
+    let label = theme.label(key);
+    let bw = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+    if ui.button(key, Rect::new(body.x + pad, body.y + pad, bw, row), label) {
+        run_skript(ctx, st);
+    }
+
+    // Code-Feld unter dem Knopf; Enter führt aus (wie in der Konsole).
+    let feld_r = Rect::new(
+        body.x + pad,
+        body.y + pad + row + pad * 0.5,
+        (body.w - pad * 2.0).max(10.0),
+        row,
+    );
+    let mut buf = st.skript_feld.clone();
+    ui.text_field("script/feld", feld_r, &mut buf);
+    if input.enter && !buf.trim().is_empty() {
+        st.skript_feld = buf;
+        run_skript(ctx, st);
+    } else {
+        st.skript_feld = buf;
+    }
+
+    // Bericht: Protokollzeilen oben, letzte Zeile Rückgabe + Schritte.
+    let out_r = Rect::new(
+        body.x,
+        feld_r.bottom() + pad * 0.5,
+        body.w,
+        (body.bottom() - feld_r.bottom() - pad).max(0.0),
+    );
+    ui.draw.push_clip(out_r);
+    for (i, line) in st.skript_bericht.iter().enumerate() {
+        let y = out_r.y + i as f32 * (line_h + 2.0);
+        if y > out_r.bottom() - line_h {
+            break;
+        }
+        let farbe = if line.starts_with("FEHLER:") {
+            theme.colors.accent
+        } else {
+            theme.colors.text_dim
+        };
+        ui.draw
+            .text(atlas, 0, line, out_r.x + pad, y, line_h, farbe);
+    }
+    ui.draw.pop_clip();
+}
+
+/// Den Inhalt des Code-Felds durch `script.run` schicken und den
+/// Bericht in den Panel-Zustand schreiben — der einzige Weg nach innen.
+fn run_skript(ctx: &EditorContext, st: &mut PanelState) {
+    let code = st.skript_feld.clone();
+    match ctx.call("script.run", json!({ "code": code })) {
+        Ok(v) => {
+            let mut zeilen: Vec<String> = v["protokoll"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|z| z.as_str().unwrap_or_default().to_string())
+                        .collect()
+                })
+                .unwrap_or_default();
+            zeilen.push(format!(
+                "→ {} · {} Schritte",
+                summarize(&v["rueckgabe"]),
+                v["schritte"].as_u64().unwrap_or(0)
+            ));
+            st.skript_bericht = zeilen;
+            st.log("script.run ok".to_string());
+        }
+        Err(e) => {
+            st.skript_bericht = vec![format!("FEHLER: {e}")];
+            st.log(format!("script.run FEHLER: {e}"));
+        }
     }
 }
 

@@ -829,6 +829,10 @@ impl EditorContext {
         let material_doc: crate::material::SharedMaterialDoc =
             Arc::new(Mutex::new(crate::material::MaterialDoc::default()));
         let mut panel_dock = EditorPanelDock::default();
+        // Box-AG-Muster für die Scripting-Stufe: der Klon zeigt auf
+        // dieselbe Tafel — Skripte rufen durch dieselben Türen wie
+        // Panel und Agentin, und was später angemeldet wird, gilt auch.
+        let skript_tafel = capabilities.clone();
         {
             let mut caps_dock = EditorCapabilityDock {
                 reg: &mut capabilities,
@@ -866,6 +870,10 @@ impl EditorContext {
                     signal_kasse.clone(),
                 ))
                 .with_plugin(crate::pcg::PcgPlugin::new())
+                .with_plugin(crate::script::ScriptPlugin::new(
+                    skript_tafel,
+                    workspace.clone(),
+                ))
                 .with_plugin(crate::audio::AudioPlugin::new(
                     audio_doc.clone(),
                     audio_engine.clone(),

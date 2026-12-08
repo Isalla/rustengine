@@ -47,11 +47,13 @@ server, the build farm, and the WEBGPU web build with a CI pixel
 proof) and the shipping tooling (M10: package filesystem, sealed
 release staging, certification helpers) are landed. The AI-native
 editor (M11) is nearly through: editor-breadth panels ship as tier-1
-plug-ins behind one capability registry — currently 198 registry
-tools and 15 panels, machine-audited so mouse and agent always walk
+plug-ins behind one capability registry — currently 200 registry
+tools and 16 panels, machine-audited so mouse and agent always walk
 the same door (`re-editor --registry-audit`) — plus a three-mode
-assistant panel (passive, live, chat); dynamic plugin loading, the
-Lua scripting layer, AI voices and microphone operation are its open
+assistant panel (passive, live, chat) and a Lua scripting layer on
+the very same seam (`re-script`: vendored Lua 5.4, one door
+`editor.call`, budgeted runs); dynamic plugin loading, AI voices and
+microphone operation are its open
 boxes. Cutscenes and intros (M15) are through: the
 sequence library, a runtime player on its own clock with
 clock-coupled cues, a boot-time intro, an assistant door that turns
@@ -168,7 +170,7 @@ log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 - **M8** — media stack ✅: audio (spatial output, AI-voice rail, immersive seam & BWF/FLAC interchange), VFX (GPU particles, effect graph documents + panel), physics, animation (CPU pose kernel, GPU skinning incl. skinned shadows, timeline & curve panel, scene-viewport skin playback)
 - **M9** — online: the Go side ✅: netcode service `netd` + Rust mirror `re-net` over a live UDP line, headless dedicated server, build farm & launcher tools, WebGPU web build with a browser pixel proof in CI ([docs/netcode.md](docs/netcode.md), [docs/buildfarm.md](docs/buildfarm.md), [docs/web.md](docs/web.md))
 - **M10** — consoles & shipping 🟡: package filesystem `RPAK1` ✅, sealed releases + certification helpers ✅ (sidecars `buildkit verify` accepts, [docs/packagefs.md](docs/packagefs.md)); the NDA-bound console SDK backends stay in private repos by design (Consoles)
-- **M11** — AI-native editor 🟡: one assistant panel (passive/live/chat) ✅, every editor capability a registry tool for humans and agents alike ✅ — machine-checked by the audit door (198 tools, 15 panels as of December 2026); open: dynamic plugin loading, the Lua scripting layer (ADR-0008), AI voices, voice operation ([docs/ki-integration.md](docs/ki-integration.md), ADR-0002)
+- **M11** — AI-native editor 🟡: one assistant panel (passive/live/chat) ✅, every editor capability a registry tool for humans and agents alike ✅ — machine-checked by the audit door (200 tools, 16 panels as of December 2026); the Lua scripting layer (ADR-0008) ships as `re-script` ✅ — vendored Lua 5.4 behind the seam with `script.run`, `script.run_file` and the `script` panel; open: dynamic plugin loading, AI voices, voice operation ([docs/ki-integration.md](docs/ki-integration.md), ADR-0002)
 - **M12** — procedural worlds 🟡: the seed-derivation kernel has landed
       (`re_editor::pcg`) — worlds are content addresses (FNV-1a over the
       canonical, key-sorted parameter document), each layer draws its own

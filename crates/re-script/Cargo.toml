@@ -1,0 +1,11 @@
+[package]
+name = "re-script"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Eingebettete Lua-Skriptebene ueber die Capability-Naht (ADR-0008)"
+
+[dependencies]
+mlua.workspace = true
+re-agent.workspace = true
+serde_json.workspace = true

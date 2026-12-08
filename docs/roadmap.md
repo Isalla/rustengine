@@ -524,10 +524,14 @@ one sentence can drive what used to take a hundred clicks.*
       (undo-safe, batchable by the agent) — machine-checked audit per
       [ADR-0007](adr/0007-plugin-architecture.md), gating CI via
       `editor.registry.audit` / `re-editor --registry-audit`
-- [ ] Scripting layer: embedded scripting (e.g. Lua or Rust hot-load)
+- [x] Scripting layer: embedded scripting (e.g. Lua or Rust hot-load)
       for game logic and editor automation, also exposed as tools —
       decided as Lua on the capability seam in
-      [ADR-0008](adr/0008-scripting-layer.md)
+      [ADR-0008](adr/0008-scripting-layer.md); shipped as the
+      `re-script` crate (vendored Lua 5.4, one door `editor.call`,
+      trimmed stdlib, instruction-budget kill-hook) wired into the
+      editor as the `re-script-stufe` plugin with `script.run`,
+      `script.run_file` and the `script` panel
 
 **Editor breadth (each item = UI panel + registry tools + plugin)**
 

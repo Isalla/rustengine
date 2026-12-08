@@ -562,10 +562,15 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Audit gemäß [ADR-0007](adr/0007-plugin-architecture.de.md), das
       über `editor.registry.audit` / `re-editor --registry-audit` in
       der CI greift
-- [ ] Skripting-Ebene: eingebettete Skriptsprache (z. B. Lua oder
+- [x] Skripting-Ebene: eingebettete Skriptsprache (z. B. Lua oder
       Rust-Hot-Load) für Spiellogik und Editor-Automatisierung, ebenso
       als Werkzeuge exponiert — entschieden als Lua auf der
-      Capability-Naht in [ADR-0008](adr/0008-scripting-layer.de.md)
+      Capability-Naht in [ADR-0008](adr/0008-scripting-layer.de.md);
+      ausgeliefert als Crate `re-script` (vendored Lua 5.4, eine Tür
+      `editor.call`, abgespeckte Standardbibliothek,
+      Instructionen-Haekchen als Todesklinge) und im Editor verdrahtet
+      als Plugin `re-script-stufe` mit `script.run`, `script.run_file`
+      und dem Panel `script`
 
 **Editor-Breite (je Punkt: UI-Panel + Registry-Werkzeuge + Plugin)**
 
