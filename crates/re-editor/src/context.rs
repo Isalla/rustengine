@@ -93,6 +93,10 @@ pub struct EditorContext {
     /// alles — Panel, Fenster, Agentin; `agent.run` verweigert ohne
     /// sie ehrlich.
     pub agent_cfg: SharedAgentCfg,
+    /// M11 Stimmen-Kasten: die Konfiguration der Stimmen-Schiene (ohne
+    /// Basis-URL der lokale Referenzkern, mit ihm ein http-TTS-Endpunkt).
+    /// Panel, Tueren und Dialogkette lesen denselben Stand.
+    pub stimm_konfig: crate::voice::SharedStimmKonfig,
     /// Box AH: das Engine-Blatt — die flachen zentralen
     /// Engine-Einstellungen, die im Engine-Fenster liegen und in der
     /// Engine-Datei wohnen.
@@ -393,6 +397,10 @@ impl EditorContext {
             zelle.konfig = Some(konfig);
             zelle.quelle = Some(quelle);
         }
+        // M11 Stimmen-Kasten: die RE_VOICE_*-Umgebung bootet in ihre
+        // eigene Zelle — voice.config ueberschreibt in diesem Lauf.
+        let stimm_konfig: crate::voice::SharedStimmKonfig =
+            Arc::new(Mutex::new(crate::voice::StimmKonfig::aus_umgebung()));
         {
             let cfg = agent_cfg.clone();
             let engine_doc = engine_cfg.clone();
@@ -899,6 +907,13 @@ impl EditorContext {
                     undo.clone(),
                     agent_cfg.clone(),
                 ))
+                .with_plugin(crate::voice::VoicePlugin::new(
+                    stimm_konfig.clone(),
+                    audio_engine.clone(),
+                    agent_cfg.clone(),
+                    anim.clone(),
+                    workspace.clone(),
+                ))
                 .with_plugin(crate::behavior::BehaviorPlugin::new(
                     behavior_doc.clone(),
                     behavior_sim.clone(),
@@ -1012,6 +1027,7 @@ impl EditorContext {
             prof,
             material: material_doc,
             agent_cfg,
+            stimm_konfig,
             engine_cfg,
             engine_datei,
             fenster,

@@ -41,6 +41,7 @@ pub mod settings;
 pub mod terrain;
 pub mod undo;
 pub mod vfx;
+pub mod voice;
 pub mod workspace;
 
 pub use anim::{

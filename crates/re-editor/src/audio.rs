@@ -24,7 +24,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use re_agent::capability::ToolSpec;
-use re_audio::{Handle, Mixer, MixerCfg, Sample, VoiceCmd, MASTER};
+use re_audio::{Handle, Mixer, MixerCfg, OwnedEngine, Sample, VoiceCmd, VoiceFeed, MASTER};
 use re_plugin::{
     EnginePlugin, PanelSpec, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
 };
@@ -272,11 +272,22 @@ pub struct LebendeStimme {
     pub ende: u64,
 }
 
+/// Eine lebende Strom-Stimme (M11 Stimmen-Kasten): geliefertes PCM,
+/// das taktweise in den Mixer-Ring gepumpt wird — dieselbe Schiene wie
+/// die M8-KI-Stimmen. Kein Historieneintrag, reine Wiedergabe.
+pub struct StromStimme {
+    pub name: String,
+    feed: VoiceFeed,
+    engine: OwnedEngine,
+}
+
 /// Der Live-Mischer des Editors: Stimmen, Takt, letzte Misch-Statistik.
 /// Das Dokument bleibt davon unberuehrt — Wiedergabe aendert nie Historie.
 pub struct AudioEngine {
     mixer: Mixer,
     stimmen: Vec<LebendeStimme>,
+    /// Stimmen aus geliefertem PCM (voice.say und Geschwister).
+    stroeme: Vec<StromStimme>,
     takt: u64,
     rate: u32,
     letzter_mix: Option<MixStats>,
@@ -301,6 +312,7 @@ impl AudioEngine {
         Self {
             mixer,
             stimmen: Vec::new(),
+            stroeme: Vec::new(),
             takt: 0,
             rate: 48_000,
             letzter_mix: None,
@@ -316,11 +328,15 @@ impl AudioEngine {
     }
 
     pub fn aktive(&self) -> usize {
-        self.stimmen.len()
+        self.stimmen.len() + self.stroeme.len()
     }
 
     pub fn aktive_namen(&self) -> Vec<String> {
-        self.stimmen.iter().map(|s| s.ereignis.clone()).collect()
+        self.stimmen
+            .iter()
+            .map(|s| s.ereignis.clone())
+            .chain(self.stroeme.iter().map(|s| s.name.clone()))
+            .collect()
     }
 
     pub fn letzter_mix(&self) -> Option<MixStats> {
@@ -370,7 +386,51 @@ impl AudioEngine {
             }
         }
         self.stimmen = behalten;
+        let stroeme = std::mem::take(&mut self.stroeme);
+        let mut behaltene = Vec::with_capacity(stroeme.len());
+        for s in stroeme {
+            if name.is_none_or(|n| s.name == n) {
+                self.mixer.stop(s.feed.handle);
+                anzahl += 1;
+            } else {
+                behaltene.push(s);
+            }
+        }
+        self.stroeme = behaltene;
         anzahl
+    }
+
+    /// Geliefertes Mono-PCM als Strom-Stimme anwerfen (voice.say und
+    /// Geschwister). `false`, wenn der Mixer die Stimme nicht annehmen
+    /// kann — ehrliche Absage statt verlorener Frames.
+    pub fn sprich(
+        &mut self,
+        pcm: Vec<f32>,
+        rate: u32,
+        name: &str,
+        gain: f32,
+        pan: f32,
+        tempo: f32,
+    ) -> bool {
+        let engine = OwnedEngine::new(pcm, rate, 512);
+        let befehl = VoiceCmd {
+            gain,
+            pan,
+            speed: tempo,
+            bus: MASTER,
+            ..Default::default()
+        };
+        match VoiceFeed::start(&mut self.mixer, &engine, befehl) {
+            Some(feed) => {
+                self.stroeme.push(StromStimme {
+                    name: name.to_string(),
+                    feed,
+                    engine,
+                });
+                true
+            }
+            None => false,
+        }
     }
 
     /// Virtuelle Uhr vorlaufen lassen: rendert in den Silent-Senker und
@@ -381,12 +441,32 @@ impl AudioEngine {
         if rahmen > 0 {
             let kanal = self.mixer.channels();
             let mut senker = vec![0.0f32; rahmen * kanal];
-            self.mixer.render(rahmen, &mut senker);
+            if self.stroeme.is_empty() {
+                self.mixer.render(rahmen, &mut senker);
+            } else {
+                // Strom-Stimmen: pumpt in Bloegen von hoechstens 4096
+                // Rahmen und rendert dann — mehr fasst der Ring nicht,
+                // der Erzeuger darf dem Hoerer nicht davonlaufen.
+                let mut gegessen = 0usize;
+                while gegessen < rahmen {
+                    let block = (rahmen - gegessen).min(4096);
+                    for _ in 0..(block / 512 + 1) {
+                        if self.stroeme.is_empty() {
+                            break;
+                        }
+                        self.stroeme
+                            .retain_mut(|s| s.feed.pump(&mut self.mixer, &mut s.engine));
+                    }
+                    let bis = (gegessen + block) * kanal;
+                    self.mixer.render(block, &mut senker[gegessen * kanal..bis]);
+                    gegessen += block;
+                }
+            }
             self.takt += rahmen as u64;
             let bis = self.takt;
             self.stimmen.retain(|s| s.ende > bis);
         }
-        self.stimmen.len()
+        self.stimmen.len() + self.stroeme.len()
     }
 }
 
@@ -398,7 +478,7 @@ fn lock_doc(d: &SharedAudioDoc) -> Result<MutexGuard<'_, AudioDoc>, String> {
     d.lock().map_err(|_| "Audio-Sperre vergiftet".to_string())
 }
 
-fn lock_engine(e: &SharedAudioEngine) -> Result<MutexGuard<'_, AudioEngine>, String> {
+pub(crate) fn lock_engine(e: &SharedAudioEngine) -> Result<MutexGuard<'_, AudioEngine>, String> {
     e.lock()
         .map_err(|_| "Audio-Engine-Sperre vergiftet".to_string())
 }

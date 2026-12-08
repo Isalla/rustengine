@@ -713,9 +713,20 @@ normale Assets — der Simulationskern bleibt deterministisch)**
       angenommen als undo-sichere Ereignisse; Agentin und die
       KI-Zeile des Panels gehen durch genau diese Türen, und die
       bestehenden Sequenzer-Audiokeys setzen sie auf die Timeline
-- [ ] KI-Stimmen: NPC-Dialog zur Laufzeit über LLM-Provider mit
+- [x] KI-Stimmen: NPC-Dialog zur Laufzeit über LLM-Provider mit
       Budget- und Sicherheitsebene, TTS für die Stimme, Lip-Sync als
-      Animation gebacken
+      Animation gebacken — geliefert als Plugin `re-voice-editor` auf
+      einer Kern-Naht (offline Referenzkern; opt-in http-Endpunkt
+      `/v1/audio/speech` über denselben std-eigenen Transport wie die
+      Agentin): Türen `voice.kernel`, `voice.config`, `voice.say`
+      (Material strömt durch die M8-`VoiceStream`-Mischerschiene),
+      `voice.lipsync` (Energiekurve, als JSON sicherbar), `voice.bake`
+      (Mundrotationen direkt in Animations-Clip-Kanäle) und
+      `voice.dialogue` (das Modell schreibt den Satz hinter einem
+      JSON-Vertrag, Steuerzeichen gefiltert, Zeichen-Budget); die
+      Aufnahme-zu-Aufnahme-Wandlung (`StimmKern::wandle`, ehrlich
+      verweigert bis es einen Endpunkt gibt) eröffnet der
+      Mikrofon-Kasten
 - [x] Assistent im Editor: `agent.run` treibt den In-Process-Agenten
       über einen Std-only-HTTP-Transport (Ollama und jeder
       OpenAI-kompatible Endpunkt, auch llama.cpps Server; TLS und

@@ -197,6 +197,47 @@ impl VoiceEngine for BufferEngine<'_> {
     }
 }
 
+/// Die Referenz-Engine mit Eigentum: ein Provider, der das ganze Material
+/// auf einmal liefert (TTS-Antwort, konvertierte Aufnahme), gibt den
+/// Besitz hier ab und wird blockweise gelesen — dieselbe Schiene wie
+/// [`BufferEngine`], aber mit eigener Satzrate, damit der Mixer den
+/// Ratio-Abgleich wie bei jedem Strom fahren kann.
+pub struct OwnedEngine {
+    data: Vec<f32>,
+    pos: usize,
+    block: usize,
+    rate: u32,
+}
+
+impl OwnedEngine {
+    /// Material `data` bei Satzrate `rate`, in Blöcken von höchstens
+    /// `block` Frames.
+    pub fn new(data: Vec<f32>, rate: u32, block: usize) -> Self {
+        Self {
+            data,
+            pos: 0,
+            block: block.max(1),
+            rate: rate.max(1),
+        }
+    }
+}
+
+impl VoiceEngine for OwnedEngine {
+    fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    fn poll(&mut self, out: &mut [f32]) -> Chunk {
+        if self.pos >= self.data.len() {
+            return Chunk::Done;
+        }
+        let n = self.block.min(out.len()).min(self.data.len() - self.pos);
+        out[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+        self.pos += n;
+        Chunk::Data(n)
+    }
+}
+
 /// Der Läufer über einer Engine: pumpt deren Chunks in einen
 /// Mixer-Ringpuffer. Steht unter derselben Sperre wie der Mixer — der
 /// Takt (Spiellogik oder ein Worker hinter `device::Device::with_mixer`)
@@ -298,5 +339,21 @@ mod tests {
         assert_eq!(e.poll(&mut out), Chunk::Data(4));
         assert_eq!(e.poll(&mut out), Chunk::Data(2)); // Rest
         assert_eq!(e.poll(&mut out), Chunk::Done);
+    }
+
+    #[test]
+    fn eigene_engine_streamt_mit_eigener_satzrate() {
+        let data: Vec<f32> = (0..5).map(|i| i as f32).collect();
+        let mut e = OwnedEngine::new(data.clone(), 22_050, 2);
+        assert_eq!(e.rate(), 22_050);
+        let mut out = [0.0f32; 3];
+        assert_eq!(e.poll(&mut out), Chunk::Data(2));
+        assert_eq!(&out[..2], &[0.0, 1.0]);
+        assert_eq!(e.poll(&mut out), Chunk::Data(2));
+        assert_eq!(e.poll(&mut out), Chunk::Data(1));
+        assert_eq!(e.poll(&mut out), Chunk::Done);
+        // Leerer Puffer: ehrliches Ende, kein Block.
+        let mut leer = OwnedEngine::new(Vec::new(), 48_000, 4);
+        assert_eq!(leer.poll(&mut out), Chunk::Done);
     }
 }

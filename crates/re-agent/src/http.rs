@@ -101,12 +101,15 @@ impl HttpProvider {
     }
 
     /// Ein POST mit JSON-Leib, Antwort als (status, header, body).
-    fn post(
+    /// HTTP/1.1-POST mit rohem Antwortkörper (Bytes bleiben Bytes —
+    /// WAV-Antworten vertragen kein UTF-8). post() ist der Verlust-
+    /// vorlese dazu.
+    fn post_raw(
         &self,
         url: &Endpunkt,
         leib: &Value,
         extra_header: &[String],
-    ) -> Result<(u16, String, String), ProviderError> {
+    ) -> Result<(u16, String, Vec<u8>), ProviderError> {
         let json_leib = serde_json::to_string(leib)
             .map_err(|e| ProviderError::Protocol(format!("Anfrage nicht serialisierbar: {e}")))?;
         let host_kopf = if url.port == 80 {
@@ -143,10 +146,11 @@ impl HttpProvider {
         strom
             .read_to_end(&mut roh)
             .map_err(|e| ProviderError::Transport(format!("Empfang: {e}")))?;
-        let text = String::from_utf8_lossy(&roh).into_owned();
-        let (kopf, körper) = text.split_once("\r\n\r\n").ok_or_else(|| {
-            ProviderError::Protocol("Antwort ohne Kopfende (kein HTTP/1.1)".to_string())
-        })?;
+        let trenner = roh
+            .windows(4)
+            .position(|f| f == b"\r\n\r\n")
+            .ok_or_else(|| ProviderError::Protocol("Antwort ohne Kopfende".to_string()))?;
+        let kopf = String::from_utf8_lossy(&roh[..trenner]).to_lowercase();
         let status = kopf
             .lines()
             .next()
@@ -158,7 +162,58 @@ impl HttpProvider {
                     kopf.lines().next().unwrap_or("")
                 ))
             })?;
-        Ok((status, kopf.to_lowercase(), körper.to_string()))
+        Ok((status, kopf, roh[trenner + 4..].to_vec()))
+    }
+
+    fn post(
+        &self,
+        url: &Endpunkt,
+        leib: &Value,
+        extra_header: &[String],
+    ) -> Result<(u16, String, String), ProviderError> {
+        let (status, kopf, korper) = self.post_raw(url, leib, extra_header)?;
+        Ok((status, kopf, String::from_utf8_lossy(&korper).into_owned()))
+    }
+
+    /// Sprachausgabe (M11 KI-Stimmen-Box): TTS-Anfrage an den
+    /// OpenAI-kompatiblen Endpunkt (`/v1/audio/speech`) — Modell, Text
+    /// und Zielstimme rein, rohe WAV-Bytes raus. Das Format versteht
+    /// der Transport bewusst nicht (decode_pcm auf Audio-Seite), nur
+    /// die Schranken: http-Endpunkt von Menschenhand (ADR-0004), kein
+    /// Chunked, ehrliche Höchstmengen.
+    pub fn sprachausgabe(&self, text: &str, stimme: &str) -> Result<Vec<u8>, ProviderError> {
+        if text.trim().is_empty() {
+            return Err(ProviderError::Protocol("leerer Text".into()));
+        }
+        if !matches!(
+            self.config.kind,
+            ProviderKind::LlamaCpp | ProviderKind::OpenAiCompatible
+        ) {
+            return Err(ProviderError::Unsupported(
+                "Sprachausgabe liegt am OpenAI-kompatiblen Endpunkt (/v1/audio/speech)".into(),
+            ));
+        }
+        let url = parse_http(&self.config.base_url, "/v1/audio/speech")?;
+        let leib = json!({
+            "model": self.config.model,
+            "input": text,
+            "voice": stimme,
+            "response_format": "wav",
+        });
+        let mut header = Vec::new();
+        if let Some(schluessel) = self.config.api_key() {
+            header.push(format!("Authorization: Bearer {schluessel}"));
+        }
+        let (status, kopf, wellen) = self.post_raw(&url, &leib, &header)?;
+        let knapp = String::from_utf8_lossy(&wellen[..wellen.len().min(512)]).into_owned();
+        Self::pruefe_kopf(&kopf, status, &knapp)?;
+        if wellen.is_empty() {
+            return Err(ProviderError::Protocol("leere Wellenantwort".into()));
+        }
+        if wellen.len() > 32 * 1024 * 1024 {
+            return Err(ProviderError::Protocol("Wellenantwort über 32 MiB".into()));
+        }
+        Ok(wellen)
     }
 
     /// Header-Pruefung: chunked ist ehrlich unerwuenscht (kein Streaming).
@@ -390,5 +445,38 @@ mod tests {
         assert!(matches!(probe("hallo", false), AssistantTurn::Text(_)));
         assert!(matches!(probe("", true), AssistantTurn::Calls(_)));
         assert!(matches!(probe("kurz", true), AssistantTurn::Both { .. }));
+    }
+
+    #[test]
+    fn sprachausgabe_verweigert_ehrlich_ohne_netzkontakt() {
+        let offen = ProviderConfig {
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: "http://127.0.0.1:1/v1".into(),
+            model: "tts".into(),
+            api_key_env: None,
+        };
+        // Leerer Text: Absage, ehe ein Socket entsteht.
+        let e = HttpProvider::new(offen.clone())
+            .sprachausgabe("   ", "mann")
+            .expect_err("leerer Text darf kein Netz sehen");
+        assert!(e.to_string().contains("leerer"), "{e}");
+        // Ollama hat keinen Sprach-Endpunkt — klare Absage.
+        let ollama = ProviderConfig {
+            kind: ProviderKind::Ollama,
+            ..offen.clone()
+        };
+        let e = HttpProvider::new(ollama)
+            .sprachausgabe("hallo", "frau")
+            .expect_err("Ollama spricht nicht");
+        assert!(e.to_string().contains("audio/speech"), "{e}");
+        // HTTPS: ehrliche TLS-Absage (ADR-0004: nur http von Menschenhand).
+        let sicher = ProviderConfig {
+            base_url: "https://cloud.example/v1".into(),
+            ..offen
+        };
+        let e = HttpProvider::new(sicher)
+            .sprachausgabe("hallo", "frau")
+            .expect_err("TLS ist hier nichts");
+        assert!(e.to_string().contains("http://"), "{e}");
     }
 }

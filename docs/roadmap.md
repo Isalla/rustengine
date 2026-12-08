@@ -658,8 +658,19 @@ normal assets — the simulation core stays deterministic)**
       `audio.event.add`), accepted as undo-safe events; the assistant
       and the panel's KI row go through these very doors, and existing
       sequencer audio keys place them on the timeline
-- [ ] AI voices: runtime NPC dialogue via LLM providers with budget &
-      safety layer, TTS for delivery, lip-sync baked to animation
+- [x] AI voices: runtime NPC dialogue via LLM providers with budget &
+      safety layer, TTS for delivery, lip-sync baked to animation —
+      shipped as the `re-voice-editor` plugin on one kernel seam
+      (offline reference core; opt-in http endpoint
+      `/v1/audio/speech` over the agent's own std-only transport):
+      doors `voice.kernel`, `voice.config`, `voice.say` (material
+      streams through the M8 `VoiceStream` mixer rail), `voice.lipsync`
+      (energy curve, bakes to JSON), `voice.bake` (mouth rotations
+      straight into animation clip channels) and `voice.dialogue`
+      (model writes the line behind a JSON contract, control chars
+      filtered, character budget); recording-to-recording conversion
+      (`StimmKern::wandle`, honestly refused until a provider exists)
+      opens with the microphone box
 - [x] Assistant in the editor: `agent.run` drives the in-process agent
       loop over a std-only HTTP transport (Ollama and any
       OpenAI-compatible endpoint, including llama.cpp's server; TLS

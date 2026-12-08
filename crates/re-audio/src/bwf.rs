@@ -269,6 +269,84 @@ pub fn decode(bytes: &[u8]) -> Result<Bwf, String> {
 
 // ── Tore ───────────────────────────────────────────────────────────────
 
+/// Nachsichtiger WAV-Leser für Provider-Antworten (M11 KI-Stimmen-Box):
+/// nimmt PCM16 und IEEE-Float-32, mono oder stereo (zu mono gemittelt),
+/// und übersieht Fremd-Chunks samt Füllbyte — genau die Formatwelt der
+/// TTS-Endpunkte, die der strenge Träger-Leser ablehnt. Unbekannte
+/// Formate werden ehrlich abgewiesen, statt geraten.
+pub fn decode_pcm(bytes: &[u8]) -> Result<(u32, Vec<f32>), String> {
+    if bytes.len() < 12 {
+        return Err("wav: zu kurz".into());
+    }
+    let mut r = Reader { b: bytes, i: 0 };
+    if fourcc(r.take(4)?) != *b"RIFF" {
+        return Err("wav: kein RIFF".into());
+    }
+    let riff_len = r.u32()? as usize;
+    if riff_len.saturating_add(8) > bytes.len() {
+        return Err("wav: RIFF-Länge lügt".into());
+    }
+    if fourcc(r.take(4)?) != *b"WAVE" {
+        return Err("wav: kein WAVE".into());
+    }
+    let mut fmt: Option<(u16, u32, u16)> = None; // (Kanäle, Rate, Bits)
+    let mut data: Option<Vec<u8>> = None;
+    while r.i < 8 + riff_len {
+        let tag = fourcc(r.take(4)?);
+        let len = r.u32()? as usize;
+        let body = r.take(len)?;
+        if len % 2 == 1 {
+            r.take(1)?; // Füllbyte bei ungerader Länge
+        }
+        match &tag {
+            b"fmt " => {
+                let mut f = Reader { b: body, i: 0 };
+                let t = f.u16()?;
+                let ch = f.u16()?;
+                let rate = f.u32()?;
+                f.u32()?; // Byte-Rate (redundant)
+                f.u16()?; // Block-Ausrichtung
+                let bits = f.u16()?;
+                let erlaubt = (t == 1 && bits == 16) || (t == 3 && bits == 32);
+                if !erlaubt {
+                    return Err(format!(
+                        "wav: Format {t} mit {bits} Bit nicht unterstützt (nur PCM16/Float32)"
+                    ));
+                }
+                if ch == 0 || ch > 2 {
+                    return Err(format!("wav: {ch} Kanäle nicht unterstützt"));
+                }
+                fmt = Some((ch, rate, bits));
+            }
+            b"data" => data = Some(body.to_vec()),
+            _ => {} // Fremd-Chunk: überspringen
+        }
+    }
+    let (ch, rate, bits) = fmt.ok_or("wav: fmt-Chunk fehlt")?;
+    let roh = data.ok_or("wav: data-Chunk fehlt")?;
+    if rate == 0 || rate > 192_000 {
+        return Err(format!("wav: Satzrate {rate} unplausibel"));
+    }
+    let schritt = bits as usize / 8;
+    let frames = roh.len() / schritt / ch as usize;
+    let mut out = vec![0.0f32; frames];
+    for (i, o) in out.iter_mut().enumerate() {
+        let mut sum = 0.0f32;
+        for k in 0..ch as usize {
+            let off = (i * ch as usize + k) * schritt;
+            if off + schritt > roh.len() {
+                break;
+            }
+            sum += match bits {
+                16 => i16::from_le_bytes([roh[off], roh[off + 1]]) as f32 / 32768.0,
+                _ => f32::from_le_bytes(roh[off..off + 4].try_into().unwrap_or([0; 4])),
+            };
+        }
+        *o = sum / ch as f32;
+    }
+    Ok((rate, out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,5 +432,83 @@ mod tests {
             ..Default::default()
         };
         assert!(encode(&bed(), None, &lang, &mut bytes).is_err());
+    }
+
+    /// Minimal-WAV-Builder für die Testfälle.
+    fn wellen(format: u16, kanale: u16, rate: u32, bits: u16, daten: &[u8]) -> Vec<u8> {
+        let mut b = Vec::new();
+        let fmt_len = 16u32;
+        let riff_len = 4 + 8 + fmt_len + 8 + daten.len() as u32;
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&riff_len.to_le_bytes());
+        b.extend_from_slice(b"WAVE");
+        b.extend_from_slice(b"fmt ");
+        b.extend_from_slice(&fmt_len.to_le_bytes());
+        b.extend_from_slice(&format.to_le_bytes());
+        b.extend_from_slice(&kanale.to_le_bytes());
+        b.extend_from_slice(&rate.to_le_bytes());
+        b.extend_from_slice(&(rate * kanale as u32 * bits as u32 / 8).to_le_bytes());
+        b.extend_from_slice(&(kanale * bits / 8).to_le_bytes());
+        b.extend_from_slice(&bits.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&(daten.len() as u32).to_le_bytes());
+        b.extend_from_slice(daten);
+        b
+    }
+
+    #[test]
+    fn decode_pcm_nimmt_pcm16_float_und_stereo() {
+        // PCM16 mono: eine aufsteigende Treppe.
+        let roh: Vec<u8> = [0i16, 16384, -16384, 32767]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let (rate, pcm) = decode_pcm(&wellen(1, 1, 22_050, 16, &roh)).expect("PCM16");
+        assert_eq!(rate, 22_050);
+        assert_eq!(pcm.len(), 4);
+        assert!((pcm[1] - 0.5).abs() < 1e-3, "{}", pcm[1]);
+        assert!((pcm[2] + 0.5).abs() < 1e-3);
+        // Stereo: beide Kanäle mitteln auf Mono.
+        let stereo: Vec<u8> = [1000i16, 3000, -2000, -2000]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let (_, pcm) = decode_pcm(&wellen(1, 2, 48_000, 16, &stereo)).expect("Stereo");
+        let mittel = (1000.0 + 3000.0) / 2.0 / 32768.0;
+        assert!((pcm[0] - mittel).abs() < 1e-4, "{}", pcm[0]);
+        let tiefer = -2000.0 / 32768.0;
+        assert!((pcm[1] - tiefer).abs() < 1e-4, "{}", pcm[1]);
+        // Float32 (wie der eigene Träger) geht ebenfalls.
+        let roh_f: Vec<u8> = [0.0f32, 0.5, -0.25]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let (_, pcm) = decode_pcm(&wellen(3, 1, 48_000, 32, &roh_f)).expect("Float32");
+        assert!((pcm[1] - 0.5).abs() < 1e-6);
+        assert!((pcm[2] + 0.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn decode_pcm_verweigert_fremde_formate_ehrlich() {
+        // Acht-Bit-PCM: nicht die TTS-Formatwelt.
+        let fehler = decode_pcm(&wellen(1, 1, 48_000, 8, &[0, 1, 2, 3])).unwrap_err();
+        assert!(fehler.contains("nicht unterstützt"), "{fehler}");
+        // Kein RIFF.
+        let fehler = decode_pcm(b"das ist keine wav-Datei ueberhaupt").unwrap_err();
+        assert!(
+            fehler.contains("RIFF") || fehler.contains("zu kurz"),
+            "{fehler}"
+        );
+        // fmt fehlt — nur ein data-Chunk, Länge ehrlich zum Puffer.
+        let daten: &[u8] = &[0, 1, 2, 3];
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&(4 + 8 + daten.len() as u32).to_le_bytes());
+        b.extend_from_slice(b"WAVE");
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&(daten.len() as u32).to_le_bytes());
+        b.extend_from_slice(daten);
+        let fehler = decode_pcm(&b).unwrap_err();
+        assert!(fehler.contains("fmt"), "{fehler}");
     }
 }
