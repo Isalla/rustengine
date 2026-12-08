@@ -119,47 +119,24 @@ The living checklist with every sub-item: [docs/roadmap.md](docs/roadmap.md).
 Systematic hunting grounds — threat model, audit passes and findings
 log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 
-- **M0** — repo, workspace, core data model and glTF pipeline ✅
-- **M1** — `re-render` + `re-wgpu`: render scenes with glTF textures (offscreen) ✅
-- **M2** — `re-platform`: windows, input, delta time, surface rendering ✅
-- **M3** — ECS + world streaming ✅ (`re-ecs` + `re-world`: grid, clipmap, tiers, async IO pipeline, GPU handoff, HLOD, IO telemetry, first-person handoff, agent world tools)
-- **Wiki** — documentation in three layers 🟡: rustdoc on GitHub Pages ✅, user handbook EN/DE as mdBook ✅, API browser inside the editor (open)
-- **M4** — editor ✅: scene view, outliner & live inspector, docking UI, import pipelines (glTF/OBJ/FBX/USD), undo/redo, project loader, capability console + RPC bridge, optional `ue5` preset
-- **M5** — render pipeline V2 ✅: deferred HDR ✅, shadows 2.0 cascaded ✅, clustered point-light shadows ✅, upscaling adapters FSR1 ✅, temporal upscaler (in-house, FSR2-style) ✅, GPU-driven draws ✅ ([docs/rendering.md](docs/rendering.md))
-- **M6** — dynamic GI and reflections ✅: Lumen-style software ray-tracing path (analytic SDF, baked mesh distance fields, radiance cascades, world clipmap + surface cache), hardware RT as an optional quality switch
-- **M7** — path tracing and ray reconstruction ✅: progressive path tracer, à-Trous ray reconstruction, and offline & bake modes (CPU reference cores + tap-for-tap WGSL mirrors over the shared SDF core, deterministic CLI `re-offline`)
-- **M8** — media stack ✅: audio (spatial output, AI-voice rail, immersive seam & BWF/FLAC interchange), VFX (GPU particles, effect graph documents + panel), physics, animation (CPU pose kernel, GPU skinning incl. skinned shadows, timeline & curve panel, scene-viewport skin playback)
-- **M9** — online: the Go side ✅: netcode service `netd` + Rust mirror `re-net` over a live UDP line, headless dedicated server, build farm & launcher tools, WebGPU web build with a browser pixel proof in CI ([docs/netcode.md](docs/netcode.md), [docs/buildfarm.md](docs/buildfarm.md), [docs/web.md](docs/web.md))
-- **M10** — consoles & shipping 🟡: package filesystem `RPAK1` ✅, sealed releases + certification helpers ✅ (sidecars `buildkit verify` accepts, [docs/packagefs.md](docs/packagefs.md)); the NDA-bound console SDK backends stay in private repos by design (Consoles)
-- **M11** — AI-native editor 🟡: one assistant panel (passive/live/chat) ✅, every editor capability a registry tool for humans and agents alike ✅ — machine-checked by the audit door (208 tools, 17 panels as of December 2026)
-    - Lua scripting (ADR-0008): `re-script` ✅ — vendored Lua 5.4 behind the seam, doors `script.run`/`script.run_file`, panel `script`
-    - Dynamic plugins (ADR-0007 stage 2): opt-in feature `dynamic` ✅ — loader with version handshake and tier guard, doors `plugin.load`/`plugin.list` (`--plugin` on the audit channel, example cdylib `re-plugin-hello`)
-    - AI voices: `re-voice-editor` ✅ — `voice.say` streams through the M8 `VoiceStream` rail, `voice.dialogue` writes the line behind a JSON contract (budget, control-char filter), `voice.lipsync`/`voice.bake` put the mouth curve into animation clips ([docs/ki-integration.md](docs/ki-integration.md), ADR-0002)
-    - Sound on the device: opt-in feature `sound` ✅ — doors `audio.geraet.an`/`audio.geraet.aus` put the shared mixer on the cpal device, living on its own audio thread so every door stays `Send`
-    - Open: Wasm third-party tier, voice operation (microphone — recording-to-recording conversion docks on the same kernel seam)
-- **M12** — procedural worlds 🟡: the seed-derivation kernel has landed
-      (`re_editor::pcg`) — worlds are content addresses (FNV-1a over the
-      canonical, key-sorted parameter document), each layer draws its own
-      random stream from its own text so editing one layer re-rolls only
-      that layer, variations are numbered suffixes („ten more like this“),
-      the stream is SplitMix64 (same seed, same sequence on every
-      machine); on top sits the deterministic generator core — `pcg.feld`
-      samples the shared terrain noise field at world coordinates on a
-      layer's derived seed, `pcg.chip` runs density rules as budgeted
-      rejection sampling with a quarter-millimetre quantised point list
-      and a content stamp (same description, same stamp on every
-      machine — a golden stamp test pins it across platforms), so
-      multiplayer can ship the description instead of geometry; five
-      registry doors (`pcg.describe`, `pcg.strom`, `pcg.variation`,
-      `pcg.feld`, `pcg.chip`) guard form and caps before any work;
-      still open: chunk generation wired into the streamer's
-      `CellSource`, control bitmaps as
-      inpainting masks, PCG graphs as ECS schedules, generate → author
-      deltas
-- **M14** — water ⬜ (not started): rivers as flowing splines (curve, not cell path), FFT ocean with storms and breaking crests (whitecaps + shore break), two-tier physics coupling (a ship's wake breaks at the bank, a wader only ripples) ([docs/rendering.md](docs/rendering.md) §7) — lands before M13 so the engine can be explored early
-- **M15** — cutscenes & intros ✅: sequence library on disk (`sequenzen/*.seq.json`, `seq.lib.*`) with management panel ✅, runtime player on the sequence's own clock (`cutscene.*` — camera blends, input takeover, UI hiding; crossed audio/effect keys fire exactly once as cues) ✅, project intro at boot, skipped with Esc through the same door ✅, text → cutscene (`seq.ai.direct`: one sentence → storyboard + recipe, validated and applied undo-safe; the panel's Regie row clicks the same door) ✅, action & signal track (`sende <name>` in the recipe grammar, optional `daten` payload; `signal.poll` hands messages to gameplay) ✅, frame bake (`seq.bake`, `re-offline frames` — CPU reference core, byte-identical reruns) ✅ ([docs/cinema.md](docs/cinema.md))
-- **M13** — device profiles & auto-downgrade ⬜ (not started, last): profiles as data (Pi 3/4/5 → desktop), profile checker, reversible downgrade tool chain (mip caps, LODs, sprite-bake, forward fallback) ([docs/roadmap.md](docs/roadmap.md)) — the last milestone, measured against the complete feature set
-- **Signature feature** — strategy↔first-person: camera flight into the unit with no loading screen; the control handoff itself already works mid-flight (M3e), the full flight choreography comes with [docs/cinema.md](docs/cinema.md)
+- **M0** — repo, workspace, core data model, glTF pipeline ✅
+- **M1** — offscreen glTF scene rendering (`re-render` + `re-wgpu`) ✅
+- **M2** — platform layer: window, input, delta time (`re-platform`) ✅
+- **M3** — ECS & world streaming ✅ — grid, clipmap, tiers, async IO, GPU handoff, HLOD, ego handoff mid-flight
+- **Wiki** — docs in three layers 🟡 — rustdoc ✅, user handbook EN/DE ✅, API browser in the editor (open)
+- **M4** — editor ✅ — dockable panels, live inspector, import pipelines, undo/redo, capability console + RPC bridge
+- **M5** — render pipeline V2 ✅ — deferred HDR, cascaded shadows, temporal upscaling, GPU-driven draws ([docs/rendering.md](docs/rendering.md))
+- **M6** — dynamic GI & reflections ✅ — Lumen-style software ray tracing, hardware RT as an optional quality switch
+- **M7** — path tracing & ray reconstruction ✅ — progressive tracer, denoiser, offline and bake modes (`re-offline`)
+- **M8** — media stack ✅ — audio (spatial output, AI-voice rail), VFX, physics, animation
+- **M9** — online side ✅ — Go netcode `netd` + Rust mirror `re-net` over a live UDP line, dedicated server, build farm, WebGPU web build with CI pixel proof ([docs/netcode.md](docs/netcode.md), [docs/web.md](docs/web.md))
+- **M10** — consoles & shipping 🟡 — package filesystem `RPAK1` ✅, sealed releases + certification ✅; NDA-bound console SDK backends stay in private repos ([docs/packagefs.md](docs/packagefs.md))
+- **M11** — AI-native editor 🟡 — assistant panel (passive/live/chat) ✅, every capability one registry tool for mouse and agent alike ✅ — audited: 208 tools, 17 panels (`re-editor --registry-audit`); Lua scripting ✅, dynamic plugins ✅, AI voices ✅, sound on the device ✅; open: Wasm sandbox, voice operation ([docs/ki-integration.md](docs/ki-integration.md))
+- **M12** — procedural worlds 🟡 — seed-derivation & generator core `pcg.*` landed ✅: the description travels, not the geometry; open: streamer hookup, inpainting masks
+- **M15** — cutscenes & intros ✅ — sequence library, runtime player, boot intro, text → cutscene, signal track, deterministic frame bake ([docs/cinema.md](docs/cinema.md))
+- **M14** — water ⬜ planned — spline rivers, FFT ocean, two-tier physics coupling ([docs/rendering.md](docs/rendering.md) §7)
+- **M13** — device profiles & auto-downgrade ⬜ last — profiles as data (Pi → desktop), reversible downgrade chain
+- **Signature feature** — strategy ↔ first-person: camera flight into the unit with no loading screen; the handoff itself already works mid-flight ([docs/cinema.md](docs/cinema.md))
 
 ## Consoles
 
