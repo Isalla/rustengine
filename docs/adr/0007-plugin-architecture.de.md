@@ -85,3 +85,27 @@ und liefert `editor.registry.audit` als Werkzeug. Box K landet das
 CI-Tor über dem Audit und schließt die Regel „kein Panel ohne Tür“.
 Der Skripting-Layer ist separat in
 [ADR-0008](0008-scripting-layer.de.md) entschieden.
+
+## Gelandet (2026-12-09)
+
+- Stufe 1 kam mit den Boxen J/K (Naht, In-Tree-Plugins, Audit, CI-Tor).
+- Stufe 2 kam als Opt-in-Feature `dynamic`: der Lader
+  `re-plugin::dynamic` (zuerst der reine Integer-Versions-Handshake,
+  vom Gastgeber gestempelte Stufe, resident bleibende halb geladene
+  Bibliotheken), die Türen `plugin.load` / `plugin.list`, der
+  `--plugin`-Audit-Kanal und die Beispiel-`cdylib` `re-plugin-hello`.
+- Stufe 3 — die Sandkiste für Dritte — kam als Opt-in-Feature `wasm`
+  über dieselbe Naht: `re_plugin::wasm` läuft Fremd-Module auf einer
+  Wasmtime-Maschine mit Treibstoff-Budget je Anruf, harten Kappen für
+  Modulgröße und linearen Speicher und genau einer Host-Brücke (ein
+  Protokoll, das der Gastgeber mitliest) — kein Dateisystem, kein
+  Netz, keine Uhr. Gäste sind **Rechner, keine Stimmen**: sie melden
+  keine Registry-Türen an; die einzige Stimme ist der immer
+  angemeldete Türsatz `plugin.wasm.status/list/load/call/unload`
+  (Paritäts-Doktrin: ohne Feature sagen sie ehrlich ab). Pfade gehen
+  durch das Workspace-Gatter wie `plugin.load`; `--wasm-plugin` füttert
+  den Audit-Kanal. Der Gast-Vertrag ist bewusst winzig: `memory`,
+  `re_alloc` und `re_run` exportieren und `re_run("__info__", …)` mit
+  einer Selbstauskunft beantworten, die den
+  Deskriptor-Namenregeln genügt — wer sich nicht ehrlich nennen kann,
+  kommt nicht hinein.

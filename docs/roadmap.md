@@ -500,7 +500,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       byte tests; `re-pack` tool with create/list/extract/verify/patch;
       docs/packagefs.md)
 
-## M11 — AI-native editor: UE5 breadth, plugin open 🟡
+## M11 — AI-native editor: UE5 breadth, plugin open ✅
 
 *The editor of this engine is built for two kinds of users from day
 one: the human at the viewport and the agent at the registry. The
@@ -512,7 +512,7 @@ one sentence can drive what used to take a hundred clicks.*
 
 **Foundations**
 
-- [ ] Plugin architecture: engine & editor features ship as plugins
+- [x] Plugin architecture: engine & editor features ship as plugins
       against a stable extension API (panels, importers, ECS systems,
       render passes, registry tools); dynamic loading, versioned,
       sandboxed third-party plugins opt-in (native `.so` or Wasm)
@@ -522,8 +522,12 @@ one sentence can drive what used to take a hundred clicks.*
       landed as opt-in feature `dynamic` (`re-plugin::dynamic` loader
       with version handshake and tier guard, doors `plugin.load` and
       `plugin.list`, `--plugin` on the audit channel, example cdylib
-      `re-plugin-hello`); the sandboxed third-party (Wasm) tier is
-      still open
+      `re-plugin-hello`); stage 3, the sandboxed third-party tier,
+      landed as opt-in feature `wasm` (`re-plugin::wasm` sandbox on
+      wasmtime: fuel budget per call, size and memory ceilings, one
+      log bridge — no filesystem, no network; guests register no
+      doors; always-registered doors `plugin.wasm.*` decline honestly
+      without the feature; `--wasm-plugin` on the audit channel)
 - [x] Double addressability rule: no editor feature ships without a
       capability-registry tool; the UI is a client of the same tools
       (undo-safe, batchable by the agent) — machine-checked audit per

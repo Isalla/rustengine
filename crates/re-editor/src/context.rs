@@ -57,6 +57,10 @@ pub struct EditorContext {
     /// Werkzeuge leben — ein Entladen wäre der hängende Zeiger.
     #[cfg(feature = "dynamic")]
     pub plugin_halte: crate::dynplugin::HalteZelle,
+
+    /// Wasm-Sandkasten-Zelle (ADR-0007 Stufe 3): geladene Module leben
+    /// so lange wie der Editor; `plugin.wasm.*` greift durch sie hindurch.
+    pub wasm_zelle: crate::wasmplug::WasmZelle,
     /// Was `plugin.list` meldet: die Dateinamen in Ladeordnung.
     #[cfg(feature = "dynamic")]
     pub plugin_liste: crate::dynplugin::ListeZelle,
@@ -857,6 +861,9 @@ impl EditorContext {
         // Box-AG-Muster für die Scripting-Stufe: der Klon zeigt auf
         // dieselbe Tafel — Skripte rufen durch dieselben Türen wie
         // Panel und Agentin, und was später angemeldet wird, gilt auch.
+        // Wasm-Sandkasten-Zelle (ADR-0007 Stufe 3): steht immer; ohne
+        // Feature ein leeres Platzhalter-Schloss, mit ihm die Module.
+        let wasm_zelle = crate::wasmplug::neue_zelle();
         let skript_tafel = capabilities.clone();
         {
             let mut caps_dock = EditorCapabilityDock {
@@ -917,6 +924,15 @@ impl EditorContext {
                 .with_plugin(crate::mikro::MikroPlugin::new(
                     workspace.clone(),
                     agent_cfg.clone(),
+                ))
+                // Wasm-Sandkiste (ADR-0007 Stufe 3): die plugin.wasm.*-Türen
+                // stehen immer — ohne Feature `wasm` sagen sie ehrlich ab,
+                // mit ihm treiben sie den Sandkasten. Die Zelle lebt im
+                // Editor-Kontext, damit geladene Module den Lebenslauf über-
+                // dauern und Audit wie Konsole dieselbe Kiste sehen.
+                .with_plugin(crate::wasmplug::WasmPlugin::new(
+                    wasm_zelle.clone(),
+                    workspace.clone(),
                 ))
                 .with_plugin(crate::behavior::BehaviorPlugin::new(
                     behavior_doc.clone(),
@@ -1015,6 +1031,7 @@ impl EditorContext {
             panels,
             #[cfg(feature = "dynamic")]
             plugin_halte,
+            wasm_zelle,
             #[cfg(feature = "dynamic")]
             plugin_liste,
             level,

@@ -9,12 +9,19 @@ license.workspace = true
 # libloading. Ausgepflanzt bleibt die Naht rein statisch — das Produkt
 # enthält dann keinen lader.
 dynamic = ["dep:libloading"]
+# ADR-0007 Stufe 3: Wasm-Sandkiste für Dritte über wasmtime (nur
+# Codegenerierung + WAT-Textform, kein WASI). Opt-in: ohne Feature
+# enthält das Produkt keine Wasm-Laufzeit.
+wasm = ["dep:wasmtime"]
 
 [dependencies]
 re-agent.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 libloading = { workspace = true, optional = true }
+wasmtime = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true

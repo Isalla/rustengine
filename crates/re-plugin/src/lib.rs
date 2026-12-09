@@ -17,6 +17,8 @@
 
 #[cfg(feature = "dynamic")]
 pub mod dynamic;
+#[cfg(feature = "wasm")]
+pub mod wasm;
 
 use re_agent::ToolSpec;
 use std::fmt;

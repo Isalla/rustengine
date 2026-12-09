@@ -66,6 +66,19 @@ libloading = "0.8"
 # sie. Keine Netzwerk-Crates (ADR-0004-Tor bleibt grün).
 cpal = "0.15"
 hound = "3.5"
+# wasmtime: Sandkasten-Laufzeit für ADR-0007 Stufe 3 (Wasm-Plugins für
+# Dritte, opt-in per Feature `wasm` in re-plugin/re-editor). Bewusst
+# ohne Standard-Features: `runtime` (Module/Store/Kaefig), `cranelift`
+# (Codegenerierung), `wat` (WAT-Textform fuer Prueffelder); std kommt
+# ueber cranelift. Kein WASI, kein Cache, keine Component-Welt — der
+# Gast soll kein Netz und keine Platte sehen koennen. Nur erklaert;
+# ohne Feature bleibt das Produkt frei davon.
+# Vom Nutzer am 2026-12-09 als Fremd-Crate ausdrücklich erlaubt.
+wasmtime = { version = "51", default-features = false, features = [
+    "cranelift",
+    "runtime",
+    "wat",
+] }
 # cc: Bau-Zeit-Diener von re-audio (compiliert den C-Helfer des
 # `flac`-Features, wenn es angeschaltet ist). Reines Rust, linkt
 # nichts ins Produkt; ohne Feature bleibt das Produkt frei von

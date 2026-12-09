@@ -2115,6 +2115,30 @@ fn lade_stufe2(_ctx: &re_editor::EditorContext, pfade: &[PathBuf]) -> Result<()>
     anyhow::bail!("--plugin braucht das Feature `dynamic`: cargo build --features dynamic")
 }
 
+/// Operators-Weg für die Wasm-Sandkiste (ADR-0007 Stufe 3): ohne das
+/// Feature `wasm` gibt es keinen Kafig — dann ist `--wasm-plugin` ein
+/// Fehler, kein stiller Nichtfall (dieselbe Regel wie `--plugin`).
+#[cfg(feature = "wasm")]
+fn lade_stufe3(ctx: &re_editor::EditorContext, pfade: &[PathBuf]) -> Result<()> {
+    for p in pfade {
+        // # Sicherheit: bewusste Operator-Entscheidung (Startzeile) —
+        // absoluter Pfad erlaubt, wer den Editor startet, bestimmt.
+        // Die Sandkasten-Grenzen (kein FS/Netz, Kappen, Treibstoff)
+        // stecken im Kafig selbst, nicht hier.
+        re_editor::wasmplug::lade_operator(&p.display().to_string(), &ctx.wasm_zelle)
+            .map_err(anyhow::Error::msg)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "wasm"))]
+fn lade_stufe3(_ctx: &re_editor::EditorContext, pfade: &[PathBuf]) -> Result<()> {
+    if pfade.is_empty() {
+        return Ok(());
+    }
+    anyhow::bail!("--wasm-plugin braucht das Feature `wasm`: cargo build --features wasm")
+}
+
 fn main() -> Result<()> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     // `--preset <name>` (default | ue5 | vfx) ist überall erlaubt — es wird
@@ -2162,6 +2186,19 @@ fn main() -> Result<()> {
         argv.drain(i..i + 2);
         plugin_pfade.push(PathBuf::from(name));
     }
+    // `--wasm-plugin <pfad>` (M11 Kasten "Wasm", ADR-0007 Stufe 3, Feature
+    // `wasm`, wiederholbar): derselbe Beweiskanal wie `--plugin`, nur für
+    // sandkastierte Fremd-Module (.wasm/.wat) — vor dem Audit in den
+    // Kafig gelegt, damit die Audit-Tür sie als Anrufer sieht.
+    let mut wasm_pfade: Vec<PathBuf> = Vec::new();
+    while let Some(i) = argv.iter().position(|a| a == "--wasm-plugin") {
+        let name = argv
+            .get(i + 1)
+            .cloned()
+            .context("--wasm-plugin braucht einen Pfad")?;
+        argv.drain(i..i + 2);
+        wasm_pfade.push(PathBuf::from(name));
+    }
     // `--sound` (M11 Kasten "Ton"): Fenster-/Live-Modus offnet beim Boot
     // das Ausgabegeraet (dafir muss der Editor mit Feature `sound` gebaut
     // sein). Frueh aus dem argv gedraht, damit die Beweispfade
@@ -2177,6 +2214,7 @@ fn main() -> Result<()> {
     if argv.first().map(|s| s.as_str()) == Some("--registry-audit") {
         let ctx = EditorContext::new(Vec3::ZERO);
         lade_stufe2(&ctx, &plugin_pfade)?;
+        lade_stufe3(&ctx, &wasm_pfade)?;
         let report = ctx
             .call("editor.registry.audit", serde_json::json!({}))
             .map_err(|e| anyhow::anyhow!("audit-Werkzeug: {e}"))?;
@@ -2193,6 +2231,12 @@ fn main() -> Result<()> {
         anyhow::bail!(
             "--plugin läuft (noch) nur mit --registry-audit; \
              beim normalen Boot ist die Tür plugin.load der Weg"
+        );
+    }
+    if !wasm_pfade.is_empty() {
+        anyhow::bail!(
+            "--wasm-plugin läuft (noch) nur mit --registry-audit; \
+             beim normalen Boot ist die Tür plugin.wasm.load der Weg"
         );
     }
     if argv.first().map(|s| s.as_str()) == Some("--ui-png") {

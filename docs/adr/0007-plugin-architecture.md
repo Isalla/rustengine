@@ -78,3 +78,26 @@ migrates the VFX and animation panels as Tier-1 reference plugins and
 ships `editor.registry.audit` as a tool. Box K lands the CI gate over
 the audit and closes the "no panel without a door" rule. The scripting
 layer is decided separately in [ADR-0008](0008-scripting-layer.md).
+
+## Landed (2026-12-09)
+
+- Tier 1 shipped with Boxes J/K (seam, in-tree plugins, audit, CI gate).
+- Tier 2 shipped as opt-in feature `dynamic`: the `re-plugin::dynamic`
+  loader (integer version handshake first, host-stamped tier, resident
+  half-loaded libraries), editor doors `plugin.load` / `plugin.list`,
+  the `--plugin` audit channel and the example cdylib
+  `re-plugin-hello`.
+- Tier 3 — the third-party sandbox — shipped as opt-in feature `wasm`
+  over the same seam: `re_plugin::wasm` runs guest modules on a
+  wasmtime engine with a per-call fuel budget, hard ceilings for
+  module size and linear memory, and exactly one host bridge (a log
+  the host reads back) — no filesystem, no network, no clock. Guests
+  are **computations, not voices**: they register no registry doors;
+  the only voice is the host's always-registered door set
+  `plugin.wasm.status/list/load/call/unload` (parity doctrine: without
+  the feature they decline honestly). Paths pass the workspace gate
+  like `plugin.load`; `--wasm-plugin` feeds the audit channel. The
+  guest contract is deliberately tiny: export `memory`, `re_alloc` and
+  `re_run`, and answer `re_run("__info__", …)` with a self-description
+  that must satisfy the descriptor naming rules — a guest that cannot
+  name itself honestly does not get in.

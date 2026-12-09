@@ -538,7 +538,7 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       Overlay-Mounts, Goldene-Bytes-Tore; Werkzeug `re-pack` mit
       create/list/extract/verify/patch; docs/packagefs.de.md)
 
-## M11 — KI-nativer Editor: UE5-Breite, Plugin-Offenheit 🟡
+## M11 — KI-nativer Editor: UE5-Breite, Plugin-Offenheit ✅
 
 *Der Editor dieser Engine ist von Tag eins für zwei Arten von Nutzern
 gebaut: den Menschen am Viewport und die Agentin am Registry. Ziel ist
@@ -550,7 +550,7 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
 
 **Fundament**
 
-- [ ] Plugin-Architektur: Engine- und Editor-Funktionen erscheinen als
+- [x] Plugin-Architektur: Engine- und Editor-Funktionen erscheinen als
       Plugins auf einer stabilen Erweiterungs-API (Panels, Importer,
       ECS-Systeme, Render-Pässe, Registry-Werkzeuge); dynamisches Laden,
       versioniert, fremde Plugins sandboxed (natives `.so` oder Wasm)
@@ -560,8 +560,13 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Laden gelandet als Opt-in-Feature `dynamic`
       (`re-plugin::dynamic`-Lader mit Versions-Handshake und
       Stufen-Wache, Türen `plugin.load` und `plugin.list`, `--plugin`
-      im Audit-Kanal, Beispiel-`cdylib` `re-plugin-hello`); die
-      sandboxed Dritte-Sande-Stufe (Wasm) bleibt offen
+      im Audit-Kanal, Beispiel-`cdylib` `re-plugin-hello`); Stufe 3,
+      die sandboxed Dritte-Stufe, gelandet als Opt-in-Feature `wasm`
+      (`re-plugin::wasm`-Sandkasten auf Wasmtime: Treibstoff-Budget je
+      Anruf, Größen- und Speicher-Kappen, eine Log-Brücke — kein
+      Dateisystem, kein Netz; Gäste melden keine Türen an; die immer
+      angemeldeten Türen `plugin.wasm.*` sagen ohne Feature ehrlich ab;
+      `--wasm-plugin` im Audit-Kanal)
 - [x] Regel der doppelten Adressierbarkeit: keine Editor-Funktion ohne
       Registry-Werkzeug; die UI ist Kunde derselben Werkzeuge
       (undo-sicher, von der Agentin stapelbar) — maschinengeprüftes

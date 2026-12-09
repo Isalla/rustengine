@@ -13,6 +13,11 @@ window = ["dep:re-platform", "dep:re-wgpu"]
 # ADR-0007 Stufe 2: dynamische Plugins (.so/.dll) über die Tür
 # `plugin.load`. Ausgepflanzt bleibt der Editor rein statisch.
 dynamic = ["re-plugin/dynamic"]
+# ADR-0007 Stufe 3: Wasm-Sandkiste für Dritte über die Türen
+# `plugin.wasm.*`. Die Türen stehen immer (Paritäts-Doktrin) — ohne
+# das Feature sagen sie ehrlich ab. Ausgepflanzt enthält der Editor
+# keine Wasm-Laufzeit.
+wasm = ["re-plugin/wasm"]
 # M11 Kasten "Ton": echte Geräteausgabe über cpal (Feature `device`
 # in re-audio). Ausgepflanzt mischt der Editor stumm — Pi/CI/Tore
 # brauchen keinen Apparat.
