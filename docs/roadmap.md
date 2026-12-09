@@ -669,8 +669,8 @@ normal assets — the simulation core stays deterministic)**
       straight into animation clip channels) and `voice.dialogue`
       (model writes the line behind a JSON contract, control chars
       filtered, character budget); recording-to-recording conversion
-      (`StimmKern::wandle`, honestly refused until a provider exists)
-      opens with the microphone box
+      lands at `StimmKern::wandle` through the door `voice.convert` —
+      both cores honestly refuse until a converter endpoint is set)
 - [x] Sound on the device: real listening behind the opt-in feature
       `sound` (cpal's `device` backend in `re-audio`) — doors
       `audio.geraet.an`/`audio.geraet.aus`, and `audio.tick` reports the
@@ -695,10 +695,16 @@ normal assets — the simulation core stays deterministic)**
       `project.cfg.*`, `settings.window` — shared by mouse, console, MCP
       and agent; the windows are overlays that appear only when a door
       opens them
-- [ ] Voice operation: microphone speech recognition (on-device or
-      behind a provider trait) transcribing into the very tool
-      registry the assistant uses — place, build and edit objects
-      by speaking
+- [x] Voice operation: the microphone box `re-mikro-editor` landed
+      (cpal capture on its own mic thread, doors always registered and
+      honestly refusing without the `sound` feature) — device listing,
+      capture start/stop, WAV into the workspace; `mikro.hear`
+      transcribes the recording (or any workspace WAV, so it runs even
+      without a microphone) over the provider endpoint
+      `/v1/audio/transcriptions` and delivers the text into the very
+      tool registry the assistant uses — place, build and edit objects
+      by speaking; a converter endpoint for `voice.convert` and a
+      wake-word loop stay as follow-ups
 - [x] Generation telemetry: every registry call and provider round is
       timed and booked in one per-run ledger; `telemetry.get/reset/
       policy` report, reset and cap it — over-budget calls are refused

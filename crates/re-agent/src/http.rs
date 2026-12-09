@@ -112,16 +112,29 @@ impl HttpProvider {
     ) -> Result<(u16, String, Vec<u8>), ProviderError> {
         let json_leib = serde_json::to_string(leib)
             .map_err(|e| ProviderError::Protocol(format!("Anfrage nicht serialisierbar: {e}")))?;
+        self.post_leib_raw(url, "application/json", json_leib.as_bytes(), extra_header)
+    }
+
+    /// POST mit rohem Leib beliebigen Content-Typs — die
+    /// Mikrofon-Box braucht so multipart/form-data für die
+    /// Spracherkennung. Bytes bleiben Bytes.
+    fn post_leib_raw(
+        &self,
+        url: &Endpunkt,
+        content_typ: &str,
+        leib: &[u8],
+        extra_header: &[String],
+    ) -> Result<(u16, String, Vec<u8>), ProviderError> {
         let host_kopf = if url.port == 80 {
             url.host.clone()
         } else {
             format!("{}:{}", url.host, url.port)
         };
         let mut anfrage = format!(
-            "POST {} HTTP/1.1\r\nHost: {host_kopf}\r\nContent-Type: application/json\r\n\
+            "POST {} HTTP/1.1\r\nHost: {host_kopf}\r\nContent-Type: {content_typ}\r\n\
              Content-Length: {}\r\nConnection: close\r\n",
             url.path,
-            json_leib.len()
+            leib.len()
         );
         for h in extra_header {
             anfrage.push_str(h);
@@ -140,7 +153,7 @@ impl HttpProvider {
             .map_err(|e| ProviderError::Transport(format!("Schreibzeit: {e}")))?;
         strom
             .write_all(anfrage.as_bytes())
-            .and_then(|_| strom.write_all(json_leib.as_bytes()))
+            .and_then(|_| strom.write_all(leib))
             .map_err(|e| ProviderError::Transport(format!("Senden: {e}")))?;
         let mut roh = Vec::new();
         strom
@@ -214,6 +227,80 @@ impl HttpProvider {
             return Err(ProviderError::Protocol("Wellenantwort über 32 MiB".into()));
         }
         Ok(wellen)
+    }
+
+    /// Spracherkennung (M11 Mikrofon-Box): WAV rein, erkannten Text
+    /// raus — `/v1/audio/transcriptions` als multipart/form-data,
+    /// dieselben Schranken wie die Sprachausgabe: http-Endpunkt von
+    /// Menschenhand (ADR-0004), kein Chunked, ehrliche Höchstengen.
+    /// `modell` leer → Modellname des Providers.
+    pub fn transkription(&self, wellen: &[u8], modell: &str) -> Result<String, ProviderError> {
+        if wellen.is_empty() {
+            return Err(ProviderError::Protocol("leere Wellen".into()));
+        }
+        if wellen.len() > 32 * 1024 * 1024 {
+            return Err(ProviderError::Protocol("Wellensendung über 32 MiB".into()));
+        }
+        if !matches!(
+            self.config.kind,
+            ProviderKind::LlamaCpp | ProviderKind::OpenAiCompatible
+        ) {
+            return Err(ProviderError::Unsupported(
+                "Spracherkennung liegt am OpenAI-kompatiblen Endpunkt (/v1/audio/transcriptions)"
+                    .into(),
+            ));
+        }
+        let url = parse_http(&self.config.base_url, "/v1/audio/transcriptions")?;
+        let modell_wahl = if modell.trim().is_empty() {
+            self.config.model.as_str()
+        } else {
+            modell.trim()
+        };
+        let leib = Self::multipart_leib(wellen, modell_wahl);
+        let mut header = Vec::new();
+        if let Some(schluessel) = self.config.api_key() {
+            header.push(format!("Authorization: Bearer {schluessel}"));
+        }
+        let (status, kopf, korper) = self.post_leib_raw(
+            &url,
+            "multipart/form-data; boundary=re-mikrofon",
+            &leib,
+            &header,
+        )?;
+        let knapp = String::from_utf8_lossy(&korper[..korper.len().min(512)]).into_owned();
+        Self::pruefe_kopf(&kopf, status, &knapp)?;
+        let wert: Value = serde_json::from_slice(&korper)
+            .map_err(|e| ProviderError::Protocol(format!("Transkript-Antwort kein JSON: {e}")))?;
+        Ok(wert
+            .get("text")
+            .and_then(|t| t.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string())
+    }
+
+    /// multipart/form-data-Leib für die Spracherkennung: WAV als
+    /// „file“-Teil, Modellname als „model“-Teil. Die Grenze ist
+    /// fest — sie steht wörtlich im Content-Type-Kopf.
+    fn multipart_leib(wellen: &[u8], modell: &str) -> Vec<u8> {
+        const GRENZE: &str = "re-mikrofon";
+        let mut b = Vec::with_capacity(wellen.len() + 256);
+        b.extend_from_slice(
+            format!(
+                "--{GRENZE}\r\nContent-Disposition: form-data; name=\"file\"; \
+                 filename=\"aufnahme.wav\"\r\nContent-Type: audio/wav\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        b.extend_from_slice(wellen);
+        b.extend_from_slice(
+            format!(
+                "\r\n--{GRENZE}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n\
+                 {modell}\r\n--{GRENZE}--\r\n"
+            )
+            .as_bytes(),
+        );
+        b
     }
 
     /// Header-Pruefung: chunked ist ehrlich unerwuenscht (kein Streaming).
@@ -478,5 +565,55 @@ mod tests {
             .sprachausgabe("hallo", "frau")
             .expect_err("TLS ist hier nichts");
         assert!(e.to_string().contains("http://"), "{e}");
+    }
+
+    #[test]
+    fn transkription_verweigert_ehrlich_ohne_netzkontakt() {
+        let offen = ProviderConfig {
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: "http://127.0.0.1:1/v1".into(),
+            model: "whisper".into(),
+            api_key_env: None,
+        };
+        // Leere Wellen: Absage, ehe ein Socket entsteht.
+        let e = HttpProvider::new(offen.clone())
+            .transkription(&[], "whisper")
+            .expect_err("leere Wellen dürfen kein Netz sehen");
+        assert!(e.to_string().contains("leere"), "{e}");
+        // Ollama hat keinen Erkennungs-Endpunkt — klare Absage.
+        let ollama = ProviderConfig {
+            kind: ProviderKind::Ollama,
+            ..offen.clone()
+        };
+        let e = HttpProvider::new(ollama)
+            .transkription(b"RIFF", "whisper")
+            .expect_err("Ollama hört nicht");
+        assert!(e.to_string().contains("transcriptions"), "{e}");
+        // HTTPS: ehrliche TLS-Absage (ADR-0004: nur http von Menschenhand).
+        let sicher = ProviderConfig {
+            base_url: "https://cloud.example/v1".into(),
+            ..offen
+        };
+        let e = HttpProvider::new(sicher)
+            .transkription(b"RIFF", "")
+            .expect_err("TLS ist hier nichts");
+        assert!(e.to_string().contains("http://"), "{e}");
+    }
+
+    #[test]
+    fn multipart_leib_traegt_datei_und_modell() {
+        let wav = b"RIFF\x04\x00\x00\x00WAVE";
+        let leib = HttpProvider::multipart_leib(wav, "whisper-large");
+        let text = String::from_utf8_lossy(&leib).into_owned();
+        assert!(
+            text.contains("name=\"file\"; filename=\"aufnahme.wav\""),
+            "{text}"
+        );
+        assert!(text.contains("name=\"model\""), "{text}");
+        assert!(text.contains("whisper-large"), "{text}");
+        assert!(text.contains("RIFF"), "Wellen fehlen im Leib");
+        // Die feste Grenze eröffnet und beschließt den Leib.
+        assert!(text.starts_with("--re-mikrofon\r\n"), "{text}");
+        assert!(text.ends_with("--re-mikrofon--\r\n"), "{text}");
     }
 }

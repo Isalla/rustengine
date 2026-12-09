@@ -6,9 +6,10 @@
 //! Stimmmodell mit, sie spricht mit einem Endpunkt.
 //!
 //! Die Schiene ist von Anfang an auf Material-Eingang gebaut:
-//! [`StimmKern::wandle`] ist der Platz, an dem spaeter die
-//! Aufnahme-Umwandlung (Mikrofon-Kasten) andockt, ohne dass eine Tuer
-//! umgebaut werden muss. Bis dahin sagen beide Kerne dort ehrlich ab.
+//! [`StimmKern::wandle`] ist der Platz, an dem die Aufnahme-Umwandlung
+//! (Mikrofon-Box) andockt — die Tür `voice.convert` steht seitdem, ohne
+//! dass eine Tür umgebaut werden musste. Beide Kerne sagen die Wandlung
+//! selbst noch ehrlich ab, bis ein Konversions-Endpunkt gesetzt ist.
 //!
 //! Der lokale Referenzkern ist deterministisch und netzfrei: gleicher
 //! Text, gleiche Stimme, gleiches PCM. Er ist Hoerprobe und Testboden,
@@ -882,6 +883,101 @@ pub fn register_voice_tools(
             },
         );
     }
+    {
+        let (k, e, ws) = (konfig.clone(), engine.clone(), workspace.clone());
+        seam.register(
+            ToolSpec::new(
+                "voice.convert",
+                "Material wandeln (Mikrofon-Box): Workspace-WAV aus 'datei' (z. B. aus \
+                 mikro.stop) nimmt der Kern, 'stimme' nennt die Zielstimme; 'spielen' und \
+                 'pfad' (WAV-Sicherung) optional. Ohne Konversions-Endpunkt sagt der Kern \
+                 ehrlich ab — die Schiene steht, das Modell folgt",
+                json!({ "typ": "object", "felder": {
+                    "datei": { "typ": "string" },
+                    "stimme": { "typ": "string" },
+                    "spielen": { "typ": "boolean" },
+                    "pfad": { "typ": "string" }
+                } }),
+            ),
+            move |args| {
+                let raw = args
+                    .get("datei")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or("Parameter 'datei' fehlt (Workspace-WAV, z. B. mikrofon/aufnahme.wav)")?
+                    .trim()
+                    .to_string();
+                let pfad = ws.resolve(&raw)?;
+                let wellen =
+                    std::fs::read(&pfad).map_err(|er| format!("lesen {}: {er}", pfad.display()))?;
+                if wellen.is_empty() {
+                    return Err("Wellen sind leer".to_string());
+                }
+                if wellen.len() > 48 * 1024 * 1024 {
+                    return Err("Wellen über 48 MiB".to_string());
+                }
+                let konf = k
+                    .lock()
+                    .map_err(|_| "Stimmen-Sperre vergiftet".to_string())?
+                    .clone();
+                let ziel = args
+                    .get("stimme")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(&konf.stimme)
+                    .to_string();
+                let (rate, pcm) = kern_aus(&konf)?.wandle(&wellen, &ziel)?;
+                let dauer = rate_to_dauer(pcm.len(), rate);
+                let spielen = args
+                    .get("spielen")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                let spielt = if spielen {
+                    crate::audio::lock_engine(&e)?.sprich(
+                        pcm.clone(),
+                        rate,
+                        &format!("wandlung:{raw}"),
+                        1.0,
+                        0.0,
+                        1.0,
+                    )
+                } else {
+                    false
+                };
+                let mut r = json!({
+                    "kern": if konf.basis.is_some() { "netz" } else { "lokal" },
+                    "datei": raw,
+                    "ziel_stimme": ziel,
+                    "dauer": dauer,
+                    "frames": pcm.len(),
+                    "spielt": spielt,
+                });
+                if let Some(sichern) = args
+                    .get("pfad")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    let sichern = sichern.trim();
+                    let wav = re_audio::wav::pcm16_wav(&pcm, rate)
+                        .map_err(|er| format!("wandlung: {er}"))?;
+                    let ziel_pfad = ws.resolve(sichern)?;
+                    if let Some(vater) = ziel_pfad.parent() {
+                        std::fs::create_dir_all(vater)
+                            .map_err(|er| format!("ordner {}: {er}", vater.display()))?;
+                    }
+                    // Atomar: tmp + rename, wie im Sequenzer.
+                    let tmp = ziel_pfad.with_extension("wav.tmp");
+                    std::fs::write(&tmp, &wav)
+                        .map_err(|er| format!("schreiben {}: {er}", tmp.display()))?;
+                    std::fs::rename(&tmp, &ziel_pfad)
+                        .map_err(|er| format!("umbenennen -> {}: {er}", ziel_pfad.display()))?;
+                    r["pfad"] = json!(sichern);
+                    r["bytes"] = json!(wav.len());
+                }
+                Ok(r)
+            },
+        );
+    }
 }
 
 /// Dauer in Sekunden aus Frames und Satzrate.
@@ -989,6 +1085,7 @@ mod tests {
             "voice.lipsync",
             "voice.bake",
             "voice.dialogue",
+            "voice.convert",
         ] {
             assert!(reg.has(name), "{name} fehlt");
         }
@@ -1172,5 +1269,27 @@ mod tests {
         let mut netz = NetzKern::neu(&konf).unwrap();
         let f = netz.wandle(b"", "frau").unwrap_err();
         assert!(f.contains("Mikrofon"), "{f}");
+    }
+
+    #[test]
+    fn voice_convert_reicht_material_an_den_kern_weiter() {
+        // Die Mikrofon-Box liefert Material, der Kern entscheidet.
+        // Noch verweigern beide Kerne die Wandlung — aber erst nach
+        // Datei- und Schranken-Prüfung, mit klarem Grund.
+        let (reg, _e, _a, ws, ordner) = apparat("convert");
+        let wav = re_audio::wav::pcm16_wav(&[0.1, -0.2, 0.3], 48_000).unwrap();
+        std::fs::write(ws.resolve("ton.wav").unwrap(), &wav).unwrap();
+        let e = reg
+            .call("voice.convert", json!({ "datei": "ton.wav" }))
+            .expect_err("der lokale Kern wandelt noch nicht");
+        assert!(e.to_string().contains("Endpunkt"), "{e}");
+        // Netz-Kern: gleiche Schiene, eigene ehrliche Absage.
+        reg.call("voice.config", json!({ "basis": "http://127.0.0.1:1/v1" }))
+            .unwrap();
+        let e = reg
+            .call("voice.convert", json!({ "datei": "ton.wav" }))
+            .expect_err("der Netz-Kern wandelt noch nicht");
+        assert!(e.to_string().contains("voice.convert"), "{e}");
+        std::fs::remove_dir_all(&ordner).ok();
     }
 }

@@ -28,7 +28,7 @@ Testfelder geplant. Details: [docs/architecture.de.md](docs/architecture.de.md).
 
 **Status:** frühe Entwicklung, aber schon breit: M1–M10 sind durch — Kern-Datenmodell, Import/Export, erstes Backend, Fenster-Layer, ECS und World-Streaming ✅, Editor ✅ (M4), Render-Pipeline V2 ✅ (M5), dynamische GI und Reflexionen ✅ (M6), Path-Tracing ✅ (M7), Medien-Stack ✅ (M8), Online-Seite (Go-Netcode, dedizierter Server, Buildfarm, WebGPU-Web-Build) ✅ (M9) und Versand-Werkzeuge ✅ (M10). Baustellen:
 
-- **M11** — KI-nativer Editor, fast durch: 208 Registry-Tools und 17 Panels hinter einer einzigen Capability-Registry, maschinell geprüft durch `re-editor --registry-audit`; offen: Wasm-Sandkiste und Sprachsteuerung
+- **M11** — KI-nativer Editor, fast durch: 214 Registry-Tools und 17 Panels hinter einer einzigen Capability-Registry, maschinell geprüft durch `re-editor --registry-audit`; offen: Wasm-Sandkiste
 - **M12** — prozedurale Welten begonnen (`pcg.*`); offen: der Streamer-Anschluss
 - **M15** — Zwischensequenzen und Intros durch
 
@@ -58,7 +58,7 @@ steht, sind lokale Leistungszähler gemeint
 | `re-script` | Lua-Skript-Ebene (ADR-0008): vendored Lua 5.4 hinter einer Naht-Tür | fertig (M11) |
 | `re-plugin` | Plug-in-Naht (ADR-0007): Stufen-1-Plug-ins; dynamisches Laden hinter Feature `dynamic` (Beispiel: `re-plugin-hello`) | gelandet (Stufe 1 + 2) |
 | `re-agent` | Capability-Registry + KI-Provider-Anbindung über Std-only-HTTP (Ollama, llama.cpp, OpenAI-kompatibel) + Assistenten-Schleife + Budget | in Arbeit |
-| `re-editor` | Editor: alle Panels (Level, Sequenzer, Audio, Verhalten, Nav, Terrain, Profiler, Material, Stimmen …) als Registry-Capabilities — geprüft 208 Tools / 17 Panels | fertig (M4); Breite wächst (M8/M11) |
+| `re-editor` | Editor: alle Panels (Level, Sequenzer, Audio, Verhalten, Nav, Terrain, Profiler, Material, Stimmen …) samt Stimmen- und Mikrofon-Türen als Registry-Capabilities — geprüft 214 Tools / 17 Panels | fertig (M4); Breite wächst (M8/M11) |
 | `re-net` | Netcode-Spiegel von `services/netd`: byte-identisch über sprachübergreifende Golden-Tests; liefert den kopflosen dedizierten Server | gelandet (M9) |
 | `re-pack` | Paket-Dateisystem `RPAK1` (Seek-Tabelle, zstd je Block, Patch-Overlays) + gesiegelte Releases & Zertifizierungs-Helfer | gelandet (M10) |
 
@@ -123,7 +123,7 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 - **M8** — Medien-Stack ✅ — Audio (räumliche Ausgabe, KI-Stimmen-Schiene), VFX, Physik, Animation
 - **M9** — Online-Seite ✅ — Go-Netcode `netd` + Rust-Spiegel `re-net` über eine echte UDP-Leitung, dedizierter Server, Buildfarm, WebGPU-Web-Build mit Pixelbeweis in der CI ([docs/netcode.de.md](docs/netcode.de.md), [docs/web.de.md](docs/web.de.md))
 - **M10** — Konsolen & Versand 🟡 — Paket-Dateisystem `RPAK1` ✅, gesiegelte Releases + Zertifizierung ✅; NDA-pflichtige Konsolen-SDK-Backends bleiben in privaten Repos ([docs/packagefs.de.md](docs/packagefs.de.md))
-- **M11** — KI-nativer Editor 🟡 — Assistenten-Panel (Passiv/Live/Chat) ✅, jede Fähigkeit eine Registry-Tür für Maus und Agentin gleichermaßen ✅ — geprüft: 208 Tools, 17 Panels (`re-editor --registry-audit`); Lua-Skripte ✅, dynamische Plug-ins ✅, KI-Stimmen ✅, Ton am Gerät ✅; offen: Wasm-Sandkiste, Sprachsteuerung ([docs/ki-integration.de.md](docs/ki-integration.de.md))
+- **M11** — KI-nativer Editor 🟡 — Assistenten-Panel (Passiv/Live/Chat) ✅, jede Fähigkeit eine Registry-Tür für Maus und Agentin gleichermaßen ✅ — geprüft: 214 Tools, 17 Panels (`re-editor --registry-audit`); Lua-Skripte ✅, dynamische Plug-ins ✅, KI-Stimmen ✅, Ton am Gerät ✅, Mikrofon: Aufnahme & Hören ✅ (`mikro.*` — Aufnahme → WAV → Text, `voice.convert` als Andockplatz); offen: Wasm-Sandkiste ([docs/ki-integration.de.md](docs/ki-integration.de.md))
 - **M12** — prozedurale Welten 🟡 — Keim-Ableitung & Generator-Kern `pcg.*` gelandet ✅: die Beschreibung wandert, nicht die Geometrie; offen: Streamer-Anschluss, Inpainting-Masken
 - **M15** — Zwischensequenzen & Intros ✅ — Sequenz-Bibliothek, Laufzeit-Spieler, Boot-Intro, Text → Cutscene, Signal-Spur, deterministisches Frame-Backen ([docs/cinema.de.md](docs/cinema.de.md))
 - **M14** — Wasser ⬜ geplant — Flüsse als Splines, FFT-Meer, Physik-Kopplung in zwei Stufen ([docs/rendering.de.md](docs/rendering.de.md) §7)

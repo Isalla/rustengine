@@ -914,6 +914,10 @@ impl EditorContext {
                     anim.clone(),
                     workspace.clone(),
                 ))
+                .with_plugin(crate::mikro::MikroPlugin::new(
+                    workspace.clone(),
+                    agent_cfg.clone(),
+                ))
                 .with_plugin(crate::behavior::BehaviorPlugin::new(
                     behavior_doc.clone(),
                     behavior_sim.clone(),

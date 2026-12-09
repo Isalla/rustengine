@@ -279,6 +279,158 @@ pub mod device {
         }
     }
 
+    // ── Eingabe (Mikrofon-Box) ──────────────────────────────────────
+
+    /// Ehrliche Obergrenze einer Aufnahme: 8 M Mono-Samples
+    /// (~2,8 min bei 48 kHz, ~32 MB RAM). Darüber verwirft der
+    /// Callback weitere Frames — ein Diktat muss bounded bleiben,
+    /// eine laufende Aufnahme darf nie die Maschine fressen.
+    const AUFNAHME_OBERGRENZE: usize = 8_000_000;
+
+    /// Eingabegeräte des Standard-Hosts: (Name, Kanäle, Satzrate) je
+    /// Grundkonfiguration; ein Gerät ohne lesbare Konfiguration
+    /// meldet 0/0, statt zu verschwinden.
+    pub fn eingabe_geraete() -> Vec<(String, u16, u32)> {
+        let host = cpal::default_host();
+        match host.input_devices() {
+            Ok(liste) => liste
+                .map(|d| {
+                    let name = d.name().unwrap_or_else(|_| "eingabe-?".into());
+                    match d.default_input_config() {
+                        Ok(cfg) => (name, cfg.channels(), cfg.sample_rate().0),
+                        Err(_) => (name, 0, 0),
+                    }
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// Offener Aufnahmestrom: der Callback mischt die Kanäle auf
+    /// Mono-f32 in einen geteilten Puffer. Wie jeder cpal-Strom
+    /// `!Send`, darum lebt er auf dem Tonfaden-artigen Mikrofonfaden
+    /// des Editors; Stop heißt: Strom fallenlassen und
+    /// [`Aufnahme::wellen`] ernten.
+    pub struct Aufnahme {
+        name: String,
+        rate: u32,
+        puffer: Arc<Mutex<Vec<f32>>>,
+        stream: cpal::Stream,
+    }
+
+    impl Aufnahme {
+        /// Aufnahme starten; `geraet` indexiert [`eingabe_geraete`],
+        /// `None` nimmt den Standard-Eingang des Hosts. Gleiche
+        /// Disziplin wie auf der Ausgabeseite: nur verstandene
+        /// Formate, klare Absage statt stiller Umdeutung.
+        pub fn starten(geraet: Option<usize>) -> Result<Self, String> {
+            let host = cpal::default_host();
+            let eingang = match geraet {
+                Some(i) => host
+                    .input_devices()
+                    .map_err(|e| format!("device: Eingabeliste: {e}"))?
+                    .nth(i)
+                    .ok_or_else(|| format!("device: kein Eingabegerät Nr. {i}"))?,
+                None => host
+                    .default_input_device()
+                    .ok_or_else(|| "device: kein Audio-Eingabegerät gefunden".to_string())?,
+            };
+            let cfg = eingang
+                .default_input_config()
+                .map_err(|e| format!("device: Eingangs-Grundkonfiguration: {e}"))?;
+            let form = cfg.sample_format();
+            if !matches!(
+                form,
+                cpal::SampleFormat::F32 | cpal::SampleFormat::I16 | cpal::SampleFormat::I32
+            ) {
+                return Err(format!("device: Eingabeformat {form:?} unverstanden"));
+            }
+            let ch = cfg.channels() as usize;
+            if ch == 0 || ch > 8 {
+                return Err(format!("device: {ch} Eingabekanäle unverstanden"));
+            }
+            let name = eingang.name().unwrap_or_else(|_| "eingabe-?".into());
+            let rate = cfg.sample_rate().0;
+            let puffer = Arc::new(Mutex::new(Vec::<f32>::new()));
+            let bau = |puffer: Arc<Mutex<Vec<f32>>>| -> Result<cpal::Stream, String> {
+                macro_rules! zweig {
+                    ($typ:ty, $wandler:expr) => {{
+                        let pump = puffer.clone();
+                        eingang
+                            .build_input_stream(
+                                &cfg.clone().into(),
+                                move |daten: &[$typ], _| {
+                                    // Ein live Mikrofon darf nie auf
+                                    // einer Sperre warten — reinknipsen
+                                    // oder Frame fallenlassen.
+                                    let Ok(mut v) = pump.try_lock() else { return };
+                                    if v.len() >= AUFNAHME_OBERGRENZE {
+                                        return;
+                                    }
+                                    let wandeln: fn($typ) -> f32 = $wandler;
+                                    for frame in daten.chunks_exact(ch) {
+                                        let sum: f32 =
+                                            frame.iter().map(|&s| wandeln(s)).sum::<f32>()
+                                                / ch as f32;
+                                        v.push(sum);
+                                    }
+                                },
+                                |err| eprintln!("device: cpal-Eingabe-Fehler: {err}"),
+                                None,
+                            )
+                            .map_err(|e| format!("device: Eingabestrom: {e}"))
+                    }};
+                }
+                match form {
+                    cpal::SampleFormat::F32 => zweig!(f32, |s: f32| s),
+                    cpal::SampleFormat::I16 => zweig!(i16, |s: i16| s as f32 / 32768.0),
+                    _ => zweig!(i32, |s: i32| s as f32 / 2147483648.0),
+                }
+            };
+            let stream = bau(puffer.clone())?;
+            stream
+                .play()
+                .map_err(|e| format!("device: Eingabe-Start: {e}"))?;
+            Ok(Self {
+                name,
+                rate,
+                puffer,
+                stream,
+            })
+        }
+
+        /// Name des zugrundeliegenden Geräts.
+        pub fn name(&self) -> &str {
+            &self.name
+        }
+
+        /// Satzrate des Aufnahmestroms.
+        pub fn rate(&self) -> u32 {
+            self.rate
+        }
+
+        /// Live-Puffer: Probenzahl während der Aufnahme ablesen.
+        pub fn pegel(&self) -> Arc<Mutex<Vec<f32>>> {
+            self.puffer.clone()
+        }
+
+        /// Stop (Strom fallenlassen — cpal sichert zu, dass kein
+        /// Callback mehr läuft) und die Mono-Samples ernten.
+        pub fn wellen(self) -> Vec<f32> {
+            let Self {
+                name: _,
+                rate: _,
+                puffer,
+                stream,
+            } = self;
+            drop(stream);
+            puffer
+                .lock()
+                .map(|mut v| std::mem::take(&mut *v))
+                .unwrap_or_default()
+        }
+    }
+
     // ── Tore (laufen nur mit Feature `device`) ────────────────────
 
     #[cfg(test)]
@@ -342,6 +494,40 @@ pub mod device {
             }
             // Der Anrufer hält den Mixer weiter in der Hand.
             geteilt.lock().unwrap().validate().unwrap();
+        }
+
+        #[test]
+        fn aufnahme_oder_ehrliche_abage_nie_gefahrlich() {
+            // Headless-Realität: ohne Mikrofon muss `starten` sauber
+            // ablehnen; mit Mikrofon muss der Strom laufen und sich
+            // stoppen lassen. Beides ohne Panik.
+            let eingang = match Aufnahme::starten(None) {
+                Ok(a) => a,
+                Err(msg) => {
+                    assert!(!msg.is_empty(), "Absage ohne Grund");
+                    assert!(msg.starts_with("device:"), "Absagegrund: {msg}");
+                    return;
+                }
+            };
+            assert!(eingang.rate() > 0, "Satzrate fehlt");
+            assert!(!eingang.name().is_empty(), "Gerätename fehlt");
+            let wellen = eingang.wellen(); // Stop: Strom fällt, Proben ernten
+                                           // Ob ein Ton kam, ist Maschinen-Los — die Schranke zählt.
+            assert!(wellen.len() <= 8_000_000, "Puffer über Obergrenze");
+        }
+
+        #[test]
+        fn eingabeliste_panikt_nicht() {
+            // Auch ohne jedes Eingabegerät: eine Liste (leer ok), nie
+            // ein Absturz — die Tür `mikro.geraete` baut darauf.
+            let liste = eingabe_geraete();
+            for (name, kanale, rate) in &liste {
+                assert!(!name.is_empty(), "Name fehlt");
+                assert!(
+                    *kanale <= 8 && *rate <= 384_000,
+                    "unverstandene {name}: {kanale}/{rate}"
+                );
+            }
         }
     }
 }

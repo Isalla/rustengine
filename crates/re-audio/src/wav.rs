@@ -82,6 +82,30 @@ pub fn encode(sample: &crate::sample::Sample, out: &mut Vec<u8>) -> Result<(), S
     Ok(())
 }
 
+/// Mono-PCM direkt als 16-Bit-WAV-Bytes — der Weg der Mikrofon-Box:
+/// Aufnahme (f32-Mono) und Kern-Wandlung (f32-Mono) landen so ohne
+/// `Sample`-Umweg in der Workspace-Datei oder beim Endpunkt.
+pub fn pcm16_wav(pcm: &[f32], rate: u32) -> Result<Vec<u8>, String> {
+    let mut cur = std::io::Cursor::new(Vec::new());
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    {
+        let mut writer = hound::WavWriter::new(&mut cur, spec).map_err(|e| format!("wav: {e}"))?;
+        for &v in pcm {
+            let v = v.clamp(-1.0, 1.0);
+            writer
+                .write_sample((v * 32767.0).round() as i16)
+                .map_err(|e| format!("wav: {e}"))?;
+        }
+        writer.finalize().map_err(|e| format!("wav: {e}"))?;
+    }
+    Ok(cur.into_inner())
+}
+
 /// Kleiner Helfer für Tore: fertige WAV-Bytes aus Kanälen,
 /// Abtastformat vorgebbar.
 #[cfg(test)]
@@ -175,5 +199,23 @@ mod tests {
     fn leeres_feld_sagt_ab() {
         let bytes = wav_bytes(1, 48000, (32, hound::SampleFormat::Float), &[]);
         assert!(decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn pcm16_hin_und_zurueck() {
+        // Der Mikrofon-Pfad: f32-Mono raus, 16-Bit-WAV rein — Werte
+        // kehren innerhalb der i16-Rundungsnauigkeit zurück.
+        let pcm: Vec<f32> = (0..300).map(|i| (i as f32 * 0.1).sin() * 0.9).collect();
+        let bytes = pcm16_wav(&pcm, 48_000).unwrap();
+        assert!(&bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE");
+        let (sample, rate) = decode(&bytes).unwrap();
+        assert_eq!(rate, 48_000);
+        assert_eq!(sample.channels(), 1);
+        assert_eq!(sample.frames(), 300);
+        for (i, &erwartet) in pcm.iter().enumerate() {
+            let geerntet = sample.frame_value(i);
+            let (e, g) = (erwartet * 32767.0, geerntet * 32768.0);
+            assert!((e - g).abs() <= 1.5, "Sample {i}: {e} vs {g}");
+        }
     }
 }

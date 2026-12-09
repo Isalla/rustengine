@@ -28,7 +28,7 @@ follow-ups. Details: [docs/architecture.md](docs/architecture.md).
 
 **Status:** early development, but already broad: M1–M10 are done — core data model, import/export, first backend, window layer, ECS and world streaming ✅, editor ✅ (M4), render pipeline V2 ✅ (M5), dynamic GI and reflections ✅ (M6), path tracing ✅ (M7), media stack ✅ (M8), online side (Go netcode, dedicated server, build farm, WebGPU web build) ✅ (M9) and shipping tooling ✅ (M10). Under construction:
 
-- **M11** — AI-native editor, nearly through: 208 registry tools and 17 panels behind one capability registry, machine-audited via `re-editor --registry-audit`; open: Wasm sandbox and voice operation
+- **M11** — AI-native editor, nearly through: 214 registry tools and 17 panels behind one capability registry, machine-audited via `re-editor --registry-audit`; open: Wasm sandbox
 - **M12** — procedural worlds started (`pcg.*`); open: streamer hookup
 - **M15** — cutscenes and intros ✅
 
@@ -57,7 +57,7 @@ the word "telemetry" inside this repo means local performance counters
 | `re-script` | Lua scripting layer (ADR-0008): vendored Lua 5.4 behind one seam door | done (M11) |
 | `re-plugin` | Plugin seam (ADR-0007): tier-1 static plugins; dynamic `.so`/`.dll` loading behind feature `dynamic` (example: `re-plugin-hello`) | done (stage 1 + 2) |
 | `re-agent` | Capability registry + AI provider bindings over std-only HTTP (Ollama, llama.cpp, OpenAI-compatible) + assistant loop + budget | in progress |
-| `re-editor` | Editor: all panels (level, sequencer, audio, behavior, nav, terrain, profiler, material, voice …) as registry capabilities — audited 208 tools / 17 panels | done (M4); breadth grows (M8/M11) |
+| `re-editor` | Editor: all panels (level, sequencer, audio, behavior, nav, terrain, profiler, material, voice …) plus the voice and microphone doors as registry capabilities — audited 214 tools / 17 panels | done (M4); breadth grows (M8/M11) |
 | `re-net` | Netcode mirror of `services/netd`: byte-identical via cross-language golden tests; ships the headless dedicated server | landed (M9) |
 | `re-pack` | Package filesystem `RPAK1` (seek table, per-block zstd, patch overlays) + sealed releases & certification helpers | landed (M10) |
 
@@ -123,7 +123,7 @@ log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 - **M8** — media stack ✅ — audio (spatial output, AI-voice rail), VFX, physics, animation
 - **M9** — online side ✅ — Go netcode `netd` + Rust mirror `re-net` over a live UDP line, dedicated server, build farm, WebGPU web build with CI pixel proof ([docs/netcode.md](docs/netcode.md), [docs/web.md](docs/web.md))
 - **M10** — consoles & shipping 🟡 — package filesystem `RPAK1` ✅, sealed releases + certification ✅; NDA-bound console SDK backends stay in private repos ([docs/packagefs.md](docs/packagefs.md))
-- **M11** — AI-native editor 🟡 — assistant panel (passive/live/chat) ✅, every capability one registry tool for mouse and agent alike ✅ — audited: 208 tools, 17 panels (`re-editor --registry-audit`); Lua scripting ✅, dynamic plugins ✅, AI voices ✅, sound on the device ✅; open: Wasm sandbox, voice operation ([docs/ki-integration.md](docs/ki-integration.md))
+- **M11** — AI-native editor 🟡 — assistant panel (passive/live/chat) ✅, every capability one registry tool for mouse and agent alike ✅ — audited: 214 tools, 17 panels (`re-editor --registry-audit`); Lua scripting ✅, dynamic plugins ✅, AI voices ✅, sound on the device ✅, microphone capture & hearing ✅ (record → WAV → transcript through `mikro.*` and `voice.convert`); open: Wasm sandbox ([docs/ki-integration.md](docs/ki-integration.md))
 - **M12** — procedural worlds 🟡 — seed-derivation & generator core `pcg.*` landed ✅: the description travels, not the geometry; open: streamer hookup, inpainting masks
 - **M15** — cutscenes & intros ✅ — sequence library, runtime player, boot intro, text → cutscene, signal track, deterministic frame bake ([docs/cinema.md](docs/cinema.md))
 - **M14** — water ⬜ planned — spline rivers, FFT ocean, two-tier physics coupling ([docs/rendering.md](docs/rendering.md) §7)

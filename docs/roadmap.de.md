@@ -724,9 +724,9 @@ normale Assets — der Simulationskern bleibt deterministisch)**
       (Mundrotationen direkt in Animations-Clip-Kanäle) und
       `voice.dialogue` (das Modell schreibt den Satz hinter einem
       JSON-Vertrag, Steuerzeichen gefiltert, Zeichen-Budget); die
-      Aufnahme-zu-Aufnahme-Wandlung (`StimmKern::wandle`, ehrlich
-      verweigert bis es einen Endpunkt gibt) eröffnet der
-      Mikrofon-Kasten
+      Aufnahme-zu-Aufnahme-Wandlung dockt durch die Tür `voice.convert`
+      an `StimmKern::wandle` an — beide Kerne sagen sie ehrlich ab,
+      bis ein Konversions-Endpunkt gesetzt ist)
 - [x] Ton am Gerät: echtes Hören hinter dem Opt-in-Feature `sound`
       (cpals `device`-Backend in `re-audio`) — Türen `audio.geraet.an`/
       `audio.geraet.aus`, und `audio.tick` meldet den Hörstatus; der
@@ -752,10 +752,17 @@ normale Assets — der Simulationskern bleibt deterministisch)**
       Registry-Tür — `engine.cfg.*`, `project.cfg.*`, `settings.window` —
       geteilt von Maus, Konsole, MCP und Agentin; die Fenster sind
       Overlays, die nur eine geöffnete Tür zeigt
-- [ ] Sprachsteuerung: Mikrofon-Erkennung (lokal oder hinter einem
-      Provider-Trait), die in dieselbe Werkzeug-Registry wie der
-      Assistent übersetzt — Objekte per Zuruf platzieren, bauen und
-      bearbeiten
+- [x] Sprachsteuerung: die Mikrofon-Box `re-mikro-editor` ist gelandet
+      (cpal-Aufnahme auf eigenem Mikrofonfaden, Türen immer
+      registriert und ohne Feature `sound` ehrlich absagend) — Geräte
+      nennen, Aufnahme starten/stoppen, WAV in die Workspace;
+      `mikro.hear` übersetzt die Aufnahme (oder eine beliebige
+      Workspace-WAV, darum läuft es auch ohne Mikrofon) über den
+      Provider-Endpunkt `/v1/audio/transcriptions` und liefert den
+      Text in dieselbe Werkzeug-Registry, die der Assistent bedient —
+      Objekte per Zuruf platzieren, bauen und bearbeiten; ein
+      Konversions-Endpunkt für `voice.convert` und ein Weckwort-Lauf
+      bleiben als Folgearbeit
 - [x] Generierungs-Telemetrie: jeder Registry-Schlag und jede
       Provider-Runde wird in einer Lauf-Zelle gemessen und gebucht;
       `telemetry.get/reset/policy` berichten, nullen und deckeln sie —
