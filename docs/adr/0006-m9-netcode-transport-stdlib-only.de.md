@@ -53,5 +53,5 @@ Netzwerkziel ein von Menschen genannter Server ist.
 - Das Interest-Gesetz ist reines Go (`services/netd/internal/
   interest`) mit CPU-Gegenstücken in Rust-Fixtures; Parität ist ein
   Test, kein Versprechen.
-- Die CI wächst um einen `go test`-Job für `services/...`; der Pi fährt
-  dieselben Tore offline.
+- Die CI wächst um einen `go test`-Job für `services/...`; die
+  Tore-Hardware fährt dieselben Tore offline.

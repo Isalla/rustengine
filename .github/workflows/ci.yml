@@ -2,7 +2,7 @@ name: ci
 
 # Grün-Pflicht bei jedem Push/PR: Tests, warnungsfreies Rustdoc
 # (die Wiki-Ebenen leben von den Crate-Kommentaren) und der
-# Headless-Bau ohne Fenster-Feature (Pi/CI ohne Display).
+# Headless-Bau ohne Fenster-Feature (CI ohne Display).
 
 on:
   push:

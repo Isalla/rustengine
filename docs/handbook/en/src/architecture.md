@@ -38,8 +38,8 @@ re-platform (events, dt)
 **Headless, deterministic core.** `re-world` contains no threads except
 the swappable IO source, and no GPU types at all. Given the same `dt`
 sequence and the same camera path, `WorldPartition::update` replays
-identically — which is why the streaming core is testable on a
-Raspberry Pi before any graphics exist.
+identically — which is why the streaming core is testable headless
+before any graphics exist.
 
 **Interfaces, not spaghetti.** Every seam is a trait: `CellSource`
 (where cells come from), `GpuUpload` (how they reach the GPU),

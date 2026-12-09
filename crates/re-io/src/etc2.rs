@@ -1,4 +1,4 @@
-//! ETC2/EAC-Decoder — das Pi-Zielformat, nativ in KTX2.
+//! ETC2/EAC-Decoder — das Mobile-Zielformat, nativ in KTX2.
 //!
 //! Umsetzung nach der veröffentlichten ETC2/EAC-Spezifikation
 //! (OpenGL ES 3.x, Anhang C: Blocklayouts, Modi, Modifikatoren).

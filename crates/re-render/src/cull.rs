@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn pyramide_nicht_pot_konsistent_mit_level_geometrie() {
-        // 1280×720 (Pi-Profil): die Level schrumpfen per div_ceil-Kette;
+        // 1280×720 (schwaches Tier): die Level schrumpfen per div_ceil-Kette;
         // floor-basierte Zugriffswerte lasen über Zeilenenden hinaus.
         let mut p = HiZPyramid::new(1280, 720);
         for (l, lv) in p.levels.iter().enumerate() {

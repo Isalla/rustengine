@@ -148,7 +148,8 @@ herunterskaliert, nie vom schwächsten Gerät hinauf.
 * **Upscaling-Adapter (`re-upscale`)** — Trait, Backends als Module:
   * **FSR 1 (EASU + RCAS) — umgesetzt** (M5): CPU-Kern `re_render::fsr`
     (Port von AMD `ffx_fsr1.h`, MIT) + WGSL-Spiegelung in der
-    Deferred-Kette hinter dem Tone-Mapping. Pi-Pfad: intern mit
+    Deferred-Kette hinter dem Tone-Mapping. Weg der schwachen Stufe:
+    intern mit
     1/Skala rendern, EASU + RCAS aufs Display, 8-Bit-Zwischenpuffer
     wie bei AMD. Die WGSL spiegelt den CPU-Kern Zug-fuer-Zug
     (Pixel-Diff-Tor); das Qualitaetstor verlangt, dass FSR1 im MAE
@@ -197,21 +198,19 @@ herunterskaliert, nie vom schwächsten Gerät hinauf.
   * Kein Upscaler ist Pflicht: natives 1:1-Rendern bleibt Modus.
 * Motion-Vektor- und Tiefenformate von Anfang an kompatibel zu FSR2/3
   gehalten (Reverse-Z-Konvention dokumentiert).
-* **Texturkompression ist eine Offline-Entscheidung (Asset-Back,
-  M13):** GPUs lesen nie rohes RGBA — sie lesen blockkomprimierte
+* **Texturkompression ist eine Offline-Entscheidung (Asset-Back):** GPUs lesen nie rohes RGBA — sie lesen blockkomprimierte
   Formate, und welche Block-Familie eine GPU in Hardware dekodiert, ist
-  Plattformgesetz: Desktop liefert **BC7/BC3** (die DXT/S3TC-Linie),
-  Mobile und Raspberry Pi (V3D) liefern **ETC2** in Hardware — DXT ist
-  *kein* Pi-Merkmal, es ist die Desktop-Familie — modernes Mobile
-  zusätzlich **ASTC** (in v3d nicht). Ein Quell-Asset, eine
-  zurückgebackene Variante pro Geräte-Profil; **Basis Universal** als
+  Plattformgesetz: Desktop liefert **BC7/BC3** (die DXT/S3TC-Linie) —
+  DXT ist die Desktop-Familie — modernes Mobile liefert **ETC2** in
+  Hardware und zusätzlich **ASTC** (nicht überall). Ein Quell-Asset, eine
+  zurückgebackene Variante pro Ziel-Tier; **Basis Universal** als
   optionaler Einziquellen-Weg (eine Datei, beim Laden ins Zielformat
   transcodiert). Komprimierte Texturen bleiben in RAM/VRAM komprimiert
   und dekodieren beim Auslesen kostenlos — auf einer bandbreiten-hungrigen
-  GPU wie der Pi-GPU ist das ein Bildraten-Merkmal, nicht nur ein
-  Speicher-Merkmal. Der M13-Profil-Prüfer meldet unkomprimierte oder
-  falsch geretargete Texturen namentlich; die Upscaler-Parung des
-  Pi-Tiers ist FSR1 (siehe oben).
+  GPU ist das ein Bildraten-Merkmal, nicht nur ein
+  Speicher-Merkmal. Unkomprimierte oder falsch geretargete Texturen
+  sind ein Prüf-Befund; die Upscaler-Parung der schwachen Stufe
+  ist FSR1 (siehe oben).
 
 ## 3. Dynamische GI und Reflexionen (M6) — „Lumen-artig“
 
@@ -298,7 +297,7 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Gerät (Richtungs-Kern über `re_render::sdf::hemi_dir` mit den CPU-
   Kernen geteilt), `render_deferred_rthw` lädt das RGBA32F-Raster hoch
   und `cs_sdfgi` tritt zurück (`rt_on`). Ohne bestellte Stufe — oder wo
-  `re_native::rt::available()` false meldet (Pi, CI, jeder Adapter ohne
+  `re_native::rt::available()` false meldet (CI, jeder Adapter ohne
   RT) — bleiben alte Bilder bitgenau identisch. Tore:
   `re-native/tests/rt_spike.rs` (BLAS/TLAS, Reflexion, Sonden),
   `re-native/tests/rt_parity.rs` (`RE_RTHW=1`: RT-Treffer Zug für Zug
@@ -547,7 +546,7 @@ brechen.*
   Nachlauf; die laufen, reflektieren am Ufer und schlagen dagegen.
   Eine watende Figur ist gering in Verdrängung und langsam — sie
   erzeugt nur winzige Kreise, die im Raster zerfallen.
-  Quellenergie und Raster bleiben Budget-gekapselt; die Pi-Stufe
+  Quellenergie und Raster bleiben Budget-gekapselt; die schwache Stufe
   fällt auf den reinen Lese-Pfad zurück (Gerstner-Summe ohne FFT,
   ohne Löser).
 * **Wetterintegration:** die M12-Feature-Regeln („Fluss vom Gebirge

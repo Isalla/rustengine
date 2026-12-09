@@ -1,4 +1,4 @@
-//! Beweis für M5 Box 3 (Upscaling, Pi-Pfad M13): die GPU-Kette
+//! Beweis für M5 Box 3 (Upscaling, Weg der schwachen Stufe): die GPU-Kette
 //! EASU + RCAS in `deferred.wgsl` liefert dieselben Display-Pixel wie
 //! die CPU-Referenz `re_render::fsr` (Port von AMD ffx_fsr1.h) über
 //! denselben tone-gemappten Internal-Frame — und FSR1 schlägt beim
@@ -138,7 +138,7 @@ fn fsr1_gpu_kette_matcht_cpu_referenz_und_schlaegt_bilinear() {
         eprintln!("kein Adapter — Test uebersprungen");
         return;
     }
-    // Display 64×64, intern 32×32 (scale 2) — Pi-Formel in Kleinformat.
+    // Display 64×64, intern 32×32 (scale 2) — Herunterskalierung in Kleinformat.
     be.resize(64, 64);
     let cam = Camera::perspective(
         glam::Vec3::new(0.0, 0.0, 2.0),

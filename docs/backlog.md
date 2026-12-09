@@ -49,8 +49,8 @@ cooperative-matrix extensions. These need raw Vulkan
 (`VK_NV_cooperative_vector`, `VK_KHR_cooperative_matrix`) or D3D12 —
 so the demo must be a **vendor sidecar** (native module or inference
 runtime feeding textures/results back into the pipeline), never a
-requirement. Device profiles (M13) get an optional *neural tier*;
-the portable pipeline and the Pi stay untouched by it.
+requirement. A future device-profile box could gain an optional
+*neural tier*; the portable pipeline stays untouched by it.
 
 **Demo candidates (ranked by MMO payoff):**
 

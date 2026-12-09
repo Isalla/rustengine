@@ -32,7 +32,7 @@ follow-ups. Details: [docs/architecture.md](docs/architecture.md).
 - **M12** — procedural worlds started (`pcg.*`); open: streamer hookup
 - **M15** — cutscenes and intros ✅
 
-Details in the milestone list below and in [docs/roadmap.md](docs/roadmap.md); M13 (device profiles) and M14 (water) are planned, with one honour box behind the ladder: a demo tour of the whole engine. The NDA-bound console SDK backends stay in private repos (Consoles).
+Details in the milestone list below and in [docs/roadmap.md](docs/roadmap.md); M14 (water) is planned — M13 (device profiles) was withdrawn together with the Pi target (2026-12-09) — and one honour box behind the ladder: a demo tour of the whole engine. The NDA-bound console SDK backends stay in private repos (Consoles).
 
 **Privacy:** no telemetry, no phone-home, no update checks. Engine
 binaries only ever contact endpoints a human explicitly supplied, and
@@ -127,7 +127,7 @@ log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 - **M12** — procedural worlds 🟡 — seed-derivation & generator core `pcg.*` landed ✅: the description travels, not the geometry; open: streamer hookup, inpainting masks
 - **M15** — cutscenes & intros ✅ — sequence library, runtime player, boot intro, text → cutscene, signal track, deterministic frame bake ([docs/cinema.md](docs/cinema.md))
 - **M14** — water ⬜ planned — spline rivers, FFT ocean, two-tier physics coupling ([docs/rendering.md](docs/rendering.md) §7)
-- **M13** — device profiles & auto-downgrade ⬜ last — profiles as data (Pi → desktop), reversible downgrade chain
+- **M13** — device profiles & auto-downgrade 🚫 withdrawn — Pi target retired 2026-12-09; the engine ships for the desktop tier ([ADR-0005](docs/adr/0005-primary-target-desktop.md))
 - **Signature feature** — strategy ↔ first-person: camera flight into the unit with no loading screen; the handoff itself already works mid-flight ([docs/cinema.md](docs/cinema.md))
 
 ## Consoles

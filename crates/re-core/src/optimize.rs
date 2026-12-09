@@ -1,4 +1,4 @@
-//! Mesh and asset optimization for low-budget targets (Raspberry Pi, sprites).
+//! Mesh and asset optimization for low-budget targets (mobile GPUs, sprites).
 //!
 //! - [`cluster_collapse`]: polygon reduction by vertex clustering (snap to a
 //!   grid, merge, drop degenerate/duplicate triangles). Robust on any mesh;

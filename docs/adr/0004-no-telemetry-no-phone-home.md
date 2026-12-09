@@ -15,7 +15,7 @@ Commercial engines and editors routinely phone home: usage data, crash
 reports and session beacons (session IDs, app IDs, versions) travel to
 vendor endpoints unasked — Unreal Editor's log carries `datarouter` POSTs
 to this day. This engine ships as a self-hosted MMO client and runs on
-people's own hardware (down to a Raspberry Pi at home). Trust is a
+people's own desktop hardware. Trust is a
 feature in its own right. The product rule is blunt: **ask, don't
 collect.** The software never learns anything about anyone on its own;
 when an operator wants to know something about a person, they ask that
@@ -56,7 +56,7 @@ person, and the person decides whether to answer.
 
 ## Consequences
 
-- The engine runs on a Pi with the network cable unplugged, and CI
+- The engine runs with the network cable unplugged, and CI
   keeps the dependency graph honest.
 - The audit checklist gains a per-milestone phone-home scan.
 - Player-facing services (M6+) must implement knowledge as explicit

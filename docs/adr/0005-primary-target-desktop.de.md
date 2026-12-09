@@ -2,7 +2,7 @@
 
 [English](0005-primary-target-desktop.md) | Deutsch
 
-- **Status:** Angenommen
+- **Status:** Angenommen — Nachtrag vom 2026-12-09 (am Ende)
 - **Datum:** 2026-12-01
 - **Entscheider:** Waldemar Friesen (Produkt), RE-Engine-Team
 - **Bezug:** [architecture.md](../architecture.md),
@@ -64,3 +64,26 @@ Ziel.
   Downlevel-Samplerwahl) bleiben erhalten, sind aber als
   Fallback-Tier-Zwänge umgestuft — ein späterer Audit darf sie für
   Desktop-Pipelines aufheben.
+
+## Nachtrag (2026-12-09): Das Pi-Ziel ist zurückgezogen
+
+Der Produkteigner hat die letzten Pi-Verpflichtungen aus dem Projekt
+genommen: Die Engine entwirft, prüft und liefert jetzt nur noch fürs
+Desktop-Tier. Im Einzelnen:
+
+* M13 (Geräte-Profile, Downgrade-Kette, Pi-Beweisschleife) ist
+  zurückgezogen — siehe Roadmap-Kasten. Schwache Hardware ist kein
+  Tier mehr, auf das diese Engine herunterskaliert.
+* Der Pi bleibt, was er physikalisch in der Entwicklung immer war: ein
+  billiger deterministischer Tore-Läufer. Protokolle und Kommentare,
+  die ihn als Hardware nennen, sind Geschichte und bleiben stehen.
+* Vorhandene Fallback-Bausteine (FSR1, die ETC2/ASTC/Basis-Decoder,
+  der Downlevel-Pfad) bleiben als Web/Mobile-Fallback an Bord — sie
+  galten dem WebGPU-Bau und der Software-Adapter-CI, nie dem Pi als
+  Versprechen.
+* Sollte je wieder Pi-Hardware beliefert werden, geschieht das als
+  eigenes Produkt — nicht als Tier dieser Engine.
+
+Der Text oben bleibt die Entscheidung vom 2026-12-01; dieser Nachtrag
+ersetzt nur die Pi-als-Ziel-Teile (Entscheidung 3 und die Pi-Klausel
+aus Entscheidung 4, Folgerung 1 und 3).

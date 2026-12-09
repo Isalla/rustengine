@@ -4,7 +4,7 @@
 
 The full checklist between „clone the repo“ and „ship the game“, with
 honest state of repair. ✅ done and test-covered · 🟡 partially built ·
-⬜ not started. Background on any block:
+⬜ not started · 🚫 withdrawn. Background on any block:
 [architecture](architecture.md) · [cinema](cinema.md) ·
 [rendering](rendering.md) · [vram](vram.md) ·
 [ki-integration](ki-integration.md).
@@ -128,8 +128,8 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       file (DDS/KTX2) or are computed (`build_mip_chain`); re-wgpu
       uploads the full chain and samples it trilinearly. OpenEXR
       decodes through the pure-Rust `exr` crate (linear float
-      clamped and sRGB-encoded into RGBA8). ETC2/EAC — the Pi target
-      format — decodes natively too (RGB8, RGB8A1, RGBA8, EAC R11/RG11
+      clamped and sRGB-encoded into RGBA8). ETC2/EAC — the mobile
+      target format — decodes natively too (RGB8, RGB8A1, RGBA8, EAC R11/RG11
       via own CPU decoder); signed EAC answers back cleanly. ASTC decodes
       natively as well: all fourteen 2D block sizes, UNORM and SRGB,
       void-extent and dual-plane included; per-block output is
@@ -193,7 +193,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       its atlas visibility — atlas probes and every floor pixel
       verified against the CPU reference on the readback atlas
 - [x] Upscaling adapter FSR1 (EASU + RCAS) behind the deferred chain's
-      tone map — the Pi-tier path (M13): render internally at 1/scale,
+      tone map — the low-tier path: render internally at 1/scale,
       upscale to display. The WGSL mirrors `re_render::fsr` (port of
       AMD `ffx_fsr1.h`, MIT) tap-for-tap, pixel-diff verified, and the
       quality gate proves FSR1 beats bilinear against the native frame
@@ -260,7 +260,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       `docs/rendering.md` §3.
 - [x] `re-native` backend for vendor RT stacks — *landed (M6):* ash +
       `VK_KHR_acceleration_structure`/`VK_KHR_ray_query` behind feature
-      `rt` (default off — CI/Pi build without any Vulkan dependency);
+      `rt` (default off — CI builds without any Vulkan dependency);
       probes, mirror render and the GI gather kernel live there and
       carry their own gates (spike + parity vs `re_render::meshdf`).
 - [x] Volumetric fog & light shafts (froxel grid, compute-injected per
@@ -500,7 +500,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       byte tests; `re-pack` tool with create/list/extract/verify/patch;
       docs/packagefs.md)
 
-## M11 — AI-native editor: UE5 breadth, plugin open ⬜
+## M11 — AI-native editor: UE5 breadth, plugin open 🟡
 
 *The editor of this engine is built for two kinds of users from day
 one: the human at the viewport and the agent at the registry. The
@@ -754,7 +754,7 @@ way around. No seed lottery.*
 
 ## M14 — Water: rivers, ocean, storms ⬜
 
-*Work order: lands **before** M13 — playable content comes first, so the engine can be explored early; M13 closes the roadmap afterwards.*
+*Work order: playable content comes first, so the engine can be explored early. (The former closer M13 was withdrawn 2026-12-09 — see its entry.)*
 
 *A separate milestone on purpose: water touches world generation
 (M12), rendering, VFX and physics at once — it lands as its own
@@ -782,7 +782,7 @@ stack once the media basics are through. Plan details:
       bodies write source terms — a ship's hull drives a bow wave
       and wake that reaches and breaks at the bank, a wading person
       only makes small ripples that dissipate; source energy capped,
-      Pi tier keeps the read-only downgrade path (Gerstner without
+      the low tier keeps the read-only downgrade path (Gerstner without
       FFT, no solver)
 - [ ] Weather integration and registry tools: M12 weather maps drive
       the storm parameter set; authoring a curve, carving a bank,
@@ -847,45 +847,20 @@ the director's chair.*
       before the first pixel, a location-neutral manifest beside the
       frames; reruns are byte-identical, proven in the suite)
 
-## M13 — Device profiles & auto-downgrade ⬜
+## M13 — Device profiles & auto-downgrade 🚫 withdrawn
 
-*Work order: the **last** milestone of this roadmap — it lands after the content milestones (M12, M14, M15), so the profile checker and the downgrade chain measure against the complete feature set (water and cutscenes included).*
-
-*Primary target is the modern desktop PC with 8–16 GB VRAM
-([ADR-0005](adr/0005-primary-target-desktop.md)). The Pi test case
-remains as the downscale proof: an MMO client that still runs on
-Raspberry Pi hardware. The engine rule is the inverse of the usual
-one: do not build the game small for the weakest device — build it
-right for the primary tier and let the engine scale it down. Honest
-boundary: a fully automatic "runs anywhere" is not promised; what
-ships is detect + propose + one-click apply, because every step is a
-registry tool (double addressability, M11) that human and agent invoke
-alike.*
-
-- [ ] Device profiles as data: capability manifests (RAM cap, GPU tier,
-      target fps, feature flags) — Pi 3/4/5 (V3D), WebGPU, mobile,
-      desktop. The same profiles drive the CI render harness, so
-      "Pi-tier" is a measurable claim, not a feeling. Render fields per
-      profile: internal render scale + upscaler choice (Pi tier = FSR1
-      spatial, desktop = FSR2/3/DLSS) + texture target format (Pi =
-      ETC2, desktop = BC7, Web = Basis transcode) — see
-      [rendering.md](rendering.md) "Texture compression is an offline
-      decision"
-- [ ] Profile checker: a pass over the project that *reports* what
-      breaks the target — textures over the RAM cap, mandatory deferred
-      features, particle budgets, entity density, draw-call counts —
-      with numbers and the named fix tool per finding
-- [ ] Downgrade tool chain (registry tools, each reversible and
-      logged): texture mip capping, retargeted asset variants, texture
-      bake to the profile's block format (ETC2 for Pi/mobile, BC7 for
-      desktop, Basis as single-source route), high-poly → LOD/optimize,
-      real-time light → baked, 3D prop → sprite-bake via the iso baker
-      (`re-core::iso`), forward fallback path instead of deferred
-      (ADR-0003 tiering)
-- [ ] Proof loop: run the game against a profile in the headless
-      harness — frame time, memory, bandwidth measured per tier; the
-      roadmap box flips only when a real project passes on real Pi
-      hardware
+*Withdrawn 2026-12-09 by the product owner
+([ADR-0005 amendment](adr/0005-primary-target-desktop.md)). The engine
+designs, gates and ships for the desktop tier only; the Raspberry Pi
+test case — an MMO client that also runs on Pi hardware — is out of
+scope. Weak hardware, if it is served at all, becomes a separate
+future product, not a downgrade tier of this engine. The desktop VRAM
+budgeting stays where it always lived (M6, [vram.md](vram.md)); the
+shipped fallback assets (the FSR1 upscaler, the ETC2/ASTC/Basis
+decoders, the downlevel path) remain in the tree as web/mobile
+fallback — without a profile checker, a downgrade tool chain or a Pi
+proof loop. The number M13 stays reserved: if a device-tier project
+ever returns, this is its home.*
 
 ## Wiki — documentation in three layers 🟡
 

@@ -38,8 +38,8 @@ re-platform (Ereignisse, dt)
 **Kopfloser, deterministischer Kern.** `re-world` enthält keine Threads
 außer der austauschbaren IO-Quelle und gar keine GPU-Typen. Bei
 gleicher `dt`-Folge und gleicher Kamerabahn spielt
-`WorldPartition::update` identisch — deshalb ist der Streaming-Kern auf
-dem Raspberry Pi testbar, lange bevor Grafik existiert.
+`WorldPartition::update` identisch nach — deshalb ist der Streaming-Kern
+kopflos testbar, lange bevor Grafik existiert.
 
 **Schnittstellen statt Spaghetti.** Jede Naht ist ein Trait:
 `CellSource` (woher Zellen kommen), `GpuUpload` (wie sie die GPU

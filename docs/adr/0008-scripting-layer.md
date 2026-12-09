@@ -20,7 +20,7 @@ Open questions the layer must answer:
 
 1. Language: Lua (proven in engines), a Rust-native embed (e.g. rhai),
    or JavaScript — with MIT-clean licensing and a headless-buildable
-   implementation (the Pi CI has no display).
+   implementation (the headless CI has no display).
 2. Reach: what may a script touch, and who trusts it?
 3. Termination: a panel must never hang the editor.
 4. Relationship to plugins (ADR-0007): are scripts plugins?
@@ -29,7 +29,7 @@ Open questions the layer must answer:
 
 1. **Lua via `mlua` (vendored Lua 5.4).** Mature, tiny, MIT, and the
    industry-proven editor-automation language. `mlua` builds from
-   source headlessly (C VM, no system packages), so Pi and CI gates
+   source headlessly (C VM, no system packages), so the headless CI gates
    keep working. Rust hot-loading stays exactly where ADR-0007 put it:
    Tier-2 dynamic plugins, not a scripting language. JavaScript is
    rejected for now — heavier, and it would tempt web-runtime scope

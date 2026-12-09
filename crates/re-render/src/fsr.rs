@@ -4,8 +4,8 @@
 //! Port von AMD FidelityFX Super Resolution 1.0 — `ffx_fsr1.h`
 //! (v1.20210629, MIT-Lizenz), Variante *Non-Packed 32-Bit* (die `F`-Formen).
 //! Die WGSL-Seite von `re-wgpu` spiegelt diese Funktionen zug-fuer-zug;
-//! der Pixel-Diff-Test beweist die Gleichheit. Der Pi-Profil-Pfad (M13:
-//! interne Render-Skala + Upscaler) nutzt genau diese Kette.
+//! der Pixel-Diff-Test beweist die Gleichheit. Der Pfad der schwachen
+//! Stufe (interne Render-Skala + Upscaler) nutzt genau diese Kette.
 //!
 //! Abweichungen vom Original — beide Seiten zeigen sie identisch, damit
 //! die Gleichheit erhalten bleibt:
@@ -296,7 +296,7 @@ pub fn rcas(src: &[[f32; 3]], w: usize, h: usize, sharpness_stops: f32) -> Vec<[
 }
 
 /// Die ganze FSR1-Kette: EASU (skaliert) dann RCAS (schaerft) — der
-/// Upscale-Pfad des Pi-Profils. Farbeingabe display-kodiert in 0..1.
+/// Upscale-Pfad der schwachen Stufe. Farbeingabe display-kodiert in 0..1.
 /// Zwischen beiden liegt dieselbe 8-Bit-Quantisierung wie im
 /// GPU-Zwischenziel (EASU schreibt Rgba8Unorm, RCAS liest es zurueck) —
 /// ohne sie vergliche man zwei verschiedene Bilder.

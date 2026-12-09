@@ -445,10 +445,10 @@ struct LightGpu {
     shadow: [f32; 4],
 }
 
-/// Upscale-Stufe hinter dem Tone-Mapping (M5, Box 3 / M13-Pi-Profil):
+/// Upscale-Stufe hinter dem Tone-Mapping (M5, Box 3 / schwache Stufe):
 /// intern mit 1/`scale` rendern, dann FSR1 (EASU + RCAS) aufs Display.
 /// `scale` ist ganzzahlig (2 = halbe interne Auflösung), wie es die
-/// Pi-Formel der M13-Doktrin vorsieht.
+/// Herunterskalierungs-Regel vorsieht.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DeferredUpscale {
     /// Ganzzahliger Skala-Faktor interner Render-Pixel pro Display-Pixel.
@@ -1567,7 +1567,7 @@ impl Deferred {
         });
 
         let (w, h) = inner.size;
-        // Pi-Formel (M13): intern mit 1/scale rendern, FSR1 füllt danach
+        // Formel der schwachen Stufe: intern mit 1/scale rendern, FSR1 füllt danach
         // das Display-Ziel. Ohne Upscale sind beide Größen gleich. Der
         // temporale Upscaler (M5, Desktop-Stufe) nutzt denselben
         // temporale Upscaler (M5, Desktop-Stufe) nutzt denselben
@@ -4642,7 +4642,7 @@ impl Deferred {
                 pass.draw(0..3, 0..1);
                 // FSR1-Kette (nur im Plan, wenn Upscale an ist): EASU
                 // skaliert das interne Ziel aufs Display, RCAS schaerft
-                // nach — der Pi-Pfad (M13). Beide Passes lesen
+                // nach — der Weg der schwachen Stufe. Beide Passes lesen
                 // display-kodierte 8-Bit-Werte, wie AMD es verlangt.
             } else if Some(pi) == self.idx_easu {
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {

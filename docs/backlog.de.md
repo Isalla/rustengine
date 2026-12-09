@@ -56,9 +56,9 @@ Cooperative-Matrix-Extensionen. Die gibt es nur ueber rohes Vulkan
 (`VK_NV_cooperative_vector`, `VK_KHR_cooperative_matrix`) oder D3D12 —
 die Demo muss also ein **Vendor-Sidecar** sein (natives Modul oder
 Inference-Runtime, das Texturen/Ergebnisse zurueck in die Pipeline
-einspeist), niemals eine Voraussetzung. Die Geraete-Profile (M13)
-bekommen ein optionales *Neural-Tier*; die portable Pipeline und der
-Pi bleiben davon unberuehrt.
+einspeist), niemals eine Voraussetzung. Ein kuenftiges
+Geräte-Profile-Szenario koennte ein optionales *Neural-Tier*
+bekommen; die portable Pipeline bleibt davon unberuehrt.
 
 **Demo-Kandidaten (nach MMO-Nutzen sortiert):**
 

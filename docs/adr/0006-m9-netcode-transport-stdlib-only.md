@@ -51,5 +51,5 @@ server.
   game client that can play with a cable pulled and a local server.
 - The interest law is pure Go (`services/netd/internal/interest`) with
   a CPU-gate twin in Rust fixtures; parity is a test, not a promise.
-- CI grows a `go test ./services/...` job; the Pi runs the same gates
-  offline.
+- CI grows a `go test ./services/...` job; the gate hardware runs the
+  same gates offline.

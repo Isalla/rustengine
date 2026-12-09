@@ -15,7 +15,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-Auf Maschinen ohne Display (Server, CI, Raspberry Pi) lässt sich das
+Auf Maschinen ohne Display (Server, CI) lässt sich das
 Backend headless bauen — das Feature `window` ist das, was winit
 hereinzieht:
 

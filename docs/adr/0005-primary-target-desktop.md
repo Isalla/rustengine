@@ -2,7 +2,7 @@
 
 English | [Deutsch](0005-primary-target-desktop.de.md)
 
-- **Status:** Accepted
+- **Status:** Accepted — amended 2026-12-09 (amendment at the end)
 - **Date:** 2026-12-01
 - **Deciders:** Waldemar Friesen (product), RE engine team
 - **Relates to:** [architecture.md](../architecture.md),
@@ -58,3 +58,26 @@ chain and a cheap gate runner, not the target.
 * Earlier Pi-first accommodations (packed single-buffer field layouts,
   downlevel sampler choices) are kept but reclassified as fallback-tier
   constraints — a later audit may lift them for desktop pipelines.
+
+## Amendment (2026-12-09): the Pi target is withdrawn
+
+The product owner pulled the last Pi obligations out of the project:
+the engine now designs, gates and ships for the desktop tier only.
+Concretely:
+
+* M13 (device profiles, downgrade chain, Pi proof loop) is withdrawn —
+  see the roadmap entry. Weak hardware is no longer a tier this engine
+  scales down to.
+* The Pi remains what it physically always was during development: a
+  cheap deterministic gate runner. Logs and comments that name it as
+  hardware are history and stay.
+* Fallback assets that exist today (FSR1, the ETC2/ASTC/Basis decoders,
+  the downlevel path) keep shipping as web/mobile fallback — they were
+  built for the WebGPU build and the software-adapter CI, never as Pi
+  promises.
+* If Pi hardware ever ships again, it happens as a separate product —
+  not as a tier of this engine.
+
+The text above stands unchanged as the decision of 2026-12-01; this
+amendment supersedes only the Pi-as-target parts (decisions 3 and the
+Pi clauses of decision 4, consequence 1 and 3).

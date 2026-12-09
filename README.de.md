@@ -32,7 +32,7 @@ Testfelder geplant. Details: [docs/architecture.de.md](docs/architecture.de.md).
 - **M12** — prozedurale Welten begonnen (`pcg.*`); offen: der Streamer-Anschluss
 - **M15** — Zwischensequenzen und Intros durch
 
-Details in der Meilenstein-Liste unten und in [docs/roadmap.de.md](docs/roadmap.de.md); M13 (Geräte-Profile) und M14 (Wasser) sind geplant, dahinter steht ein Ehrenkasten: eine Demo-Tour durch die ganze Engine. Die NDA-pflichtigen Konsolen-SDK-Backends bleiben in privaten Repos (Konsolen).
+Details in der Meilenstein-Liste unten und in [docs/roadmap.de.md](docs/roadmap.de.md); M14 (Wasser) ist geplant — M13 (Geräte-Profile) ist mit dem Pi-Ziel zurückgezogen (2026-12-09) — und dahinter steht ein Ehrenkasten: eine Demo-Tour durch die ganze Engine. Die NDA-pflichtigen Konsolen-SDK-Backends bleiben in privaten Repos (Konsolen).
 
 **Privatsphäre:** keine Telemetrie, kein Phone-Home, keine
 Update-Checks. Engine-Binaries kontaktieren ausschließlich Endpunkte,
@@ -127,7 +127,7 @@ Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 - **M12** — prozedurale Welten 🟡 — Keim-Ableitung & Generator-Kern `pcg.*` gelandet ✅: die Beschreibung wandert, nicht die Geometrie; offen: Streamer-Anschluss, Inpainting-Masken
 - **M15** — Zwischensequenzen & Intros ✅ — Sequenz-Bibliothek, Laufzeit-Spieler, Boot-Intro, Text → Cutscene, Signal-Spur, deterministisches Frame-Backen ([docs/cinema.de.md](docs/cinema.de.md))
 - **M14** — Wasser ⬜ geplant — Flüsse als Splines, FFT-Meer, Physik-Kopplung in zwei Stufen ([docs/rendering.de.md](docs/rendering.de.md) §7)
-- **M13** — Geräte-Profile & Auto-Downgrade ⬜ zuletzt — Profile als Daten (Pi → Desktop), rückholbare Downgrade-Kette
+- **M13** — Geräte-Profile & Auto-Downgrade 🚫 zurückgezogen — Pi-Ziel am 2026-12-09 kassiert; die Engine liefert fürs Desktop-Tier ([ADR-0005](docs/adr/0005-primary-target-desktop.de.md))
 - **Leitfeature** — Strategie↔Ego: Kameraflug in die Einheit ohne Ladebildschirm; die Übergabe selbst funktioniert schon mitten im Flug ([docs/cinema.de.md](docs/cinema.de.md))
 
 ## Konsolen

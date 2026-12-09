@@ -142,7 +142,7 @@ from there, never up from a weak device.
 * **Upscaling adapter (`re-upscale`)** — trait, backends as modules:
   * **FSR 1 (EASU + RCAS) — implemented** (M5): CPU core
     `re_render::fsr` (port of AMD `ffx_fsr1.h`, MIT) + WGSL mirror in
-    the deferred chain behind the tone map. Pi-tier path: internal
+    the deferred chain behind the tone map. Low-tier path: internal
     1/scale render, EASU + RCAS to display, 8-bit intermediate exactly
     like AMD's. The WGSL mirrors the CPU core tap-for-tap (pixel-diff
     gate); the quality gate requires FSR1's MAE against the native
@@ -189,19 +189,18 @@ from there, never up from a weak device.
   * No upscaler is required: native 1:1 rendering stays a mode.
 * Motion-vector and depth formats kept compatible with FSR2/3 from the
   start (reverse-Z convention documented).
-* **Texture compression is an offline decision (asset bake, M13):**
-  GPUs never read raw RGBA — they read block-compressed formats, and
-  which block family a GPU decodes in hardware is platform law:
-  desktop ships **BC7/BC3** (the DXT/S3TC line), mobile and Raspberry
-  Pi (V3D) ship **ETC2** in hardware — DXT is *not* a Pi feature, it is
-  the desktop family — modern mobile also **ASTC** (not in v3d). One
-  source asset, one baked variant per device profile; **Basis
+* **Texture compression is an offline decision (asset bake):** GPUs never read raw RGBA — they read
+  block-compressed formats, and which block family a GPU decodes in
+  hardware is platform law: desktop ships **BC7/BC3** (the DXT/S3TC
+  line) — DXT is the desktop family — modern mobile ships **ETC2** in
+  hardware and also **ASTC** (not everywhere). One source asset, one
+  baked variant per target tier; **Basis
   Universal** as the optional single-source route (one file, transcode
   to the target format at load). Compressed textures stay compressed
   in RAM/VRAM and decode free on read — on a bandwidth-starved GPU
-  like the Pi's this is a frame-rate feature, not just a memory one.
-  The M13 profile checker flags uncompressed or wrongly-targeted
-  textures by name; the Pi-tier upscaler pairing is FSR1 (see above).
+  this is a frame-rate feature, not just a memory one.
+  Uncompressed or wrongly-targeted textures are a review finding;
+  the low-tier upscaler pairing is FSR1 (see above).
 
 ## 3. Dynamic GI and reflections (M6) — "Lumen-like"
 
@@ -283,7 +282,7 @@ Two paths sharing one hookup to the surface data:
   CPU cores via `re_render::sdf::hemi_dir`), `render_deferred_rthw`
   uploads the RGBA32F grid and `cs_sdfgi` steps aside (`rt_on`).
   Without a requested stage — or where `re_native::rt::available()`
-  says false (Pi, CI, any non-RT adapter) — old frames stay
+  says false (CI, any non-RT adapter) — old frames stay
   bit-identical. Gates: `re-native/tests/rt_spike.rs` (BLAS/TLAS,
   mirror bounce, probes), `re-native/tests/rt_parity.rs` (`RE_RTHW=1`:
   RT hits against `re_render::meshdf::MeshDF::ray_hit`, ray-for-ray,
@@ -513,7 +512,7 @@ that piles up swell when the weather turns bad.*
   travels, reflects off the bank and slaps it; a wading character,
   small in displacement and slow, produces only tiny ripples that
   dissipate on the grid. Source energy and grid stay budget-capped;
-  the Pi tier falls back to the read-only path (Gerstner sum without
+  the low tier falls back to the read-only path (Gerstner sum without
   FFT, no solver).
 * **Weather integration:** the M12 feature rules ("river from the
   mountains to the southern sea") and weather maps drive the storm

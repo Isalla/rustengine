@@ -1,6 +1,6 @@
 //! Temporaler Upscaler-Kern (M5, Desktop-Stufe): FSR2-artige Referenz.
 //!
-//! Der Pi-Pfad (FSR1, raum-Stationär) lebt in [`fsr`](crate::fsr); diese
+//! Der Weg der schwachen Stufe (FSR1, raum-Stationär) lebt in [`fsr`](crate::fsr); diese
 //! Datei ist die zeitliche Gegenstufe: intern in `render_size` mit
 //! Subpixel-Jitter rendern, in `display_size` (History-Auflösung)
 //! akkumulieren. Der Kern ist — wie beim TAA — die Zug-fuer-Zug-

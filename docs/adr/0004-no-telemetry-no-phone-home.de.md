@@ -15,8 +15,8 @@ Kommerzielle Engines und Editoren telefonieren nach Hause:
 Nutzungsdaten, Abbruchberichte und Session-Beacons (Session-IDs,
 App-IDs, Versionen) gehen ungefragt an Händler-Endpunkte — im
 Unreal-Editor-Log stehen bis heute `datarouter`-POSTs. Diese Engine läuft
-als selbst gehosteter MMO-Client auf eigener Hardware (bis hinunter zum
-Raspberry Pi daheim). Vertrauen ist ein eigenes Feature. Die Produkt-
+als selbst gehosteter MMO-Client auf eigener Desktop-Hardware.
+Vertrauen ist ein eigenes Feature. Die Produkt-
 regel ist schlicht: **fragen statt sammeln.** Die Software erfährt nie
 von sich aus etwas über jemanden; wenn der Betreiber etwas über eine
 Person wissen will, fragt er die Person, und die Person entscheidet, ob
@@ -59,7 +59,7 @@ sie antwortet.
 
 ## Konsequenzen
 
-- Die Engine läuft am Pi ohne Netzkabel, und die CI hält den
+- Die Engine läuft ohne Netzkabel, und die CI hält den
   Abhängigkeitsgraphen ehrlich.
 - Die Audit-Checkliste bekommt pro Meilenstein einen Phone-Home-Scan.
 - Player-facing-Dienste (M6+) müssen Wissen als ausdrückliche,

@@ -1685,7 +1685,7 @@ impl Inner {
         }
         // Dekodierung zentral in re-io (PNG/JPEG/TGA/BMP/QOI + natives
         // DDS und KTX2 + EXR). Der Größenwächter bleibt: erst Kopf
-        // prüfen, dann decodieren — die Pi-RAM ist kniffelig. Für
+        // prüfen, dann decodieren — knapper RAM ist kniffelig. Für
         // DDS, KTX2 und EXR misst re-io selbst (16k-Grenze), `image`
         // kennt diese Formate nicht.
         let native = path.rsplit('.').next().is_some_and(|e| {

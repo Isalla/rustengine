@@ -21,7 +21,7 @@ Der Layer beantwortet vier offene Fragen:
 
 1. Sprache: Lua (bewährt in Engines), eine Rust-gebürtige Einbettung
    (z. B. rhai) oder JavaScript — MIT-tauglich lizenziert und headless
-   baubar (der Pi-CI hat kein Display).
+   baubar (die headlose CI hat kein Display).
 2. Reichweite: Was darf ein Skript anfassen, und wem vertraut es?
 3. Ende: Ein Panel darf den Editor nie aufhängen.
 4. Verhältnis zu Plugins (ADR-0007): Sind Skripte Plugins?
@@ -31,7 +31,7 @@ Der Layer beantwortet vier offene Fragen:
 1. **Lua über `mlua` (vendierter Lua 5.4).** Ausgereift, winzig, MIT,
    und die in Engines erprobte Sprache der Editor-Automatisierung.
    `mlua` baut aus Quellen headless (C-VM, keine Systempakete), damit
-   die Pi- und CI-Tore erhalten bleiben. Rust-Hot-Load bleibt, wo
+   die headlosen CI-Tore erhalten bleiben. Rust-Hot-Load bleibt, wo
    ADR-0007 es verortet: Stufe-2-dynamische Plugins, keine
    Skriptingsprache. JavaScript ist einstweilen verworfen — schwerer,
    und es würde zu Web-Laufzeit-Gelüsten verführen, bevor die
