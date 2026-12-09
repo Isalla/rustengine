@@ -28,7 +28,7 @@ follow-ups. Details: [docs/architecture.md](docs/architecture.md).
 
 **Status:** early development, but already broad: M1–M10 are done — core data model, import/export, first backend, window layer, ECS and world streaming ✅, editor ✅ (M4), render pipeline V2 ✅ (M5), dynamic GI and reflections ✅ (M6), path tracing ✅ (M7), media stack ✅ (M8), online side (Go netcode, dedicated server, build farm, WebGPU web build) ✅ (M9) and shipping tooling ✅ (M10). Under construction:
 
-- **M11** — AI-native editor ✅: 219 registry tools and 17 panels behind one capability registry, machine-audited via `re-editor --registry-audit`; plugin architecture landed through all three tiers (static, native dynamic, Wasm sandbox)
+- **M11** — AI-native editor ✅: 222 registry tools and 17 panels behind one capability registry, machine-audited via `re-editor --registry-audit`; plugin architecture landed through all three tiers (static, native dynamic, Wasm sandbox)
 - **M12** — procedural worlds started (`pcg.*`); open: streamer hookup
 - **M15** — cutscenes and intros ✅
 
@@ -57,7 +57,7 @@ the word "telemetry" inside this repo means local performance counters
 | `re-script` | Lua scripting layer (ADR-0008): vendored Lua 5.4 behind one seam door | done (M11) |
 | `re-plugin` | Plugin seam (ADR-0007): tier-1 static plugins; dynamic `.so`/`.dll` loading behind feature `dynamic` (example: `re-plugin-hello`); third-party Wasm sandbox behind feature `wasm` | done (all three tiers) |
 | `re-agent` | Capability registry + AI provider bindings over std-only HTTP (Ollama, llama.cpp, OpenAI-compatible) + assistant loop + budget | in progress |
-| `re-editor` | Editor: all panels (level, sequencer, audio, behavior, nav, terrain, profiler, material, voice …) plus the voice and microphone doors as registry capabilities — audited 219 tools / 17 panels | done (M4); breadth grows (M8/M11) |
+| `re-editor` | Editor: all panels (level, sequencer, audio, behavior, nav, terrain, profiler, material, voice …) plus the voice and microphone doors as registry capabilities — audited 222 tools / 17 panels | done (M4); breadth grows (M8/M11) |
 | `re-net` | Netcode mirror of `services/netd`: byte-identical via cross-language golden tests; ships the headless dedicated server | done (M9) |
 | `re-pack` | Package filesystem `RPAK1` (seek table, per-block zstd, patch overlays) + sealed releases & certification helpers | done (M10) |
 
@@ -123,8 +123,8 @@ log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 - **M8** — media stack ✅ — audio (spatial output, AI-voice rail), VFX, physics, animation
 - **M9** — online side ✅ — Go netcode `netd` + Rust mirror `re-net` over a live UDP line, dedicated server, build farm, WebGPU web build with CI pixel proof ([docs/netcode.md](docs/netcode.md), [docs/web.md](docs/web.md))
 - **M10** — consoles & shipping 🟡 — package filesystem `RPAK1` ✅, sealed releases + certification ✅; NDA-bound console SDK backends stay in private repos ([docs/packagefs.md](docs/packagefs.md))
-- **M11** — AI-native editor ✅ — assistant panel (passive/live/chat) ✅, every capability one registry tool for mouse and agent alike ✅ — audited: 219 tools, 17 panels (`re-editor --registry-audit`); Lua scripting ✅, dynamic plugins ✅, AI voices ✅, sound on the device ✅, microphone capture & hearing ✅ (record → WAV → transcript through `mikro.*` and `voice.convert`), Wasm sandbox ✅ (opt-in feature `wasm`: wasmtime cage with fuel and memory ceilings, guests compute but never speak — `--wasm-plugin` proves it on the audit channel) ([docs/ki-integration.md](docs/ki-integration.md))
-- **M12** — procedural worlds 🟡 — seed-derivation & generator core `pcg.*` landed ✅: the description travels, not the geometry; open: streamer hookup, inpainting masks
+- **M11** — AI-native editor ✅ — assistant panel (passive/live/chat) ✅, every capability one registry tool for mouse and agent alike ✅ — audited: 222 tools, 17 panels (`re-editor --registry-audit`); Lua scripting ✅, dynamic plugins ✅, AI voices ✅, sound on the device ✅, microphone capture & hearing ✅ (record → WAV → transcript through `mikro.*` and `voice.convert`), Wasm sandbox ✅ (opt-in feature `wasm`: wasmtime cage with fuel and memory ceilings, guests compute but never speak — `--wasm-plugin` proves it on the audit channel) ([docs/ki-integration.md](docs/ki-integration.md))
+- **M12** — procedural worlds 🟡 — seed-derivation & generator core `pcg.*` landed ✅: the description travels, not the geometry; control bitmaps (biome maps) with density recipes and a machine-proven inpainting guarantee (`pcg.karte`/`pcg.wert`/`pcg.inpaint`) landed ✅; open: streamer hookup
 - **M15** — cutscenes & intros ✅ — sequence library, runtime player, boot intro, text → cutscene, signal track, deterministic frame bake ([docs/cinema.md](docs/cinema.md))
 - **M14** — water ⬜ planned — spline rivers, FFT ocean, two-tier physics coupling ([docs/rendering.md](docs/rendering.md) §7)
 - **M13** — device profiles & auto-downgrade 🚫 withdrawn — Pi target retired 2026-12-09; the engine ships for the desktop tier ([ADR-0005](docs/adr/0005-primary-target-desktop.md))

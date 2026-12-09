@@ -724,18 +724,27 @@ product owner: **the authored description is the input, the seed is
 derived from it** (a hash of the parameter document), never the other
 way around. No seed lottery.*
 
-- [ ] Description-first generation: the author defines intent — biome
-      maps, feature rules („river from the mountains to the southern
-      sea" — as a flowing spline under M14, not a cell path),
-      density graphs, control bitmaps. The seed is *derived*:
-      deterministic hash of the canonical parameter document, so the
-      world ID is a content address. Variations = hashed counter
-      suffix („ten more like this“). Per-layer hash namespaces keep
-      tweaking stable: editing one section re-rolls only that layer's
-      random stream, the rest of the world stays identical. Targeted
-      edits work like inpainting in image generation: the control
-      bitmaps are the mask — a painted change re-rolls only the chunks
-      that read it (plus a blend margin), never the whole world
+- [x] Description-first generation: the author defines intent — biome
+      maps as control bitmaps (reserved `karten` root key, validated
+      with honest caps), density recipes („this biome value plants at
+      factor X, elsewhere Y“), feature rules („river from the
+      mountains to the southern sea" — as a flowing spline under M14,
+      not a cell path). The seed is *derived*: deterministic hash of
+      the canonical parameter document, so the world ID is a content
+      address. Variations = hashed counter suffix („ten more like
+      this“). Per-layer hash namespaces keep tweaking stable: editing
+      one section re-rolls only that layer's random stream, the rest
+      of the world stays identical. Targeted edits work like
+      inpainting in image generation: the control bitmaps are the
+      mask — a layer referencing a map (`karte`, blend margin `marge`,
+      `dichte_rezete`/`sonst_faktor`) hangs its chunk seed on a stamp
+      of the map region its chunk reads, so painting one cell re-rolls
+      exactly the chunks whose seed reads that cell (plus margin) and
+      leaves every other chunk seed-identical — `pcg.inpaint` proves
+      it in a window of chunk seeds, `pcg.karte`/`pcg.wert` report a
+      map and sample it at world coordinates, and the map-less golden
+      stamp pins that seed derivation without maps is byte-identical
+      to before. The spline feature rules themselves land under M14
 - [x] Deterministic generator core: noise fields and rule evaluation
       on the derived streams — reproducible across platforms, so
       multiplayer syncs the description (or its hash) instead of

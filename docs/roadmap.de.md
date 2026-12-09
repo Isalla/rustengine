@@ -785,18 +785,30 @@ dem Produkt: **die Autoren-Beschreibung ist der Input, der Seed wird
 aus ihr abgeleitet** (Hash des Parameter-Dokuments), nie umgekehrt.
 Kein Seed-Glücksspiel.*
 
-- [ ] Beschreibung zuerst: die Autorin definiert Absicht — Biome-
-      Karten, Feature-Regeln („Fluss vom Gebirge zum südlichen Meer“
-      — als fließende Spline unter M14, nicht als Zellpfad),
-      Dichte-Graphen, Control-Bitmaps. Der Seed wird *abgeleitet*:
-      deterministischer Hash des kanonischen Parameter-Dokuments, die
-      Welt-ID ist eine Content-Adresse. Varianten = gezählter
-      Hash-Suffix („zehn ähnliche“). Hash-Namensräume je Layer: wer
-      eine Sektion ändert, würfelt nur deren Zufallsstrom neu — der
-      Rest der Welt bleibt identisch. Gezielte Änderungen wirken wie
-      Inpainting in der Bildgenerierung: die Control-Bitmaps sind die
-      Maske — eine gemalte Änderung würfelt nur die Zellen neu, die
-      sie lesen (plus Blend-Rand), nie die ganze Welt
+- [x] Beschreibung zuerst: die Autorin definiert Absicht — Biome-
+      Karten als Control-Bitmaps (reservierter Wurzel-Schlüssel
+      `karten`, mit ehrlichen Kappen geprüft), Dichte-Rezepte
+      („dieser Kartenwert setzt mit Faktor X, sonst Y“),
+      Feature-Regeln („Fluss vom Gebirge zum südlichen Meer“ — als
+      fließende Spline unter M14, nicht als Zellpfad). Der Seed wird
+      *abgeleitet*: deterministischer Hash des kanonischen
+      Parameter-Dokuments, die Welt-ID ist eine Content-Adresse.
+      Varianten = gezählter Hash-Suffix („zehn ähnliche“).
+      Hash-Namensräume je Layer: wer eine Sektion ändert, würfelt nur
+      deren Zufallsstrom neu — der Rest der Welt bleibt identisch.
+      Gezielte Änderungen wirken wie Inpainting in der
+      Bildgenerierung: die Control-Bitmaps sind die Maske — eine
+      Schicht, die eine Karte referenziert (`karte`, Blend-Rand
+      `marge`, `dichte_rezete`/`sonst_faktor`), hängt ihren
+      Kapitel-Keim an den Stempel der Kartenregion, die ihr Kapitel
+      liest; eine gemalte Zelle würfelt also genau die Kapitel neu,
+      deren Keim sie liest (plus Rand), und lässt alle anderen
+      keimgleich ruhen — `pcg.inpaint` beweist das in einem
+      Keim-Fenster, `pcg.karte`/`pcg.wert` melden eine Karte und
+      sampeln sie an Weltkoordinaten, und der goldenen Stempel ohne
+      Karte nagelt fest, dass die Saat-Ableitung ohne Karte
+      byte-identisch bleibt. Die Spline-Feature-Regeln selbst landen
+      unter M14
 - [x] Deterministischer Generator-Kern: Noise-Felder und
       Regelauswertung auf den abgeleiteten Strömen —
       plattformübergreifend reproduzierbar, im Multiplayer wandert die
