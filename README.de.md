@@ -56,11 +56,11 @@ steht, sind lokale Leistungszähler gemeint
 | `re-physics` | Starre Körper: Zwei-Pass-Löser, Schlaf — bitgenaues Replay | in Arbeit |
 | `re-vfx` | Deterministische Teilchen-Simulation & Effekt-Graph-Dokumente — CPU-Kern + pixelgenauer GPU-Spiegel | in Arbeit |
 | `re-script` | Lua-Skript-Ebene (ADR-0008): vendored Lua 5.4 hinter einer Naht-Tür | fertig (M11) |
-| `re-plugin` | Plug-in-Naht (ADR-0007): Stufen-1-Plug-ins; dynamisches Laden hinter Feature `dynamic` (Beispiel: `re-plugin-hello`) | gelandet (Stufe 1 + 2) |
+| `re-plugin` | Plug-in-Naht (ADR-0007): Stufen-1-Plug-ins; dynamisches Laden hinter Feature `dynamic` (Beispiel: `re-plugin-hello`); Fremd-Sandkiste Wasm hinter Feature `wasm` | fertig (alle drei Stufen) |
 | `re-agent` | Capability-Registry + KI-Provider-Anbindung über Std-only-HTTP (Ollama, llama.cpp, OpenAI-kompatibel) + Assistenten-Schleife + Budget | in Arbeit |
 | `re-editor` | Editor: alle Panels (Level, Sequenzer, Audio, Verhalten, Nav, Terrain, Profiler, Material, Stimmen …) samt Stimmen- und Mikrofon-Türen als Registry-Capabilities — geprüft 219 Tools / 17 Panels | fertig (M4); Breite wächst (M8/M11) |
-| `re-net` | Netcode-Spiegel von `services/netd`: byte-identisch über sprachübergreifende Golden-Tests; liefert den kopflosen dedizierten Server | gelandet (M9) |
-| `re-pack` | Paket-Dateisystem `RPAK1` (Seek-Tabelle, zstd je Block, Patch-Overlays) + gesiegelte Releases & Zertifizierungs-Helfer | gelandet (M10) |
+| `re-net` | Netcode-Spiegel von `services/netd`: byte-identisch über sprachübergreifende Golden-Tests; liefert den kopflosen dedizierten Server | fertig (M9) |
+| `re-pack` | Paket-Dateisystem `RPAK1` (Seek-Tabelle, zstd je Block, Patch-Overlays) + gesiegelte Releases & Zertifizierungs-Helfer | fertig (M10) |
 
 Auf der Go-Seite unter `services/` (M9): `netd`, der Netcode-Dienst
 — `re-net` spiegelt seinen Vertrag über eine echte UDP-Leitung —

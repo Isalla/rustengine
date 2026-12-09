@@ -55,11 +55,11 @@ the word "telemetry" inside this repo means local performance counters
 | `re-physics` | Rigid-body physics: two-pass solver, sleeping — bit-exact replay | in progress |
 | `re-vfx` | Deterministic particle simulation & effect-graph documents — CPU core + pixel-exact GPU mirror | in progress |
 | `re-script` | Lua scripting layer (ADR-0008): vendored Lua 5.4 behind one seam door | done (M11) |
-| `re-plugin` | Plugin seam (ADR-0007): tier-1 static plugins; dynamic `.so`/`.dll` loading behind feature `dynamic` (example: `re-plugin-hello`) | done (stage 1 + 2) |
+| `re-plugin` | Plugin seam (ADR-0007): tier-1 static plugins; dynamic `.so`/`.dll` loading behind feature `dynamic` (example: `re-plugin-hello`); third-party Wasm sandbox behind feature `wasm` | done (all three tiers) |
 | `re-agent` | Capability registry + AI provider bindings over std-only HTTP (Ollama, llama.cpp, OpenAI-compatible) + assistant loop + budget | in progress |
 | `re-editor` | Editor: all panels (level, sequencer, audio, behavior, nav, terrain, profiler, material, voice …) plus the voice and microphone doors as registry capabilities — audited 219 tools / 17 panels | done (M4); breadth grows (M8/M11) |
-| `re-net` | Netcode mirror of `services/netd`: byte-identical via cross-language golden tests; ships the headless dedicated server | landed (M9) |
-| `re-pack` | Package filesystem `RPAK1` (seek table, per-block zstd, patch overlays) + sealed releases & certification helpers | landed (M10) |
+| `re-net` | Netcode mirror of `services/netd`: byte-identical via cross-language golden tests; ships the headless dedicated server | done (M9) |
+| `re-pack` | Package filesystem `RPAK1` (seek table, per-block zstd, patch overlays) + sealed releases & certification helpers | done (M10) |
 
 On the Go side under `services/` (M9): `netd`, the netcode
 service — `re-net` mirrors its contract over a real UDP line — and
