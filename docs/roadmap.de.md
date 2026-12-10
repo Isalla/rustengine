@@ -1084,6 +1084,11 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
 - [ ] Die Material-Bibliothek: fertige Knotengraphen (Holz, Metall,
       Glas, Wasser, nasser Stein), authored durch das
       Material-Panel selbst, auf den Szenen-Eingängen oben
+- [ ] Anisotropische Filterung auf den Samplern — Boden und Meer
+      bleiben schräg aus der Ferne lesbar statt zu Milchglas zu
+      verschwimmen (Autoren-Wunsch 2026-12-10: nicht sofort, mit
+      der Materialien-Ära); sie rückt den Idle-Stempel, der wird
+      dann offen mit eigenem Beweislauf umgenagelt, nicht still
 - [ ] Das Prop-Kit: Grundformen und Komposition, ohne
       Modellier-Externals
 - [ ] Die Baukästen: bei der Projektgründung wählt man sein Paket —

@@ -1001,6 +1001,11 @@ this kit instead of simulating it.*
 - [ ] The material library: ready node graphs (wood, metal, glass,
       water, wet stone) authored through the material panel itself,
       on the scene inputs above
+- [ ] Anisotropic filtering on the samplers — ground and sea stay
+      legible at grazing angles instead of blurring to milk glass
+      (author's ask 2026-12-10: not now, with the materials era);
+      it moves the idle md5, so the stamp is re-pinned openly with
+      its own proof run, never quietly
 - [ ] The prop kit: primitives and composition, no modelling
       externals needed
 - [ ] The profiles (the Baukasten): starting a project picks its
