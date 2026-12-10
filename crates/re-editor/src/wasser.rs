@@ -21,6 +21,12 @@
 //! `hypot`, `powf` und die trigonometrische Familie sind
 //! libmpfadabhängig und fliegen deshalb raus — was zählt, ist auf
 //! jeder Maschine bitgleich nachrechenbar.
+//!
+//! Kasten 2 legt die Nutzung drauf: `wasser.band` meldet dasselbe
+//! Mass als Bandgeometrie (Schienen in Uferbreite, UV in
+//! Fliessrichtung), `wasser.carve` senkt das live Relief über das
+//! Aetzprofil — durch die Historie, undo-sicher, selben Weg wie der
+//! Pinsel des Terrain-Panels.
 
 use serde_json::{json, Value};
 
@@ -30,6 +36,10 @@ use re_plugin::{
 };
 
 use crate::pcg::{fnv1a, hex16, kanonisch, name_pruefen, quant};
+use crate::terrain::{SharedTerrainDoc, TerrainDoc};
+use crate::undo::{Command, SharedCommandStack};
+use crate::{EditorState, SharedEditorState};
+use std::sync::MutexGuard;
 
 /// Gewässer sind Steuerdaten, keine Schichten: dieser Schlüssel wird
 /// aus der Schichtliste herausgefiltert, damit Layer-Keime ruhen.
@@ -59,6 +69,10 @@ const MAX_ZELLEN: usize = 4096;
 /// als Zahl und sagen es mit `vollstaendig` ehrlich.
 const MAX_GEMELDET: usize = 4096;
 const MAX_POS: f64 = 1e7;
+/// Carbe-Kappe: Proben mal betroffenes Rasterfenster — schützt vor
+/// dem worst case (langer Fluss x grosses Relief) und wird VOR der
+/// ersten Distanzrechnung geprueft.
+const MAX_CARBEIT: u64 = 4_000_000;
 
 /// Der Deskriptor der Gewässer-Stufe: alle Türen unter `wasser.`.
 pub fn wasser_descriptor() -> PluginDescriptor {
@@ -77,22 +91,27 @@ pub fn wasser_descriptor() -> PluginDescriptor {
 }
 
 /// Stufe-1-Plugin (In-Tree, ADR-0007): `wasser.*`-Werkzeuge über die
-/// Naht. Der Kernel ist rein — weder Terrain noch eine Zelle nötig.
+/// Naht. Der Kernel ist rein — nur `wasser.carve` schreibt durch die
+/// Historie ins Relief, genau wie der Pinsel des Terrain-Panels.
 pub struct WasserPlugin {
     desc: PluginDescriptor,
+    terrain: crate::terrain::SharedTerrainDoc,
+    state: SharedEditorState,
+    undo: SharedCommandStack<EditorState>,
 }
 
 impl WasserPlugin {
-    pub fn new() -> Self {
+    pub fn new(
+        terrain: crate::terrain::SharedTerrainDoc,
+        state: SharedEditorState,
+        undo: SharedCommandStack<EditorState>,
+    ) -> Self {
         Self {
             desc: wasser_descriptor(),
+            terrain,
+            state,
+            undo,
         }
-    }
-}
-
-impl Default for WasserPlugin {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -108,6 +127,12 @@ impl EnginePlugin for WasserPlugin {
         } = host;
         let mut seam = Seam::new(*capabilities, self.desc.clone());
         register_wasser_tools(&mut seam);
+        register_carve_tools(
+            &mut seam,
+            self.terrain.clone(),
+            self.state.clone(),
+            self.undo.clone(),
+        );
         Ok(())
     }
 }
@@ -291,6 +316,12 @@ fn umsetzen(pfade: &[(f64, f64)], schritt: f64, gestecke: &[usize]) -> Result<Pf
         };
         punkte.push(punkt);
         neue.push(ziel);
+    }
+    if punkte.len() < 2 {
+        // Kuerzer als die Dedup-Toleranz: aus 0 und Ende bleibt ein
+        // Punkt. Kein Pfad, keine Sohle, kein Band — ehrliche Absage,
+        // ehe eine Geometrietuer mit einem einsamen Punkt rechnet.
+        return Err("Kurve hat keine brauchbare Laenge".to_string());
     }
     Ok((punkte, neue, bogen))
 }
@@ -816,6 +847,341 @@ fn zellen_build(
         .collect()
 }
 
+// ── Kasten 2: Bandgeometrie und Carven ──────────────────────────────
+
+/// Tangente je Pfadpunkt: Vorwaertsdifferenz, am letzten Punkt
+/// rueckwaerts. Ein entarteter Rest (Laenge null) erbt die letzte
+/// brauchbare Richtung — das Resampling liefert sie nur in der
+/// theoretischen Ausnahme.
+fn tangenten(pfade: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let n = pfade.len();
+    let mut tg: Vec<(f64, f64)> = Vec::with_capacity(n);
+    for i in 0..n {
+        let a = if i + 1 < n { pfade[i] } else { pfade[i - 1] };
+        let b = if i + 1 < n {
+            pfade[i + 1]
+        } else {
+            pfade[i - 1]
+        };
+        let dx = b.0 - a.0;
+        let dz = b.1 - a.1;
+        let len = (dx * dx + dz * dz).sqrt();
+        if len > 0.0 {
+            tg.push((dx / len, dz / len));
+        } else {
+            tg.push(*tg.last().unwrap_or(&(1.0, 0.0)));
+        }
+    }
+    tg
+}
+
+/// Die Folge in Fliessrichtung: bei 'umgekehrt' laeuft sie von der
+/// anderen Endseite an, u = 0 liegt an der Quelle des Stroms.
+fn fliess_folge(
+    punkte: &[(f64, f64)],
+    lagen: &[f64],
+    bogen: f64,
+    umgekehrt: bool,
+) -> (Vec<(f64, f64)>, Vec<f64>) {
+    if umgekehrt {
+        (
+            punkte.iter().rev().copied().collect(),
+            lagen.iter().rev().map(|&w| bogen - w).collect(),
+        )
+    } else {
+        (punkte.to_vec(), lagen.to_vec())
+    }
+}
+
+/// Zwei Schienen: links und rechts als Punktfolgen.
+type Schienen = (Vec<(f64, f64)>, Vec<(f64, f64)>);
+
+/// Schienen links und rechts der Mittellinie in halber Uferbreite;
+/// 'links' ist die Tangente um 90 Grad gegen den Uhrzeigersinn
+/// gedreht, also der Blickrichtung den Strom hinunter folgend.
+fn schienen(pfade: &[(f64, f64)], halb: f64) -> Schienen {
+    let tg = tangenten(pfade);
+    let links = pfade
+        .iter()
+        .zip(&tg)
+        .map(|(p, t)| (p.0 - t.1 * halb, p.1 + t.0 * halb))
+        .collect();
+    let rechts = pfade
+        .iter()
+        .zip(&tg)
+        .map(|(p, t)| (p.0 + t.1 * halb, p.1 - t.0 * halb))
+        .collect();
+    (links, rechts)
+}
+
+/// Stempel des Bandes: ueber den gequantelten Schienenpunkten und der
+/// Bogenlaenge — nicht ueber der Mittellinie. Gleiches Band, gleicher
+/// Stempel; eine andere Schienenlage ist ein anderes Band.
+fn band_stempel(links: &[(f64, f64)], rechts: &[(f64, f64)], bogen: f64) -> String {
+    let mut text = format!("{}", quant(bogen));
+    for (l, r) in links.iter().zip(rechts) {
+        text.push(';');
+        text.push_str(&format!(
+            "{}:{}:{}:{}",
+            quant(l.0),
+            quant(l.1),
+            quant(r.0),
+            quant(r.1)
+        ));
+    }
+    hex16(fnv1a(&text))
+}
+
+/// Das Wasserband: zwei Schienen in Uferbreite um die Mittellinie,
+/// UV in Fliessrichtung. Derselbe Pfad, aus dem `wasser.tief` die
+/// Sohle holt — hier als Geometrie gemeldet, die das spaetere
+/// Rendering nur noch vernetzen muss.
+pub fn band_melden(
+    dok: &Value,
+    name: &str,
+    schritt: Option<f64>,
+    mit_scheitel: bool,
+) -> Result<Value, String> {
+    let k = kurve_lesen(dok, name)?;
+    let schritt = schritt_waehlen(&k, schritt)?;
+    let (punkte, lagen, bogen) = kurve_pfad(&k, schritt)?;
+    let (reih, ufer_u) = fliess_folge(&punkte, &lagen, bogen, k.umgekehrt);
+    let halb = k.halbe_breite();
+    let (links, rechts) = schienen(&reih, halb);
+    let zweiter = kurve_pfad(&k, schritt)?;
+    let (zr, _) = fliess_folge(&zweiter.0, &zweiter.1, zweiter.2, k.umgekehrt);
+    let (zl, zr_s) = schienen(&zr, halb);
+    let stempel = band_stempel(&links, &rechts, bogen);
+    let wiederholung_gleich =
+        stempel == band_stempel(&zl, &zr_s, zweiter.2) && zr.len() == reih.len();
+    let paare = reih.len();
+    let gemeldet = paare.min(MAX_GEMELDET);
+    let mut meldung = json!({
+        "kurve": k.name,
+        "proben": paare,
+        "scheitel": 2 * paare,
+        "dreiecke": 2 * paare.saturating_sub(1),
+        "schritt_quant": quant(schritt),
+        "laenge_quant": quant(bogen),
+        "breite_quant": quant(k.breite),
+        "halbe_breite_quant": quant(halb),
+        "richtung": if k.umgekehrt { "umgekehrt" } else { "abfliessend" },
+        "uv": "u = Bogenlage in Fliessrichtung (Meter, gequantelt), v = 0 links / 1 rechts",
+        "stempel": stempel,
+        "wiederholung_gleich": wiederholung_gleich,
+        "gemeldete_scheitel": 2 * gemeldet,
+        "vollstaendig": paare <= MAX_GEMELDET,
+        "regel": "Band aus derselben Kurve wie Rinne und Index: Schienen bei exakt halber Uferbreite, u wachst mit der Fliessrichtung — dasselbe Mass, aus dem wasser.tief die Sohle holt.",
+    });
+    if mit_scheitel {
+        let mut scheitel: Vec<Value> = Vec::with_capacity(2 * gemeldet);
+        for i in 0..gemeldet {
+            scheitel.push(json!([
+                quant(links[i].0),
+                quant(links[i].1),
+                quant(ufer_u[i]),
+                0
+            ]));
+            scheitel.push(json!([
+                quant(rechts[i].0),
+                quant(rechts[i].1),
+                quant(ufer_u[i]),
+                1
+            ]));
+        }
+        meldung["scheitel_punkte"] = json!(scheitel);
+    }
+    Ok(meldung)
+}
+
+/// Der Carve-Plan: welche Stuetzpunkte des Reliefs wie tief
+/// eingesenkt werden. Indizes sind zeilenmajor (erst x, dann z) —
+/// dieselbe Ordnung, die TerrainDoc pflegt.
+pub struct CarvePlan {
+    pub stellen: Vec<(usize, f64)>,
+    pub sohle: f64,
+    pub schritt: f64,
+    pub stempel: String,
+    pub laenge: f64,
+}
+
+/// Planen ohne zu schreiben: exakte Distanz je Stuetzpunkt im
+/// nassen Fenster, Aetzprofil wie in `wasser.tief`. Die
+/// Arbeitskappe sitzt VOR der ersten Wurzel.
+pub fn carve_plan(
+    dok: &Value,
+    name: &str,
+    gelaende: &TerrainDoc,
+    schritt: Option<f64>,
+) -> Result<CarvePlan, String> {
+    if gelaende.seiten == 0
+        || !(gelaende.masche.is_finite() && gelaende.masche > 0.0)
+        || gelaende.stoetzpunkte.len() != (gelaende.seiten * gelaende.seiten) as usize
+    {
+        return Err("kein Relief — erst terrain.new oder terrain.demo".to_string());
+    }
+    let k = kurve_lesen(dok, name)?;
+    let schritt = schritt_waehlen(&k, schritt)?;
+    let (punkte, lagen, bogen) = kurve_pfad(&k, schritt)?;
+    let halb = k.halbe_breite();
+    let mut min_x = f64::MAX;
+    let mut max_x = f64::MIN;
+    let mut min_z = f64::MAX;
+    let mut max_z = f64::MIN;
+    for p in &punkte {
+        min_x = min_x.min(p.0);
+        max_x = max_x.max(p.0);
+        min_z = min_z.min(p.1);
+        max_z = max_z.max(p.1);
+    }
+    let masche = gelaende.masche as f64;
+    let seiten = gelaende.seiten as i64;
+    // Das Fenster reicht bis zum nassen Rand: Pfad-Rand plus halbe
+    // Breite, eine Masche Sicherung gegen Rundung an der Kante.
+    let sicherung = halb + masche;
+    let ix0 = ((min_x - sicherung) / masche).floor().max(0.0) as i64;
+    let ix1 = ((max_x + sicherung) / masche)
+        .ceil()
+        .min(seiten as f64 - 1.0) as i64;
+    let iz0 = ((min_z - sicherung) / masche).floor().max(0.0) as i64;
+    let iz1 = ((max_z + sicherung) / masche)
+        .ceil()
+        .min(seiten as f64 - 1.0) as i64;
+    if ix0 > ix1 || iz0 > iz1 {
+        // Das Gewaesser liegt weit ausserhalb des Reliefs: ehrliche
+        // leere Arbeit, keine Wurzel.
+        return Ok(CarvePlan {
+            stellen: Vec::new(),
+            sohle: 0.0,
+            schritt,
+            stempel: kurven_stempel(&punkte, bogen),
+            laenge: bogen,
+        });
+    }
+    let flaeche = (ix1 - ix0 + 1) as u64 * (iz1 - iz0 + 1) as u64;
+    if flaeche.saturating_mul(punkte.len() as u64) > MAX_CARBEIT {
+        return Err(format!(
+            "Carve-Arbeit {} Wurzeln uebersteigt die Kappe {MAX_CARBEIT} — 'schritt' erhoehen",
+            flaeche * punkte.len() as u64
+        ));
+    }
+    let mut stellen: Vec<(usize, f64)> = Vec::new();
+    let mut sohle = 0.0_f64;
+    for iz in iz0..=iz1 {
+        for ix in ix0..=ix1 {
+            // Weltlage des Stuetzpunkts — dieselbe Adresse, die
+            // terrain.height nimmt (Index mal Masche).
+            let punkt = (
+                (ix as f32 * gelaende.masche) as f64,
+                (iz as f32 * gelaende.masche) as f64,
+            );
+            let abstand = fund(&punkte, &lagen, punkt, k.umgekehrt).abstand;
+            let tief = aetzend(abstand, halb, k.tiefe);
+            if tief > 0.0 {
+                stellen.push(((iz * seiten + ix) as usize, tief));
+                if tief > sohle {
+                    sohle = tief;
+                }
+            }
+        }
+    }
+    Ok(CarvePlan {
+        stellen,
+        sohle,
+        schritt,
+        stempel: kurven_stempel(&punkte, bogen),
+        laenge: bogen,
+    })
+}
+
+/// Plan in die Tabelle schreiben. f64-Tiefe, f32-Tabelle — wie der
+/// Pinsel: die Rundung ist IEEE und damit auf jeder Maschine gleich.
+fn carve_anwenden(doc: &mut TerrainDoc, plan: &CarvePlan) {
+    for (i, tief) in &plan.stellen {
+        doc.stoetzpunkte[*i] -= *tief as f32;
+    }
+}
+
+fn lock_relief(d: &SharedTerrainDoc) -> Result<MutexGuard<'_, TerrainDoc>, String> {
+    d.lock().map_err(|_| "Terrain-Sperre vergiftet".to_string())
+}
+
+/// Historien-Befehl der Rinne: Vorher- und Nachbau der Tabelle,
+/// anwenden und rueckgaengig wie im Terrain-Panel.
+pub struct CarveBefehl {
+    doc: SharedTerrainDoc,
+    vorher: Box<TerrainDoc>,
+    nachher: Box<TerrainDoc>,
+    beschreibung: String,
+}
+
+impl Command<EditorState> for CarveBefehl {
+    fn apply(&mut self, _t: &mut EditorState) -> Result<(), String> {
+        *lock_relief(&self.doc)? = (*self.nachher).clone();
+        Ok(())
+    }
+    fn undo(&mut self, _t: &mut EditorState) -> Result<(), String> {
+        *lock_relief(&self.doc)? = (*self.vorher).clone();
+        Ok(())
+    }
+    fn description(&self) -> &str {
+        &self.beschreibung
+    }
+}
+
+/// Carven durch die Tuer: planen, Nachbau in die Historie, melden.
+/// Ein trockener Plan (kein Punkt nass) schreibt keine Historie —
+/// es gibt nichts Rueckgaengig zu machen.
+pub fn carve_aendern(
+    dok: &Value,
+    name: &str,
+    terrain: &SharedTerrainDoc,
+    state: &SharedEditorState,
+    undo: &SharedCommandStack<EditorState>,
+    schritt: Option<f64>,
+) -> Result<Value, String> {
+    let vorher = lock_relief(terrain)?.clone();
+    let plan = carve_plan(dok, name, &vorher, schritt)?;
+    let meldung = |nachher: &TerrainDoc, geaendert: bool| -> Result<Value, String> {
+        let (min, max, mittel) = nachher.statistiken();
+        Ok(json!({
+            "kurve": name,
+            "beruehrte_punkte": plan.stellen.len(),
+            "sohle_quant": quant(plan.sohle),
+            "schritt_quant": quant(plan.schritt),
+            "laenge_quant": quant(plan.laenge),
+            "stempel": plan.stempel,
+            "geaendert": geaendert,
+            "min": min,
+            "max": max,
+            "mittel": mittel,
+            "relief_stempel": hex16(crate::terrain::dokumente_stempel(nachher)),
+            "hinweis": "Carven graebt wie der Pinsel: wer zweimal carvt, graebt tiefer — editor.undo gleicht wieder aus.",
+        }))
+    };
+    if plan.stellen.is_empty() {
+        return meldung(&vorher, false);
+    }
+    let mut nachher = vorher.clone();
+    carve_anwenden(&mut nachher, &plan);
+    {
+        let mut kette = undo
+            .lock()
+            .map_err(|_| "Historien-Sperre vergiftet".to_string())?;
+        let mut zustand = crate::lock(state)?;
+        kette.execute(
+            Box::new(CarveBefehl {
+                doc: terrain.clone(),
+                vorher: Box::new(vorher),
+                nachher: Box::new(nachher.clone()),
+                beschreibung: format!("Gewaesser '{name}' carven"),
+            }),
+            &mut zustand,
+        )?;
+    }
+    meldung(&nachher, true)
+}
+
 // ── Die Tueren ───────────────────────────────────────────────────────
 
 /// Hängt die Gewässer-Werkzeuge an die Naht — reine Adressaten des
@@ -920,6 +1286,67 @@ pub fn register_wasser_tools(seam: &mut Seam) {
             zellen_index(dok, name, kante, schritt)
         },
     );
+    seam.register(
+        ToolSpec::new(
+            "wasser.band",
+            "Das Wasserband als Geometrie: 'dokument', 'kurve', optional 'schritt' und 'mit_scheitel' — zwei Schienen in Uferbreite um die Mittellinie, UV u in Fliessrichtung (Bogenlage in Metern), v 0 links / 1 rechts; meldet Scheitel- und Dreieckszahlen, Laenge, Stempel und Wiederholungsbeweis — demselben Pfad entsprungen, aus dem wasser.tief die Sohle holt",
+            json!({ "typ": "object", "felder": {
+                "dokument": {},
+                "kurve": { "typ": "string" },
+                "schritt": { "typ": "number" },
+                "mit_scheitel": { "typ": "boolean" }
+            } }),
+        ),
+        |args| {
+            let dok = args
+                .get("dokument")
+                .filter(|v| !v.is_null())
+                .ok_or("Parameter 'dokument' fehlt")?;
+            let name = args
+                .get("kurve")
+                .and_then(|v| v.as_str())
+                .ok_or("Parameter 'kurve' fehlt")?;
+            let schritt = args.get("schritt").and_then(|v| v.as_f64());
+            let mit_scheitel = args
+                .get("mit_scheitel")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            band_melden(dok, name, schritt, mit_scheitel)
+        },
+    );
+}
+
+/// Die Zustandstueren: Carven schreibt durch die Historie ins Relief —
+/// derselbe Weg, den der Pinsel des Terrain-Panels geht.
+fn register_carve_tools(
+    seam: &mut Seam,
+    terrain: SharedTerrainDoc,
+    state: SharedEditorState,
+    undo: SharedCommandStack<EditorState>,
+) {
+    seam.register(
+        ToolSpec::new(
+            "wasser.carve",
+            "Ein Gewaesser in das live Relief carven: 'dokument', 'kurve', optional 'schritt' — senkt jeden Stuetzpunkt im nassen Fenster um das Aetzprofil tiefe*(1-u^2)^2 ueber der EXAKTEN Kurvendistanz (wie wasser.tief), durch die Historie, undo-sicher; meldet beruehrte Punkte, tiefste Sohle, Statistik und Relief-Stempel. Wer zweimal carvt, graebt tiefer — wie der Pinsel",
+            json!({ "typ": "object", "felder": {
+                "dokument": {},
+                "kurve": { "typ": "string" },
+                "schritt": { "typ": "number" }
+            } }),
+        ),
+        move |args| {
+            let dok = args
+                .get("dokument")
+                .filter(|v| !v.is_null())
+                .ok_or("Parameter 'dokument' fehlt")?;
+            let name = args
+                .get("kurve")
+                .and_then(|v| v.as_str())
+                .ok_or("Parameter 'kurve' fehlt")?;
+            let schritt = args.get("schritt").and_then(|v| v.as_f64());
+            carve_aendern(dok, name, &terrain, &state, &undo, schritt)
+        },
+    );
 }
 
 #[cfg(test)]
@@ -957,6 +1384,10 @@ mod tests {
             "fliessen": 1.25,
         })
     }
+
+    /// Goldstempel des Bandes (Fixture kanal, Schritt 10): gemessen,
+    /// nie erfunden.
+    const GOLD_BAND: &str = "55696a713ea5e377";
 
     fn nordfluess() -> Value {
         json!({ "gewaesser": { "nordfluess": eintrag(24.0) } })
@@ -1378,5 +1809,214 @@ mod tests {
             .unwrap_err();
         assert!(klage.contains("Kappe"), "{klage}");
         let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn staubkurve_sagt_ueber_allen_tueren_ab_ohne_zu_panik() {
+        // 0 < Laenge <= Dedup-Toleranz: frueher blieb nach dem
+        // Resampling ein einzelner Punkt uebrig — eine Panik-Falle.
+        let dok = json!({ "gewaesser": { "staub": {
+            "punkte": [[0.0, 0.0], [1e-10, 0.0]], "breite": 4.0, "tiefe": 1.0 } } });
+        let ctx = welt("staub");
+        for tuer in [
+            "wasser.kurve",
+            "wasser.band",
+            "wasser.tief",
+            "wasser.zellen",
+        ] {
+            let probe = if tuer == "wasser.tief" {
+                json!({ "dokument": dok, "kurve": "staub", "position": [0.0, 0.0] })
+            } else {
+                json!({ "dokument": dok, "kurve": "staub" })
+            };
+            let klage = ctx.call(tuer, probe).unwrap_err();
+            // Die Lesewache haengt den Staub ab, ehe das Resampling
+            // ueberhaupt ruft; kein Panic, kein Fake-Erfolg.
+            assert!(klage.contains("haengt am Vorgaenger"), "{tuer}: {klage}");
+        }
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn band_meldet_schienen_mit_uv_in_fliessrichtung() {
+        let dok = json!({ "gewaesser": { "kanal": {
+            "punkte": [[0.0, 0.0], [0.0, 400.0]], "breite": 8.0, "tiefe": 2.0 } } });
+        let ctx = welt("band");
+        let band = ctx
+            .call(
+                "wasser.band",
+                json!({ "dokument": dok, "kurve": "kanal", "schritt": 10.0, "mit_scheitel": true }),
+            )
+            .unwrap();
+        assert_eq!(band["proben"], json!(41));
+        assert_eq!(band["scheitel"], json!(82));
+        assert_eq!(band["dreiecke"], json!(80));
+        assert_eq!(band["wiederholung_gleich"], json!(true));
+        assert_eq!(band["richtung"], json!("abfliessend"));
+        let scheitel = band["scheitel_punkte"].as_array().unwrap();
+        assert_eq!(scheitel.len(), 82);
+        // Erste Sonde an der Quelle: links bei x = -4 m, rechts bei +4 m,
+        // u = 0, v seite. Letzter u = volle Laenge.
+        assert_eq!(scheitel[0], json!([-quant(4.0), 0, 0, 0]));
+        assert_eq!(scheitel[1], json!([quant(4.0), 0, 0, 1]));
+        assert_eq!(
+            scheitel[80],
+            json!([-quant(4.0), quant(400.0), quant(400.0), 0])
+        );
+        assert_eq!(
+            scheitel[81],
+            json!([quant(4.0), quant(400.0), quant(400.0), 1])
+        );
+        let mut letztes_u = -1;
+        for paar in scheitel.chunks(2) {
+            let u = paar[0][2].as_i64().unwrap();
+            assert!(
+                u > letztes_u,
+                "u wachst streng je Sonde: {u} nach {letztes_u}"
+            );
+            letztes_u = u;
+            assert_eq!(paar[0][3], json!(0), "v = 0 links");
+            assert_eq!(paar[1][3], json!(1), "v = 1 rechts");
+            for seite in paar {
+                assert_eq!(
+                    seite[2], paar[0][2],
+                    "beide Schienen einer Sonde: gleiches u"
+                );
+                assert_eq!(
+                    seite[0].as_i64().unwrap().abs(),
+                    quant(4.0),
+                    "gerader Kanal: Schienen bei +/- 4 m"
+                );
+            }
+        }
+        assert_eq!(band["stempel"], json!(GOLD_BAND));
+        // Umgekehrte Richtung: u = 0 an der anderen Quelle, Ufer tauschen
+        // die Rolle — von der Quelle aus gesehen liegt links jetzt bei +4.
+        let dok_um = json!({ "gewaesser": { "kanal": {
+            "punkte": [[0.0, 0.0], [0.0, 400.0]], "breite": 8.0, "tiefe": 2.0, "richtung": "umgekehrt" } } });
+        let zurueck = ctx
+            .call(
+                "wasser.band",
+                json!({ "dokument": dok_um, "kurve": "kanal", "schritt": 10.0, "mit_scheitel": true }),
+            )
+            .unwrap();
+        assert_eq!(zurueck["richtung"], json!("umgekehrt"));
+        let um = zurueck["scheitel_punkte"].as_array().unwrap();
+        assert_eq!(um[0], json!([quant(4.0), quant(400.0), 0, 0]));
+        assert_eq!(um[1], json!([-quant(4.0), quant(400.0), 0, 1]));
+        assert_ne!(
+            zurueck["stempel"], band["stempel"],
+            "gespiegeltes Band, anderer Stempel"
+        );
+        // Kappen: unbekannte Kurve und Schritt ausserhalb sagen ab.
+        assert!(ctx
+            .call("wasser.band", json!({ "dokument": dok, "kurve": "nix" }))
+            .is_err());
+        assert!(ctx
+            .call(
+                "wasser.band",
+                json!({ "dokument": dok, "kurve": "kanal", "schritt": 128.0 })
+            )
+            .is_err());
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn carve_graebt_die_sohle_und_ist_undo_sicher() {
+        let ctx = welt("carve");
+        // Relief: 64 x 64 Stuetzpunkte, 4 m Masche — Weltlage 0..252 m.
+        ctx.call(
+            "terrain.new",
+            json!({ "seiten": 64, "masche": 4.0, "seed": 7, "okaven": 4, "hoehe": 6.0 }),
+        )
+        .unwrap();
+        let dok = json!({ "gewaesser": { "bach": {
+            "punkte": [[128.0, 0.0], [128.0, 252.0]], "breite": 16.0, "tiefe": 3.0, "spannung": 1.0 } } });
+        let hoehe = |x: f64, z: f64| -> f64 {
+            ctx.call("terrain.height", json!({ "punkt": [x, z] }))
+                .unwrap()["hoehe"]
+                .as_f64()
+                .unwrap()
+        };
+        let mittig = hoehe(128.0, 128.0);
+        let buschung = hoehe(124.0, 128.0);
+        let aussen = hoehe(160.0, 128.0);
+        let meldung = ctx
+            .call("wasser.carve", json!({ "dokument": dok, "kurve": "bach" }))
+            .unwrap();
+        assert_eq!(meldung["geaendert"], json!(true));
+        // Nass sind nur die drei Stuetzpunktkolonnen bei 124/128/132 m —
+        // 3 Spalten x 64 Zeilen.
+        assert_eq!(meldung["beruehrte_punkte"], json!(192));
+        assert_eq!(meldung["sohle_quant"], json!(quant(3.0)));
+        // Mittig volle Sohle, dreissig Meter abseits ruht das Relief.
+        assert!(
+            (hoehe(128.0, 128.0) - (mittig - 3.0)).abs() < 1e-4,
+            "Sohle fehlt"
+        );
+        assert_eq!(hoehe(160.0, 128.0), aussen);
+        // Paritaet Tuer == Kernel: bei 4 m seitlich graebt die Rinne
+        // 3*(1-0.5^2)^2 = 1.6875 m — exakt was wasser.tief meldet.
+        let soll = 3.0 * (1.0 - 0.25) * (1.0 - 0.25);
+        assert!(
+            (hoehe(124.0, 128.0) - (buschung - soll)).abs() < 1e-4,
+            "Boeschung fehlt"
+        );
+        let tief = ctx
+            .call(
+                "wasser.tief",
+                json!({ "dokument": dok, "kurve": "bach", "position": [124.0, 128.0] }),
+            )
+            .unwrap();
+        assert!(tief["nass"].as_bool().unwrap());
+        assert_eq!(tief["aetzend_quant"], json!(quant(soll)));
+        // Wieder carvt graebt tiefer — wie der Pinsel,ehrlich gemeldet.
+        let zweiter = ctx
+            .call("wasser.carve", json!({ "dokument": dok, "kurve": "bach" }))
+            .unwrap();
+        assert_eq!(zweiter["geaendert"], json!(true));
+        assert!((hoehe(128.0, 128.0) - (mittig - 6.0)).abs() < 1e-4);
+        // editor.undo gleicht aus: zweimal zurueck, das Relief steht wieder.
+        ctx.call("editor.undo", json!({})).unwrap();
+        assert!((hoehe(128.0, 128.0) - (mittig - 3.0)).abs() < 1e-4);
+        ctx.call("editor.undo", json!({})).unwrap();
+        assert!((hoehe(128.0, 128.0) - mittig).abs() < 1e-6);
+        // Trocken: weit ausserhalb carven veraendert nichts und schreibt
+        // keine Historie.
+        let weit = json!({ "gewaesser": { "strom": {
+            "punkte": [[10000.0, 0.0], [10000.0, 252.0]], "breite": 16.0, "tiefe": 3.0 } } });
+        let trocken = ctx
+            .call(
+                "wasser.carve",
+                json!({ "dokument": weit, "kurve": "strom" }),
+            )
+            .unwrap();
+        assert_eq!(trocken["geaendert"], json!(false));
+        assert_eq!(trocken["beruehrte_punkte"], json!(0));
+        assert_eq!(hoehe(128.0, 128.0), mittig);
+        // Ohne Relief: ehrliche Absage.
+        let kahl = welt("kahl");
+        assert!(kahl
+            .call("wasser.carve", json!({ "dokument": dok, "kurve": "bach" }))
+            .unwrap_err()
+            .contains("kein Relief"));
+        // Arbeitskappe: Diagonale durchs ganze 128er-Relief mit Luftsprung
+        // 0,25 — die Absage nennt den Grund und den Rat.
+        kahl.call(
+            "terrain.new",
+            json!({ "seiten": 128, "masche": 4.0, "seed": 9, "okaven": 4, "hoehe": 6.0 }),
+        )
+        .unwrap();
+        let massig = json!({ "gewaesser": { "lang": {
+            "punkte": [[0.0, 0.0], [508.0, 508.0]], "breite": 8.0, "tiefe": 2.0, "spannung": 1.0 } } });
+        let klage = kahl
+            .call(
+                "wasser.carve",
+                json!({ "dokument": massig, "kurve": "lang", "schritt": 0.25 }),
+            )
+            .unwrap_err();
+        assert!(klage.contains("Kappe"), "{klage}");
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+        let _ = std::fs::remove_dir_all(kahl.workspace.root());
     }
 }
