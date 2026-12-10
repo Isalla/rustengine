@@ -112,7 +112,7 @@ const MAX_KANTE: f64 = 512.0;
 const MAX_PUNKTE: f64 = 2048.0;
 
 /// FNV-1a (64 Bit) — plattformneutral, keine Fremdkiste.
-fn fnv1a(text: &str) -> u64 {
+pub(crate) fn fnv1a(text: &str) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for b in text.as_bytes() {
         hash ^= *b as u64;
@@ -121,7 +121,7 @@ fn fnv1a(text: &str) -> u64 {
     hash
 }
 
-fn hex16(wert: u64) -> String {
+pub(crate) fn hex16(wert: u64) -> String {
     format!("{wert:016x}")
 }
 
@@ -145,6 +145,17 @@ pub fn kanonisch(wert: &Value) -> String {
     sortiert(wert).to_string()
 }
 
+/// Steuerdaten sind keine Schichten: die reservierten Wurzel-Schluessel
+/// (Biom-Karten, Graphen, Hand-Edits, Gewaesser) fuehren keine Saat und
+/// werden aus der Schichtliste herausgehalten — ein Pruefer fuer alle
+/// Tueren und den Kernel.
+pub fn ist_stuerdaten(name: &str) -> bool {
+    name == KARTEN_SCHLUESSEL
+        || name == GRAPHEN_SCHLUESSEL
+        || name == UEBER_SCHLUESSEL
+        || name == crate::wasser::GEWASSER_SCHLUESSEL
+}
+
 /// Prüft die Form und nennt die Schichten (die Schlüssel des
 /// Wurzelobjekts). Kappe vor dem ersten Hash.
 pub fn schichten(dok: &Value) -> Result<Vec<String>, String> {
@@ -162,15 +173,12 @@ pub fn schichten(dok: &Value) -> Result<Vec<String>, String> {
             MAX_DOK / 1024
         ));
     }
-    // Die reservierten Schlüssel (Karten, Graphen, Hand-Edits) sind
-    // Steuerdaten, keine Schichten: die Saat-Ableitung der Schichten bleibt unter sich.
+    // Die reservierten Schlüssel (Karten, Graphen, Hand-Edits,
+    // Gewaesser) sind Steuerdaten, keine Schichten: die Saat-Ableitung
+    // der Schichten bleibt unter sich.
     Ok(karten
         .keys()
-        .filter(|k| {
-            k.as_str() != KARTEN_SCHLUESSEL
-                && k.as_str() != GRAPHEN_SCHLUESSEL
-                && k.as_str() != UEBER_SCHLUESSEL
-        })
+        .filter(|k| !ist_stuerdaten(k.as_str()))
         .cloned()
         .collect())
 }
@@ -191,6 +199,11 @@ pub fn welt_id(dok: &Value, zaehler: u64) -> Result<String, String> {
 /// Variationsendung) würfelt ihren Strom. Andere Schichten bleiben
 /// unangetastet, wenn sich diese hier ändert.
 pub fn schicht_keim(dok: &Value, schicht: &str, zaehler: u64) -> Result<u64, String> {
+    // Steuerdaten fuehren keine Saat: wer 'karten' oder 'gewaesser' als
+    // Schicht anietet, bekommt eine Absage, keinen Strom.
+    if ist_stuerdaten(schicht) {
+        return Err(format!("'{schicht}' ist Steuerdaten, keine Schicht"));
+    }
     let wert = dok
         .as_object()
         .and_then(|karten| karten.get(schicht))
@@ -239,7 +252,7 @@ pub struct Punkt {
     pub skala: i64,
 }
 
-fn quant(wert: f64) -> i64 {
+pub(crate) fn quant(wert: f64) -> i64 {
     (wert * 4096.0).round() as i64
 }
 
@@ -1201,7 +1214,7 @@ fn graph_keim(eintrag: &Value, zaehler: u64) -> u64 {
     }
 }
 
-fn name_pruefen(wert: &Value, was: &str) -> Result<String, String> {
+pub(crate) fn name_pruefen(wert: &Value, was: &str) -> Result<String, String> {
     let s = wert
         .as_str()
         .ok_or_else(|| format!("'{was}' muss eine Zeichenkette sein"))?
@@ -1279,7 +1292,7 @@ fn graph_bauen(dok: &Value, name: &str, zaehler: u64) -> Result<GraphPlan, Strin
                         .ok_or_else(|| format!("Knoten '{id}' fehlt 'schicht'"))?,
                     "schicht",
                 )?;
-                if schicht == KARTEN_SCHLUESSEL || schicht == GRAPHEN_SCHLUESSEL {
+                if ist_stuerdaten(&schicht) {
                     return Err(format!(
                         "Knoten '{id}' zeigt auf reservierten Schluessel '{schicht}'"
                     ));
@@ -2062,8 +2075,7 @@ fn gemisch_punkte(gemischt: &[(Punkt, Option<String>)]) -> Vec<Value> {
 /// meldet `dokument_neu`.
 pub fn ueber_melden(dok: &Value, schicht: &str, modus: &Value) -> Result<Value, String> {
     schichten(dok)?;
-    if schicht == KARTEN_SCHLUESSEL || schicht == GRAPHEN_SCHLUESSEL || schicht == UEBER_SCHLUESSEL
-    {
+    if ist_stuerdaten(schicht) {
         return Err(format!("'{schicht}' ist Steuerdaten, keine Schicht"));
     }
     dok.as_object()

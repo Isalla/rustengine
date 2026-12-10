@@ -44,6 +44,7 @@ pub mod undo;
 pub mod vfx;
 pub mod voice;
 pub mod wasmplug;
+pub mod wasser;
 pub mod workspace;
 
 pub use anim::{

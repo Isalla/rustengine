@@ -902,6 +902,7 @@ impl EditorContext {
                     signal_kasse.clone(),
                 ))
                 .with_plugin(crate::pcg::PcgPlugin::new())
+                .with_plugin(crate::wasser::WasserPlugin::new())
                 .with_plugin(crate::script::ScriptPlugin::new(
                     skript_tafel,
                     workspace.clone(),
