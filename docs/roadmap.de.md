@@ -1215,12 +1215,12 @@ Grund sie trägt.*
 einen Versions-Tag, und der letzte ist der erste Release, mit dem
 man wirklich arbeiten kann.*
 
-- [ ] v0.4.0: kommt, wenn M14 durch ist — die Wasser-Ära vollständig
-- [ ] Die Sicherheits- und Bug-Phase fixt auf v0.4.0 auf und zeigt
+- [ ] v0.3.0: kommt, wenn M14 durch ist — die Wasser-Ära vollständig
+- [ ] Die Sicherheits- und Bug-Phase fixt auf v0.3.0 auf und zeigt
       sich auf der Startseite (siehe ihren eigenen Abschnitt) —
       Stabilitätsarbeit will gesehen werden, nicht im
       Änderungsprotokoll verschwinden
-- [ ] v0.5.0 bis v0.8.0: die Meilensteine der Inhalts-Ära
+- [ ] v0.4.0 bis v0.8.0: die Meilensteine der Inhalts-Ära
       dazwischen (M16 Tour, M17 Startkasten, M18 Felder, M19
       Licht) taggen mit ihrer Landung
 - [ ] v0.9.0 — der erste echte Release: der Editor öffnet mit
