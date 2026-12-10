@@ -26,11 +26,11 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | GI tiers: SDFGI, radiance cascades, baked irradiance | ✅ | `gi`, `rr`, `bake` |
 | Path tracer + ray reconstruction | ✅ | M7 |
 | Screen-space reflections, SSAO tier, virtual shadow maps | 🔜 | M19 posts |
-| **Bloom** | ⬜ | no pass anywhere — the single most visible gap |
-| **Depth of field** | ⬜ | absent |
-| **Motion blur** | ⬜ | absent |
-| **Vignette / grain / chromatic aberration** | ⬜ | the "film look" kit, absent |
-| Cheap web-tier AA (FXAA-class) | ⬜ | temporal upscale covers desktop tier only |
+| **Bloom** | 🔜 | M19 film kit — retrofit decision 2026-12-10 |
+| **Depth of field** | 🔜 | M19 film kit |
+| **Motion blur** | 🔜 | M19 film kit |
+| **Vignette / grain / chromatic aberration** | 🔜 | M19 film kit |
+| Cheap web-tier AA (FXAA-class) | 🔜 | M19, the web floor of the smoothing tier |
 | Decals (screen/world space) | ⬜ | blood, scorch, graffiti class of features |
 | Texture streaming / virtual texturing | ⬜ | cell streaming exists; texture virtualisation not |
 | Meshlet / visibility-buffer path | 🔜 | M20 (desktop tier) |
@@ -55,9 +55,9 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 |---|---|---|
 | Deterministic rigid bodies (spheres, cuboids, planes) | ✅ | `re-physics` box A, twin-run proof |
 | Buoyancy, flow forces, swimmers/boats | 🔜 | M14 post 4 |
-| **Joint articulation (ragdolls, doors, hinges)** | ⬜ | bodies exist, joints do not |
-| **Character controller (capsule, slopes, steps)** | ⬜ | the standard third/first-person mover |
-| **Vehicles (wheels, raycast car)** | ⬜ | absent |
+| **Joint articulation (ragdolls, doors, hinges)** | 🔜 | M23 stage II |
+| **Character controller (capsule, slopes, steps)** | 🔜 | M23 stage II |
+| **Vehicles (wheels, raycast car)** | 🔜 | M23 stage II; boats couple to M14 |
 | Cloth / soft bodies | ⬜ | absent |
 | Destruction / fracture | 🅿️ | giants list |
 
@@ -99,13 +99,13 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Capability | Status | Where / note |
 |---|---|---|
 | Keyboard input, layout-independent | ✅ | `re-platform::input` |
-| **Gamepad, touch, key remapping, haptics** | ⬜ | the largest single hole for a shipped game |
-| **Save games: slots, autosave, versioning** | ⬜ | editor saves projects; a *player* cannot save |
-| Pause / time scaling | 🟡 | fixed-step core exists; no player-facing pause seam |
-| In-game options menu | ⬜ | settings live in the editor only |
+| **Gamepad, touch, key remapping, haptics** | 🔜 | M22 play-loop kit |
+| **Save games: slots, autosave, versioning** | 🔜 | M22 play-loop kit |
+| Pause / time scaling | 🔜 | M22; the fixed-step core seam exists |
+| In-game options menu | 🔜 | M22 |
 | Split-screen | ⬜ | absent |
-| Screenshot / photo mode | 🟡 | web-demo tool; no in-game facility |
-| Achievements, statistics | ⬜ | cert-relevant (M10 neighbours it) |
+| Screenshot / photo mode | 🔜 | M22 |
+| Achievements, statistics | 🔜 | M22 seams |
 | Loading screens | 🟡 | async streaming shrinks the need; none exists |
 
 ## H. Online
@@ -147,10 +147,10 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Linux x86 first-class; WebGPU browser build | ✅ | CI proven |
 | Windows desktop | 🟡 | winit path exists; not CI-gated yet |
 | Consoles (NDA SDKs) | 🟡 | private repos, docked traits |
-| Mobile (Android/iOS): touch input, battery tier | ⬜ | blocked upstream by touch input |
-| VR / XR (OpenXR) | ⬜ | no milestone; needs a decision |
+| Mobile (Android/iOS): touch input, battery tier | ⬜ | touch seam arrives with M22; the backends remain absent |
+| VR / XR (OpenXR) | 🔜 | M24 — the LAST milestone (author 2026-12-10) |
 
-## Retrofit candidates — grouped for the author's decision
+## Retrofit candidates — the author's verdict of 2026-12-10
 
 1. **Play-loop kit** (gamepad/touch/remap/haptics, save slots, pause
    seam, options menu, screenshot) — one coherent milestone makes the
@@ -166,5 +166,9 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 6. **VR/XR** — milestone with a date, or onto the giants list; needs
    an explicit verdict.
 
-*No numbering set yet — retrofits land on the card through the author's
-course decisions, per update discipline.*
+*Verdict 2026-12-10: 1 → **M22** (play-loop kit, runs after M17);
+2 → **M19** (film-kit posten in the light era); 4 → **M23** (physics
+stage II, after M22); 6 → **M24** (VR/XR, packed last, after all
+others). Still WITHOUT a slot: 3 (language and HUD), 5 (netcode
+follow-up), split-screen and adaptive music — the survey keeps them
+visible until the author's course sets them.*

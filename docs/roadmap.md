@@ -1029,6 +1029,39 @@ this kit instead of simulating it.*
 - [ ] The quickstart path: "a playable scene in five minutes",
       bilingual, measured with the usual proof bar
 
+## M22 — The play-loop kit: games you can hold ⬜
+
+*Decision of the capability survey 2026-12-10
+([capability-matrix.md](capability-matrix.md)): the engine must be
+demonstrably PLAYABLE — author's course: after the starter kit,
+"we build it for others to work with". Runs after M17, before M18.*
+
+- [ ] Input devices: gamepad, touch and key remapping through one
+      device-free action seam — the same doors as the mouse
+      (`re-platform::input` grows; layout-independent keys remain)
+- [ ] Haptics: rumble and adaptive feedback where the driver speaks
+- [ ] Save games: slots, autosave, versioned archives — deterministic
+      serialization, proven by twin save/load runs, byte-equal
+- [ ] Pause seam and time scaling for players (the fixed-step core
+      stays untouched)
+- [ ] In-game options menu: graphics/audio/controls reading the very
+      settings document the editor edits
+- [ ] Screenshot and photo mode; achievements and statistics seams
+      for the certification neighbours (M10)
+
+## M23 — Physics stage II: joints, movers, wheels ⬜
+
+*Decision 2026-12-10: its own milestone, riding the solver seam that
+M14 post 4 (water physics) will have proven. Runs after M22.*
+
+- [ ] Joint articulation: hinges, ball sockets, springs — doors and
+      ragdolls; a deterministic constraint chain in twin-run proofs
+- [ ] Character controller: capsule against relief and water; slopes,
+      steps, jumps — parity with the water boxes
+- [ ] Vehicles: wheeled motion on the same solver; boats coupling to
+      the M14 sea
+- [ ] Cloth and soft bodies as a later box, once demand names it
+
 ## M18 — Simulation fields: wind that eddies, light that bleeds ⬜
 
 *Signature features, born from the author's notes
@@ -1074,6 +1107,10 @@ phase; every posten carries its own doors and proofs.*
 - [ ] Virtual shadow maps as successors of the cascaded shadows;
       probe volumes for baked indirect light — siblings of the
       M7 path tracer's offline modes
+- [ ] The film kit on the post chain: bloom first, then depth of
+      field and motion blur, vignette/grain/edge tints — plus an
+      FXAA-class web floor for the smoothing tier (survey decision
+      2026-12-10: the LOOK of modern games belongs to this era)
 
 ## M20 — The heavy geometry path: meshlets, GPU-drawn ⬜
 
@@ -1105,6 +1142,18 @@ careful milestone once the content era runs.*
 - [ ] First consumer candidates: a bake farm inside the editor,
       the M18 field solvers, streaming decompression
 
+## M24 — Realities: VR and XR ⬜
+
+*The author's verdict 2026-12-10: the LAST of all milestones — the
+engine bakes it once cores and contents stand; nothing before it is
+held back. OpenXR path, stereo pipeline, motion parity proofs.*
+
+- [ ] OpenXR session plus stereo render path through the render graph
+- [ ] Locomotion kit (teleport, smooth) with comfort tiers
+- [ ] Controller and hand input through the M22 action seam
+- [ ] Honest web refusal: the profiles hide the VR doors no browser
+      can open
+
 ## Giants and parked thoughts — not scheduled ⬜
 
 *Ideas from the notes with a feasibility verdict of 2026-12-10
@@ -1135,8 +1184,8 @@ can genuinely work with.*
       itself on the front page (see its own section) — stability
       work deserves to be seen, not hidden in changelogs
 - [ ] v0.4.0 through v0.8.0: the content-era milestones in between
-      (M16 tour, M17 starter kit, M18 fields, M19 light) tag as
-      they land
+      tag as they land, in card order (M16, M17, M22, M23, M18,
+      M19, M20, M21)
 - [ ] v0.9.0 — the first real release: the editor opens with base
       shapes, materials and surfaces carrying REAL base textures
       for every surface — authored assets (ComfyUI generates them

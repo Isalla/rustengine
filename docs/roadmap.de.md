@@ -1116,6 +1116,45 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
 - [ ] Der Quickstart-Pfad: „eine bespielbare Szene in fünf
       Minuten", zweisprachig, gemessen am üblichen Beweismaßstab
 
+## M22 — Der Spiel-Kreislauf-Kasten: Spiele, die man in der Hand hält ⬜
+
+*Beschluss des Rundgangs vom 2026-12-10
+([capability-matrix.de.md](capability-matrix.de.md)): Die Engine muss
+nachweisbar SPIELBAR sein — Kurs des Autoren: nach dem Startkasten,
+„wir bauen sie für andere, die damit arbeiten". Läuft nach M17, vor
+M18.*
+
+- [ ] Eingabegeräte: Gamepad, Touch und Tasten-Belegung über eine
+      geräte-freie Aktions-Naht — dieselben Türen wie die Maus
+      (`re-platform::input` wächst; layout-freie Tasten bleiben)
+- [ ] Haptik: Ruckeln und adaptive Rückmeldung, wo der Treiber
+      mitredet
+- [ ] Spielstände: Plätze, Auto-Rettung, versionierte Hüllen —
+      dichte Serialisierung, bewiesen durch Zwillings-Speichern und
+      -Laden auf Byte-Gleichheit
+- [ ] Pausen-Naht und Zeitlupe für Spielende (der schritt-feste
+      Kern bleibt unangetastet)
+- [ ] Optionen-Menü im Spiel: Grafik/Ton/Steuerung lesen genau das
+      Einstellungs-Dokument, das der Editor editiert
+- [ ] Bild-Aufnahme und Foto-Modus; Erfolgs- und Statistik-Nähte für
+      die Beglaubigungs-Nachbarn (M10)
+
+## M23 — Physik-Stufe II: Gelenke, Stepper, Räder ⬜
+
+*Beschluss 2026-12-10: ein eigener Meilenstein, der auf der
+Löser-Naht reitet, die M14 Posten 4 (Wasser-Physik) bewiesen haben
+wird. Läuft nach M22.*
+
+- [ ] Gelenk-Fügung: Scharniere, Kugelgelenke, Federn — Türen und
+      Ragdolls; eine deterministische Zwangs-Kette im
+      Zwillingslauf-Beweis
+- [ ] Figuren-Stepper: Kapsel gegen Relief und Wasser; Hänge,
+      Stufen, Sprünge — Parität mit den Wasser-Kästen
+- [ ] Fahrzeuge: Rad-Bewegung auf demselben Löser; Boote koppeln
+      ans M14-Meer
+- [ ] Stoff und weiche Körper als späterer Kasten, wenn die
+      Nachfrage ihn nennt
+
 ## M18 — Simulationsfelder: Wind, der Wirbel zieht, Licht, das weicht ⬜
 
 *Signaturn-Features aus den Notizen des Autoren
@@ -1163,6 +1202,11 @@ und Beweise.*
 - [ ] Virtual Shadow Maps als Nachfolger der Kaskadenschatten;
       Sondenvolumina für gebackenes Streulicht — Geschwister der
       Offline-Modi des M7-Pfadverfolgers
+- [ ] Das Film-Kästchen auf der Nach-Kette: zuerst Bloom, dann
+      Schärfentiefe und Bewegungsunschärfe, Randabdunklung/Korn/
+      Farbsäume — dazu ein Web-Boden FXAA-Art für die
+      Kantenglättungs-Stufe (Rundgang-Beschluss 2026-12-10: der
+      LOOK moderner Spiele gehört in diese Ära)
 
 ## M20 — Der schwere Geometrie-Pfad: Meshlets, GPU-gezeichnet ⬜
 
@@ -1197,6 +1241,20 @@ Inhalts-Ära läuft.*
 - [ ] Erste Abnehmer-Kandidaten: eine Bake-Farm im Editor, die
       M18-Feldlöser, Streaming-Dekompression
 
+## M24 — Wirklichkeiten: VR und XR ⬜
+
+*Urteil des Autoren 2026-12-10: der letzte aller Meilensteine — die
+Engine packt ihn erst an, wenn Kerne und Inhalte stehen; nichts
+davor wird dadurch aufgehalten. OpenXR-Weg, Stereo-Pipeline,
+Bewegungs-Paritätsbeweise.*
+
+- [ ] OpenXR-Sitzung plus Stereo-Render-Pfad durch den
+      Render-Graphen
+- [ ] Fortbewegungs-Kasten (Teleport, weich) mit Komfort-Stufen
+- [ ] Steuerungs- und Hand-Eingaben durch die M22-Aktions-Naht
+- [ ] Redliche Web-Absage: die Baukästen verbergen die VR-Türen,
+      die kein Browser öffnen kann
+
 ## Riesen und geparkte Gedanken — nicht terminiert ⬜
 
 *Ideen aus den Notizen mit Machbarkeits-Urteil vom 2026-12-10,
@@ -1230,8 +1288,8 @@ man wirklich arbeiten kann.*
       Stabilitätsarbeit will gesehen werden, nicht im
       Änderungsprotokoll verschwinden
 - [ ] v0.4.0 bis v0.8.0: die Meilensteine der Inhalts-Ära
-      dazwischen (M16 Tour, M17 Startkasten, M18 Felder, M19
-      Licht) taggen mit ihrer Landung
+      dazwischen taggen mit ihrer Landung, in Karten-Reihenfolge
+      (M16, M17, M22, M23, M18, M19, M20, M21)
 - [ ] v0.9.0 — der erste echte Release: der Editor öffnet mit
       Grundformen, Materialien und Oberflächen mit ECHTEN
       Grundtexturen für alle Oberflächen — authored assets

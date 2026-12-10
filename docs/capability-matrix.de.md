@@ -26,11 +26,11 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | GI-Stufen: SDFGI, Radiance-Kaskaden, gebackene Bestrahlung | ✅ | `gi`, `rr`, `bake` |
 | Pfadverfolger + Ray-Reconstruction | ✅ | M7 |
 | Screen-Space-Reflexionen, SSAO-Stufe, Virtual Shadow Maps | 🔜 | M19-Posten |
-| **Bloom** | ⬜ | nirgends ein Pass — das sichtbarste Einzelloch |
-| **Schärfe-Tiefe (DOF)** | ⬜ | fehlt |
-| **Bewegungsunschärfe** | ⬜ | fehlt |
-| **Randabdunklung / Korn / Farbsäume** | ⬜ | das „Film-Look"-Kästchen, fehlt |
-| Billige Web-AA-Stufe (FXAA-Art) | ⬜ | Zeitmittelung deckt nur die Desktop-Stufe |
+| **Bloom** | 🔜 | M19 Film-Kästchen — Nachrüst-Beschluss 2026-12-10 |
+| **Schärfe-Tiefe (DOF)** | 🔜 | M19 Film-Kästchen |
+| **Bewegungsunschärfe** | 🔜 | M19 Film-Kästchen |
+| **Randabdunklung / Korn / Farbsäume** | 🔜 | M19 Film-Kästchen |
+| Billige Web-AA-Stufe (FXAA-Art) | 🔜 | M19, der Web-Boden der Glättungs-Stufe |
 | Beläge/Decals (Bild-/Weltraumfest) | ⬜ | die Blut-/Ruß-/Graffiti-Klasse |
 | Textur-Streaming / virtuelle Texturierung | ⬜ | Zellen streamen ja; Textur-Virtualisierung nein |
 | Meshlet-/Sichtpuffer-Pfad | 🔜 | M20 (Desktop-Stufe) |
@@ -55,9 +55,9 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 |---|---|---|
 | Deterministische starre Körper (Kugeln, Quader, Ebenen) | ✅ | `re-physics` Kasten A, Zwillingslauf-Beweis |
 | Auftrieb, Strömungskraft, Schwimmer/Boote | 🔜 | M14 Posten 4 |
-| **Gelenk-Fügung (Ragdoll, Türen, Scharniere)** | ⬜ | Körper da, Gelenke nicht |
-| **Figuren-Stepper (Kapsel, Hänge, Stufen)** | ⬜ | der übliche Drittan-/Ego-Beweger |
-| **Fahrzeuge (Räder, Strahl-Wagen)** | ⬜ | fehlt |
+| **Gelenk-Fügung (Ragdoll, Türen, Scharniere)** | 🔜 | M23 Stufe II |
+| **Figuren-Stepper (Kapsel, Hänge, Stufen)** | 🔜 | M23 Stufe II |
+| **Fahrzeuge (Räder, Strahl-Wagen)** | 🔜 | M23 Stufe II; Boote koppeln ans M14 |
 | Stoff / weiche Körper | ⬜ | fehlt |
 | Zerstörung / Bruch | 🅿️ | Riesen-Liste |
 
@@ -99,13 +99,13 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Fähigkeit | Marke | Wo / Anmerkung |
 |---|---|---|
 | Tastatur-Eingabe, layout-unabhängig | ✅ | `re-platform::input` |
-| **Gamepad, Touch, Tasten-Belegung, Haptik** | ⬜ | das größte Einzel-Loch für ein verkaufsfähiges Spiel |
-| **Spielstände: Plätze, Auto-Rettung, Versionierung** | ⬜ | Editor speichert Vorhaben; ein *Spieler* kann nicht retten |
-| Pause / Zeitlupe | 🟡 | Fester-Schritt-Kern da; keine Spieler-seitige Pausen-Naht |
-| Optionen-Menü im Spiel | ⬜ | Einstellungen leben nur im Editor |
+| **Gamepad, Touch, Tasten-Belegung, Haptik** | 🔜 | M22 Spiel-Kreislauf-Kasten |
+| **Spielstände: Plätze, Auto-Rettung, Versionierung** | 🔜 | M22 Spiel-Kreislauf-Kasten |
+| Pause / Zeitlupe | 🔜 | M22; die Fester-Schritt-Naht da |
+| Optionen-Menü im Spiel | 🔜 | M22 |
 | geteilte Fläche (Split-Screen) | ⬜ | fehlt |
-| Bild-Aufnahme / Foto-Modus | 🟡 | Web-Demo-Werkzeug; keine Im-Spiel-Tür |
-| Erfolge, Statistiken | ⬜ | beglaubigungs-nah (M10-Nachbar) |
+| Bild-Aufnahme / Foto-Modus | 🔜 | M22 |
+| Erfolge, Statistiken | 🔜 | M22-Nähte |
 | Lade-Bilder | 🟡 | async-Streaming mindert die Not; keins da |
 
 ## H. Online
@@ -147,10 +147,10 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Linux x86 erstklassig; WebGPU-Browser-Bau | ✅ | CI-bewiesen |
 | Windows-Desktop | 🟡 | winit-Weg da; noch kein CI-Tor |
 | Konsolen (NDA-SDKs) | 🟡 | private Zweige, angehängte Merkmale |
-| Mobile (Android/iOS): Touch-Eingabe, Akku-Stufe | ⬜ | oben-blockiert durch Touch-Eingabe |
-| VR / XR (OpenXR) | ⬜ | kein Meilenstein; braucht einen Beschluss |
+| Mobile (Android/iOS): Touch-Eingabe, Akku-Stufe | ⬜ | Touch-Naht kommt mit M22; die Backends fehlen weiter |
+| VR / XR (OpenXR) | 🔜 | M24 — der LETZTE Meilenstein (Autoren-Urteil 2026-12-10) |
 
-## Nachrüst-Vorschläge — gruppiert für den Autoren-Beschluss
+## Nachrüst-Vorschläge — Urteil des Autoren vom 2026-12-10
 
 1. **Spiel-Kreislauf-Kasten** (Gamepad/Touch/Belegung/Haptik,
    Spiel-Plätze, Pausen-Naht, Options-Menü, Bild-Aufnahme) — ein
@@ -170,5 +170,9 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 6. **VR/XR** — Meilenstein mit Termin oder auf die Riesen-Liste;
    braucht ein ausdrückliches Urteil.
 
-*Noch keine Nummern gesetzt — Nachrüstungen kommen durch die
-Kurs-Beschlüsse des Autoren auf die Karte, gemäß Update-Disziplin.*
+*Urteil 2026-12-10: 1 → **M22** (Spiel-Kreislauf-Kasten, läuft nach
+M17); 2 → **M19** (Film-Kästchen-Posten in der Licht-Ära); 4 →
+**M23** (Physik-Stufe II, nach M22); 6 → **M24** (VR/XR, wird als
+letzter angepackt). Noch OHNE Platz: 3 (Sprache und HUD), 5
+(Netz-Folge-Kasten), Split-Screen und angepasste Musik — der Rundgang
+hält sie sichtbar, bis der Kurs des Autoren sie setzt.*
