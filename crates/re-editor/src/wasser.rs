@@ -27,6 +27,13 @@
 //! Fliessrichtung), `wasser.carve` senkt das live Relief über das
 //! Aetzprofil — durch die Historie, undo-sicher, selben Weg wie der
 //! Pinsel des Terrain-Panels.
+//!
+//! Kasten 3 macht die Kurven zum Weltmerkmal im generativen Sinn:
+//! der Abzug ([`abzug_bauen`]) räumt Gewässer aus der PCG-Streuung —
+//! kein generierter Chipt bleibt im Flussbett, gemessen mit demselben
+//! Abstand wie das Carve-Profil. Hand-Edite behalten das Wort, die
+//! Keime ruhen immer; ohne Gewässer geht die Punktliste zeichengleich
+//! durch, alle Goldstempel ruhen.
 
 use serde_json::{json, Value};
 
@@ -73,6 +80,9 @@ const MAX_POS: f64 = 1e7;
 /// dem worst case (langer Fluss x grosses Relief) und wird VOR der
 /// ersten Distanzrechnung geprueft.
 const MAX_CARBEIT: u64 = 4_000_000;
+/// Abzug-Kappe (Kasten 3): Chipts mal Kurvenproben — konservativ
+/// ueber alle Kurven zusammen geschaetzt, vor der ersten Wurzel.
+const MAX_ABZUG: u64 = 8_000_000;
 
 /// Der Deskriptor der Gewässer-Stufe: alle Türen unter `wasser.`.
 pub fn wasser_descriptor() -> PluginDescriptor {
@@ -1182,6 +1192,115 @@ pub fn carve_aendern(
     meldung(&nachher, true)
 }
 
+// ── Kasten 3: Gewaesser-Abzug der Streuung ──────────────────────────
+
+/// Eine Kurve im Abzug: ihr Pfad mit Schutz-Zaun. Der bbox-Test
+/// erspart die volle Distanzrechnung fuer entfernte Chipts.
+struct AbzugKurve {
+    punkte: Vec<(f64, f64)>,
+    lagen: Vec<f64>,
+    halb: f64,
+    min_x: f64,
+    max_x: f64,
+    min_z: f64,
+    max_z: f64,
+}
+
+/// Der Abzugsplan: alle Gewaesser des Dokuments, ein Mal gelesen.
+/// Ein Dokument ohne Gewaesser baut keinen Plan — die Punktliste geht
+/// dann zeichengleich durch, alle Goldstempel ruhen.
+pub struct Abzug {
+    kurven: Vec<AbzugKurve>,
+    proben: u64,
+}
+
+impl Abzug {
+    /// Proben ueber alle Kurven — fuer die Kostenrechnung mit der
+    /// Chiptzahl (Kappe vor der ersten Wurzel).
+    pub fn proben(&self) -> u64 {
+        self.proben
+    }
+
+    pub fn kurven_anzahl(&self) -> usize {
+        self.kurven.len()
+    }
+
+    /// Haelt der Abzug diesen Welt Punkt? true = ausserhalb jedes
+    /// Flussbetts. Das Mass ist exakt das, mit dem die Rinne das
+    /// Relief graebt: Distanz zur neu gesetzten Polyline, Grenze bei
+    /// halber Uferbreite (strikt innen ist nass, Ränder bleiben
+    /// trocken — Paritaet mit dem Aetzprofil, das an der Kante
+    /// mit Ableitung null auslaeuft).
+    pub fn haelt(&self, x: f64, z: f64) -> bool {
+        for k in &self.kurven {
+            if x < k.min_x - k.halb
+                || x > k.max_x + k.halb
+                || z < k.min_z - k.halb
+                || z > k.max_z + k.halb
+            {
+                continue;
+            }
+            // Distanz ist richtungsunabhaengig — die Fliessrichtung
+            // spielt fuer die Benetzung keine Rolle.
+            if fund(&k.punkte, &k.lagen, (x, z), false).abstand < k.halb {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Den Abzugsplan bauen — Formpruefung vor dem ersten Chipt: ein
+/// krummer Gewaessereintrag wird hier schon abgesagt, wie in jeder
+/// Wassertuer. Vorgabe-Schritt wie in `wasser.tief`: das Resampling
+/// haengt nur an der Beschreibung.
+pub fn abzug_bauen(dok: &Value) -> Result<Option<Abzug>, String> {
+    let Some(_wurzel) = wurzel(dok)? else {
+        return Ok(None);
+    };
+    let mut kurven: Vec<AbzugKurve> = Vec::new();
+    let mut proben = 0u64;
+    for name in gewaesser_namen(dok) {
+        let k = kurve_lesen(dok, &name)?;
+        let (punkte, lagen, _bogen) = kurve_pfad(&k, schritt_vorgabe(&k))?;
+        let (mut min_x, mut max_x) = (f64::MAX, f64::MIN);
+        let (mut min_z, mut max_z) = (f64::MAX, f64::MIN);
+        for p in &punkte {
+            min_x = min_x.min(p.0);
+            max_x = max_x.max(p.0);
+            min_z = min_z.min(p.1);
+            max_z = max_z.max(p.1);
+        }
+        proben += punkte.len() as u64;
+        kurven.push(AbzugKurve {
+            punkte,
+            lagen,
+            halb: k.halbe_breite(),
+            min_x,
+            max_x,
+            min_z,
+            max_z,
+        });
+    }
+    if kurven.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(Abzug { kurven, proben }))
+}
+
+/// Arbeitskappe des Abzugs: Chipts mal Proben, vor der ersten
+/// Distanzrechnung geprueft — die Absage nennt Grund und Rat.
+pub fn abzug_zaehlen(abzug: &Abzug, chipts: usize) -> Result<(), String> {
+    let arbeit = chipts as u64 * abzug.proben();
+    if arbeit > MAX_ABZUG {
+        return Err(format!(
+            "Gewaesser-Abzug: {} Pruefungen uebersteigen die Kappe {MAX_ABZUG} — Dichte senken oder Gewaesserzahl verringern",
+            arbeit
+        ));
+    }
+    Ok(())
+}
+
 // ── Die Tueren ───────────────────────────────────────────────────────
 
 /// Hängt die Gewässer-Werkzeuge an die Naht — reine Adressaten des
@@ -1560,11 +1679,17 @@ mod tests {
             schicht_keim(&ohne, "gelaende", 0).unwrap(),
             schicht_keim(&mit, "gelaende", 0).unwrap()
         );
+        // Kapitel, die kein Gewaesser streift, bleiben punktgleich — der
+        // Abzug (Kasten 3) wuerfelt nie um, er raeumt nur Betten leer.
+        // Das Beweismeld "wasser_abzug" darf dazukommen, die Inhalte nicht.
+        let ohne_chip = chip(&ohne, "streusaat", 0, 3, -2, 64.0).unwrap();
+        let mit_chip = chip(&mit, "streusaat", 0, 3, -2, 64.0).unwrap();
         assert_eq!(
-            chip(&ohne, "streusaat", 0, 3, -2, 64.0).unwrap(),
-            chip(&mit, "streusaat", 0, 3, -2, 64.0).unwrap(),
+            ohne_chip["stempel"], mit_chip["stempel"],
             "ein Gewaesser wuerfelt keine Streusaat um"
         );
+        assert_eq!(ohne_chip["punkte"], mit_chip["punkte"]);
+        assert_eq!(mit_chip["wasser_abzug"]["verworfen"], json!(0));
         assert_ne!(welt_id(&ohne, 0).unwrap(), welt_id(&mit, 0).unwrap());
         // Und keine PCG-Tuer laesst sich das Gewaesser als Schicht andrehen.
         assert!(chip(&mit, GEWASSER_SCHLUESSEL, 0, 0, 0, 64.0).is_err());
@@ -2018,5 +2143,227 @@ mod tests {
         assert!(klage.contains("Kappe"), "{klage}");
         let _ = std::fs::remove_dir_all(ctx.workspace.root());
         let _ = std::fs::remove_dir_all(kahl.workspace.root());
+    }
+
+    #[test]
+    fn abzug_ohne_gewaesser_bleibt_zeichengleich() {
+        let ctx = welt("abzugsgleich");
+        let grund = json!({ "streusaat": { "dichte": 0.05 } });
+        let leer = json!({ "streusaat": { "dichte": 0.05 }, "gewaesser": {} });
+        let a = ctx
+            .call(
+                "pcg.chip",
+                json!({ "dokument": grund, "schicht": "streusaat", "cx": 3, "cz": 4 }),
+            )
+            .unwrap();
+        let b = ctx
+            .call(
+                "pcg.chip",
+                json!({ "dokument": leer, "schicht": "streusaat", "cx": 3, "cz": 4 }),
+            )
+            .unwrap();
+        assert_eq!(
+            a["stempel"], b["stempel"],
+            "leere Wurzel darf nichts verschieben"
+        );
+        assert!(
+            a.get("wasser_abzug").is_none(),
+            "ohne Wasser kein Abzugsfeld"
+        );
+        assert!(b.get("wasser_abzug").is_none());
+        // Null-Wurzel zaehlt wie fehlend.
+        let nullig = json!({ "streusaat": { "dichte": 0.05 }, "gewaesser": Value::Null });
+        let c = ctx
+            .call(
+                "pcg.chip",
+                json!({ "dokument": nullig, "schicht": "streusaat", "cx": 3, "cz": 4 }),
+            )
+            .unwrap();
+        assert_eq!(a["stempel"], c["stempel"]);
+        // Krumme Gewaesserware: ehrliche Absage, ehe ein Chipt faellt.
+        let muellig = json!({ "streusaat": { "dichte": 0.01 }, "gewaesser": "blabla" });
+        assert!(ctx
+            .call(
+                "pcg.chip",
+                json!({ "dokument": muellig, "schicht": "streusaat", "cx": 0, "cz": 0 })
+            )
+            .unwrap_err()
+            .contains("Objekt"));
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn abzug_haelt_chipts_aus_dem_fliessbett() {
+        let ctx = welt("bett");
+        let grund = json!({ "streusaat": { "dichte": 0.25 } });
+        let mit = json!({ "streusaat": { "dichte": 0.25 }, "gewaesser": { "strom": {
+            "punkte": [[0.0, -400.0], [0.0, 400.0]], "breite": 16.0, "tiefe": 2.0 } } });
+        let ohne = ctx
+            .call(
+                "pcg.chip",
+                json!({ "dokument": grund, "schicht": "streusaat", "cx": 0, "cz": 0 }),
+            )
+            .unwrap();
+        let wasserig = ctx
+            .call(
+                "pcg.chip",
+                json!({ "dokument": mit, "schicht": "streusaat", "cx": 0, "cz": 0 }),
+            )
+            .unwrap();
+        let im_bett = |m: &Value| -> usize {
+            m["punkte"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|pt| (pt[0].as_i64().unwrap() as f64 / 4096.0).abs() < 8.0)
+                .count()
+        };
+        assert!(
+            im_bett(&ohne) > 0,
+            "ohne Wasser liegen Chipts im Bett (Grundlage)"
+        );
+        assert_eq!(im_bett(&wasserig), 0, "kein Chipt darf im Bett stehen");
+        assert_eq!(wasserig["wasser_abzug"]["kurven"], json!(1));
+        assert_eq!(wasserig["wasser_abzug"]["verworfen"], json!(im_bett(&ohne)));
+        // Keim und Wuerfe ruhen: der Filter wirkt nach der Sammlung.
+        assert_eq!(ohne["keim"], wasserig["keim"]);
+        // Paritaet zum Relief: 7,9 m seitlich ist nass — beider Mass.
+        let tief = ctx
+            .call(
+                "wasser.tief",
+                json!({ "dokument": mit, "kurve": "strom", "position": [7.9, 0.0] }),
+            )
+            .unwrap();
+        assert!(tief["nass"].as_bool().unwrap());
+        // Kapitel weit draussen: nichts verworfen, Stempel ruht.
+        let draussen_a = ctx
+            .call(
+                "pcg.chip",
+                json!({ "dokument": grund, "schicht": "streusaat", "cx": 50, "cz": 50 }),
+            )
+            .unwrap();
+        let draussen_b = ctx
+            .call(
+                "pcg.chip",
+                json!({ "dokument": mit, "schicht": "streusaat", "cx": 50, "cz": 50 }),
+            )
+            .unwrap();
+        assert_eq!(draussen_a["stempel"], draussen_b["stempel"]);
+        assert_eq!(draussen_b["wasser_abzug"]["verworfen"], json!(0));
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn hand_edit_pflanzt_ins_fliessbett_trotz_abzug() {
+        let ctx = welt("pflanzt");
+        let mit = json!({ "streusaat": { "dichte": 0.25 },
+            "uebermalt": { "streusaat": { "edite": [
+                { "wirkung": "setzen", "position": [2.0, 10.0], "art": "tanne" } ] } },
+            "gewaesser": { "bach": {
+                "punkte": [[0.0, -50.0], [0.0, 50.0]], "breite": 16.0, "tiefe": 2.0 } } });
+        let chip = ctx
+            .call(
+                "pcg.chip",
+                json!({ "dokument": mit, "schicht": "streusaat", "cx": 0, "cz": 0 }),
+            )
+            .unwrap();
+        // Der Handpunkt steht bei x = 2 m — mitten im Bett, und er bleibt.
+        let hand_im_bett: Vec<&Value> = chip["punkte"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|pt| {
+                pt.as_array().unwrap().len() == 4
+                    && (pt[0].as_i64().unwrap() as f64 / 4096.0).abs() < 8.0
+            })
+            .collect();
+        assert_eq!(
+            hand_im_bett.len(),
+            1,
+            "genau der Handpunkt ueberlebt im Bett"
+        );
+        assert_eq!(hand_im_bett[0][3], json!("tanne"));
+        assert_eq!(chip["uebermalt"]["gesetzt"], json!(1));
+        assert!(
+            chip["wasser_abzug"]["verworfen"].as_u64().unwrap() > 0,
+            "generierte Bett-Chipts fielen trotzdem"
+        );
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn backen_mit_gewaessern_haelt_stromgleich() {
+        let ctx = welt("backstrom");
+        let grund = json!({ "streusaat": { "dichte": 0.05 } });
+        let mit = json!({ "streusaat": { "dichte": 0.05 }, "gewaesser": { "bach": {
+            "punkte": [[0.0, -400.0], [0.0, 400.0]], "breite": 12.0, "tiefe": 1.5 } } });
+        let ohne_back = ctx
+            .call("pcg.backe", json!({ "dokument": grund, "schicht": "streusaat", "von": [-1, -1], "bis": [2, 2] }))
+            .unwrap();
+        let mit_back = ctx
+            .call(
+                "pcg.backe",
+                json!({ "dokument": mit, "schicht": "streusaat", "von": [-1, -1], "bis": [2, 2] }),
+            )
+            .unwrap();
+        assert_eq!(ohne_back["stromgleich"], json!(true));
+        assert_eq!(
+            mit_back["stromgleich"],
+            json!(true),
+            "gebacken == gestreamt, mit Fluss"
+        );
+        let st = |b: &Value, cx: i64, cz: i64| -> String {
+            b["kapitel"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|k| k["kapitel"][0] == json!(cx) && k["kapitel"][1] == json!(cz))
+                .unwrap()["stempel"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        for cz in -1..=2 {
+            // Kapitel, die das Bett (x um 0) streifen, unterscheiden sich;
+            // die drei Kapitelreihen rechts davon ruhen zeichengleich.
+            assert_ne!(
+                st(&ohne_back, 0, cz),
+                st(&mit_back, 0, cz),
+                "nasses Kapitel ruhte"
+            );
+            assert_eq!(
+                st(&ohne_back, 1, cz),
+                st(&mit_back, 1, cz),
+                "trockenes Kapitel kippte"
+            );
+            assert_eq!(
+                st(&ohne_back, 2, cz),
+                st(&mit_back, 2, cz),
+                "trockenes Kapitel kippte"
+            );
+        }
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn abzug_kappe_sagt_ehrlich_ab() {
+        let ctx = welt("abzugskappe");
+        let mut gewaesser = serde_json::Map::new();
+        for i in 0..32 {
+            gewaesser.insert(
+                format!("bach{i}"),
+                json!({ "punkte": [[i as f64, -400.0], [i as f64, 400.0]], "breite": 8.0, "tiefe": 1.0 }),
+            );
+        }
+        let dok = json!({ "streusaat": { "dichte": 0.5 }, "gewaesser": gewaesser });
+        let klage = ctx
+            .call(
+                "pcg.chip",
+                json!({ "dokument": dok, "schicht": "streusaat", "cx": 0, "cz": 0 }),
+            )
+            .unwrap_err();
+        assert!(klage.contains("Kappe"), "{klage}");
+        assert!(klage.contains("Dichte senken"), "{klage}");
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
     }
 }

@@ -806,7 +806,7 @@ way around. No seed lottery.*
 stack once the media basics are through. Plan details:
 [rendering.md](rendering.md) section 7.*
 
-- [ ] River splines as world features: authored centrelines
+- [x] River splines as world features: authored centrelines
       (Catmull-Rom, arc-length resampled, per-node width/depth/flow),
       cell grid as pure streaming index; continuous terrain carving
       by exact distance to the curve — flow around any bend, no 90°
@@ -934,7 +934,7 @@ MMO. The RTS is the first test project; shooter and MMO follow.*
 - [ ] Camera & timeline layer ([cinema](cinema.md))
 - [ ] First playable: RTS vertical slice exercising the full round trip
 
-## Demo-Tour — engine capability showcase ⬜
+## M16 — Demo-Tour: engine capability showcase ⬜
 
 *Honour box, booked December 2026 (user's wish): once the content
 milestones are through, ship an interactive showcase — "a day in the
@@ -959,6 +959,67 @@ agent can rebuild door by door.*
 - [ ] The proof: an agent rebuilds the whole tour over the registry
       alone, no mouse — and the tour exports itself as a project
       sheet from the workspace
+
+
+## M17 — The starter kit: content a developer can feel ⬜
+
+*The tool shelf is full — 17 panels, node graphs, PCG, water, VFX,
+the sequencer — but a fresh boot shows an empty world. This
+milestone is the first thing a visitor touches: ready content,
+through the same doors the mouse and the agent share. Planned
+after the security-and-bug phase; the M16 tour will run on top of
+this kit instead of simulating it.*
+
+- [ ] The template project: boot into terrain + river + scatter +
+      plant life — the idle screen finally shows a world
+- [ ] Import doors for mesh, material, audio and heightmaps (raw
+      16-bit and greyscale in, engine JSON out and back) — parity
+      proof per door, mouse == agent, like everything else here
+- [ ] Scene inputs for the node graph: position, height, slope and
+      uv input nodes plus a soft band/step node — the precondition
+      for height zones (grass, rock, snow by altitude), wet stone
+      near water and triplanar rock; terrain shading graduates from
+      painted vertex colours to textured splats
+- [ ] The material library: ready node graphs (wood, metal, glass,
+      water, wet stone) authored through the material panel itself,
+      on the scene inputs above
+- [ ] The prop kit: primitives and composition, no modelling
+      externals needed
+- [ ] The profiles (the Baukasten): starting a project picks its
+      kit — the desktop build opens every door, the web build
+      honestly hides the doors no browser can walk through; the
+      project sheet records the choice and the registry audit per
+      profile proves the shelf matches the promise, mouse == agent
+      (the compile-time feature spine already ships: default,
+      sound, dynamic, wasm — this post makes it a visible choice)
+- [ ] The fresh front page: the README keeps only what is alive —
+      the in-progress and upcoming milestones — while the finished
+      history retires to this roadmap; numbers stay consecutive
+      (the restart is content, not counting), so a stranger sees
+      the current work at first glance
+- [ ] The quickstart path: "a playable scene in five minutes",
+      bilingual, measured with the usual proof bar
+
+## M18 — Simulation fields: wind that eddies, light that bleeds ⬜
+
+*Signature features, born from the author's notes
+([gedanke.txt](gedanke.txt)): a deterministic flow field is the one
+thing no shipping engine offers as a first-class citizen — and our
+parity doctrine (same input, byte-identical output, mouse == agent)
+is exactly what makes it provable, not just pretty. Planned after
+the security-and-bug phase; order within the milestone is set then.*
+
+- [ ] Deterministic flow field (the "wind ray tracing" idea): an
+      Euler-style velocity field with vorticity confinement flowing
+      around world geometry — vegetation, VFX particles, water
+      eddies and audio cues all sample the same field; streamer
+      budget per clipmap level, seeds and stamps as everywhere
+- [ ] Radiance Cascades: compute-based global illumination with
+      soft shadows, no hardware ray tracing — the desktop sibling
+      of M7's path tracer, streaming around the camera
+- [ ] The coupling: flow drives foam/spray on M14 water, pollen
+      and rain advection on M14 weather — the milestone earns its
+      keep inside the existing world, not as a demo island
 
 ---
 

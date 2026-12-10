@@ -877,7 +877,7 @@ Rendering, VFX und Physik zugleich — es landet als eigener Stack,
 sobald die Medien-Grundlagen durch sind. Plan details:
 [rendering.de.md](rendering.de.md) Abschnitt 7.*
 
-- [ ] Fluss-Splines als Welt-Features: authorisierte Mittellinien
+- [x] Fluss-Splines als Welt-Features: authorisierte Mittellinien
       (Catmull-Rom, bogengleich resampelt, Breite/Tiefe/Strömung je
       Knoten), Zellenraster nur als Streaming-Index; kontinuier-
       liches Grabenziehen über exakte Distanz zur Kurve — Fließen um
@@ -1011,7 +1011,7 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
 - [ ] Kamera- & Timeline-Layer ([cinema.de](cinema.de.md))
 - [ ] Erster spielbarer Rundflug: RTS-Vertikalschnitt durch alles
 
-## Demo-Tour — die Fähigkeiten-Schau der Engine ⬜
+## M16 — Demo-Tour: die Fähigkeiten-Schau der Engine ⬜
 
 *Ehrenkasten, bestellt Dezember 2026 (Nutzerwunsch): Wenn die
 Inhalts-Meilensteine durch sind, entsteht eine interaktive Schau —
@@ -1038,6 +1038,71 @@ können.*
 - [ ] Der Beweis: ein Agent baut die ganze Tour allein über die
       Registry nach, ohne Maus — und die Tour exportiert sich als
       Projektblatt in den Workspace
+
+
+## M17 — Der Startkasten: Inhalt, den ein Entwickler spürt ⬜
+
+*Das Werkzeugregal ist voll — 17 Panels, Knotengraphen, PCG,
+Wasser, VFX, Sequenzer — doch ein frischer Boot zeigt eine leere
+Welt. Dieser Meilenstein ist das Erste, das ein Besucher anfasst:
+fertiger Inhalt, durch dieselben Türen, die Maus und Agentin
+teilen. Geplant nach der Sicherheits-Phase; die M16-Tour läuft
+dann auf diesem Kasten statt ihn nachzuspielen.*
+
+- [ ] Das Vorlagen-Projekt: Boot mit Relief + Fluss + Streuung +
+      Pflanzenpracht — der Idle-Bildschirm zeigt endlich eine Welt
+- [ ] Import-Türen für Mesh, Material, Ton und Heightmaps (Raw
+      16-Bit und Graustufen rein, Engine-JSON raus und zurück) —
+      Paritätsbeweis je Tür, Maus == Agentin, wie überall hier
+- [ ] Szenen-Eingänge für den Knotengraph: Positions-, Höhen-,
+      Steigungs- und UV-Knoten plus weicher Band-/Schwellen-Knoten —
+      die Voraussetzung für Höhenzonen (Gras, Fels, Schnee nach
+      Höhe), nassen Stein am Wasser und triplanaren Fels; die
+      Relief-Schattierung steigt um von gemalter Vertex-Farbe auf
+      texturierte Schichtkarten
+- [ ] Die Material-Bibliothek: fertige Knotengraphen (Holz, Metall,
+      Glas, Wasser, nasser Stein), authored durch das
+      Material-Panel selbst, auf den Szenen-Eingängen oben
+- [ ] Das Prop-Kit: Grundformen und Komposition, ohne
+      Modellier-Externals
+- [ ] Die Baukästen: bei der Projektgründung wählt man sein Paket —
+      das Desktop-Profil öffnet jede Tür, das Web-Profil verbirgt
+      ehrlich die Türen, durch die kein Browser geht; das
+      Projektblatt trägt die Wahl, der Registry-Audit je Profil
+      beweist: das Regal hält, was das Paket verspricht, Maus ==
+      Agentin (die Kompilier-Rückgrat-Seite liefert das schon:
+      default, sound, dynamic, wasm — dieser Posten macht daraus
+      eine sichtbare Wahl)
+- [ ] Die frische Startseite: die README zeigt nur noch, was lebt —
+      die laufenden und die kommenden Meilensteine — die fertige
+      Geschichte zieht sich in diese Roadmap zurück; die Nummern
+      bleiben fortlaufend (der Neuanfang ist Inhalt, nicht Zählung),
+      damit ein Fremder die aktuelle Arbeit auf den ersten Blick sieht
+- [ ] Der Quickstart-Pfad: „eine bespielbare Szene in fünf
+      Minuten", zweisprachig, gemessen am üblichen Beweismaßstab
+
+## M18 — Simulationsfelder: Wind, der Wirbel zieht, Licht, das weicht ⬜
+
+*Signaturn-Features aus den Notizen des Autoren
+([gedanke.txt](gedanke.txt)): ein deterministisches Strömungsfeld
+bietet keine ausgelieferte Engine als Erstklass-Bürger — und unsere
+Paritäts-Doktrin (gleiche Eingabe, bytegleiches Ergebnis, Maus ==
+Agentin) macht es beweisbar, nicht nur hübsch. Geplant nach der
+Sicherheits-Phase; die Reihenfolge im Meilenstein fällt damals.*
+
+- [ ] Deterministisches Strömungsfeld (der „Raytracing für Wind"-
+      Gedanke): ein Euler-artiges Geschwindigkeitsfeld mit
+      Vorticity-Confinement, das um Weltgeometrie strömt —
+      Vegetation, VFX-Partikel, Wasserwirbel und Audio anzapfen
+      dasselbe Feld; Streaming-Budget je Clipmap-Stufe, Keime und
+      Stempel wie überall
+- [ ] Radiance Cascades: compute-basierte globale Beleuchtung mit
+      weichen Schatten, ohne Hardware-Strahlverfolgung — der
+      Desktop-Bruder des M7-Pfadverfolgers, um die Kamera gestreamt
+- [ ] Die Kopplung: die Strömung treibt Brandung/Sprühnebel am
+      M14-Wasser und Pollen-/Regen-Advektion am M14-Wetter — der
+      Meilenstein verdient seinen Platz in der bestehenden Welt,
+      nicht als Demo-Insel
 
 ---
 

@@ -728,6 +728,25 @@ pub fn chip(
         }
         i += 2;
     }
+    // Gewaesser-Abzug (M14 Kasten 3): kein generierter Chipt bleibt im
+    // Flussbett — dasselbe Mass, mit dem wasser.carve das Relief graebt
+    // (exakte Kurvendistanz, Grenze bei halber Uferbreite). Wuerfe und
+    // Keime ruhen: der Filter wirkt nach der Sammlung, nicht im Strom.
+    // Hand-Edite behalten das Wort — ein Autor darf mitten ins Bett
+    // pflanzen. Ohne Gewaesser bleibt die Liste unangetastet.
+    let abzug = crate::wasser::abzug_bauen(dok)?;
+    let abzug_meldung = match &abzug {
+        None => None,
+        Some(a) => {
+            crate::wasser::abzug_zaehlen(a, punkte.len())?;
+            let vorher = punkte.len();
+            punkte.retain(|pt| a.haelt(pt.x as f64 / 4096.0, pt.z as f64 / 4096.0));
+            Some(json!({
+                "kurven": a.kurven_anzahl(),
+                "verworfen": vorher - punkte.len(),
+            }))
+        }
+    };
     // Merge an der einen Naht: Grundpunkte, die in keinem Loeschkreis
     // liegen, danach die Hand-Punkte dieses Kapitels. Ohne Edits bleibt
     // die Liste zeichengleich — Goldstempel ruhen.
@@ -762,6 +781,9 @@ pub fn chip(
             "region_stempel": regions_stempel,
             "zellen_gelesen": anzahl,
         });
+    }
+    if let Some(w) = abzug_meldung {
+        meldung["wasser_abzug"] = w;
     }
     if let Some(u) = ueber {
         meldung["uebermalt"] = u;
@@ -2399,7 +2421,7 @@ pub fn register_pcg_tools(seam: &mut Seam) {
     seam.register(
         ToolSpec::new(
             "pcg.chip",
-            "Ein Kapitel Streuung deterministisch erzeugen: 'dokument', 'schicht', 'cx', 'cz', optional 'kante' (4..=512 m) und 'zaehler' — die Schicht traegt die Regel (dichte, okaven, skala_min, skala_max) und darf eine Karte referenzieren ('karte', 'marge', 'dichte_rezete', 'sonst_faktor'): dann haengt ihr Kapitel-Keim am Regions-Stempel der Karte, und die Punkte werden nach den Dichte-Rezepten der ueberstrichenen Zellen gewichtet; Punkte sind auf Viertelmillimeter gequantelt, der Inhaltsstempel beweist: gleiche Beschreibung, gleiche Punkte, auf jeder Maschine",
+            "Ein Kapitel Streuung deterministisch erzeugen: 'dokument', 'schicht', 'cx', 'cz', optional 'kante' (4..=512 m) und 'zaehler' — die Schicht traegt die Regel (dichte, okaven, skala_min, skala_max) und darf eine Karte referenzieren ('karte', 'marge', 'dichte_rezete', 'sonst_faktor'): dann haengt ihr Kapitel-Keim am Regions-Stempel der Karte, und die Punkte werden nach den Dichte-Rezepten der ueberstrichenen Zellen gewichtet; Punkte sind auf Viertelmillimeter gequantelt, der Inhaltsstempel beweist: gleiche Beschreibung, gleiche Punkte, auf jeder Maschine; Gewaesser des Dokuments ('gewaesser') raumen generierte Punkte aus Flussbetten — Hand-Edite bleiben verschont, der Abzug meldet sich als 'wasser_abzug'",
             json!({ "typ": "object", "felder": {
                 "dokument": {},
                 "schicht": { "typ": "string" },
