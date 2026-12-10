@@ -911,6 +911,9 @@ ever returns, this is its home.*
 
 - [x] rustdoc on GitHub Pages, rebuilt on every push (`.github/workflows/docs.yml`)
 - [x] User handbook EN/DE as mdBook (`docs/handbook/{en,de}`)
+- [x] Capability matrix EN/DE (`docs/capability-matrix{,.de}.md`) —
+      the 2026-12-10 census of what a shipped game carries and what
+      RE already has, honest marks plus retrofit proposals
 - [ ] API browser inside the editor (`cargo rustdoc --output-format
       json` feeding the same registry idea as the agent capabilities)
 

@@ -988,6 +988,10 @@ zurück, wäre das seine Heimat.*
 
 - [x] Rustdoc auf GitHub Pages, automatisch bei jedem Push (`.github/workflows/docs.yml`)
 - [x] Nutzer-Handbuch EN/DE als mdBook (`docs/handbook/{en,de}`)
+- [x] Faehigkeiten-Matrix EN/DE (`docs/capability-matrix{,.de}.md`) —
+      der Rundgang vom 2026-12-10, was ein verkaufsfähiges Spiel
+      mitbringt und was RE schon hat: ehrliche Marken plus
+      Nachrüst-Vorschläge
 - [ ] API-Browser im Editor (`cargo rustdoc --output-format json`,
       geteiltes Registry-Konzept mit den Agenten-Capabilities)
 
