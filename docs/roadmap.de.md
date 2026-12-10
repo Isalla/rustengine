@@ -835,10 +835,21 @@ Kein Seed-Glücksspiel.*
       seinem Wiederholungsbein (`wiederholung_gleich`): eine
       Beschreibung, ein Ereignisprotokoll — inklusive Laden,
       Verdraengungen und LRU-Opferreihenfolge)
-- [ ] PCG-Graphen als ECS-Schedules: Spawner, Biome-Regeln,
-      WFC-artige Tile-Assemblierung — einmal authored, läuft im Spiel
-      und im Editor (doppelte Adressierbarkeit: jeder Generator ist
-      ein Registry-Tool)
+- [x] PCG-Graphen als ECS-Schedules: Generatoren-Knotenketten
+      (Wurzel-Schluessel `graphen` — Streuung, Biome-Regeln,
+      WFC-artige Tile-Assemblierung), die der Kernel zu einem echten
+      `re_ecs::Schedule` compiliert: ein System je Knoten, feste
+      Einfuegereihenfolge; `pcg.graph` authored und beweist die
+      Bauart (`eingang` zeigt nur auf fruehere Knoten — Zyklen sind
+      nach Bauart unmöglich), `pcg.erzeuge` faehrt ein Kapitel;
+      ein nackter Streu-Graph meldet exakt die Punkte und den Stempel
+      von `pcg.chip` (wortgleich getestet), Biom-Knoten filtern und
+      taufen nach Kartenwert, Kachel-Knoten kollabieren ohne
+      Backtracking und melden Widersprueche ehrlich; das
+      Wiederholungsbein (`wiederholung_gleich`) beweist: eine
+      Beschreibung, ein Ergebnis — derselbe Schedule laeuft im Spiel
+      und hinter der Registry-Tuer (doppelte Adressierbarkeit: jeder
+      Generator ist ein Registry-Tool)
 - [ ] Erzeugen → Nachbearbeiten: Hand-Edits bleiben als
       Delta-/Override-Regionen über der generierten Basis liegen; ein
       Bake-Schritt exportiert jede Region zu statischen Zellen

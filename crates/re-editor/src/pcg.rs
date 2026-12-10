@@ -40,6 +40,7 @@ use glam::Vec2;
 use serde_json::{json, Value};
 
 use re_agent::capability::ToolSpec;
+use re_ecs::{Entity, Schedule, System, World};
 use re_plugin::{
     EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
 };
@@ -57,8 +58,9 @@ pub fn pcg_descriptor() -> PluginDescriptor {
         tool_prefix: "pcg.".into(),
         summary: "Prozedurale Welten: Parameters-Dokument, abgeleitete \
                   Welten-ID, Schicht-Namespaces, Variationen, \
-                  Steuer-Bitmap-Karten mit Inpainting-Beweis und \
-                  Laufzeit-Kapitelbildung im Streamer"
+                  Steuer-Bitmap-Karten mit Inpainting-Beweis, \
+                  Laufzeit-Kapitelbildung im Streamer und \
+                  PCG-Graphen als ECS-Schedules"
             .into(),
     }
 }
@@ -159,11 +161,11 @@ pub fn schichten(dok: &Value) -> Result<Vec<String>, String> {
             MAX_DOK / 1024
         ));
     }
-    // Der reservierte Karten-Schlüssel ist Steuerdaten, keine Schicht:
-    // die Saat-Ableitung der Schichten bleibt unter sich.
+    // Die reservierten Schlüssel (Karten, Graphen) sind Steuerdaten,
+    // keine Schichten: die Saat-Ableitung der Schichten bleibt unter sich.
     Ok(karten
         .keys()
-        .filter(|k| k.as_str() != KARTEN_SCHLUESSEL)
+        .filter(|k| k.as_str() != KARTEN_SCHLUESSEL && k.as_str() != GRAPHEN_SCHLUESSEL)
         .cloned()
         .collect())
 }
@@ -261,6 +263,7 @@ const MAX_KARTEN_WERT: i64 = 1_000_000;
 const MAX_FAKTOR: f64 = 8.0;
 
 /// Nach erfolgreicher Prüfung: Maße und Daten einer Karte.
+#[derive(Clone)]
 struct KartenMass {
     ux: f64,
     uz: f64,
@@ -440,15 +443,11 @@ pub fn karten_region_stempel(
 fn kapitel_keim(
     dok: &Value,
     keim: u64,
-    schicht: &str,
+    reg: &Value,
     cx: i64,
     cz: i64,
     kante: f64,
 ) -> Result<(u64, Option<(String, usize)>), String> {
-    let reg = dok
-        .as_object()
-        .and_then(|k| k.get(schicht))
-        .ok_or_else(|| format!("Schicht '{schicht}' fehlt im Dokument"))?;
     let name = match reg.get("karte") {
         None | Some(Value::Null) => {
             return Ok((fnv1a(&format!("{}#{cx},{cz}", hex16(keim))), None));
@@ -534,8 +533,8 @@ pub fn inpaint_beweis(
     let mut gesamt = 0usize;
     for cz in (cz0 - radius)..=(cz0 + radius) {
         for cx in (cx0 - radius)..=(cx0 + radius) {
-            let alt = kapitel_keim(dok, keim, schicht, cx, cz, kante)?.0;
-            let jetzt = kapitel_keim(&neu, keim, schicht, cx, cz, kante)?.0;
+            let alt = kapitel_keim(dok, keim, reg, cx, cz, kante)?.0;
+            let jetzt = kapitel_keim(&neu, keim, reg, cx, cz, kante)?.0;
             gesamt += 1;
             if alt != jetzt {
                 geroellt.push(json!([cx, cz]));
@@ -680,7 +679,7 @@ pub fn chip(
     }
     // Ablehnungsprobe mit festem Budget — endet immer.
     let budget = ((erwartet * 4.0).ceil() as usize).clamp(64, 16_384);
-    let (kapitel_keim, regions_report) = kapitel_keim(dok, keim, schicht, cx, cz, kante)?;
+    let (kapitel_keim, regions_report) = kapitel_keim(dok, keim, reg, cx, cz, kante)?;
     let wurfe = strom(kapitel_keim, budget * 4);
     let u = |i: usize| -> f64 { (wurfe[i] >> 11) as f64 * (1.0 / 9_007_199_254_740_992.0) };
     let mut punkte: Vec<Punkt> = Vec::new();
@@ -1076,6 +1075,755 @@ pub fn stream_gehen(
         "wiederholung_gleich": log == log2 && resident == resident2,
         "regel": "Generierte Zellen laufen durch dasselbe Budget-, Prioritaets- und LRU-Regelwerk wie Datei-Zellen — und derselbe Marsch faellt zeichengleich wiederholt aus.",
     }))
+}
+
+// ── PCG-Graphen als ECS-Schedules (M12 Kasten 4) ─────────────────────
+//
+// Ein Graph wohnt im reservierten Wurzel-Schluessel `graphen` und ist
+// Steuerdaten, keine Schicht — wie die Karten. Er beschreibt eine
+// Kette von Generatoren (Streuung, Biom-Regel, Kachelbau), die der
+// Kernel zu einem echten `re_ecs::Schedule` compiliert: ein System je
+// Knoten, feste Einfuegereihenfolge, eine Welt voller `Prop`-Entitaeten.
+// Derselbe Schedule laeuft im Spiel (re-ecs kennt weder Fenster noch
+// Editor) und durch die Registry-Tuer — doppelte Adressierbarkeit.
+
+/// Reservierter Wurzel-Schluessel: PCG-Graphen (Steuerdaten, keine
+/// Schicht — die Saat-Ableitung der Schichten bleibt unberuehrt).
+pub const GRAPHEN_SCHLUESSEL: &str = "graphen";
+/// Kappe der Knoten je Graph — Schedules dieser Groesse bleiben ueberschaubar.
+const MAX_KNOTEN: usize = 24;
+/// Kappen des Kachelbauers: Rasterseite, Kachelarten, Vertraege.
+const MAX_RASTER_SEITE: usize = 16;
+const MAX_KACHELN: usize = 16;
+const MAX_VERTRAEGE: usize = 256;
+const MAX_GEWICHT_SUMME: u64 = 4_096;
+/// Laengenkappe fuer Namen (Knoten-IDs, Kachelarten).
+const MAX_NAME: usize = 64;
+
+/// Ein erzeugter Punkt als ECS-Komponente: quantisiert wie `Punkt`,
+/// dazu Herkunfts-Knoten und optionale Art (Biome, Kacheln).
+#[derive(Clone, Debug)]
+struct Prop {
+    x: i64,
+    z: i64,
+    skala: i64,
+    knoten: usize,
+    art: Option<String>,
+}
+
+/// Sammelbecken fuer Fehler, die erst im System-Lauf sichtbar werden
+/// (z. B. eine Schicht, deren Rauschen erst beim Setzen kippt).
+#[derive(Default)]
+struct FehlerSlot(Option<String>);
+
+/// Ehrliches Widerspruch-Protokoll des Kachelbauers (WFC ohne
+/// Backtracking — eine unerfuellbare Stelle wird gemeldet, nicht erraten).
+#[derive(Default)]
+struct WiderspruchSlot(Option<String>);
+
+/// Ein compilionierter Knoten: Typ und geprüfte Parameter.
+#[derive(Clone)]
+enum KnotenArt {
+    Streuung {
+        schicht: String,
+    },
+    Biom {
+        eingang: usize,
+        masse: Option<KartenMass>,
+        werte: Vec<i64>,
+        art: Option<String>,
+        arten: Vec<(i64, String)>,
+    },
+    Kacheln {
+        bx: usize,
+        bz: usize,
+        kacheln: Vec<(String, u64)>,
+        /// Vertraege als symmetrische Bool-Matrix [a][b].
+        vertraege: Vec<Vec<bool>>,
+    },
+}
+
+impl KnotenArt {
+    fn typ(&self) -> &'static str {
+        match self {
+            KnotenArt::Streuung { .. } => "streuung",
+            KnotenArt::Biom { .. } => "biom",
+            KnotenArt::Kacheln { .. } => "kacheln",
+        }
+    }
+}
+
+#[derive(Clone)]
+struct KnotenPlan {
+    id: String,
+    art: KnotenArt,
+}
+
+/// Ein compilionierter Graph: Knoten in Laufreihenfolge plus Keim.
+struct GraphPlan {
+    name: String,
+    keim: u64,
+    knoten: Vec<KnotenPlan>,
+}
+
+/// Der Graph-Keim namespaceiert den eigenen Text (plus Variations-
+/// endung) — dieselbe Doktrin wie bei den Schichten: wer den Graphen
+/// editiert, wuerfelt nur seine Stroeme.
+fn graph_keim(eintrag: &Value, zaehler: u64) -> u64 {
+    let text = kanonisch(eintrag);
+    if zaehler == 0 {
+        fnv1a(&text)
+    } else {
+        fnv1a(&format!("{text}#{zaehler}"))
+    }
+}
+
+fn name_pruefen(wert: &Value, was: &str) -> Result<String, String> {
+    let s = wert
+        .as_str()
+        .ok_or_else(|| format!("'{was}' muss eine Zeichenkette sein"))?
+        .to_string();
+    if s.is_empty() || s.len() > MAX_NAME {
+        return Err(format!("'{was}' muss 1..={MAX_NAME} Zeichen haben"));
+    }
+    Ok(s)
+}
+
+/// Liste ganzer Zahlen mit Kappe und Grenzen (werte, Raster).
+fn ganzzahl_liste(
+    wert: &Value,
+    was: &str,
+    max_anzahl: usize,
+    min: i64,
+    max: i64,
+) -> Result<Vec<i64>, String> {
+    let liste = wert
+        .as_array()
+        .ok_or_else(|| format!("'{was}' muss eine Liste von Zahlen sein"))?;
+    if liste.len() > max_anzahl {
+        return Err(format!("'{was}' uebersteigt {max_anzahl} Eintraege"));
+    }
+    liste
+        .iter()
+        .map(|v| {
+            v.as_i64()
+                .filter(|v| *v >= min && *v <= max)
+                .ok_or_else(|| format!("'{was}' braucht Zahlen von {min} bis {max}"))
+        })
+        .collect()
+}
+
+/// Compilieren und pruefen: Form, Referenzen, Kappen — alles vor der
+/// ersten Wuerfelbewegung. `eingang` darf nur einen frueheren Knoten
+/// nennen, also ist ein Zyklus nach Bauart unmöglich.
+fn graph_bauen(dok: &Value, name: &str, zaehler: u64) -> Result<GraphPlan, String> {
+    let schichten_liste = schichten(dok)?;
+    let wurzel = dok
+        .as_object()
+        .ok_or("Parameter-Dokument muss ein Objekt sein")?;
+    let eintrag = wurzel
+        .get(GRAPHEN_SCHLUESSEL)
+        .and_then(|k| k.get(name))
+        .ok_or_else(|| {
+            format!("Graph '{name}' fehlt im Dokument (Schluessel {GRAPHEN_SCHLUESSEL})")
+        })?;
+    let knotenliste = eintrag
+        .get("knoten")
+        .and_then(|v| v.as_array())
+        .filter(|a| !a.is_empty() && a.len() <= MAX_KNOTEN)
+        .ok_or(format!("'knoten' muss 1..={MAX_KNOTEN} Eintraege haben"))?;
+    let mut plan: Vec<KnotenPlan> = Vec::with_capacity(knotenliste.len());
+    for (i, knoten) in knotenliste.iter().enumerate() {
+        let reg = knoten
+            .as_object()
+            .ok_or(format!("Knoten {i} muss ein Objekt sein"))?;
+        let id = name_pruefen(
+            reg.get("id")
+                .ok_or_else(|| format!("Knoten {i} fehlt 'id'"))?,
+            "id",
+        )?;
+        if plan.iter().any(|k| k.id == id) {
+            return Err(format!("Knoten-ID '{id}' ist nicht eindeutig"));
+        }
+        let typ = reg
+            .get("typ")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| format!("Knoten '{id}' fehlt 'typ'"))?;
+        let art = match typ {
+            "streuung" => {
+                let schicht = name_pruefen(
+                    reg.get("schicht")
+                        .ok_or_else(|| format!("Knoten '{id}' fehlt 'schicht'"))?,
+                    "schicht",
+                )?;
+                if schicht == KARTEN_SCHLUESSEL || schicht == GRAPHEN_SCHLUESSEL {
+                    return Err(format!(
+                        "Knoten '{id}' zeigt auf reservierten Schluessel '{schicht}'"
+                    ));
+                }
+                if !schichten_liste.contains(&schicht) {
+                    return Err(format!(
+                        "Knoten '{id}' streut aus unbekannter Schicht '{schicht}'"
+                    ));
+                }
+                KnotenArt::Streuung { schicht }
+            }
+            "biom" => {
+                let eingang = name_pruefen(
+                    reg.get("eingang")
+                        .ok_or_else(|| format!("Knoten '{id}' fehlt 'eingang'"))?,
+                    "eingang",
+                )?;
+                let index = plan.iter().position(|k| k.id == eingang).ok_or_else(|| {
+                    format!("Knoten '{id}' fuehrt an unbekannten oder spaeteren Knoten '{eingang}'")
+                })?;
+                let karte = match reg.get("karte") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some(name_pruefen(v, "karte")?),
+                };
+                let masse = karte
+                    .as_deref()
+                    .map(|k| karten_auslesen(dok, k))
+                    .transpose()?;
+                let werte = match reg.get("werte") {
+                    None | Some(Value::Null) => Vec::new(),
+                    Some(v) => ganzzahl_liste(v, "werte", 64, -MAX_KARTEN_WERT, MAX_KARTEN_WERT)?,
+                };
+                let arten = match reg.get("arten") {
+                    None | Some(Value::Null) => Vec::new(),
+                    Some(liste) => {
+                        let paare = liste
+                            .as_array()
+                            .ok_or("'arten' muss eine Liste von [wert, art] sein")?;
+                        if paare.len() > 64 {
+                            return Err("'arten' uebersteigt 64 Regeln".to_string());
+                        }
+                        paare
+                            .iter()
+                            .map(|p| {
+                                let a = p
+                                    .as_array()
+                                    .filter(|a| a.len() == 2)
+                                    .ok_or("Art-Regel muss [wert, art] sein")?;
+                                let w = a[0]
+                                    .as_i64()
+                                    .filter(|w| *w >= -MAX_KARTEN_WERT && *w <= MAX_KARTEN_WERT)
+                                    .ok_or("Art-Regel braucht eine ganze Zahl als Wert")?;
+                                Ok((w, name_pruefen(&a[1], "art")?))
+                            })
+                            .collect::<Result<Vec<_>, String>>()?
+                    }
+                };
+                if karte.is_none() && (!werte.is_empty() || !arten.is_empty()) {
+                    return Err(format!(
+                        "Knoten '{id}': 'werte'/'arten' brauchen eine 'karte'"
+                    ));
+                }
+                let art = match reg.get("art") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some(name_pruefen(v, "art")?),
+                };
+                if art.is_none() && werte.is_empty() && arten.is_empty() {
+                    return Err(format!(
+                        "Knoten '{id}' hat keine Wirkung: 'werte', 'arten' oder 'art' fehlt"
+                    ));
+                }
+                KnotenArt::Biom {
+                    eingang: index,
+                    masse,
+                    werte,
+                    art,
+                    arten,
+                }
+            }
+            "kacheln" => {
+                let raster = reg
+                    .get("raster")
+                    .and_then(|v| v.as_array())
+                    .filter(|a| a.len() == 2)
+                    .ok_or(format!("Knoten '{id}': 'raster' muss [breit, hoch] sein"))?;
+                let seite = |v: &Value, was: &str| -> Result<usize, String> {
+                    v.as_i64()
+                        .filter(|v| *v >= 1 && *v <= MAX_RASTER_SEITE as i64)
+                        .map(|v| v as usize)
+                        .ok_or_else(|| format!("Raster-{was} muss 1..={MAX_RASTER_SEITE} sein"))
+                };
+                let bx = seite(&raster[0], "breite")?;
+                let bz = seite(&raster[1], "hoehe")?;
+                let vorschlag = reg
+                    .get("kacheln")
+                    .and_then(|v| v.as_array())
+                    .filter(|a| !a.is_empty() && a.len() <= MAX_KACHELN)
+                    .ok_or(format!(
+                        "Knoten '{id}': 'kacheln' muss 1..={MAX_KACHELN} Arten haben"
+                    ))?;
+                let mut kacheln: Vec<(String, u64)> = Vec::new();
+                let mut summe = 0u64;
+                for k in vorschlag {
+                    let art =
+                        name_pruefen(k.get("art").ok_or("Kachel braucht 'art'")?, "kachel-art")?;
+                    if kacheln.iter().any(|(a, _)| a == &art) {
+                        return Err(format!("Kachelart '{art}' ist nicht eindeutig"));
+                    }
+                    let gewicht = match k.get("gewicht") {
+                        None | Some(Value::Null) => 1u64,
+                        Some(v) => v
+                            .as_i64()
+                            .filter(|g| *g >= 1 && *g <= 64)
+                            .ok_or(format!("Gewicht der Kachel '{art}' muss 1..=64 sein"))?
+                            as u64,
+                    };
+                    summe += gewicht;
+                    kacheln.push((art, gewicht));
+                }
+                if summe > MAX_GEWICHT_SUMME {
+                    return Err(format!(
+                        "Gewichtssumme {summe} uebersteigt {MAX_GEWICHT_SUMME}"
+                    ));
+                }
+                // Ohne Vertraege: alles vertraglich. Mit Liste: nur die
+                // genannten Paare (jeweils symmetrisch) — das ist die
+                // schreibfaehige Form der Kachel-Regeln.
+                let mut vertraege = vec![vec![true; kacheln.len()]; kacheln.len()];
+                if let Some(liste) = reg.get("vertraege").filter(|v| !v.is_null()) {
+                    let paare = liste
+                        .as_array()
+                        .ok_or("'vertraege' muss eine Liste von [art, art] sein")?;
+                    if paare.len() > MAX_VERTRAEGE {
+                        return Err(format!("'vertraege' uebersteigt {MAX_VERTRAEGE} Eintraege"));
+                    }
+                    // Genannter Vorrat schliesst aus — nur Paare drin bleiben erlaubt.
+                    vertraege = vec![vec![false; kacheln.len()]; kacheln.len()];
+                    for paar in paare {
+                        let a = paar
+                            .as_array()
+                            .filter(|a| a.len() == 2)
+                            .ok_or("Vertrag muss [art, art] sein")?;
+                        let i = kacheln
+                            .iter()
+                            .position(|(k, _)| Some(k.as_str()) == a[0].as_str())
+                            .ok_or("Vertrag nennt unbekannte Kachelart")?;
+                        let j = kacheln
+                            .iter()
+                            .position(|(k, _)| Some(k.as_str()) == a[1].as_str())
+                            .ok_or("Vertrag nennt unbekannte Kachelart")?;
+                        vertraege[i][j] = true;
+                        vertraege[j][i] = true;
+                    }
+                }
+                KnotenArt::Kacheln {
+                    bx,
+                    bz,
+                    kacheln,
+                    vertraege,
+                }
+            }
+            other => {
+                return Err(format!(
+                    "Knoten '{id}': unbekannter Typ '{other}' (erlaubt: streuung, biom, kacheln)"
+                ))
+            }
+        };
+        plan.push(KnotenPlan { id, art });
+    }
+    Ok(GraphPlan {
+        name: name.to_string(),
+        keim: graph_keim(eintrag, zaehler),
+        knoten: plan,
+    })
+}
+
+/// Ein Knoten als ECS-System: traegt seinen Plan in sich, schreibt nur
+/// Props in die Welt und meldet Fehlendes in die Slots. Der
+/// `re_ecs::Schedule` faehrt sie in fester Reihenfolge — Determinismus
+/// aus der Bauart, nicht aus einem Versprechen.
+struct PcgSystem {
+    index: usize,
+    plan: KnotenPlan,
+    dok: Value,
+    zaehler: u64,
+    keim: u64,
+    kapitel: (i64, i64),
+    kante: f64,
+    fehler: Entity,
+    widerspruch: Entity,
+}
+
+impl PcgSystem {
+    fn knoten_keim(&self) -> u64 {
+        fnv1a(&format!("{}#{}", hex16(self.keim), self.plan.id))
+    }
+}
+
+impl System for PcgSystem {
+    fn name(&self) -> &str {
+        &self.plan.id
+    }
+
+    fn update(&mut self, world: &mut World, _dt: f32) {
+        let index = self.index;
+        match &self.plan.art {
+            KnotenArt::Streuung { schicht } => {
+                let ergebnis = chip(
+                    &self.dok,
+                    schicht,
+                    self.zaehler,
+                    self.kapitel.0,
+                    self.kapitel.1,
+                    self.kante,
+                );
+                match ergebnis {
+                    Ok(meldung) => {
+                        if let Some(liste) = meldung["punkte"].as_array() {
+                            for p in liste {
+                                let e = world.spawn();
+                                world.insert(
+                                    e,
+                                    Prop {
+                                        x: p[0].as_i64().unwrap_or(0),
+                                        z: p[1].as_i64().unwrap_or(0),
+                                        skala: p[2].as_i64().unwrap_or(4096),
+                                        knoten: index,
+                                        art: None,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        if let Some(slot) = world.get_mut::<FehlerSlot>(self.fehler) {
+                            slot.0 = Some(e);
+                        }
+                    }
+                }
+            }
+            KnotenArt::Biom {
+                eingang,
+                masse,
+                werte,
+                art,
+                arten,
+            } => {
+                let mut ueber: Vec<Prop> = Vec::new();
+                world.for_each::<Prop>(|_, p| {
+                    if p.knoten == *eingang {
+                        ueber.push(p.clone());
+                    }
+                });
+                for p in ueber {
+                    let (gehalten, gewaehlt) = match masse {
+                        None => (true, art.clone()),
+                        Some(m) => {
+                            let wx = p.x as f64 / 4096.0;
+                            let wz = p.z as f64 / 4096.0;
+                            let (ix, iz) = zellen_index(m, wx, wz);
+                            if ix < 0 || iz < 0 || ix >= m.breite as i64 || iz >= m.hoehe as i64 {
+                                (false, None) // ausserhalb der Karte: ehrlich fallen lassen
+                            } else {
+                                let wert = m.werte[iz as usize * m.breite + ix as usize];
+                                if !werte.is_empty() && !werte.contains(&wert) {
+                                    (false, None)
+                                } else {
+                                    let a = arten
+                                        .iter()
+                                        .find(|(w, _)| *w == wert)
+                                        .map(|(_, s)| s.clone())
+                                        .or_else(|| art.clone());
+                                    (true, a)
+                                }
+                            }
+                        }
+                    };
+                    if gehalten {
+                        let e = world.spawn();
+                        world.insert(
+                            e,
+                            Prop {
+                                x: p.x,
+                                z: p.z,
+                                skala: p.skala,
+                                knoten: index,
+                                art: gewaehlt,
+                            },
+                        );
+                    }
+                }
+            }
+            KnotenArt::Kacheln {
+                bx,
+                bz,
+                kacheln,
+                vertraege,
+            } => {
+                let (bx, bz) = (*bx, *bz);
+                let zellen = bx * bz;
+                let summe: u64 = kacheln.iter().map(|(_, g)| *g).sum();
+                let wurfe = strom(self.knoten_keim(), 2 + zellen * 2);
+                let mut rollen = 0usize;
+                // Superposition: jede Zelle darf anfangs jede Art.
+                let mut offen: Vec<Vec<usize>> =
+                    (0..zellen).map(|_| (0..kacheln.len()).collect()).collect();
+                let mut gesetze: Vec<Option<usize>> = vec![None; zellen];
+                loop {
+                    // Kandidaten der offenen Zellen gegen die Nachbarschaft
+                    // der kollabierten Zellen abschneiden.
+                    let mut wider = None;
+                    for i in 0..zellen {
+                        if gesetze[i].is_some() {
+                            continue;
+                        }
+                        let x = i % bx;
+                        let z = i / bx;
+                        offen[i].retain(|&k| {
+                            // Nachbarn nur dort, wo sie existieren — die
+                            // Subtraktion darf nie ins Unterlaufen geraten.
+                            [
+                                if x > 0 { Some(i - 1) } else { None },
+                                if x + 1 < bx { Some(i + 1) } else { None },
+                                if z > 0 { Some(i - bx) } else { None },
+                                if z + 1 < bz { Some(i + bx) } else { None },
+                            ]
+                            .into_iter()
+                            .flatten()
+                            .all(|nb| match gesetze[nb] {
+                                Some(g) => vertraege[k][g],
+                                None => true,
+                            })
+                        });
+                        if offen[i].is_empty() {
+                            wider = Some(format!("Zelle ({x},{z}) hat keine erlaubte Kachel mehr"));
+                            break;
+                        }
+                    }
+                    if let Some(meldung) = wider {
+                        if let Some(slot) = world.get_mut::<WiderspruchSlot>(self.widerspruch) {
+                            if slot.0.is_none() {
+                                slot.0 = Some(meldung);
+                            }
+                        }
+                        break;
+                    }
+                    // Mindestens-Kandidaten-Zelle; Gleichstand entscheidet
+                    // die Zeilenmajor-Reihenfolge — kein Rat, kein Glueck.
+                    let mut beste: Option<(usize, usize)> = None;
+                    for (i, off) in offen.iter().enumerate() {
+                        if gesetze[i].is_some() {
+                            continue;
+                        }
+                        if beste.is_none_or(|(_, b)| off.len() < b) {
+                            beste = Some((i, off.len()));
+                        }
+                    }
+                    let Some((i, anzahl)) = beste else { break };
+                    let waehl = if anzahl == 1 {
+                        offen[i][0]
+                    } else {
+                        let roll = wurfe[rollen % wurfe.len()] % summe;
+                        rollen += 1;
+                        let mut lauf = 0u64;
+                        let mut treffer = offen[i][0];
+                        for &k in &offen[i] {
+                            lauf += kacheln[k].1;
+                            if roll < lauf {
+                                treffer = k;
+                                break;
+                            }
+                        }
+                        treffer
+                    };
+                    gesetze[i] = Some(waehl);
+                }
+                // Ausgabe zeilenmajor — unabhaengig von der Kollaps-Reihenfolge.
+                for (i, gesetzt) in gesetze.iter().enumerate() {
+                    let Some(k) = gesetzt else { continue };
+                    let x = i % bx;
+                    let z = i / bx;
+                    let wx = (self.kapitel.0 as f64 + (x as f64 + 0.5) / bx as f64) * self.kante;
+                    let wz = (self.kapitel.1 as f64 + (z as f64 + 0.5) / bz as f64) * self.kante;
+                    let e = world.spawn();
+                    world.insert(
+                        e,
+                        Prop {
+                            x: quant(wx),
+                            z: quant(wz),
+                            skala: quant(1.0),
+                            knoten: index,
+                            art: Some(kacheln[*k].0.clone()),
+                        },
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Ein Lauf: Schedule und Welt Schritt fuer Schritt, ohne Neben-
+/// laeufigkeit — jedes System genau ein Frame.
+fn graph_lauf(
+    dok: &Value,
+    plan: &GraphPlan,
+    zaehler: u64,
+    kapitel: (i64, i64),
+    kante: f64,
+) -> (Vec<Prop>, Option<String>, Option<String>) {
+    let mut world = World::new();
+    let fehler = world.spawn();
+    world.insert(fehler, FehlerSlot::default());
+    let widerspruch = world.spawn();
+    world.insert(widerspruch, WiderspruchSlot::default());
+    let mut schedule = Schedule::new();
+    for (index, knoten) in plan.knoten.iter().enumerate() {
+        schedule.add(PcgSystem {
+            index,
+            plan: knoten.clone(),
+            dok: dok.clone(),
+            zaehler,
+            keim: plan.keim,
+            kapitel,
+            kante,
+            fehler,
+            widerspruch,
+        });
+    }
+    schedule.run(&mut world, 0.0);
+    let mut props: Vec<Prop> = Vec::new();
+    world.for_each::<Prop>(|_, p| props.push(p.clone()));
+    let fehler = world.get::<FehlerSlot>(fehler).and_then(|s| s.0.clone());
+    let widerspruch = world
+        .get::<WiderspruchSlot>(widerspruch)
+        .and_then(|s| s.0.clone());
+    (props, fehler, widerspruch)
+}
+
+/// Bericht aus einem Lauf — Punkte zeilenreinen Ursprungs nach
+/// Knoten und Reihenfolge, Stempel ueber der gesamten Liste.
+fn graph_bericht(
+    plan: &GraphPlan,
+    zaehler: u64,
+    kapitel: (i64, i64),
+    kante: f64,
+    props: &[Prop],
+    widerspruch: &Option<String>,
+) -> Value {
+    let knoten: Vec<Value> = plan
+        .knoten
+        .iter()
+        .enumerate()
+        .map(|(index, k)| {
+            let eigne: Vec<&Prop> = props.iter().filter(|p| p.knoten == index).collect();
+            json!({
+                "id": k.id,
+                "typ": k.art.typ(),
+                "anzahl": eigne.len(),
+            })
+        })
+        .collect();
+    let text: String = props
+        .iter()
+        .map(|p| match &p.art {
+            // Ohne Art gilt exakt die Kapitel-Textform — ein nackter
+            // Streu-Graph hat damit denselben Stempel wie `chip`.
+            None => format!("{},{},{};", p.x, p.z, p.skala),
+            Some(a) => format!("{},{},{},{};", p.x, p.z, p.skala, a),
+        })
+        .collect();
+    let punkte: Vec<Value> = props
+        .iter()
+        .map(|p| match &p.art {
+            None => json!([p.x, p.z, p.skala]),
+            Some(a) => json!([p.x, p.z, p.skala, a]),
+        })
+        .collect();
+    json!({
+        "graph": plan.name,
+        "zaehler": zaehler,
+        "kapitel": [kapitel.0, kapitel.1],
+        "kante": kante,
+        "systeme": plan.knoten.iter().map(|k| json!(k.id)).collect::<Vec<_>>(),
+        "knoten": knoten,
+        "anzahl": props.len(),
+        "punkte": punkte,
+        "stempel": hex16(fnv1a(&text)),
+        "widerspruch": widerspruch.as_ref().map_or(Value::Null, |w| json!(w)),
+    })
+}
+
+/// Den Graphen fahren: als echter ECS-Schedule, zweimal — das zweite
+/// Bein beweist `wiederholung_gleich` (eine Beschreibung, ein Ergebnis).
+pub fn graph_erzeugen(
+    dok: &Value,
+    name: &str,
+    zaehler: u64,
+    kapitel: (i64, i64),
+    kante: f64,
+) -> Result<Value, String> {
+    if !(4.0..=MAX_KANTE).contains(&kante) {
+        return Err(format!("Kapitelkante {kante} ausserhalb 4..={MAX_KANTE}"));
+    }
+    if kapitel.0.abs() > 1_000_000 || kapitel.1.abs() > 1_000_000 {
+        return Err("Kapitelkoordinaten uebersteigen 1e6".to_string());
+    }
+    let plan = graph_bauen(dok, name, zaehler)?;
+    let (props, fehler, widerspruch) = graph_lauf(dok, &plan, zaehler, kapitel, kante);
+    if let Some(e) = fehler {
+        return Err(format!("Graph '{name}': {e}"));
+    }
+    let bericht = graph_bericht(&plan, zaehler, kapitel, kante, &props, &widerspruch);
+    let (props2, fehler2, widerspruch2) = graph_lauf(dok, &plan, zaehler, kapitel, kante);
+    let gleich = fehler2 == fehler
+        && widerspruch2 == widerspruch
+        && props.len() == props2.len()
+        && props
+            .iter()
+            .zip(props2.iter())
+            .all(|(a, b)| a.x == b.x && a.z == b.z && a.skala == b.skala && a.art == b.art);
+    let mut meldung = bericht;
+    meldung["wiederholung_gleich"] = json!(gleich);
+    meldung["regel"] = json!(
+        "Der Graph laeuft als re_ecs::Schedule (ein System je Knoten, feste Reihenfolge) — im Spiel wie durch diese Tuer; dieselbe Beschreibung faellt zeichengleich wiederholt aus, WFC-Widersprueche werden ehrlich gemeldet."
+    );
+    Ok(meldung)
+}
+
+/// Graph anlegen oder pruefen (reine Funktion am Dokument): ohne
+/// `knoten` wird der vorhandene Graph compiliert und gemeldet, mit
+/// `knoten` wandert die Kette in den reservierten Schluessel und
+/// kommt als `dokument_neu` zurueck — die Tuer speichert nichts,
+/// sie beweist nur die Bauart.
+pub fn graph_melden(dok: &Value, name: &str, knoten: Option<&Value>) -> Result<Value, String> {
+    let (basis, neu) = match knoten {
+        None => (dok.clone(), None),
+        Some(liste) => {
+            if !liste.is_array() {
+                return Err("'knoten' muss eine Liste von Knoten-Objekten sein".to_string());
+            }
+            if name.is_empty() || name.len() > MAX_NAME {
+                return Err(format!("Graph-Name muss 1..={MAX_NAME} Zeichen haben"));
+            }
+            let mut einwurf = dok.clone();
+            let wurzel = einwurf
+                .as_object_mut()
+                .ok_or("Parameter-Dokument muss ein Objekt sein")?;
+            let graphen = wurzel
+                .entry(GRAPHEN_SCHLUESSEL.to_string())
+                .or_insert_with(|| json!({}));
+            let obj = graphen.as_object_mut().ok_or(format!(
+                "'{GRAPHEN_SCHLUESSEL}' muss ein Objekt von Graphen sein"
+            ))?;
+            obj.insert(name.to_string(), json!({ "knoten": liste }));
+            (einwurf.clone(), Some(einwurf))
+        }
+    };
+    let plan = graph_bauen(&basis, name, 0)?;
+    let meldung = json!({
+        "graph": plan.name,
+        "keim": hex16(plan.keim),
+        "systeme": plan.knoten.iter().map(|k| json!({ "id": k.id, "typ": k.art.typ() })).collect::<Vec<_>>(),
+        "laufbereit": true,
+        "dokument_neu": neu.unwrap_or(Value::Null),
+        "regel": "Ein System je Knoten, Einfuegereihenfolge = Laufreihenfolge; 'eingang' zeigt nur auf fruehere Knoten — Zyklen sind nach Bauart unmöglich.",
+    });
+    Ok(meldung)
 }
 
 /// Hängt die PCG-Werkzeuge an die Naht — reine Adressaten des
@@ -1539,6 +2287,74 @@ pub fn register_pcg_tools(seam: &mut Seam) {
                     frames: frames as usize,
                 },
                 &anker,
+            )
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "pcg.graph",
+            "PCG-Graphen anlegen und pruefen (Wurzel-Schluessel 'graphen', keine Schicht): 'dokument', 'graph', optional 'knoten' [{id, typ: streuung|biom|kacheln, ...}] — ohne 'knoten' wird der vorhandene Graph compiliert gemeldet, mit 'knoten' wandert die Kette ins Dokument und kommt als 'dokument_neu' zurueck; 'eingang' zeigt nur auf fruehere Knoten, Zyklen sind nach Bauart unmöglich",
+            json!({ "typ": "object", "felder": {
+                "dokument": {},
+                "graph": { "typ": "string" },
+                "knoten": {}
+            } }),
+        ),
+        |args| {
+            let dok = args
+                .get("dokument")
+                .filter(|v| !v.is_null())
+                .ok_or("Parameter 'dokument' fehlt")?;
+            let name = args
+                .get("graph")
+                .and_then(|v| v.as_str())
+                .ok_or("Parameter 'graph' fehlt")?;
+            graph_melden(dok, name, args.get("knoten").filter(|v| !v.is_null()))
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "pcg.erzeuge",
+            "Einen Graphen als echten ECS-Schedule ueber ein Kapitel fahren: 'dokument', 'graph', 'zelle' [cx,cz], optional 'kante' (Vorgabe 64 m) und 'zaehler' — ein System je Knoten in fester Reihenfolge (Streuung, Biom-Regel, Kachelbau ohne Backtracking), meldet Punkte mit Herkunfts-Knoten und Art samt Stempel; das Wiederholungsbein beweist 'wiederholung_gleich' — im Spiel laeuft derselbe Schedule durch dieselbe Tuer",
+            json!({ "typ": "object", "felder": {
+                "dokument": {},
+                "graph": { "typ": "string" },
+                "zelle": {},
+                "kante": { "typ": "number" },
+                "zaehler": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let dok = args
+                .get("dokument")
+                .filter(|v| !v.is_null())
+                .ok_or("Parameter 'dokument' fehlt")?;
+            let name = args
+                .get("graph")
+                .and_then(|v| v.as_str())
+                .ok_or("Parameter 'graph' fehlt")?;
+            let zelle = args
+                .get("zelle")
+                .and_then(|v| v.as_array())
+                .filter(|a| a.len() == 2)
+                .ok_or("'zelle' muss [cx, cz] sein")?;
+            let ganzzahl = |v: &Value, name: &str| -> Result<i64, String> {
+                v.as_i64()
+                    .ok_or_else(|| format!("'{name}' muss eine ganze Zahl sein"))
+            };
+            let kante = args.get("kante").and_then(|v| v.as_f64()).unwrap_or(64.0);
+            let zaehler = args
+                .get("zaehler")
+                .and_then(|v| v.as_f64())
+                .filter(|z| z.is_finite() && *z >= 0.0)
+                .map(|z| z as u64)
+                .unwrap_or(0);
+            graph_erzeugen(
+                dok,
+                name,
+                zaehler,
+                (ganzzahl(&zelle[0], "zelle[0]")?, ganzzahl(&zelle[1], "zelle[1]")?),
+                kante,
             )
         },
     );
@@ -2164,6 +2980,298 @@ mod tests {
             )
             .is_err(),
             "unbekannte Schicht"
+        );
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    // ── PCG-Graphen als ECS-Schedules (M12 Kasten 4) ─────────────────
+
+    fn graph_dok(knoten: Value) -> Value {
+        json!({
+            "gelaende": { "okaven": 4, "hoehe": 12.0 },
+            "streusaat": { "dichte": 0.004, "okaven": 3, "skala_min": 0.8, "skala_max": 1.2 },
+            "karten": { "biom": {
+                "ursprung": [0.0, 0.0], "zelle": 128.0,
+                "breite": 4, "hoehe": 4, "werte": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+            } },
+            "graphen": { "test": { "knoten": knoten } },
+        })
+    }
+
+    #[test]
+    fn graph_streuung_ist_chip_wortgleich() {
+        let dok = graph_dok(json!([
+            { "id": "streu", "typ": "streuung", "schicht": "streusaat" }
+        ]));
+        let g = graph_erzeugen(&dok, "test", 0, (2, 3), 64.0).unwrap();
+        let k = chip(&dok, "streusaat", 0, 2, 3, 64.0).unwrap();
+        assert!(
+            k["anzahl"].as_u64().unwrap() > 0,
+            "Nullpunkte waeren ein Feind"
+        );
+        assert_eq!(
+            g["punkte"], k["punkte"],
+            "ein Streu-Knoten ist genau ein Kapitel"
+        );
+        assert_eq!(g["stempel"], k["stempel"]);
+        assert_eq!(g["anzahl"], k["anzahl"]);
+        assert_eq!(g["systeme"], json!(["streu"]), "ein System je Knoten");
+        assert_eq!(g["wiederholung_gleich"], json!(true));
+        assert_eq!(g["knoten"][0]["typ"], json!("streuung"));
+    }
+
+    #[test]
+    fn graph_bau_wehrt_unfug_ab() {
+        // Spaeterer Eingang: Zyklen sind nach Bauart unmöglich.
+        assert!(graph_bauen(
+            &graph_dok(json!([
+                { "id": "a", "typ": "biom", "eingang": "b", "art": "tanne" },
+                { "id": "b", "typ": "streuung", "schicht": "streusaat" }
+            ])),
+            "test",
+            0
+        )
+        .is_err());
+        // Unbekannte Schicht, unbekannter Typ, doppelte ID.
+        assert!(graph_bauen(
+            &graph_dok(json!([{ "id": "s", "typ": "streuung", "schicht": "nirgends" }])),
+            "test",
+            0
+        )
+        .is_err());
+        assert!(graph_bauen(
+            &graph_dok(json!([{ "id": "s", "typ": "wunderland" }])),
+            "test",
+            0
+        )
+        .is_err());
+        assert!(graph_bauen(
+            &graph_dok(json!([
+                { "id": "s", "typ": "streuung", "schicht": "streusaat" },
+                { "id": "s", "typ": "streuung", "schicht": "streusaat" }
+            ])),
+            "test",
+            0
+        )
+        .is_err());
+        // Biom ohne Wirkung und Werte ohne Karte.
+        assert!(graph_bauen(
+            &graph_dok(json!([
+                { "id": "s", "typ": "streuung", "schicht": "streusaat" },
+                { "id": "n", "typ": "biom", "eingang": "s" }
+            ])),
+            "test",
+            0
+        )
+        .is_err());
+        assert!(graph_bauen(
+            &graph_dok(json!([
+                { "id": "s", "typ": "streuung", "schicht": "streusaat" },
+                { "id": "n", "typ": "biom", "eingang": "s", "werte": [1] }
+            ])),
+            "test",
+            0
+        )
+        .is_err());
+        // Vertrag nennt eine unbekannte Kachelart.
+        assert!(graph_bauen(
+            &graph_dok(json!([
+                { "id": "m", "typ": "kacheln", "raster": [2, 2],
+                  "kacheln": [{ "art": "w" }], "vertraege": [["w", "z"]] }
+            ])),
+            "test",
+            0
+        )
+        .is_err());
+        // Ohne graphen-Schluessel gibt es nichts zu melden.
+        assert!(graph_bauen(&streusaat(0.004), "test", 0).is_err());
+    }
+
+    #[test]
+    fn graph_biom_filtert_und_taufen() {
+        let knoten = json!([
+            { "id": "streu", "typ": "streuung", "schicht": "streusaat" },
+            { "id": "taufe", "typ": "biom", "eingang": "streu", "karte": "biom",
+              "werte": [1], "art": "tanne" }
+        ]);
+        let dok = graph_dok(knoten.clone());
+        let g = graph_erzeugen(&dok, "test", 0, (0, 0), 128.0).unwrap();
+        let c = chip(&dok, "streusaat", 0, 0, 0, 128.0).unwrap();
+        let gesetzt = c["anzahl"].as_u64().unwrap();
+        assert!(gesetzt > 0);
+        assert_eq!(
+            g["anzahl"],
+            json!(2 * gesetzt),
+            "Streu- und Tauf-Knoten zaehlen zusammen"
+        );
+        assert_eq!(g["knoten"][1]["anzahl"], json!(gesetzt));
+        // Jeder getaufte Punkt traegt seine Art — Punkte des Streuknotens nicht.
+        let arten: Vec<Option<&str>> = g["punkte"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p.as_array().unwrap().get(3).and_then(|v| v.as_str()))
+            .collect();
+        assert!(arten[..gesetzt as usize].iter().all(|a| a.is_none()));
+        assert!(arten[gesetzt as usize..]
+            .iter()
+            .all(|a| *a == Some("tanne")));
+        // Fremde Werte filtern alles weg — ehrliche Null, kein Rat.
+        let fremd = graph_dok(json!([
+            { "id": "streu", "typ": "streuung", "schicht": "streusaat" },
+            { "id": "taufe", "typ": "biom", "eingang": "streu", "karte": "biom",
+              "werte": [9], "art": "tanne" }
+        ]));
+        let aus = graph_erzeugen(&fremd, "test", 0, (0, 0), 128.0).unwrap();
+        assert_eq!(aus["knoten"][1]["anzahl"], json!(0));
+        assert_eq!(aus["anzahl"], json!(gesetzt));
+        assert_eq!(aus["wiederholung_gleich"], json!(true));
+    }
+
+    #[test]
+    fn graph_kacheln_bauen_wiederholbar_nach_vertrag() {
+        // Nur kreuzweise Vertraege: das Brett muss schachbrettartig fallen.
+        let dok = graph_dok(json!([
+            { "id": "mosaik", "typ": "kacheln", "raster": [3, 3],
+              "kacheln": [{ "art": "w", "gewicht": 1 }, { "art": "l", "gewicht": 3 }],
+              "vertraege": [["w", "l"]] }
+        ]));
+        let g = graph_erzeugen(&dok, "test", 0, (0, 0), 64.0).unwrap();
+        assert_eq!(g["anzahl"], json!(9), "jede Zelle bekommt eine Kachel");
+        assert_eq!(
+            g["widerspruch"],
+            Value::Null,
+            "erfuellbar — kein Widerspruch"
+        );
+        assert_eq!(g["wiederholung_gleich"], json!(true));
+        let arten: Vec<&str> = g["punkte"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p[3].as_str().unwrap())
+            .collect();
+        assert!(arten.contains(&"w") && arten.contains(&"l"));
+        for z in 0..3usize {
+            for x in 0..3usize {
+                let a = arten[z * 3 + x];
+                if x > 0 {
+                    assert_ne!(a, arten[z * 3 + x - 1], "waagrechter Nachbar");
+                }
+                if z > 0 {
+                    assert_ne!(a, arten[(z - 1) * 3 + x], "senkrechter Nachbar");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn graph_kacheln_melden_widerspruch_ehrlich() {
+        // Einzelne Art, aber keine Vertraege — nach der ersten Zelle ist Engpass.
+        let dok = graph_dok(json!([
+            { "id": "eng", "typ": "kacheln", "raster": [2, 2],
+              "kacheln": [{ "art": "x" }], "vertraege": [] }
+        ]));
+        let g = graph_erzeugen(&dok, "test", 0, (0, 0), 64.0).unwrap();
+        assert!(
+            g["widerspruch"].is_string(),
+            "unerfuellbar wird gemeldet, nicht erraten"
+        );
+        assert_eq!(
+            g["anzahl"],
+            json!(1),
+            "nur die erste Zelle ueberlebt den Engpass"
+        );
+        assert_eq!(
+            g["wiederholung_gleich"],
+            json!(true),
+            "auch der Fehler ist deterministisch"
+        );
+    }
+
+    #[test]
+    fn graph_tueren_und_kernel_sprechen_ein_wort() {
+        let ctx = welt("laufzeit_graphen");
+        let basis = streusaat(0.004);
+        let knoten = json!([{ "id": "streu", "typ": "streuung", "schicht": "streusaat" }]);
+        let aut = ctx
+            .call(
+                "pcg.graph",
+                json!({ "dokument": basis, "graph": "einfach", "knoten": knoten }),
+            )
+            .unwrap();
+        assert_eq!(aut["laufbereit"], json!(true));
+        assert_eq!(
+            aut["systeme"],
+            json!([{ "id": "streu", "typ": "streuung" }])
+        );
+        let dok = aut["dokument_neu"].clone();
+        assert!(dok.get(GRAPHEN_SCHLUESSEL).is_some());
+        // Pruefen ohne Einfuegen: dieselbe Antwort, kein neues Dokument.
+        let prüf = ctx
+            .call("pcg.graph", json!({ "dokument": dok, "graph": "einfach" }))
+            .unwrap();
+        assert_eq!(prüf["systeme"], aut["systeme"]);
+        assert!(prüf["dokument_neu"].is_null());
+        // Tuer == Kernel.
+        let tuer = ctx
+            .call(
+                "pcg.erzeuge",
+                json!({ "dokument": dok, "graph": "einfach", "zelle": [2, 3] }),
+            )
+            .unwrap();
+        let kernel = graph_erzeugen(&dok, "einfach", 0, (2, 3), 64.0).unwrap();
+        assert_eq!(tuer, kernel, "Tuer == Kernel — ein Code, ein Wort");
+        // Graphen sind Steuerdaten, keine Schichten — und sie verschieben
+        // keine Saat: der Schichtkeim bleibt zeichengleich.
+        assert_eq!(schichten(&basis).unwrap(), schichten(&dok).unwrap());
+        assert_eq!(
+            schicht_keim(&basis, "streusaat", 0).unwrap(),
+            schicht_keim(&dok, "streusaat", 0).unwrap()
+        );
+        assert_ne!(
+            welt_id(&basis, 0).unwrap(),
+            welt_id(&dok, 0).unwrap(),
+            "der Graph aendert die Inhaltsadresse"
+        );
+        // Kappen und Form: ehrliche Absagen durch die Tueren.
+        let viel = Value::Array(
+            (0..(MAX_KNOTEN + 6))
+                .map(
+                    |i| json!({ "id": format!("k{i}"), "typ": "streuung", "schicht": "streusaat" }),
+                )
+                .collect(),
+        );
+        assert!(
+            ctx.call(
+                "pcg.graph",
+                json!({ "dokument": basis, "graph": "riesig", "knoten": viel })
+            )
+            .is_err(),
+            "Knotenkappe"
+        );
+        assert!(ctx
+            .call(
+                "pcg.graph",
+                json!({ "dokument": basis, "graph": "eng", "knoten":
+                    [{ "id": "m", "typ": "kacheln", "raster": [99, 1], "kacheln": [{ "art": "x" }] }] })
+            )
+            .is_err(),
+            "Rasterkappe");
+        assert!(
+            ctx.call(
+                "pcg.erzeuge",
+                json!({ "dokument": dok, "graph": "nirgends", "zelle": [0, 0] })
+            )
+            .is_err(),
+            "fehlender Graph"
+        );
+        assert!(
+            ctx.call(
+                "pcg.erzeuge",
+                json!({ "dokument": dok, "graph": "einfach", "zelle": [0, 0], "kante": 2.0 })
+            )
+            .is_err(),
+            "Kanten unter der Untergrenze"
         );
         let _ = std::fs::remove_dir_all(ctx.workspace.root());
     }

@@ -767,9 +767,19 @@ way around. No seed lottery.*
       streamer frame by frame and proves with its repeat leg
       (`wiederholung_gleich`) that one description yields one event
       sequence — loads, evictions and LRU victim order included)
-- [ ] PCG graphs as ECS schedules: spawners, biome rules, WFC-style
-      tile assembly — authored once, runs in-game and in the editor
-      (double addressability: every generator is a registry tool)
+- [x] PCG graphs as ECS schedules: generator node chains (`graphen`
+      root key — scatter, biome rules, WFC-style tile assembly) that
+      the kernel compiles into a real `re_ecs::Schedule`: one system
+      per node, fixed insertion order, `pcg.graph` authors and proves
+      the build (`eingang` may only name earlier nodes — cycles are
+      unconstructable), `pcg.erzeuge` drives one chapter; a bare
+      scatter graph reports exactly the points and stamp of
+      `pcg.chip` (proven word-identical), biome nodes filter and name
+      by map cell, tile nodes collapse without backtracking and
+      report contradictions honestly; the repeat leg
+      (`wiederholung_gleich`) proves one description yields one
+      result — the same schedule runs in-game and behind the registry
+      door (double addressability: every generator is a tool)
 - [ ] Generate → author: hand edits persist as deltas/override regions
       over the generated base; a bake step exports any region to
       static cells for shipping
