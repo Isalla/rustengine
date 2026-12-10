@@ -755,9 +755,18 @@ way around. No seed lottery.*
       other, points quantised to quarter-millimetres plus a content
       stamp — same description, same stamp on every machine; pure
       IEEE arithmetic, no transcendentals, door parity proven)
-- [ ] Runtime chunk generation: the streamer treats generated cells
+- [x] Runtime chunk generation: the streamer treats generated cells
       like file-backed ones (same `CellSource` trait) — infinite
       terrain under the existing budget, tier and HLOD rules
+      (`pcg.zelle` reports one generated clipmap cell: coarse levels
+      merge their sub-chapters deterministically, a base cell reports
+      exactly the points of `pcg.chip` — proven word-identical — and
+      the painted-cell inpainting
+      guarantee carries over — a cell only re-rolls when a map edit
+      touches the region it reads; `pcg.stream` walks clipmap +
+      streamer frame by frame and proves with its repeat leg
+      (`wiederholung_gleich`) that one description yields one event
+      sequence — loads, evictions and LRU victim order included)
 - [ ] PCG graphs as ECS schedules: spawners, biome rules, WFC-style
       tile assembly — authored once, runs in-game and in the editor
       (double addressability: every generator is a registry tool)

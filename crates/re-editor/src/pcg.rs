@@ -34,11 +34,18 @@
 //! ihre Inhaltsadresse), nie die Geometrie. Nur IEEE-Arithmetik und
 //! Polynome, keine Transzendenten: bitstabil über Plattformen.
 
+use std::collections::HashMap;
+
+use glam::Vec2;
 use serde_json::{json, Value};
 
 use re_agent::capability::ToolSpec;
 use re_plugin::{
     EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
+};
+use re_world::{
+    CellKey, CellSource, Clipmap, ClipmapConfig, LoadError, PollResult, Priority, StreamConfig,
+    Streamer,
 };
 
 /// Der Deskriptor der PCG-Stufe: alle Türen unter `pcg.`.
@@ -49,8 +56,9 @@ pub fn pcg_descriptor() -> PluginDescriptor {
         min_api: PLUGIN_API_VERSION,
         tool_prefix: "pcg.".into(),
         summary: "Prozedurale Welten: Parameters-Dokument, abgeleitete \
-                  Welten-ID, Schicht-Namespaces, Variationen und \
-                  Steuer-Bitmap-Karten mit Inpainting-Beweis"
+                  Welten-ID, Schicht-Namespaces, Variationen, \
+                  Steuer-Bitmap-Karten mit Inpainting-Beweis und \
+                  Laufzeit-Kapitelbildung im Streamer"
             .into(),
     }
 }
@@ -726,6 +734,350 @@ pub fn chip(
     Ok(meldung)
 }
 
+// ── Laufzeit-Kapitelbildung: generierte Zellen im Streamer (M12 Kasten 3) ──
+
+/// Basiszellkante für Streamer-Läufe: wie Kapitelkanten gedeckelt.
+const MIN_BASIS: f64 = 4.0;
+/// Kappe der Teilungen je Zelle — eine Zelle trägt höchstens 4⁶ Kapitel.
+const MAX_TEILUNGEN: u32 = 6;
+/// Kappen des Stream-Laufs (Schutz vor unendlichen Märschen).
+const MAX_ANKER: usize = 16;
+const MAX_FRAMES: usize = 8;
+const MAX_RADIUS_CLIP: u32 = 8;
+const MAX_STUFEN: u8 = 8;
+const MAX_INFLIGHT: usize = 8;
+const MAX_BUDGET: u64 = 16 * 1024 * 1024;
+
+/// Teilung grober Zellen: die Kante wird halbiert, bis sie in die
+/// Kapitel-Kappe passt. Rückgabe: (Halbungen, Teilkante).
+fn kapitel_teilung(kante: f64) -> Result<(u32, f64), String> {
+    let mut d = 0u32;
+    let mut e = kante;
+    while e > MAX_KANTE {
+        e /= 2.0;
+        d += 1;
+        if d > MAX_TEILUNGEN {
+            return Err(format!(
+                "Zellenkante {kante} m brauchte mehr als {} Kapitel — groessere Basis oder grobere Stufe",
+                1u64 << (2 * (MAX_TEILUNGEN + 1))
+            ));
+        }
+    }
+    Ok((d, e))
+}
+
+/// Meldung einer generierten Clipmap-Zelle (Stufe + Zellkoordinaten):
+/// grobe Zellen setzen sich aus ihren Unterkapiteln zusammen
+/// (kapitelmajor, zeilenmajor), feine sind exakt ein `chip`-Kapitel.
+/// Das ist das Versprechen des Kastens: dieselbe Beschreibung,
+/// dieselbe Zelle — auf jeder Maschine und in jedem Wiederholungslauf.
+pub fn zellen_melden(
+    dok: &Value,
+    schicht: &str,
+    zaehler: u64,
+    zelle: (u8, i64, i64),
+    basis: f64,
+    mit_punkte: bool,
+) -> Result<Value, String> {
+    let (level, x, y) = zelle;
+    if !(MIN_BASIS..=MAX_KANTE).contains(&basis) {
+        return Err(format!(
+            "Basiszellkante {basis} ausserhalb {MIN_BASIS}..={MAX_KANTE}"
+        ));
+    }
+    if level > MAX_STUFEN - 1 {
+        return Err(format!("Stufe {level} uebersteigt {}", MAX_STUFEN - 1));
+    }
+    let kante = basis * (1u64 << level) as f64;
+    let (d, teilkante) = kapitel_teilung(kante)?;
+    let seite = (1u64 << d) as i64;
+    let mut punkte: Vec<Value> = Vec::new();
+    let mut kapitel: Vec<Value> = Vec::new();
+    let mut text = String::new();
+    let mut anzahl = 0usize;
+    for j in 0..seite {
+        for i in 0..seite {
+            let cx = x * seite + i;
+            let cz = y * seite + j;
+            let kap = chip(dok, schicht, zaehler, cx, cz, teilkante)?;
+            let stempel = kapitel_stempel(&kap);
+            text.push_str(&format!("{cx};{cz};{stempel};"));
+            anzahl += kap["anzahl"].as_u64().unwrap_or(0) as usize;
+            kapitel.push(json!([cx, cz, stempel]));
+            if mit_punkte {
+                if let Some(liste) = kap["punkte"].as_array() {
+                    punkte.extend(liste.iter().cloned());
+                }
+            }
+        }
+    }
+    // Ehrliche Groessenbuchung: Kopf + Punkte + Kapiteltafel.
+    let bytes = 32 + 24 * anzahl as u64 + 16 * kapitel.len() as u64;
+    Ok(json!({
+        "zelle": [level, x, y],
+        "basis": basis,
+        "kante": kante,
+        "kapitel_kante": teilkante,
+        "schicht": schicht,
+        "zaehler": zaehler,
+        "kapitel_anzahl": kapitel.len(),
+        "anzahl": anzahl,
+        "stempel": hex16(fnv1a(&text)),
+        "bytes": bytes,
+        "kapitel": kapitel,
+        "punkte": punkte,
+    }))
+}
+
+fn kapitel_stempel(kap: &Value) -> String {
+    kap["stempel"].as_str().unwrap_or_default().to_string()
+}
+
+/// Was der Streamer von einer generierten Zelle bucht: Stempel, Punkt-
+/// zahl, Größe. Die Punkte selbst bleiben bei der Meldung — der
+/// Streamer führt nur Buchführung (wie bei Datei-Zellen auch).
+#[derive(Clone, Debug)]
+pub struct ZellPayload {
+    pub stempel: String,
+    pub anzahl: usize,
+    pub bytes: u64,
+}
+
+/// Generierte Zellen hinter derselben [`CellSource`]-Naht wie Datei-
+/// Zellen: kein Thread, keine Latenz, volle Deterministik — berechnet
+/// wird im `poll`. Was sich ändert, ist die Beschaffung, nicht das
+/// Budget-, Prioritäts- und LRU-Regelwerk des Streamers.
+pub struct PcgSource {
+    dok: Value,
+    schicht: String,
+    zaehler: u64,
+    basis: f64,
+    started: HashMap<CellKey, f64>,
+}
+
+impl PcgSource {
+    pub fn neu(dok: Value, schicht: &str, zaehler: u64, basis: f64) -> Self {
+        Self {
+            dok,
+            schicht: schicht.to_string(),
+            zaehler,
+            basis,
+            started: HashMap::new(),
+        }
+    }
+}
+
+impl CellSource for PcgSource {
+    type Payload = ZellPayload;
+
+    fn start(&mut self, cell: CellKey, now: f64) -> Result<(), LoadError> {
+        self.started.insert(cell, now);
+        Ok(())
+    }
+
+    fn poll(&mut self, cell: CellKey, _now: f64) -> PollResult<ZellPayload> {
+        if self.started.remove(&cell).is_none() {
+            return PollResult::Failed;
+        }
+        match zellen_melden(
+            &self.dok,
+            &self.schicht,
+            self.zaehler,
+            (cell.level, cell.x, cell.y),
+            self.basis,
+            false,
+        ) {
+            Ok(m) => PollResult::Ready {
+                bytes: m["bytes"].as_u64().unwrap_or(0),
+                payload: ZellPayload {
+                    stempel: kapitel_stempel(&m),
+                    anzahl: m["anzahl"].as_u64().unwrap_or(0) as usize,
+                    bytes: m["bytes"].as_u64().unwrap_or(0),
+                },
+            },
+            Err(_) => PollResult::Failed,
+        }
+    }
+
+    fn cancel(&mut self, cell: CellKey) {
+        self.started.remove(&cell);
+    }
+}
+
+/// Marschplan: was ein Streamer-Lauf braucht — Zellmaße, Clipmap-
+/// Aufbau, Budget. Ein Plan statt zehn Argumente, prüfbar in sich.
+#[derive(Clone, Copy, Debug)]
+pub struct MarschPlan {
+    pub basis: f64,
+    pub radius: u32,
+    pub stufen: u8,
+    pub budget_bytes: u64,
+    pub inflight: usize,
+    pub frames: usize,
+}
+
+impl MarschPlan {
+    /// Vorgabe-Plan: 64-m-Basiszelle, drei Stufen, 16 KiB Budget.
+    pub fn standard() -> Self {
+        Self {
+            basis: 64.0,
+            radius: 2,
+            stufen: 3,
+            budget_bytes: 16_384,
+            inflight: 2,
+            frames: 3,
+        }
+    }
+
+    /// Kappenprüfung — ehrliche Absage statt wrapender Zahlen.
+    pub fn pruefe(&self) -> Result<(), String> {
+        if !(MIN_BASIS..=MAX_KANTE).contains(&self.basis) {
+            return Err(format!(
+                "Basiszellkante {} ausserhalb {MIN_BASIS}..={MAX_KANTE}",
+                self.basis
+            ));
+        }
+        if !(1..=MAX_RADIUS_CLIP).contains(&self.radius) {
+            return Err(format!(
+                "Radius {} ausserhalb 1..={MAX_RADIUS_CLIP}",
+                self.radius
+            ));
+        }
+        if !(1..=MAX_STUFEN).contains(&self.stufen) {
+            return Err(format!(
+                "Stufen {} ausserhalb 1..={MAX_STUFEN}",
+                self.stufen
+            ));
+        }
+        if self.budget_bytes == 0 || self.budget_bytes > MAX_BUDGET {
+            return Err(format!(
+                "Budget {} ausserhalb 1..={MAX_BUDGET} Bytes",
+                self.budget_bytes
+            ));
+        }
+        if !(1..=MAX_INFLIGHT).contains(&self.inflight) {
+            return Err(format!(
+                "Inflight {} ausserhalb 1..={MAX_INFLIGHT}",
+                self.inflight
+            ));
+        }
+        if !(1..=MAX_FRAMES).contains(&self.frames) {
+            return Err(format!(
+                "Frames je Anker {} ausserhalb 1..={MAX_FRAMES}",
+                self.frames
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Ein Marsch — Clipmap und Streamer Schritt für Schritt, ohne
+/// Nebenläufigkeit, also zeichengleich wiederholbar.
+fn marsch(
+    dok: &Value,
+    schicht: &str,
+    zaehler: u64,
+    plan: &MarschPlan,
+    anker: &[(f64, f64)],
+) -> (Vec<Vec<String>>, Vec<Value>) {
+    let mut clip = Clipmap::new(ClipmapConfig {
+        base_cell: plan.basis,
+        radius: plan.radius,
+        levels: plan.stufen,
+    });
+    let mut s = Streamer::new(
+        PcgSource::neu(dok.clone(), schicht, zaehler, plan.basis),
+        StreamConfig {
+            budget_bytes: plan.budget_bytes,
+            max_inflight: plan.inflight,
+        },
+    );
+    let mut log: Vec<Vec<String>> = Vec::new();
+    let mut booked: HashMap<CellKey, (String, usize)> = HashMap::new();
+    let mut zeit = 0.0f64;
+    for (ax, az) in anker {
+        clip.set_center(Vec2::new(*ax as f32, *az as f32));
+        for _ in 0..plan.frames {
+            zeit += 0.25;
+            s.set_now(zeit);
+            let demand: Vec<(CellKey, Priority)> = clip
+                .cells()
+                .iter()
+                .map(|c| (c.key, Priority(c.key.level, c.dist_base)))
+                .collect();
+            s.sync_demand(demand);
+            let delta = s.drive();
+            let mut frame: Vec<String> = Vec::new();
+            for (k, p) in &delta.loaded {
+                booked.insert(*k, (p.stempel.clone(), p.anzahl));
+                frame.push(format!("L {}/{}/{}", k.level, k.x, k.y));
+            }
+            for k in &delta.evicted {
+                frame.push(format!("E {}/{}/{}", k.level, k.x, k.y));
+            }
+            for k in &delta.failed {
+                frame.push(format!("F {}/{}/{}", k.level, k.x, k.y));
+            }
+            log.push(frame);
+        }
+    }
+    let resident: Vec<Value> = s
+        .resident()
+        .iter()
+        .map(|(k, b)| {
+            let (st, anzahl) = booked.get(k).cloned().unwrap_or_default();
+            json!({ "zelle": [k.level, k.x, k.y], "stempel": st, "anzahl": anzahl, "bytes": b })
+        })
+        .collect();
+    (log, resident)
+}
+
+/// Der Streamer-Lauf mit Beweisschleife: derselbe Marsch wird sofort
+/// ein zweites Mal gegangen — gleiche Ereignisse, gleiche Residenten,
+/// das ist die Runtime-Form des Paritätsversprechens.
+pub fn stream_gehen(
+    dok: &Value,
+    schicht: &str,
+    zaehler: u64,
+    plan: &MarschPlan,
+    anker: &[(f64, f64)],
+) -> Result<Value, String> {
+    if anker.is_empty() || anker.len() > MAX_ANKER {
+        return Err(format!("Ankerliste muss 1..={MAX_ANKER} Eintraege haben"));
+    }
+    for (x, z) in anker {
+        if !x.is_finite() || !z.is_finite() {
+            return Err("Ankerkoordinaten müssen endlich sein".to_string());
+        }
+    }
+    plan.pruefe()?;
+    // Die Schicht muss ausführbar sein — sonst wäre jeder Marsch nur Ärger.
+    schicht_keim(dok, schicht, zaehler)?;
+
+    let (log, resident) = marsch(dok, schicht, zaehler, plan, anker);
+    let (log2, resident2) = marsch(dok, schicht, zaehler, plan, anker);
+    let resident_bytes: u64 = resident
+        .iter()
+        .map(|r| r["bytes"].as_u64().unwrap_or(0))
+        .sum();
+    Ok(json!({
+        "schicht": schicht,
+        "zaehler": zaehler,
+        "basis": plan.basis,
+        "radius": plan.radius,
+        "stufen": plan.stufen,
+        "budget_bytes": plan.budget_bytes,
+        "inflight": plan.inflight,
+        "anker": anker.iter().map(|(x, z)| json!([x, z])).collect::<Vec<_>>(),
+        "ereignisse": log,
+        "anzahl_ereignisse": log.iter().map(|f| f.len()).sum::<usize>(),
+        "resident": resident,
+        "resident_bytes": resident_bytes,
+        "wiederholung_gleich": log == log2 && resident == resident2,
+        "regel": "Generierte Zellen laufen durch dasselbe Budget-, Prioritaets- und LRU-Regelwerk wie Datei-Zellen — und derselbe Marsch faellt zeichengleich wiederholt aus.",
+    }))
+}
+
 /// Hängt die PCG-Werkzeuge an die Naht — reine Adressaten des
 /// Dokuments, keine eigene Zelle nötig.
 pub fn register_pcg_tools(seam: &mut Seam) {
@@ -1051,6 +1403,142 @@ pub fn register_pcg_tools(seam: &mut Seam) {
                 radius,
                 (ganzzahl(&zelle[0], "zelle[0]")?, ganzzahl(&zelle[1], "zelle[1]")?),
                 neuer_wert,
+            )
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "pcg.zelle",
+            "Eine generierte Clipmap-Zelle melden: 'dokument', 'schicht', 'stufe', 'x', 'y', optional 'basis' (Vorgabe 64 m) und 'zaehler' — grobe Zellen fuegen ihre Unterkapitel kapitelmajor zusammen, feine sind exakt ein 'pcg.chip': gleiche Beschreibung, gleiche Punkte, auf jeder Maschine",
+            json!({ "typ": "object", "felder": {
+                "dokument": {},
+                "schicht": { "typ": "string" },
+                "stufe": { "typ": "number" },
+                "x": { "typ": "number" },
+                "y": { "typ": "number" },
+                "basis": { "typ": "number" },
+                "zaehler": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let dok = args
+                .get("dokument")
+                .filter(|v| !v.is_null())
+                .ok_or("Parameter 'dokument' fehlt")?;
+            let schicht = args
+                .get("schicht")
+                .and_then(|v| v.as_str())
+                .ok_or("Parameter 'schicht' fehlt")?;
+            let ganzzahl = |name: &str| -> Result<i64, String> {
+                args.get(name)
+                    .and_then(|v| v.as_i64())
+                    .filter(|v| v.abs() <= 1_000_000)
+                    .ok_or(format!("'{name}' muss eine ganze Zahl sein"))
+            };
+            let stufe = ganzzahl("stufe")?;
+            if !(0..=7).contains(&stufe) {
+                return Err(format!("Stufe {stufe} ausserhalb 0..=7"));
+            }
+            let basis = args.get("basis").and_then(|v| v.as_f64()).unwrap_or(64.0);
+            let zaehler = args
+                .get("zaehler")
+                .and_then(|v| v.as_f64())
+                .filter(|z| z.is_finite() && *z >= 0.0)
+                .map(|z| z as u64)
+                .unwrap_or(0);
+            zellen_melden(
+                dok,
+                schicht,
+                zaehler,
+                (stufe as u8, ganzzahl("x")?, ganzzahl("y")?),
+                basis,
+                true,
+            )
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "pcg.stream",
+            "Generierte Zellen durch den echten Streamer gehen lassen: 'dokument', 'schicht', optional 'anker' [[x,z],…], 'frames' (1..=8 je Anker), 'basis', 'radius', 'stufen', 'budget_bytes', 'inflight', 'zaehler' — Clipmap und Streamer Schritt fuer Schritt, meldet Ereignisse und Residenten samt Stempeln; der zweite Marsch beweist mit 'wiederholung_gleich': der Lauf ist zeichengleich wiederholbar",
+            json!({ "typ": "object", "felder": {
+                "dokument": {},
+                "schicht": { "typ": "string" },
+                "anker": {},
+                "frames": { "typ": "number" },
+                "basis": { "typ": "number" },
+                "radius": { "typ": "number" },
+                "stufen": { "typ": "number" },
+                "budget_bytes": { "typ": "number" },
+                "inflight": { "typ": "number" },
+                "zaehler": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let dok = args
+                .get("dokument")
+                .filter(|v| !v.is_null())
+                .ok_or("Parameter 'dokument' fehlt")?;
+            let schicht = args
+                .get("schicht")
+                .and_then(|v| v.as_str())
+                .ok_or("Parameter 'schicht' fehlt")?;
+            let anker: Vec<(f64, f64)> = match args.get("anker") {
+                None | Some(Value::Null) => vec![(0.0, 0.0)],
+                Some(liste) => {
+                    let eintraege = liste
+                        .as_array()
+                        .ok_or("'anker' muss eine Liste von [x,z] sein")?;
+                    eintraege
+                        .iter()
+                        .map(|e| {
+                            let a = e.as_array().filter(|a| a.len() == 2).ok_or("Anker muss [x,z] sein")?;
+                            let x = a[0].as_f64().ok_or("Anker-x muss eine Zahl sein")?;
+                            let z = a[1].as_f64().ok_or("Anker-z muss eine Zahl sein")?;
+                            Ok((x, z))
+                        })
+                        .collect::<Result<_, String>>()?
+                }
+            };
+            let frames = args.get("frames").and_then(|v| v.as_i64()).unwrap_or(3);
+            let radius = args.get("radius").and_then(|v| v.as_i64()).unwrap_or(2);
+            let stufen = args.get("stufen").and_then(|v| v.as_i64()).unwrap_or(3);
+            let inflight = args.get("inflight").and_then(|v| v.as_i64()).unwrap_or(2);
+            // Vor dem Engpass-Stretch ehrlich pruefen — sonst wanderen
+            // krumme Zahlen als wrapende Werte in den Kernel.
+            for (name, wert, hoch) in
+                [("frames", frames, MAX_FRAMES as i64), ("radius", radius, MAX_RADIUS_CLIP as i64),
+                 ("stufen", stufen, MAX_STUFEN as i64), ("inflight", inflight, MAX_INFLIGHT as i64)]
+            {
+                if !(1..=hoch).contains(&wert) {
+                    return Err(format!("'{name}' muss eine ganze Zahl von 1 bis {hoch} sein"));
+                }
+            }
+            let budget = args
+                .get("budget_bytes")
+                .and_then(|v| v.as_f64())
+                .filter(|b| b.is_finite() && *b >= 1.0)
+                .map(|b| b as u64)
+                .unwrap_or(16_384);
+            let basis = args.get("basis").and_then(|v| v.as_f64()).unwrap_or(64.0);
+            let zaehler = args
+                .get("zaehler")
+                .and_then(|v| v.as_f64())
+                .filter(|z| z.is_finite() && *z >= 0.0)
+                .map(|z| z as u64)
+                .unwrap_or(0);
+            stream_gehen(
+                dok,
+                schicht,
+                zaehler,
+                &MarschPlan {
+                    basis,
+                    radius: radius as u32,
+                    stufen: stufen as u8,
+                    budget_bytes: budget,
+                    inflight: inflight as usize,
+                    frames: frames as usize,
+                },
+                &anker,
             )
         },
     );
@@ -1513,6 +2001,170 @@ mod tests {
         assert!(ctx
             .call("pcg.karte", json!({ "dokument": dok, "karte": "nirgends" }))
             .is_err());
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    // ── Laufzeit-Kapitelbildung im Streamer (M12 Kasten 3) ───────────
+
+    #[test]
+    fn pcgzelle_fein_ist_chip_wortgleich() {
+        let dok = streusaat(0.004);
+        let z = zellen_melden(&dok, "streusaat", 0, (0, 2, 5), 64.0, true).unwrap();
+        let k = chip(&dok, "streusaat", 0, 2, 5, 64.0).unwrap();
+        assert_eq!(
+            z["kapitel_anzahl"],
+            json!(1),
+            "eine Basiszelle ist ein Kapitel"
+        );
+        assert_eq!(z["punkte"], k["punkte"], "Punktliste wie beim Kapitel");
+        assert_eq!(z["anzahl"], k["anzahl"]);
+        assert_eq!(z["kapitel"][0], json!([2, 5, k["stempel"]]));
+    }
+
+    #[test]
+    fn pcgzelle_grob_fuegt_kapitel_zusammen() {
+        let dok = streusaat(0.004);
+        // basis 256, Stufe 2 → Kante 1024 m → vier Unterkapitel à 512 m.
+        let z = zellen_melden(&dok, "streusaat", 0, (2, 1, 1), 256.0, true).unwrap();
+        assert_eq!(z["kapitel_anzahl"], json!(4));
+        assert_eq!(z["kapitel_kante"], json!(512.0));
+        let mut summe = 0u64;
+        let mut punkte: Vec<Value> = Vec::new();
+        for (j, i) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+            let kap = chip(&dok, "streusaat", 0, 2 + i, 2 + j, 512.0).unwrap();
+            summe += kap["anzahl"].as_u64().unwrap();
+            punkte.extend(kap["punkte"].as_array().unwrap().iter().cloned());
+        }
+        assert_eq!(z["anzahl"], json!(summe), "Zellzahl = Summe der Kapitel");
+        assert_eq!(z["punkte"], json!(punkte), "kapitelmajor, zeilenmajor");
+        // Zweiter Aufruf: zeichengleich — Determinismus ohne Ausrede.
+        assert_eq!(
+            z,
+            zellen_melden(&dok, "streusaat", 0, (2, 1, 1), 256.0, true).unwrap()
+        );
+    }
+
+    #[test]
+    fn strom_marsch_ist_wiederholbar_und_budget_treu() {
+        let dok = streusaat(0.004);
+        let m = stream_gehen(
+            &dok,
+            "streusaat",
+            0,
+            &MarschPlan {
+                basis: 64.0,
+                radius: 2,
+                stufen: 3,
+                budget_bytes: 16_384,
+                inflight: 2,
+                frames: 4,
+            },
+            &[(0.0, 0.0), (300.0, 0.0)],
+        )
+        .unwrap();
+        assert_eq!(
+            m["wiederholung_gleich"],
+            json!(true),
+            "derselbe Marsch, gleiches Protokoll"
+        );
+        assert!(
+            m["anzahl_ereignisse"].as_u64().unwrap() > 0,
+            "es muss Bewegung geben"
+        );
+        let geladen = m["ereignisse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|frame| frame.as_array().unwrap().iter())
+            .filter(|e| e.as_str().unwrap_or_default().starts_with('L'))
+            .count();
+        assert!(geladen > 0, "generierte Zellen werden geladen");
+        assert!(
+            m["resident_bytes"].as_u64().unwrap() <= 16_384,
+            "das Budget gilt — auch hier"
+        );
+        // Jede Residentin trägt ihren Kapitelstempel — Inhalt ist adressierbar.
+        for r in m["resident"].as_array().unwrap() {
+            assert!(r["stempel"].as_str().unwrap().len() == 16);
+        }
+    }
+
+    #[test]
+    fn grobe_zelle_reagiert_nur_ihrer_region() {
+        // 256-m-Zelle (vier 128-m-Kartenfelder) an der Karte (0,0).
+        let dok = biom_karte(vec![1; 16]);
+        let vorher = zellen_melden(&dok, "streusaat", 0, (1, 0, 0), 128.0, false).unwrap();
+        // Ferne Farbe (Zelle 3,3): die Zelle liest sie nicht — Stempel bleibt.
+        let mut malt = dok.clone();
+        malt["karten"]["biom"]["werte"][15] = json!(9);
+        let danach = zellen_melden(&malt, "streusaat", 0, (1, 0, 0), 128.0, false).unwrap();
+        assert_eq!(
+            vorher["stempel"], danach["stempel"],
+            "fern gemalt, hier ruhig"
+        );
+        // Farbe in der Lesezone (Zelle 1,1): die Zelle würfelt.
+        let mut naechster = dok.clone();
+        naechster["karten"]["biom"]["werte"][5] = json!(9);
+        let gerollt = zellen_melden(&naechster, "streusaat", 0, (1, 0, 0), 128.0, false).unwrap();
+        assert_ne!(vorher["stempel"], gerollt["stempel"], "gelesen, gewuerfelt");
+    }
+
+    #[test]
+    fn zelle_und_stream_tueren_melden_was_der_kernel_weiss() {
+        let ctx = welt("laufzeit_zellen");
+        let dok = streusaat(0.004);
+        let tuer = ctx
+            .call(
+                "pcg.zelle",
+                json!({ "dokument": dok, "schicht": "streusaat", "stufe": 1, "x": 2, "y": 3 }),
+            )
+            .unwrap();
+        let kernel = zellen_melden(&dok, "streusaat", 0, (1, 2, 3), 64.0, true).unwrap();
+        assert_eq!(tuer, kernel, "Tuer == Kernel — ein Code, ein Wort");
+        let s = ctx
+            .call(
+                "pcg.stream",
+                json!({ "dokument": dok, "schicht": "streusaat",
+                        "anker": [[0.0, 0.0]], "frames": 3 }),
+            )
+            .unwrap();
+        assert_eq!(s["wiederholung_gleich"], json!(true));
+        // Kappen und Form: ehrliche Absagen durch die Türen.
+        assert!(
+            ctx.call(
+                "pcg.zelle",
+                json!({ "dokument": dok, "schicht": "streusaat", "stufe": 9, "x": 0, "y": 0 })
+            )
+            .is_err(),
+            "Stufenkappe"
+        );
+        assert!(ctx
+            .call("pcg.zelle", json!({ "dokument": dok, "schicht": "streusaat", "stufe": 0, "x": 0, "y": 0, "basis": 1.0 }))
+            .is_err(), "Basis unter der Kante");
+        assert!(
+            ctx.call(
+                "pcg.stream",
+                json!({ "dokument": dok, "schicht": "streusaat", "radius": 99 })
+            )
+            .is_err(),
+            "Radienkappe"
+        );
+        assert!(
+            ctx.call(
+                "pcg.stream",
+                json!({ "dokument": dok, "schicht": "streusaat", "frames": -1 })
+            )
+            .is_err(),
+            "keine rueckwaerts laufende Maelche"
+        );
+        assert!(
+            ctx.call(
+                "pcg.stream",
+                json!({ "dokument": dok, "schicht": "nirgends" })
+            )
+            .is_err(),
+            "unbekannte Schicht"
+        );
         let _ = std::fs::remove_dir_all(ctx.workspace.root());
     }
 }

@@ -822,10 +822,19 @@ Kein Seed-Glücksspiel.*
       jeder Maschine; nur IEEE-Arithmetik ohne Transzendente, ein
       goldener Stempel nagelt den Beweis über Plattformen fest,
       Tür-Parität ist getestet)
-- [ ] Runtime-Chunk-Generierung: der Streamer behandelt generierte
+- [x] Runtime-Chunk-Generierung: der Streamer behandelt generierte
       Zellen wie Datei-Zellen (derselbe `CellSource`-Trait) —
       unendliche Terrain unter den bestehenden Budget-, Tier- und
-      HLOD-Regeln
+      HLOD-Regeln (`pcg.zelle` meldet eine generierte Clipmap-Zelle:
+      grobe Stufen fuegen ihre Unterkapitel deterministisch zusammen,
+      eine Basiszelle meldet exakt die Punkte von `pcg.chip`
+      (wortgleich getestet), und das
+      Inpainting-Versprechen wandert mit — eine Zelle wuerfelt nur,
+      wenn eine Karten-Aenderung ihre Lesezone trifft; `pcg.stream`
+      geht Clipmap und Streamer Rahmen fuer Rahmen und beweist mit
+      seinem Wiederholungsbein (`wiederholung_gleich`): eine
+      Beschreibung, ein Ereignisprotokoll — inklusive Laden,
+      Verdraengungen und LRU-Opferreihenfolge)
 - [ ] PCG-Graphen als ECS-Schedules: Spawner, Biome-Regeln,
       WFC-artige Tile-Assemblierung — einmal authored, läuft im Spiel
       und im Editor (doppelte Adressierbarkeit: jeder Generator ist
