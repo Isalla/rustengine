@@ -934,6 +934,24 @@ MMO. The RTS is the first test project; shooter and MMO follow.*
 - [ ] Camera & timeline layer ([cinema](cinema.md))
 - [ ] First playable: RTS vertical slice exercising the full round trip
 
+## Security & stability phase — the gate before the content era ⬜
+
+*Author's course, decided 2026-12-10: as soon as M14 lands, the
+whole engine gets one full systematic security and bug sweep
+BEFORE the content milestones (M17, M18) start. Findings are fixed
+first — then the work shows where users look: the fresh front page
+lists the stability phase right beside the new features, proof
+that this project matures what it builds instead of only growing.
+The sweep runs the standing checklists in [security.md](security.md)
+and [bugs.md](bugs.md); findings land in their logs and every fix
+gates like a feature would.*
+
+- [ ] Both checklists run end-to-end (per-milestone discipline)
+- [ ] Findings fixed in severity order (critical to low), each fix
+      pinned by a regression test behind the door it touched
+- [ ] Findings logs current in both languages; front-page flip
+      (see M17) ships in the same wave
+
 ## M16 — Demo-Tour: engine capability showcase ⬜
 
 *Honour box, booked December 2026 (user's wish): once the content
@@ -992,11 +1010,14 @@ this kit instead of simulating it.*
       profile proves the shelf matches the promise, mouse == agent
       (the compile-time feature spine already ships: default,
       sound, dynamic, wasm — this post makes it a visible choice)
-- [ ] The fresh front page: the README keeps only what is alive —
-      the in-progress and upcoming milestones — while the finished
-      history retires to this roadmap; numbers stay consecutive
-      (the restart is content, not counting), so a stranger sees
-      the current work at first glance
+- [ ] The fresh front page: fires only once the security phase is
+      through — then the README keeps just what lives: the
+      in-progress and upcoming milestones AND the stability work,
+      so visitors see the project guards stability, not only adds
+      features; the finished history moves to this roadmap — move,
+      not delete: nothing achieved is lost, not even in docs;
+      numbers stay consecutive (the restart is content, not
+      counting), so a stranger sees the current work at a glance
 - [ ] The quickstart path: "a playable scene in five minutes",
       bilingual, measured with the usual proof bar
 
@@ -1020,6 +1041,80 @@ the security-and-bug phase; order within the milestone is set then.*
 - [ ] The coupling: flow drives foam/spray on M14 water, pollen
       and rain advection on M14 weather — the milestone earns its
       keep inside the existing world, not as a demo island
+
+## M19 — Light and atmosphere: the world keeps time ⬜
+
+*Harvest of the feasibility audit of the author's notes
+([gedanke.txt](gedanke.txt)), 2026-12-10: everything here computes
+on plain WebGPU — browser-friendly, tiered through the M17
+profiles, none desktop-bound. Order falls after the security
+phase; every posten carries its own doors and proofs.*
+
+- [ ] World clock: day/night cycle and seasons with seamless
+      transitions — one deterministic time function feeding sky,
+      light angle, PCG colours and the M14 weather box
+- [ ] Volumetric fog with light shafts (froxels): full tier on
+      desktop, half-resolution plus temporal accumulation in the
+      browser, cheap screen-space god rays as the web floor —
+      the 1-3 ms class on common desktop GPUs, measured by
+      technique, not a ray-tracing problem
+- [ ] Screen-space reflections and global illumination, plus a
+      soft ambient-occlusion tier
+- [ ] Clustered Forward+ lighting: hundreds of dynamic lights
+      through compute clusters, shared honestly by both profile
+      tiers
+- [ ] Virtual shadow maps as successors of the cascaded shadows;
+      probe volumes for baked indirect light — siblings of the
+      M7 path tracer's offline modes
+
+## M20 — The heavy geometry path: meshlets, GPU-drawn ⬜
+
+*Desktop profile only, honest browser fallback required (wgpu
+ships no mesh shaders — the Nanite idea survives as compute
+meshlets plus indirect draws). Decision 2026-12-10: a milestone
+of its own, not a bolt-on.*
+
+- [ ] Meshlet pipeline: cluster the meshes, cull on the GPU
+      (frustum plus Hi-Z occlusion), draw through indirect calls
+      — the desktop tier of the M17 Baukasten
+- [ ] Visibility buffer plus bindless-style texture arrays;
+      material lookups through the existing node-graph compiler
+- [ ] Two-path parity: the streamed world byte-identical between
+      heavy and classic path, scene by scene, proven like every
+      other box
+- [ ] GPU timestamps in the profiler panel — milliseconds per
+      pass, real numbers, the doctrine's own profiler
+
+## M21 — Deterministic threads ⬜
+
+*The hardest of the notes is not code but doctrine: parallelism
+must keep every machine byte-identical. Planned as its own
+careful milestone once the content era runs.*
+
+- [ ] A task model with fixed join order: work splits across
+      cores, results merge in the same sequence on every machine,
+      no float regrouping — proof: twin runs, byte compare
+- [ ] First consumer candidates: a bake farm inside the editor,
+      the M18 field solvers, streaming decompression
+
+## Giants and parked thoughts — not scheduled ⬜
+
+*Ideas from the notes with a feasibility verdict of 2026-12-10
+but no date; each becomes its own milestone when the ground
+carries it.*
+
+- [ ] Seamless flight from surface to orbit: needs an anchoring
+      rework for million-metre coordinates — big, possible, later
+- [ ] Destruction and fracture on top of the existing physics —
+      expensive, waits for content demand
+- [ ] Lip sync: viseme tracks in the sequencer fed by the voice
+      doors — authoring work, pairs with the M17 era
+- [ ] Genre hosting (RTS to MMO, space trade empires): the
+      engine stays genre-neutral — this lives in scripting and
+      netcode when multiplayer opens, not in engine features
+- [ ] Rejected on purpose: MetaHuman-style digital humans — a
+      content ecosystem, not an engine door
+
 
 ---
 

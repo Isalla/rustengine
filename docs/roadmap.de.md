@@ -1011,6 +1011,27 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
 - [ ] Kamera- & Timeline-Layer ([cinema.de](cinema.de.md))
 - [ ] Erster spielbarer Rundflug: RTS-Vertikalschnitt durch alles
 
+## Sicherheits- und Bug-Phase — das Tor vor der Inhalts-Ära ⬜
+
+*Kurs des Autoren, Beschluss 2026-12-10: ist M14 durch, wird die
+ganze Engine einmal vollständig und systematisch auf Sicherheit
+und Fehler durchgekämmt — BEVOR die Inhalts-Meilensteine (M17,
+M18) starten. Erst werden alle Funde gefixt, dann zeigt sich die
+Arbeit dort, wo die Leute hinschauen: die frische Startseite nennt
+die Stabilitäts-Phase neben den neuen Funktionen — der Beweis,
+dass dieses Projekt reifen lässt, was es baut, statt es nur
+wachsen zu lassen. Der Kamm folgt den vorhandenen Checklisten in
+[security.de.md](security.de.md) und [bugs.de.md](bugs.de.md);
+Funde wandern in deren Tabellen, jeder Fix durchläuft dieselben Tore wie ein Feature.*
+
+- [ ] Beide Checklisten komplett durchlaufen (Disziplin pro
+      Meilenstein)
+- [ ] Funde in Schwere-Reihenfolge gefixt (kritisch bis niedrig),
+      jeder Fix festgenagelt durch einen Regressionstest hinter
+      der Tür, die er anfasste
+- [ ] Funde-Tabellen in beiden Sprachen aktuell; der Startseiten-
+      Wechsel (siehe M17) fährt in derselben Welle raus
+
 ## M16 — Demo-Tour: die Fähigkeiten-Schau der Engine ⬜
 
 *Ehrenkasten, bestellt Dezember 2026 (Nutzerwunsch): Wenn die
@@ -1073,11 +1094,16 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       Agentin (die Kompilier-Rückgrat-Seite liefert das schon:
       default, sound, dynamic, wasm — dieser Posten macht daraus
       eine sichtbare Wahl)
-- [ ] Die frische Startseite: die README zeigt nur noch, was lebt —
-      die laufenden und die kommenden Meilensteine — die fertige
-      Geschichte zieht sich in diese Roadmap zurück; die Nummern
-      bleiben fortlaufend (der Neuanfang ist Inhalt, nicht Zählung),
-      damit ein Fremder die aktuelle Arbeit auf den ersten Blick sieht
+- [ ] Die frische Startseite: kommt erst, wenn die Sicherheits-
+      Phase durch ist — dann zeigt die README nur, was lebt: die
+      laufenden und kommenden Meilensteine UND die Stabilitäts-
+      Arbeit, damit Besucher sehen: Dieses Projekt hütet die
+      Stabilität, statt nur Funktionen zu häufen; die fertige
+      Geschichte zieht in diese Roadmap um — Umzug, nicht Löschung:
+      nichts Erreichtes geht verloren, auch nicht in der Doku;
+      die Nummern bleiben fortlaufend (der Neuanfang ist Inhalt,
+      nicht Zählung), damit ein Fremder die aktuelle Arbeit auf
+      den ersten Blick sieht
 - [ ] Der Quickstart-Pfad: „eine bespielbare Szene in fünf
       Minuten", zweisprachig, gemessen am üblichen Beweismaßstab
 
@@ -1103,6 +1129,85 @@ Sicherheits-Phase; die Reihenfolge im Meilenstein fällt damals.*
       M14-Wasser und Pollen-/Regen-Advektion am M14-Wetter — der
       Meilenstein verdient seinen Platz in der bestehenden Welt,
       nicht als Demo-Insel
+
+## M19 — Licht und Atmosphäre: die Welt hält Zeit ⬜
+
+*Ertrag des Machbarkeits-Urteils über die Notizen des Autoren
+([gedanke.txt](gedanke.txt)) vom 2026-12-10: Alles hier rechnet
+auf reinem WebGPU — browserfreundlich, über die M17-Baukästen in
+Stufen, nichts ans Desktop-Pflichtige gebunden. Die Reihenfolge
+fällt nach der Sicherheits-Phase; jeder Posten trägt eigene Türen
+und Beweise.*
+
+- [ ] Weltuhr: Tag/Nacht-Zyklus und Jahreszeiten mit nahtlosen
+      Übergängen — eine deterministische Zeitfunktion für Himmel,
+      Lichtrichtung, PCG-Farben und den M14-Wetterkasten
+- [ ] Volumetrischer Nebel mit Lichtschächten (Froxels): volle
+      Stufe auf dem Desktop, halbe Auflösung plus Zeitmittelung
+      im Browser, billige Screen-Space-God-Rays als Web-Boden —
+      1-3-ms-Klasse auf gängigen Desktop-Grafikkarten, per
+      Technik gemessen, kein Raytracing-Problem
+- [ ] Screen-Space-Reflexionen und -Beleuchtung dazu eine weiche
+      Umgebungsverdeckungs-Stufe
+- [ ] Clustered-Forward+-Beleuchtung: hunderte dynamische Lichter
+      über Compute-Cluster, von beiden Baustufen redlich geteilt
+- [ ] Virtual Shadow Maps als Nachfolger der Kaskadenschatten;
+      Sondenvolumina für gebackenes Streulicht — Geschwister der
+      Offline-Modi des M7-Pfadverfolgers
+
+## M20 — Der schwere Geometrie-Pfad: Meshlets, GPU-gezeichnet ⬜
+
+*Nur Desktop-Profil, redlicher Browser-Fallback Pflicht (wgpu
+kennt keine Mesh-Shader — die Nanite-Idee rettet sich als
+Compute-Meshlets mit Indirect-Rufen). Beschluss 2026-12-10: ein
+eigener Meilenstein, kein Nachrüstsatz.*
+
+- [ ] Meshlet-Pipeline: Meshes clustern, Culling auf der GPU
+      (Frustum plus Hi-Z-Verdeckung), Zeichnen über Indirect-Rufe
+      — die Desktop-Stufe des M17-Baukastens
+- [ ] Visibility Buffer plus Bindless-artige Texturarrays;
+      Material-Abfragen durch den bestehenden Knotengraph-
+      Compiler
+- [ ] Zwei-Pfad-Parität: die Streaming-Welt bytegleich zwischen
+      schwerem und klassischem Pfad, Szene für Szene, bewiesen
+      wie jeder andere Kasten
+- [ ] GPU-Zeitstempel im Profiler-Panel — Millisekunden je Pass,
+      echte Zahlen, der Profiler der Doktrin
+
+## M21 — Deterministische Fäden ⬜
+
+*Der schwerste der Notizen ist keine Code-, sondern eine
+Doktrin-Frage: Parallelität muss jede Maschine bytegleich halten.
+Geplant als eigener sorgfältiger Meilenstein, sobald die
+Inhalts-Ära läuft.*
+
+- [ ] Ein Task-Modell mit fester Join-Reihenfolge: Arbeit teilt
+      sich über Kerne, Ergebnisse verschmelzen auf jeder Maschine
+      in derselben Reihenfolge, keine Fließkomma-Umgruppierung —
+      Beweis: Zwillingsläufe, Bytevergleich
+- [ ] Erste Abnehmer-Kandidaten: eine Bake-Farm im Editor, die
+      M18-Feldlöser, Streaming-Dekompression
+
+## Riesen und geparkte Gedanken — nicht terminiert ⬜
+
+*Ideen aus den Notizen mit Machbarkeits-Urteil vom 2026-12-10,
+aber ohne Termin; jede wird ein eigener Meilenstein, wenn der
+Grund sie trägt.*
+
+- [ ] Nahtloser Flug von Oberfläche bis Orbit: braucht einen
+      Anchoring-Umbau für Millionen-Meter-Koordinaten — groß,
+      möglich, später
+- [ ] Zerstörung und Bruch auf der bestehenden Physik — teuer,
+      wartet auf Inhaltsnachfrage
+- [ ] Lippenbewegungen: Visem-Spuren im Sequenzer, gespeist von
+      den Stimm-Türen — Autorschaftsarbeit, passt in die M17-Ära
+- [ ] Genre-Gastgeber (von RTS bis MMO, Weltraum-Handelsimperien):
+      die Engine bleibt genre-neutral — das lebt im Skriptwesen
+      und Netcode, wenn der Mehrspielerteil öffnet, nicht in
+      Engine-Funktionen
+- [ ] Bewusst abgelehnt: digitale Menschen nach MetaHuman-Art —
+      ein Content-Ökosystem, keine Engine-Tür
+
 
 ---
 
