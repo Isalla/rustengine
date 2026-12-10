@@ -1209,6 +1209,29 @@ Grund sie trägt.*
       ein Content-Ökosystem, keine Engine-Tür
 
 
+## Releases — die Leiter zur 0.9.0 ⬜
+
+*Kurs des Autoren, Beschluss 2026-12-10: jede fertige Ära bekommt
+einen Versions-Tag, und der letzte ist der erste Release, mit dem
+man wirklich arbeiten kann.*
+
+- [ ] v0.4.0: kommt, wenn M14 durch ist — die Wasser-Ära vollständig
+- [ ] Die Sicherheits- und Bug-Phase fixt auf v0.4.0 auf und zeigt
+      sich auf der Startseite (siehe ihren eigenen Abschnitt) —
+      Stabilitätsarbeit will gesehen werden, nicht im
+      Änderungsprotokoll verschwinden
+- [ ] v0.5.0 bis v0.8.0: die Meilensteine der Inhalts-Ära
+      dazwischen (M16 Tour, M17 Startkasten, M18 Felder, M19
+      Licht) taggen mit ihrer Landung
+- [ ] v0.9.0 — der erste echte Release: der Editor öffnet mit
+      Grundformen, Materialien und Oberflächen mit ECHTEN
+      Grundtexturen für alle Oberflächen — authored assets
+      (ComfyUI erzeugt sie vorgelagert, die Engine importiert sie
+      durch die Türen, Prüfsummen gepinnt), bewusst NICHT
+      prozedural; ein Neuer kann am Tag des Bootens anfangen zu
+      arbeiten
+
+
 ---
 
 *Update-Disziplin: Jede gemergte Funktion setzt in diesem File und

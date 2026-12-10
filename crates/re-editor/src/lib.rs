@@ -27,6 +27,7 @@ pub mod import;
 pub mod layout;
 pub mod level;
 pub mod material;
+pub mod meer;
 pub mod mikro;
 pub mod nav;
 pub mod outliner;

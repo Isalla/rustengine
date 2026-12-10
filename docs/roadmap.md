@@ -1116,6 +1116,27 @@ carries it.*
       content ecosystem, not an engine door
 
 
+## Releases — the ladder to 0.9.0 ⬜
+
+*Author's release course, decided 2026-12-10: every finished era
+gets a version tag, and the last one is the first release people
+can genuinely work with.*
+
+- [ ] v0.4.0: ships when M14 is through — the water era complete
+- [ ] The security & bug phase fixes on top of v0.4.0 and shows
+      itself on the front page (see its own section) — stability
+      work deserves to be seen, not hidden in changelogs
+- [ ] v0.5.0 through v0.8.0: the content-era milestones in between
+      (M16 tour, M17 starter kit, M18 fields, M19 light) tag as
+      they land
+- [ ] v0.9.0 — the first real release: the editor opens with base
+      shapes, materials and surfaces carrying REAL base textures
+      for every surface — authored assets (ComfyUI generates them
+      upstream, the engine imports them through the doors,
+      checksums pinned), deliberately NOT procedural; a newcomer
+      can start working the day they boot
+
+
 ---
 
 *Update discipline: every merged feature flips its checkbox in this
