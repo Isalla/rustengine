@@ -955,6 +955,26 @@ gates like a feature would.*
 - [ ] Findings logs current in both languages; front-page flip
       (see M17) ships in the same wave
 
+## Werkbank — standing workshop upgrades ⬜
+
+*Decision of the run-time survey 2026-12-10: the Pi is the parity
+twin, not the build farm. Chain minutes are a doctrine cost worth
+paying only where the hardware-specific proofs live. Measured that
+day: the same gates run 0.4-2.5 min per job on the x86 CI runners,
+45-75 min as a full local chain on the Pi.*
+
+- [ ] CI matrix extension: the profile combos (T0..T4 feature sets)
+      and the audit series move from the local Pi end-chain into
+      parallel GitHub jobs — same gates, same counts, x86-proven.
+      The local chain shrinks to what truly needs the Pi: ARM
+      parity twin-runs, the idle-md5 proof, GPU doors on the real
+      driver
+- [ ] Night-window policy (22:00-08:00, author's decision
+      2026-12-10): full local chains run at night; light steps
+      (fmt, clippy, single-crate tests, docs) stay daytime-allowed.
+      Box-end pushes follow the night chain, the watcher reports
+      by morning
+
 ## M16 — Demo-Tour: engine capability showcase ⬜
 
 *Honour box, booked December 2026 (user's wish): once the content

@@ -1036,6 +1036,27 @@ Funde wandern in deren Tabellen, jeder Fix durchläuft dieselben Tore wie ein Fe
 - [ ] Funde-Tabellen in beiden Sprachen aktuell; der Startseiten-
       Wechsel (siehe M17) fährt in derselben Welle raus
 
+## Werkbank — stehende Werkstatt-Verbesserungen ⬜
+
+*Beschluss des Laufzeit-Rundgangs vom 2026-12-10: Der Pi ist der
+Paritäts-Zwilling, nicht der Bauhof. Kettenminuten sind eine
+Doktrin-Kostenstelle — man zahlt sie nur dort, wo die
+hardware-eigenen Beweise wohnen. Am selben Tag gemessen: dieselben
+Tore laufen 0,4-2,5 min je Job auf den x86-CI-Läufern, 45-75 min
+als volle lokale Kette auf dem Pi.*
+
+- [ ] CI-Matrix-Ausbau: die Profil-Kombis (T0..T4-Merkmalsätze) und
+      die Audit-Serie wandern aus der lokalen Pi-Endkette in
+      parallele GitHub-Jobs — gleiche Tore, gleiche Zahlen,
+      x86-bewiesen. Die lokale Kette schrumpft aufs Pi-Eigene:
+      ARM-Paritäts-Zwillingsläufe, der Idle-md5-Beweis, GPU-Türen
+      am echten Treiber
+- [ ] Nacht-Fenster (22:00-08:00, Beschluss des Autoren am
+      2026-12-10): volle lokale Ketten laufen nachts; leichte
+      Schritte (fmt, clippy, Einzel-Crate-Tests, Doku) bleiben
+      taghell erlaubt. Kasten-Ende-Pushs folgen der Nacht-Kette,
+      die Wache meldet bis zum Morgen
+
 ## M16 — Demo-Tour: die Fähigkeiten-Schau der Engine ⬜
 
 *Ehrenkasten, bestellt Dezember 2026 (Nutzerwunsch): Wenn die
