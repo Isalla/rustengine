@@ -59,8 +59,9 @@ pub fn pcg_descriptor() -> PluginDescriptor {
         summary: "Prozedurale Welten: Parameters-Dokument, abgeleitete \
                   Welten-ID, Schicht-Namespaces, Variationen, \
                   Steuer-Bitmap-Karten mit Inpainting-Beweis, \
-                  Laufzeit-Kapitelbildung im Streamer und \
-                  PCG-Graphen als ECS-Schedules"
+                  Laufzeit-Kapitelbildung im Streamer, \
+                  PCG-Graphen als ECS-Schedules und \
+                  Hand-Edits mit Back-Paritaet"
             .into(),
     }
 }
@@ -161,11 +162,15 @@ pub fn schichten(dok: &Value) -> Result<Vec<String>, String> {
             MAX_DOK / 1024
         ));
     }
-    // Die reservierten Schlüssel (Karten, Graphen) sind Steuerdaten,
-    // keine Schichten: die Saat-Ableitung der Schichten bleibt unter sich.
+    // Die reservierten Schlüssel (Karten, Graphen, Hand-Edits) sind
+    // Steuerdaten, keine Schichten: die Saat-Ableitung der Schichten bleibt unter sich.
     Ok(karten
         .keys()
-        .filter(|k| k.as_str() != KARTEN_SCHLUESSEL && k.as_str() != GRAPHEN_SCHLUESSEL)
+        .filter(|k| {
+            k.as_str() != KARTEN_SCHLUESSEL
+                && k.as_str() != GRAPHEN_SCHLUESSEL
+                && k.as_str() != UEBER_SCHLUESSEL
+        })
         .cloned()
         .collect())
 }
@@ -580,6 +585,9 @@ pub fn chip(
     if cx.abs() > 1_000_000 || cz.abs() > 1_000_000 {
         return Err("Kapitelkoordinaten uebersteigen 1e6".to_string());
     }
+    // Hand-Edits (M12 Kasten 5): Formpruefung vor der ersten Arbeit —
+    // eine krumme Editliste sagt ehrlich ab, bevor ein Punkt faellt.
+    let edite = ueber_lesen(dok, schicht)?;
     let reg = dok
         .as_object()
         .and_then(|k| k.get(schicht))
@@ -707,10 +715,22 @@ pub fn chip(
         }
         i += 2;
     }
-    let text: String = punkte
-        .iter()
-        .map(|pt| format!("{},{},{};", pt.x, pt.z, pt.skala))
-        .collect();
+    // Merge an der einen Naht: Grundpunkte, die in keinem Loeschkreis
+    // liegen, danach die Hand-Punkte dieses Kapitels. Ohne Edits bleibt
+    // die Liste zeichengleich — Goldstempel ruhen.
+    let (gemischt, ueber) = if edite.is_empty() {
+        (
+            punkte.iter().map(|pt| (*pt, None)).collect::<Vec<_>>(),
+            None,
+        )
+    } else {
+        let (liste, geloescht, gesetzt) = ueber_mischen(&punkte, &edite, cx, cz, kante);
+        (
+            liste,
+            Some(json!({ "geloescht": geloescht, "gesetzt": gesetzt })),
+        )
+    };
+    let text = gemisch_text(&gemischt);
     let stempel = hex16(fnv1a(&text));
     let mut meldung = json!({
         "kapitel": [cx, cz],
@@ -719,9 +739,9 @@ pub fn chip(
         "zaehler": zaehler,
         "keim": hex16(keim),
         "punkte_erwartet": erwartet,
-        "anzahl": punkte.len(),
+        "anzahl": gemischt.len(),
         "stempel": stempel,
-        "punkte": punkte.iter().map(|pt| json!([pt.x, pt.z, pt.skala])).collect::<Vec<_>>(),
+        "punkte": gemisch_punkte(&gemischt),
     });
     if let (Some(name), Some((regions_stempel, anzahl))) = (&karten_referenz, &regions_report) {
         meldung["karte"] = json!({
@@ -729,6 +749,9 @@ pub fn chip(
             "region_stempel": regions_stempel,
             "zellen_gelesen": anzahl,
         });
+    }
+    if let Some(u) = ueber {
+        meldung["uebermalt"] = u;
     }
     Ok(meldung)
 }
@@ -1484,7 +1507,10 @@ impl System for PcgSystem {
                                         z: p[1].as_i64().unwrap_or(0),
                                         skala: p[2].as_i64().unwrap_or(4096),
                                         knoten: index,
-                                        art: None,
+                                        // Hand-Taufen (Kasten 5) stecken
+                                        // als viertes Feld im Kapitel —
+                                        // der Streuknoten erbt sie ehrlich.
+                                        art: p.get(3).and_then(|v| v.as_str()).map(String::from),
                                     },
                                 );
                             }
@@ -1824,6 +1850,379 @@ pub fn graph_melden(dok: &Value, name: &str, knoten: Option<&Value>) -> Result<V
         "regel": "Ein System je Knoten, Einfuegereihenfolge = Laufreihenfolge; 'eingang' zeigt nur auf fruehere Knoten — Zyklen sind nach Bauart unmöglich.",
     });
     Ok(meldung)
+}
+
+// ── Erzeugen → Nachbearbeiten: Hand-Edits und Bake (M12 Kasten 5) ────
+//
+// Hand-Edits liegen als Delta-Liste im reservierten Wurzel-Schluessel
+// `uebermalt` — in Weltkoordinaten, nicht Kapitelindizes, und pro
+// Schicht. Der Merge sitzt an genau einer Naht: hinten in `chip`.
+// Alles, was Kapitel erzeugt (pcg.chip, die Streamer-Zellen, die
+// Graph-Streuung), erbt die Edits automatisch — und die Kapitel-Keime
+// bleiben unangetastet: Hand-Edits wuerfeln die generierte Welt nie um.
+// Der Bake-Schritt (`pcg.backe`) gefriert jedes Kapitel zu einer
+// statischen Zelle nach FileStore-Konvention — gebacken == gestreamt.
+
+/// Reservierter Wurzel-Schluessel: Hand-Ueberschreibungen pro Schicht.
+pub const UEBER_SCHLUESSEL: &str = "uebermalt";
+/// Kappe der Edits je Schicht.
+const MAX_EDITE: usize = 1024;
+/// Kappen von Loeschradius und Skala der Hand-Punkte (Meter).
+const MAX_LOECHR: f64 = 4096.0;
+const MIN_SKALA: f64 = 0.0625;
+const MAX_SKALA: f64 = 1024.0;
+/// Bake-Fenster: je Seite hoechstens 4 Kapitel (16 Zellen pro Backvorgang).
+const MAX_BAKE_SEITE: i64 = 4;
+/// Koordinatenkappe aller Hand-Edits (Meter).
+const MAX_UEBER_POS: f64 = 1e7;
+
+/// Ein gepruefter Hand-Edit.
+#[derive(Clone, Debug)]
+enum UberWirken {
+    Setzen {
+        x: f64,
+        z: f64,
+        skala: f64,
+        art: Option<String>,
+    },
+    Loeschen {
+        x: f64,
+        z: f64,
+        radius: f64,
+    },
+}
+
+/// Prueft eine Editliste — derselbe Validator fuers Autorisieren
+/// (pcg.ueber) wie fuers Lesen (chip): Tuer == Kernel, ein Gesetz.
+fn edite_pruefen(liste: &Value) -> Result<Vec<UberWirken>, String> {
+    let eintraege = liste
+        .as_array()
+        .ok_or("'edite' muss eine Liste von Edit-Objekten sein")?;
+    if eintraege.len() > MAX_EDITE {
+        return Err(format!("'edite' uebersteigt {MAX_EDITE} Eintraege"));
+    }
+    eintraege
+        .iter()
+        .map(|edit| {
+            let reg = edit.as_object().ok_or("Edit muss ein Objekt sein")?;
+            let position = reg
+                .get("position")
+                .and_then(|v| v.as_array())
+                .filter(|a| a.len() == 2)
+                .ok_or("Edit braucht 'position' [x,z]")?;
+            let koordinate = |v: &Value| -> Result<f64, String> {
+                v.as_f64()
+                    .filter(|v| v.is_finite() && v.abs() <= MAX_UEBER_POS)
+                    .ok_or(format!(
+                        "Positionsangabe muss endlich und |wert| <= {MAX_UEBER_POS} sein"
+                    ))
+            };
+            let x = koordinate(&position[0])?;
+            let z = koordinate(&position[1])?;
+            match reg.get("wirkung").and_then(|v| v.as_str()) {
+                Some("setzen") => {
+                    let skala = match reg.get("skala") {
+                        None | Some(Value::Null) => 1.0,
+                        Some(v) => v
+                            .as_f64()
+                            .filter(|v| v.is_finite() && *v >= MIN_SKALA && *v <= MAX_SKALA)
+                            .ok_or(format!("'skala' muss von {MIN_SKALA} bis {MAX_SKALA} sein"))?,
+                    };
+                    let art = match reg.get("art") {
+                        None | Some(Value::Null) => None,
+                        Some(v) => Some(name_pruefen(v, "art")?),
+                    };
+                    Ok(UberWirken::Setzen { x, z, skala, art })
+                }
+                Some("loeschen") => {
+                    let radius = reg
+                        .get("radius")
+                        .and_then(|v| v.as_f64())
+                        .filter(|r| r.is_finite() && *r > 0.0 && *r <= MAX_LOECHR)
+                        .ok_or(format!(
+                            "Loesch-Edit braucht 'radius' von 0 bis {MAX_LOECHR}"
+                        ))?;
+                    Ok(UberWirken::Loeschen { x, z, radius })
+                }
+                Some(other) => Err(format!(
+                    "unbekannte Wirkung '{other}' (erlaubt: setzen, loeschen)"
+                )),
+                None => Err("Edit fehlt 'wirkung' (setzen oder loeschen)".to_string()),
+            }
+        })
+        .collect()
+}
+
+/// Die Edits einer Schicht aus dem Dokument — fehlend ist erlaubt und
+/// leer: Wer keine Hand anlegt, bekommt die nackte Generatorenwelt.
+/// Krumme Steuerdaten werden ehrlich abgesagt, nie still ignoriert.
+fn ueber_lesen(dok: &Value, schicht: &str) -> Result<Vec<UberWirken>, String> {
+    let Some(wurzel) = dok.get(UEBER_SCHLUESSEL).filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    if !wurzel.is_object() {
+        return Err(format!(
+            "'{UEBER_SCHLUESSEL}' muss ein Objekt von Schichten sein"
+        ));
+    }
+    let Some(eintrag) = wurzel.get(schicht).filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    if !eintrag.is_object() {
+        return Err(format!(
+            "'{UEBER_SCHLUESSEL}.{schicht}' muss ein Objekt sein"
+        ));
+    }
+    match eintrag.get("edite").filter(|v| !v.is_null()) {
+        None => Ok(Vec::new()),
+        Some(liste) => edite_pruefen(liste),
+    }
+}
+
+/// Der Merge: Grundpunkte, die in keinem Loeschkreis liegen, danach
+/// die Hand-Punkte dieses Kapitels — nach (x,z) sortiert, die
+/// Autorenreihenfolge ist Rauschen. Punkt-Koordinaten sind quantisiert
+/// (Meter × 4096), die Edit-Positionen sind Meter.
+fn ueber_mischen(
+    base: &[Punkt],
+    edite: &[UberWirken],
+    cx: i64,
+    cz: i64,
+    kante: f64,
+) -> (Vec<(Punkt, Option<String>)>, usize, usize) {
+    let in_kreis = |wx: f64, wz: f64| -> bool {
+        edite.iter().any(|e| match e {
+            UberWirken::Loeschen { x, z, radius } => {
+                let dx = wx - x;
+                let dz = wz - z;
+                dx * dx + dz * dz <= radius * radius
+            }
+            UberWirken::Setzen { .. } => false,
+        })
+    };
+    let ueberlebende: Vec<&Punkt> = base
+        .iter()
+        .filter(|p| !in_kreis(p.x as f64 / 4096.0, p.z as f64 / 4096.0))
+        .collect();
+    let geloescht = base.len() - ueberlebende.len();
+    let mut gemischt: Vec<(Punkt, Option<String>)> =
+        ueberlebende.iter().map(|p| (**p, None)).collect();
+    let mut hand: Vec<(Punkt, Option<String>)> = Vec::new();
+    for e in edite {
+        let UberWirken::Setzen { x, z, skala, art } = e else {
+            continue;
+        };
+        // Kapitelzugehoerigkeit nach Weltkoordinaten: Bodenschwelle
+        // inklusive, Obergrenze ausschliessend — wie das Streuen selbst.
+        if (*x / kante).floor() as i64 != cx || (*z / kante).floor() as i64 != cz {
+            continue;
+        }
+        hand.push((
+            Punkt {
+                x: quant(*x),
+                z: quant(*z),
+                skala: quant(*skala),
+            },
+            art.clone(),
+        ));
+    }
+    let gesetzt = hand.len();
+    hand.sort_by_key(|(p, _)| (p.x, p.z));
+    gemischt.extend(hand);
+    (gemischt, geloescht, gesetzt)
+}
+
+/// Punktliste eines gemischten Kapitels — gleiche Textform wie der
+/// Kapitelstempel: ohne Art die alte Dreierform (Gold ruht), mit Art
+/// die Viererform.
+fn gemisch_text(gemischt: &[(Punkt, Option<String>)]) -> String {
+    gemischt
+        .iter()
+        .map(|(p, art)| match art {
+            None => format!("{},{},{};", p.x, p.z, p.skala),
+            Some(a) => format!("{},{},{},{};", p.x, p.z, p.skala, a),
+        })
+        .collect()
+}
+
+fn gemisch_punkte(gemischt: &[(Punkt, Option<String>)]) -> Vec<Value> {
+    gemischt
+        .iter()
+        .map(|(p, art)| match art {
+            None => json!([p.x, p.z, p.skala]),
+            Some(a) => json!([p.x, p.z, p.skala, a]),
+        })
+        .collect()
+}
+
+/// Hand-Edit authorisieren (reine Funktion am Dokument): drei Modi —
+/// `edite` ersetzt die Liste, `wirkung` (mit position & Co.) haengt
+/// einen Edit an, `wirkung: zuruecknehmen` + `index` entfernt einen.
+/// Alles durch denselben Validator; die Tuer speichert nichts, sie
+/// meldet `dokument_neu`.
+pub fn ueber_melden(dok: &Value, schicht: &str, modus: &Value) -> Result<Value, String> {
+    schichten(dok)?;
+    if schicht == KARTEN_SCHLUESSEL || schicht == GRAPHEN_SCHLUESSEL || schicht == UEBER_SCHLUESSEL
+    {
+        return Err(format!("'{schicht}' ist Steuerdaten, keine Schicht"));
+    }
+    dok.as_object()
+        .filter(|k| k.contains_key(schicht))
+        .ok_or_else(|| format!("Schicht '{schicht}' fehlt im Dokument"))?;
+    let aktuell = ueber_lesen(dok, schicht)?;
+    let (neue_edite, betroffen): (Vec<UberWirken>, Option<(f64, f64)>) = if let Some(liste) =
+        modus.get("edite").filter(|v| !v.is_null())
+    {
+        (edite_pruefen(liste)?, None)
+    } else {
+        let wirkung = modus
+            .get("wirkung")
+            .and_then(|v| v.as_str())
+            .ok_or("Edit braucht 'wirkung' (setzen, loeschen, zuruecknehmen) oder 'edite'")?;
+        if wirkung == "zuruecknehmen" {
+            let index = modus
+                .get("index")
+                .and_then(|v| v.as_i64())
+                .filter(|i| *i >= 0 && (*i as usize) < aktuell.len())
+                .ok_or("'index' liegt ausserhalb der Editliste")? as usize;
+            let mut rest = aktuell.clone();
+            rest.remove(index);
+            (rest, None)
+        } else {
+            // Einzel-Edit durch denselben Validator wie die Liste.
+            let ein_stueck = json!([{
+                "wirkung": wirkung,
+                "position": modus.get("position").cloned().unwrap_or(Value::Null),
+                "radius": modus.get("radius").cloned().unwrap_or(Value::Null),
+                "skala": modus.get("skala").cloned().unwrap_or(Value::Null),
+                "art": modus.get("art").cloned().unwrap_or(Value::Null),
+            }]);
+            let pruefstueck = edite_pruefen(&ein_stueck)?;
+            let position = match &pruefstueck[0] {
+                UberWirken::Setzen { x, z, .. } | UberWirken::Loeschen { x, z, .. } => {
+                    Some((*x, *z))
+                }
+            };
+            let alles: Vec<UberWirken> = aktuell.into_iter().chain(pruefstueck).collect();
+            if alles.len() > MAX_EDITE {
+                return Err(format!("Editliste uebersteigt {MAX_EDITE} Eintraege"));
+            }
+            (alles, position)
+        }
+    };
+    // Dokument-Kopie mit neuer Liste — kanonisch ausgeschrieben, die
+    // Liste selbst bleibt Autorenreihenfolge-Tapete (der Merge sortiert).
+    let mut neu = dok.clone();
+    neu[UEBER_SCHLUESSEL][schicht]["edite"] = json!(neue_edite
+        .iter()
+        .map(|e| match e {
+            UberWirken::Setzen { x, z, skala, art } => json!({
+                "wirkung": "setzen", "position": [x, z], "skala": skala,
+                "art": match art { Some(t) => json!(t), None => Value::Null },
+            }),
+            UberWirken::Loeschen { x, z, radius } => json!({
+                "wirkung": "loeschen", "position": [x, z], "radius": radius,
+            }),
+        })
+        .collect::<Vec<_>>());
+    let mut meldung = json!({
+        "schicht": schicht,
+        "anzahl_edite": neue_edite.len(),
+        "dokument_neu": neu,
+    });
+    if let Some((x, z)) = betroffen {
+        // Sofortblick aufs betroffene Kapitel (Kante-64-Konvention wie
+        // pcg.erzeuge): zeigt, was der Edit am Grundriss aendert.
+        let cx = (x / 64.0).floor() as i64;
+        let cz = (z / 64.0).floor() as i64;
+        let kap = chip(&neu, schicht, 0, cx, cz, 64.0)?;
+        meldung["kapitel"] = json!([cx, cz]);
+        meldung["kapitel_bericht"] = json!({
+            "anzahl": kap["anzahl"],
+            "uebermalt": kap.get("uebermalt").cloned().unwrap_or(Value::Null),
+            "stempel": kap["stempel"],
+        });
+    }
+    Ok(meldung)
+}
+
+/// Backen: Kapitel-Fenster zu statischen Zellen gefrieren. Der Block
+/// ist exakt die Kapitel-Meldung im kanonischen Textformat — das
+/// Gegenstueck zum Streamer-Payload — und der Dateiname folgt der
+/// FileStore-Konvention `l0_x{x}_y{y}.bin`. Paritaetsbeweis: jede
+/// Zelle wird gegen denselben Umweg durch die Streamer-Naht gehalten
+/// (`stromgleich`) — gebacken == gestreamt, Hand-Edits eingearbeitet.
+pub fn backen(
+    dok: &Value,
+    schicht: &str,
+    zaehler: u64,
+    von: (i64, i64),
+    bis: (i64, i64),
+    kante: f64,
+    mit_punkte: bool,
+) -> Result<Value, String> {
+    if !(4.0..=MAX_KANTE).contains(&kante) {
+        return Err(format!("Kapitelkante {kante} ausserhalb 4..={MAX_KANTE}"));
+    }
+    if von.0 > bis.0 || von.1 > bis.1 {
+        return Err("'von' muss vor oder gleich 'bis' liegen".to_string());
+    }
+    if bis.0 - von.0 + 1 > MAX_BAKE_SEITE || bis.1 - von.1 + 1 > MAX_BAKE_SEITE {
+        return Err(format!(
+            "Backfenster uebersteigt {MAX_BAKE_SEITE} x {MAX_BAKE_SEITE} Kapitel"
+        ));
+    }
+    // Form der Edits und Ausfuehrbarkeit der Schicht vor dem ersten Back.
+    ueber_lesen(dok, schicht)?;
+    schicht_keim(dok, schicht, zaehler)?;
+    let mut kapitel: Vec<Value> = Vec::new();
+    let mut summe_bytes = 0u64;
+    let mut stromgleich = true;
+    for cz in von.1..=bis.1 {
+        for cx in von.0..=bis.0 {
+            let block = chip(dok, schicht, zaehler, cx, cz, kante)?;
+            let text = kanonisch(&block);
+            // Umweg durch die Streamer-Naht: eine Stufe-0-Zelle ist
+            // genau dieses Kapitel — Punktliste, Anzahl und
+            // Kapiteltafel-Stempel muessen wortgleich fallen.
+            let zelle = zellen_melden(dok, schicht, zaehler, (0, cx, cz), kante, true)?;
+            if zelle["punkte"] != block["punkte"]
+                || zelle["anzahl"] != block["anzahl"]
+                || zelle["kapitel"][0][2] != block["stempel"]
+                || zelle["kapitel"][0][0] != json!(cx)
+                || zelle["kapitel"][0][1] != json!(cz)
+            {
+                stromgleich = false;
+            }
+            summe_bytes += text.len() as u64;
+            let mut eintrag = json!({
+                "kapitel": [cx, cz],
+                "dateiname": format!("l0_x{cx}_y{cz}.bin"),
+                "stempel": block["stempel"],
+                "anzahl": block["anzahl"],
+                "bytes": text.len(),
+            });
+            if let Some(u) = block.get("uebermalt") {
+                eintrag["uebermalt"] = u.clone();
+            }
+            if mit_punkte {
+                eintrag["block"] = block;
+            }
+            kapitel.push(eintrag);
+        }
+    }
+    Ok(json!({
+        "schicht": schicht,
+        "zaehler": zaehler,
+        "kante": kante,
+        "von": [von.0, von.1],
+        "bis": [bis.0, bis.1],
+        "anzahl_kapitel": kapitel.len(),
+        "summe_bytes": summe_bytes,
+        "stromgleich": stromgleich,
+        "kapitel": kapitel,
+        "regel": "Gebackene Zelle == gestreamte Zelle: jeder Block ist dieselbe kanonische Kapitel-Meldung, die der Streamer liefert — Hand-Edits sind eingearbeitet, die Generateur-Keime ruhen.",
+    }))
 }
 
 /// Hängt die PCG-Werkzeuge an die Naht — reine Adressaten des
@@ -2356,6 +2755,90 @@ pub fn register_pcg_tools(seam: &mut Seam) {
                 (ganzzahl(&zelle[0], "zelle[0]")?, ganzzahl(&zelle[1], "zelle[1]")?),
                 kante,
             )
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "pcg.ueber",
+            "Hand-Edits authorisieren (Wurzel-Schluessel 'uebermalt', keine Schicht): 'dokument', 'schicht' und ein Modus — 'edite' [..] ersetzt die Liste, 'wirkung' 'setzen' ('position' [x,z], optional 'skala', 'art') oder 'loeschen' ('position', 'radius') haengt einen Edit an, 'wirkung' 'zuruecknehmen' mit 'index' entfernt einen; die Tuer speichert nichts, sie meldet 'dokument_neu' samt Sofortblick aufs betroffene Kapitel — der Merge wirkt hinten in jedem Kapitel (pcg.chip, Streamer, Graph-Streuung), die Generateur-Keime ruhen",
+            json!({ "typ": "object", "felder": {
+                "dokument": {},
+                "schicht": { "typ": "string" },
+                "edite": {},
+                "wirkung": { "typ": "string" },
+                "position": {},
+                "radius": { "typ": "number" },
+                "skala": { "typ": "number" },
+                "art": { "typ": "string" },
+                "index": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let dok = args
+                .get("dokument")
+                .filter(|v| !v.is_null())
+                .ok_or("Parameter 'dokument' fehlt")?;
+            let schicht = args
+                .get("schicht")
+                .and_then(|v| v.as_str())
+                .ok_or("Parameter 'schicht' fehlt")?;
+            let mut modus = serde_json::Map::new();
+            for feld in ["edite", "wirkung", "position", "radius", "skala", "art", "index"] {
+                if let Some(w) = args.get(feld) {
+                    modus.insert(feld.to_string(), w.clone());
+                }
+            }
+            ueber_melden(dok, schicht, &Value::Object(modus))
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "pcg.backe",
+            "Ein Kapitel-Fenster zu statischen Zellen backen: 'dokument', 'schicht', 'von' [cx,cz], 'bis' [cx,cz], optional 'kante' (Vorgabe 64 m), 'zaehler' und 'punkte' (bool) — je Kapitel Dateiname nach FileStore-Konvention (l0_x.._y..bin), Stempel, Groesse und auf Wunsch der kanonische Block; das Paritaetsbein haelt jede Zelle gegen denselben Umweg durch die Streamer-Naht ('stromgleich') — gebacken == gestreamt, Hand-Edits eingearbeitet",
+            json!({ "typ": "object", "felder": {
+                "dokument": {},
+                "schicht": { "typ": "string" },
+                "von": {},
+                "bis": {},
+                "kante": { "typ": "number" },
+                "zaehler": { "typ": "number" },
+                "punkte": { "typ": "boolean" }
+            } }),
+        ),
+        |args| {
+            let dok = args
+                .get("dokument")
+                .filter(|v| !v.is_null())
+                .ok_or("Parameter 'dokument' fehlt")?;
+            let schicht = args
+                .get("schicht")
+                .and_then(|v| v.as_str())
+                .ok_or("Parameter 'schicht' fehlt")?;
+            let ecke = |name: &str| -> Result<(i64, i64), String> {
+                let a = args
+                    .get(name)
+                    .and_then(|v| v.as_array())
+                    .filter(|a| a.len() == 2)
+                    .ok_or(format!("'{name}' muss [cx, cz] sein"))?;
+                let g = |v: &Value| -> Result<i64, String> {
+                    v.as_i64().ok_or(format!("'{name}' braucht ganze Zahlen"))
+                };
+                Ok((g(&a[0])?, g(&a[1])?))
+            };
+            let von = ecke("von")?;
+            let bis = ecke("bis")?;
+            let kante = args.get("kante").and_then(|v| v.as_f64()).unwrap_or(64.0);
+            let zaehler = args
+                .get("zaehler")
+                .and_then(|v| v.as_f64())
+                .filter(|z| z.is_finite() && *z >= 0.0)
+                .map(|z| z as u64)
+                .unwrap_or(0);
+            let mit_punkte = args
+                .get("punkte")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            backen(dok, schicht, zaehler, von, bis, kante, mit_punkte)
         },
     );
 }
@@ -3273,6 +3756,350 @@ mod tests {
             .is_err(),
             "Kanten unter der Untergrenze"
         );
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    // ── Erzeugen → Nachbearbeiten: Hand-Edits und Bake (M12 Kasten 5) ──
+
+    fn ueber_dok(edite: Value) -> Value {
+        let mut dok = streusaat(0.004);
+        dok["uebermalt"]["streusaat"]["edite"] = edite;
+        dok
+    }
+
+    #[test]
+    fn ohne_edite_oder_leere_liste_ruht_der_goldstempel() {
+        let basis = streusaat(0.004);
+        let leer = ueber_dok(json!([]));
+        let a = chip(&basis, "streusaat", 0, 3, -2, 64.0).unwrap();
+        let b = chip(&leer, "streusaat", 0, 3, -2, 64.0).unwrap();
+        assert_eq!(a, b, "eine leere Handliste ist keine Hand");
+        assert_eq!(a["stempel"], json!("44654470aed6b910"), "Gold ruht");
+        assert!(b.get("uebermalt").is_none());
+        // uebermalt ist Steuerdaten, keine Schicht — und es verschiebt
+        // keine Saat, aber die Inhaltsadresse des Dokuments wandert.
+        assert_eq!(schichten(&basis).unwrap(), schichten(&leer).unwrap());
+        assert_eq!(
+            schicht_keim(&basis, "streusaat", 0).unwrap(),
+            schicht_keim(&leer, "streusaat", 0).unwrap()
+        );
+        assert_ne!(welt_id(&basis, 0).unwrap(), welt_id(&leer, 0).unwrap());
+    }
+
+    #[test]
+    fn loeschkreis_tilgt_nur_die_punkte_in_seinem_kreis() {
+        let basis = streusaat(0.004);
+        let kap = chip(&basis, "streusaat", 0, 0, 0, 64.0).unwrap();
+        let punkte = kap["punkte"].as_array().unwrap();
+        assert!(!punkte.is_empty());
+        let ziel = &punkte[0];
+        let wx = ziel[0].as_i64().unwrap() as f64 / 4096.0;
+        let wz = ziel[1].as_i64().unwrap() as f64 / 4096.0;
+        let dok = ueber_dok(json!([
+            { "wirkung": "loeschen", "position": [wx, wz], "radius": 1e-6 }
+        ]));
+        let gemischt = chip(&dok, "streusaat", 0, 0, 0, 64.0).unwrap();
+        assert_eq!(gemischt["anzahl"], json!(punkte.len() - 1));
+        assert_eq!(
+            gemischt["uebermalt"],
+            json!({ "geloescht": 1, "gesetzt": 0 })
+        );
+        assert_ne!(
+            gemischt["stempel"], kap["stempel"],
+            "Getilgtes aendert den Stempel"
+        );
+        // Der Rest haelt Reihenfolge und Inhalt — der gewählte Punkt fehlt.
+        let rest: Vec<&Value> = punkte.iter().skip(1).collect();
+        assert_eq!(gemischt["punkte"], json!(rest));
+        // Deterministik: der Wiederholungslauf fällt wortgleich.
+        assert_eq!(gemischt, chip(&dok, "streusaat", 0, 0, 0, 64.0).unwrap());
+        // Andere Kapitel bleiben unberührt: ihr Stempel gleicht der nackten Welt.
+        assert_eq!(
+            chip(&dok, "streusaat", 0, 7, 9, 64.0).unwrap()["stempel"],
+            chip(&basis, "streusaat", 0, 7, 9, 64.0).unwrap()["stempel"]
+        );
+    }
+
+    #[test]
+    fn handpunkte_setzen_taufen_und_sortieren() {
+        let basis = streusaat(0.004);
+        let dok = ueber_dok(json!([
+            { "wirkung": "setzen", "position": [10.5, 20.25], "skala": 2.0, "art": "tanne" },
+            { "wirkung": "setzen", "position": [5.0, 3.0] },
+            { "wirkung": "setzen", "position": [10.5, 84.25] }
+        ]));
+        let kap = chip(&basis, "streusaat", 0, 0, 0, 64.0).unwrap();
+        let gemischt = chip(&dok, "streusaat", 0, 0, 0, 64.0).unwrap();
+        assert_eq!(
+            gemischt["anzahl"],
+            json!(kap["anzahl"].as_u64().unwrap() + 2)
+        );
+        assert_eq!(
+            gemischt["uebermalt"],
+            json!({ "geloescht": 0, "gesetzt": 2 })
+        );
+        let punkte = gemischt["punkte"].as_array().unwrap();
+        let vierer = |liste: &Value| -> usize {
+            liste
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|p| p.as_array().unwrap().len() == 4)
+                .count()
+        };
+        assert_eq!(
+            vierer(&gemischt["punkte"]),
+            1,
+            "nur der getaufte Punkt hat vier Felder"
+        );
+        // Sortiert nach (x,z), nicht nach Autorenreihenfolge: 5,0 m vor 10,5 m.
+        assert_eq!(punkte[punkte.len() - 2], json!([20480, 12288, 4096]));
+        assert_eq!(
+            punkte[punkte.len() - 1],
+            json!([43008, 82944, 8192, "tanne"])
+        );
+        // Der dritte Handpunkt gehoert zu Kapitel (0,1) — nicht hierher.
+        let daneben = chip(&dok, "streusaat", 0, 0, 1, 64.0).unwrap();
+        assert_eq!(
+            daneben["uebermalt"],
+            json!({ "geloescht": 0, "gesetzt": 1 })
+        );
+        assert_eq!(vierer(&daneben["punkte"]), 0);
+        assert_eq!(
+            daneben["punkte"].as_array().unwrap().last().unwrap(),
+            &json!([43008, 345088, 4096])
+        );
+    }
+
+    #[test]
+    fn graph_und_streamer_erben_die_hand() {
+        let knoten = json!([{ "id": "streu", "typ": "streuung", "schicht": "streusaat" }]);
+        let mut dok = graph_dok(knoten);
+        dok["uebermalt"]["streusaat"]["edite"] =
+            json!([{ "wirkung": "setzen", "position": [10.5, 20.25], "art": "tanne" }]);
+        let g = graph_erzeugen(&dok, "test", 0, (0, 0), 128.0).unwrap();
+        let k = chip(&dok, "streusaat", 0, 0, 0, 128.0).unwrap();
+        assert_eq!(
+            g["punkte"], k["punkte"],
+            "der Graph erbt die Hand — gleiche Naht"
+        );
+        assert_eq!(g["stempel"], k["stempel"]);
+        assert_eq!(g["wiederholung_gleich"], json!(true));
+        // Streamer-Naht: die Stufe-0-Zelle traegt den Handpunkt wortgleich.
+        let zelle = zellen_melden(&dok, "streusaat", 0, (0, 0, 0), 128.0, true).unwrap();
+        assert_eq!(zelle["kapitel"][0][2], k["stempel"]);
+        assert_eq!(zelle["punkte"], k["punkte"]);
+        assert!(zelle["punkte"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p[3] == json!("tanne")));
+    }
+
+    #[test]
+    fn backen_liefert_statische_zellen_mit_parietaetsbeweis() {
+        let dok = ueber_dok(json!([
+            { "wirkung": "setzen", "position": [10.5, 20.25], "skala": 2.0, "art": "tanne" }
+        ]));
+        let b = backen(&dok, "streusaat", 0, (0, 0), (1, 1), 64.0, true).unwrap();
+        assert_eq!(b["anzahl_kapitel"], json!(4));
+        assert_eq!(b["stromgleich"], json!(true), "gebacken == gestreamt");
+        assert!(b["summe_bytes"].as_u64().unwrap() > 0);
+        let nix = backen(&dok, "streusaat", 0, (0, 0), (1, 1), 64.0, false).unwrap();
+        assert_eq!(
+            nix["kapitel"][0].get("block"),
+            None,
+            "ohne 'punkte' kein Block"
+        );
+        let namen: Vec<&str> = b["kapitel"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| k["dateiname"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            namen,
+            vec![
+                "l0_x0_y0.bin",
+                "l0_x1_y0.bin",
+                "l0_x0_y1.bin",
+                "l0_x1_y1.bin"
+            ]
+        );
+        assert_eq!(
+            b["kapitel"][0]["uebermalt"],
+            json!({ "geloescht": 0, "gesetzt": 1 })
+        );
+        // Kapitelstempel == aktuelle Grundwelt — gebacken, nicht geraten.
+        let kap = chip(&dok, "streusaat", 0, 1, 1, 64.0).unwrap();
+        assert_eq!(b["kapitel"][3]["stempel"], kap["stempel"]);
+        assert_eq!(b["kapitel"][3]["block"], kap);
+        // Wiederholung: dasselbe Fenster, dieselben Bytes.
+        assert_eq!(
+            b,
+            backen(&dok, "streusaat", 0, (0, 0), (1, 1), 64.0, true).unwrap()
+        );
+        // Ehrliche Absagen: Fenster, Kante, Schicht, Form.
+        assert!(backen(&dok, "streusaat", 0, (1, 0), (0, 0), 64.0, false).is_err());
+        assert!(backen(&dok, "streusaat", 0, (0, 0), (4, 4), 64.0, false).is_err());
+        assert!(backen(&dok, "streusaat", 0, (0, 0), (1, 1), 2.0, false).is_err());
+        assert!(backen(&dok, "nirgends", 0, (0, 0), (0, 0), 64.0, false).is_err());
+        let krumm = ueber_dok(json!([{ "wirkung": "loeschen", "position": [1.0, 1.0] }]));
+        assert!(
+            backen(&krumm, "streusaat", 0, (0, 0), (0, 0), 64.0, false).is_err(),
+            "krumme Editliste sagt ab, bevor der erste Block gebacken wird"
+        );
+    }
+
+    #[test]
+    fn ueber_und_backe_tueren_sprechen_kernel_wort() {
+        let ctx = welt("hand_edits");
+        let basis = streusaat(0.004);
+        let aut = ctx
+            .call(
+                "pcg.ueber",
+                json!({
+                    "dokument": basis, "schicht": "streusaat",
+                    "wirkung": "setzen", "position": [10.5, 20.25], "skala": 2.0, "art": "tanne",
+                }),
+            )
+            .unwrap();
+        assert_eq!(aut["anzahl_edite"], json!(1));
+        assert_eq!(
+            aut["kapitel"],
+            json!([0, 0]),
+            "Sofortblick folgt der 64-m-Konvention"
+        );
+        assert_eq!(
+            aut["kapitel_bericht"]["uebermalt"],
+            json!({ "geloescht": 0, "gesetzt": 1 })
+        );
+        let dok = aut["dokument_neu"].clone();
+        // Kernel == Tuer: derselbe Ruf ohne die Tuer faellt wortgleich.
+        let kernel = ueber_melden(
+            &basis,
+            "streusaat",
+            &json!({ "wirkung": "setzen", "position": [10.5, 20.25], "skala": 2.0, "art": "tanne" }),
+        )
+        .unwrap();
+        assert_eq!(aut, kernel, "Tuer == Kernel — ein Code, ein Wort");
+        // Anhaengen, Ersetzen, Zuruecknehmen — immer durch denselben Validator.
+        let zweiter = ctx
+            .call(
+                "pcg.ueber",
+                json!({
+                    "dokument": dok, "schicht": "streusaat",
+                    "wirkung": "loeschen", "position": [300.0, 400.0], "radius": 12.0,
+                }),
+            )
+            .unwrap();
+        assert_eq!(zweiter["anzahl_edite"], json!(2));
+        let ersetzt = ctx
+            .call(
+                "pcg.ueber",
+                json!({
+                    "dokument": zweiter["dokument_neu"], "schicht": "streusaat",
+                    "edite": [{ "wirkung": "setzen", "position": [1.0, 2.0] }],
+                }),
+            )
+            .unwrap();
+        assert_eq!(ersetzt["anzahl_edite"], json!(1));
+        let zurueck = ctx
+            .call(
+                "pcg.ueber",
+                json!({
+                    "dokument": ersetzt["dokument_neu"], "schicht": "streusaat",
+                    "wirkung": "zuruecknehmen", "index": 0,
+                }),
+            )
+            .unwrap();
+        assert_eq!(zurueck["anzahl_edite"], json!(0));
+        // Die Hand schlaeft: ohne Edits ist die Welt wortgleich der nackten.
+        assert_eq!(
+            chip(&zurueck["dokument_neu"], "streusaat", 0, 3, -2, 64.0).unwrap(),
+            chip(&basis, "streusaat", 0, 3, -2, 64.0).unwrap()
+        );
+        // Ehrliche Absagen durch die Tuer.
+        assert!(
+            ctx.call(
+                "pcg.ueber",
+                json!({ "dokument": basis, "schicht": "karten",
+                        "wirkung": "setzen", "position": [1.0, 2.0] })
+            )
+            .is_err(),
+            "Steuerdaten sind keine Schicht"
+        );
+        assert!(ctx
+            .call(
+                "pcg.ueber",
+                json!({ "dokument": basis, "schicht": "streusaat",
+                        "wirkung": "zaubern", "position": [1.0, 2.0] })
+            )
+            .is_err());
+        assert!(
+            ctx.call(
+                "pcg.ueber",
+                json!({ "dokument": basis, "schicht": "streusaat",
+                        "wirkung": "loeschen", "position": [1.0, 2.0] })
+            )
+            .is_err(),
+            "loeschen ohne Radius"
+        );
+        assert!(ctx
+            .call(
+                "pcg.ueber",
+                json!({ "dokument": basis, "schicht": "streusaat" })
+            )
+            .is_err());
+        assert!(
+            ctx.call(
+                "pcg.ueber",
+                json!({ "dokument": basis, "schicht": "streusaat",
+                        "wirkung": "zuruecknehmen", "index": 0 })
+            )
+            .is_err(),
+            "nichts zurueckzunehmen"
+        );
+        let viel = Value::Array(
+            (0..(MAX_EDITE + 1))
+                .map(|i| json!({ "wirkung": "setzen", "position": [i as f64, 0.0] }))
+                .collect(),
+        );
+        assert!(
+            ctx.call(
+                "pcg.ueber",
+                json!({ "dokument": basis, "schicht": "streusaat", "edite": viel })
+            )
+            .is_err(),
+            "Editkappe"
+        );
+        // Krumme Steuerdaten werden ehrlich abgesagt, nie still ignoriert.
+        let muell = json!({
+            "gelaende": { "okaven": 4, "hoehe": 12.0 },
+            "streusaat": { "dichte": 0.004 },
+            "uebermalt": "blabla",
+        });
+        assert!(
+            chip(&muell, "streusaat", 0, 0, 0, 64.0).is_err(),
+            "krummer 'uebermalt'-Root"
+        );
+        assert!(ueber_melden(&muell, "streusaat", &json!({ "edite": [] })).is_err());
+        let mut eintrag_krumm = streusaat(0.004);
+        eintrag_krumm["uebermalt"]["streusaat"] = json!(7);
+        assert!(
+            chip(&eintrag_krumm, "streusaat", 0, 0, 0, 64.0).is_err(),
+            "krummer Schicht-Eintrag"
+        );
+        // Backen durch die Tuer: dasselbe Wort wie der Kernel.
+        let tuer = ctx
+            .call(
+                "pcg.backe",
+                json!({ "dokument": dok, "schicht": "streusaat", "von": [0, 0], "bis": [0, 1] }),
+            )
+            .unwrap();
+        let kernel = backen(&dok, "streusaat", 0, (0, 0), (0, 1), 64.0, false).unwrap();
+        assert_eq!(tuer, kernel);
+        assert_eq!(tuer["stromgleich"], json!(true));
         let _ = std::fs::remove_dir_all(ctx.workspace.root());
     }
 }

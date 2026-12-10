@@ -715,7 +715,7 @@ normal assets — the simulation core stays deterministic)**
       before they run, and the telemetry doors themselves stay
       budget-free so an exhausted run can still audit and reset itself
 
-## M12 — Procedural worlds (runtime + editor) 🟡
+## M12 — Procedural worlds (runtime + editor) ✅
 
 *Rising World and Minecraft proved that players accept a generated
 world as the game itself. The engine's deterministic headless core
@@ -780,9 +780,22 @@ way around. No seed lottery.*
       (`wiederholung_gleich`) proves one description yields one
       result — the same schedule runs in-game and behind the registry
       door (double addressability: every generator is a tool)
-- [ ] Generate → author: hand edits persist as deltas/override regions
-      over the generated base; a bake step exports any region to
-      static cells for shipping
+- [x] Generate → author: hand edits persist as deltas over the
+      generated base (reserved `uebermalt` root key — per layer, in
+      world coordinates: name a point to plant, delete by radius);
+      the kernel merges at exactly one seam, behind `pcg.chip`, so
+      streamer cells and scatter graphs inherit every edit while all
+      seeds rest (hand edits never re-roll the generated world —
+      proven: an empty edit list reports word-identically to the bare
+      document and the map-less golden stamp is untouched). `pcg.ueber`
+      authors and reports (replace list, append one, undo by index —
+      one validator for door and kernel alike, stores nothing itself,
+      answers `dokument_neu` plus an immediate look at the affected
+      chapter); `pcg.backe` freezes a chapter window into static cells
+      named by the FileStore convention (`l0_x.._y..bin`) and holds
+      every cell against the same trip through the streamer seam
+      (`stromgleich`): baked == streamed, hand edits included, byte
+      totals honestly counted
 
 ## M14 — Water: rivers, ocean, storms ⬜
 

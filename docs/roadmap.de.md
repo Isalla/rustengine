@@ -776,7 +776,7 @@ normale Assets — der Simulationskern bleibt deterministisch)**
       Telemetrie-Türen bleiben deckelfrei, damit ein erschöpfter Lauf
       sich noch prüfen und zurücksetzen kann
 
-## M12 — Prozedurale Welten (Runtime + Editor) 🟡
+## M12 — Prozedurale Welten (Runtime + Editor) ✅
 
 *Rising World und Minecraft haben gezeigt: Spieler akzeptieren eine
 generierte Welt als das Spiel selbst. Der deterministische Headless-
@@ -850,9 +850,23 @@ Kein Seed-Glücksspiel.*
       Beschreibung, ein Ergebnis — derselbe Schedule laeuft im Spiel
       und hinter der Registry-Tuer (doppelte Adressierbarkeit: jeder
       Generator ist ein Registry-Tool)
-- [ ] Erzeugen → Nachbearbeiten: Hand-Edits bleiben als
-      Delta-/Override-Regionen über der generierten Basis liegen; ein
-      Bake-Schritt exportiert jede Region zu statischen Zellen
+- [x] Erzeugen → Nachbearbeiten: Hand-Edits bleiben als Deltas über
+      der generierten Basis liegen (reservierter Wurzel-Schluessel
+      `uebermalt` — pro Schicht, in Weltkoordinaten: einen benannten
+      Punkt setzen, per Radius loeschen); der Kernel mischt an genau
+      einer Naht, hinter `pcg.chip`, damit Streamer-Zellen und
+      Graph-Streuung jede Hand erben, während alle Keime ruhen
+      (Hand-Edits wuerfeln die generierte Welt nie um — bewiesen: eine
+      leere Editliste meldet wortgleich wie das nackteste Dokument,
+      der kartenlose Goldstempel bleibt unberührt). `pcg.ueber`
+      authored und meldet (Liste ersetzen, einen anhaengen, per Index
+      zuruecknehmen — ein Validator fuer Tuer und Kernel alike, die
+      Tuer speichert nichts, sie antwortet `dokument_neu` samt
+      Sofortblick aufs betroffene Kapitel); `pcg.backe` gefriert ein
+      Kapitelfenster zu statischen Zellen nach FileStore-Konvention
+      (`l0_x.._y..bin`) und haelt jede Zelle gegen denselben Umweg
+      durch die Streamer-Naht (`stromgleich`): gebacken == gestreamt,
+      Hand-Edits eingearbeitet, Byte-Summen ehrlich gezählt
 
 ## M14 — Wasser: Flüsse, Meer, Sturm ⬜
 
