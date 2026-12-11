@@ -94,6 +94,98 @@ pub fn sinus_kosinus(x: f64) -> Result<(f64, f64), String> {
     })
 }
 
+// ── Der Exponentielle — Phillips-Zerfall, später Dunst & Tonhüllen ──
+
+/// ln2, oberes und unteres Wort — dieselbe zweigliedrige Cody-Waite-
+/// Manier wie beim Viertel-Umlauf: das obere Wort ist der
+/// nächstliegende Double, das untere die auf den Punkt gepinnte
+/// Reststelle der wahren ln2.
+const LN2_OBEN: f64 = std::f64::consts::LN_2;
+const LN2_UNTEN: f64 = 2.3190468138462996e-17;
+/// 1/ln2 als nächstliegender Double.
+const EIN_DURCH_LN2: f64 = std::f64::consts::LOG2_E;
+/// Obergrenze: der logarithmierte größte Double; jenseits davon
+/// gibt es ehrliche Absage statt stiller Unendlichkeit.
+const EXP_MAX: f64 = 709.782712893384;
+/// Unterhalb davon liegt das Ergebnis unter jeder Double-Normale —
+/// es wird reiner Null-Abzug, dokumentiert und bitfest.
+const EXP_UNTERHALT_NULL: f64 = -745.0;
+
+/// 2^k für ganze k — reine Bitschieberei, kein Potenzieren, kein
+/// Bibliothekszugriff: auf jeder IEEE-Maschine bitgleich.
+fn zwei_hoch(k: i64) -> f64 {
+    // Die Verschiebungs-Grundlagen erst vorzeichenrichtig addieren,
+    // dann auf u64 wenden — `k as u64` mit negativem k wäre im Debug
+    // ein Overflow-Panzer (und im Release Zufallswickel).
+    if k > 1023 {
+        f64::INFINITY
+    } else if k >= -1022 {
+        f64::from_bits(((k + 1023) as u64) << 52)
+    } else if k >= -1074 {
+        f64::from_bits(1u64 << ((k + 1074) as u64))
+    } else {
+        0.0
+    }
+}
+
+/// Deterministischer Exponentialsatz e^x: Verringung auf
+/// `x = k·ln2 + r` mit `|r| ≤ ln2/2`, Tayler-Polynom 13. Grades für
+/// e^r (Restglied unter 3e-13), Skala 2^k aus reiner Bitschieberei.
+/// Nur IEEE-exakte Operationen — Plattformgleichheit per Bauart,
+/// wie beim Sinus. Der Phillips-Zerfall des Meers braucht ihn,
+/// später Dunst-Froxel und Tonhüllen.
+pub fn exponentiell(x: f64) -> Result<f64, String> {
+    if !x.is_finite() {
+        return Err("Exponentials-Argument ist nicht endlich (NaN oder unendlich)".into());
+    }
+    if x > EXP_MAX {
+        return Err(format!(
+            "Exponentials-Argument uebersteht den Double-Bereich ({EXP_MAX})"
+        ));
+    }
+    if x < EXP_UNTERHALT_NULL {
+        return Ok(0.0);
+    }
+    let kf = naechste_ganze(x * EIN_DURCH_LN2);
+    let k = kf as i64;
+    let mut r = x - kf * LN2_OBEN;
+    r -= kf * LN2_UNTEN;
+    // e^r = Σ r^n/n! bis n = 13, Horner-Kette — Koeffizienten als
+    // kürzeste Round-Trip-Dezimalzahlen, r^12 bewusst 1/12! (nicht
+    // die 13!-Stufe darunter, die hier schon stand).
+    //
+    // Hintereinander ausgeschrieben statt verschachtelt: die
+    // Multiplikations-/Additions-Folge ist operationstreu dieselbe
+    // (IEEE-kommutativ), aber 13-fache Klammerverschachtelung
+    // bläst rustfmt exponentiell auf — der Formatter hing darin
+    // schon nächtelang. Also eine Zeile pro Stufe.
+    let mut p = 1.6059043836821613e-10; // 1/13!
+    p = p * r + 2.08767569878681e-9; // 1/12!
+    p = p * r + 2.505210838544172e-8; // 1/11!
+    p = p * r + 2.755731922398589e-7; // 1/10!
+    p = p * r + 2.7557319223985893e-6; // 1/9!
+    p = p * r + 2.48015873015873e-5; // 1/8!
+    p = p * r + 0.0001984126984126984; // 1/7!
+    p = p * r + 0.001388888888888889; // 1/6!
+    p = p * r + 0.008333333333333333; // 1/5!
+    p = p * r + 0.041666666666666664; // 1/4!
+    p = p * r + 0.16666666666666666; // 1/3!
+    p = p * r + 0.5; // 1/2!
+    p = p * r + 1.0; // 1/1!
+    p = p * r + 1.0; // 1/0!
+    let skaliert = if k == 1024 {
+        // 2^1024 ist kein Double — die Skala in zwei Schritten anlegen
+        // (Verdopplung ist exakt), damit der obergrenze-nahe Bereich
+        // überhaupt berechenbar bleibt. Näher als eine Ulp an der
+        // Absage-Kante kann der wahre Wert über den größten Double
+        // wachsen — dann ist +unendlich die ehrliche Antwort.
+        (p * zwei_hoch(1023)) * 2.0
+    } else {
+        p * zwei_hoch(k)
+    };
+    Ok(skaliert)
+}
+
 /// Deterministischer Sinus — [`sinus_kosinus`]s erste Komponente.
 pub fn sinus(x: f64) -> Result<f64, String> {
     Ok(sinus_kosinus(x)?.0)
@@ -104,11 +196,330 @@ pub fn kosinus(x: f64) -> Result<f64, String> {
     Ok(sinus_kosinus(x)?.1)
 }
 
+// ── Das Phillips-Spektrum — der Energievorrat des Meers ──────────────
+
+/// Referenz-Erdbeschleunigung (m/s²) — kürzestes exaktes Literal, die
+/// Grundformel des Seegangs rechnet damit, nicht mit Bibliotheks-Laune.
+pub const ERDBESCHLEUNIGUNG: f64 = 9.81;
+
+/// Wellengrundlänge l aus Windgeschwindigkeit V (m/s): l = V²/g. Sie
+/// sagt, wie lange die stärksten Wellen eines Seegangs sind — Sturm
+/// macht lange Berge, Bise macht Kamm.
+pub fn grundlaenge(v: f64) -> Result<f64, String> {
+    if v.is_finite() && v > 0.0 {
+        Ok(v * v / ERDBESCHLEUNIGUNG)
+    } else {
+        Err("Windgeschwindigkeit muss endlich und > 0 sein".into())
+    }
+}
+
+/// Phillips-Energie P(k) eines Wellenvektors (kx, kz) (Phillips 1957,
+/// die für Wellenbäder übliche Grundform):
+///
+/// `P = amp · |k̂·ŵ|² · exp(−1/(k·l)²) / k⁴`
+///
+/// Die Windrichtung (wx, wz) entscheidet über den Richtungsfaktor:
+/// quer zum Wind steht keine See. Der Zerfall [`exponentiell`] ist
+/// platformfest, der Rest sind Grundrechenarten — Plattformgleichheit
+/// per Bauart, wie beim Sinus. `l` ist die [`grundlaenge`], `amp` die
+/// Seegangsstärke (die *Signifikante* wächst mit ihrer Wurzel).
+pub fn phillips(kx: f64, kz: f64, wx: f64, wz: f64, l: f64, amp: f64) -> Result<f64, String> {
+    if !(kx.is_finite()
+        && kz.is_finite()
+        && wx.is_finite()
+        && wz.is_finite()
+        && l.is_finite()
+        && amp.is_finite())
+    {
+        return Err("Phillips: nicht endliche Eingabe".into());
+    }
+    if l <= 0.0 {
+        return Err("Phillips: Grundlaenge l muss > 0 sein".into());
+    }
+    if amp < 0.0 {
+        return Err("Phillips: Staerke amp darf nicht negativ sein".into());
+    }
+    let k2 = kx * kx + kz * kz;
+    // Die mittlere Wasserlinie (k ≈ 0) trägt keine Wellenenergie.
+    if k2 <= 1e-12 {
+        return Ok(0.0);
+    }
+    let wind2 = wx * wx + wz * wz;
+    let richtung = if wind2 > 0.0 {
+        let punkt = kx * wx + kz * wz;
+        punkt * punkt / (k2 * wind2)
+    } else {
+        1.0 // Windstille-Richtung: redlich isotrop statt Zahlenspiel
+    };
+    let zerfall = exponentiell(-1.0 / (k2 * l * l))?;
+    Ok(amp * richtung * zerfall / (k2 * k2))
+}
+
+/// Mittenamplitude h₀ eines Spektralmodus aus seiner Energie:
+/// `h₀ = sqrt(2 · P · dkx · dkz)` — die Fläche des Spektralzellchens
+/// geht ein, damit die Summe der Quadrate die Varianz des Seegangs
+/// ergibt (Signifikante Wellenhöhe Hs = 4·sqrt(Varianz)).
+pub fn modus_amplitude(energie: f64, flaeche: f64) -> Result<f64, String> {
+    if energie.is_finite() && flaeche.is_finite() && energie >= 0.0 && flaeche >= 0.0 {
+        Ok((2.0 * energie * flaeche).sqrt())
+    } else {
+        Err("Amplitude: negative oder nicht endliche Energie".into())
+    }
+}
+
+/// Würfelfeste Zufallsphase in [0, 2π): Murmur-artige Mischung über
+/// (samen, spalte, zeile), auf 52 Bits maskiert, mal τ. Deterministisch
+/// wie die PCG-Würfel: ewig passiv, derselbe Same, dieselbe See — auf
+/// jeder Maschine bitgleich, weil nur ganze Zahlen und eine Zweierpotenz
+/// dividieren.
+pub fn wuerfel_phase(samen: u64, spalte: usize, zeile: usize) -> f64 {
+    let mut h = samen.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xbf58_476d_1ce4_e5b9;
+    let i = (spalte as u64).wrapping_mul(0xc2b2_ae3d_27d4_eb4f) ^ (zeile as u64);
+    h = h.wrapping_add(i).wrapping_mul(0xff51_afd7_ed55_8ccd);
+    h ^= h >> 33;
+    h = h.wrapping_mul(0x62a9_d9ed_7997_05f5);
+    h ^= h >> 29;
+    let anteil = (h >> 12) as f64 * (1.0 / (1u64 << 52) as f64);
+    anteil * std::f64::consts::TAU
+}
+
+// ── Die deterministische FFT — des Meeres Stimmenmischer ─────────────
+
+/// Iterative Radix-2-Cooley-Tukey-FFT auf zwei `f64`-Feldern (Real-/
+/// Imaginärteil), Länge Zweierpotenz. Twiddle-Faktoren entstehen aus
+/// der eigenen Polynom-Trigonometrie — kein Bibliothekszugriff, keine
+/// Systemlaune. Die Reihenfolge der Schmetterlings-Rechnungen ist
+/// fest: derselbe Ein gang, dieselbe Ausgabe, auf jeder Maschine
+/// bitgleich. Rückwärts = Vorwärts mit konjugierten Imaginärteilen
+/// und exakter 1/n-Teilung (Zweierpotenz teilt verlustfrei).
+///
+/// Das ist der CPU-Referenzkern der Paritäts-Doktrin: Die GPU-Kette
+/// (spätere Scheibe) muss ihm in Toleranz gefallen.
+pub fn fft_1d(re: &mut [f64], im: &mut [f64], rueckwaerts: bool) -> Result<(), String> {
+    let n = re.len();
+    if n != im.len() {
+        return Err("FFT: Real- und Imaginärteil verschieden lang".into());
+    }
+    if n == 0 || n & n.saturating_sub(1) != 0 {
+        return Err("FFT: Länge muss eine Zweierpotenz >= 1 sein".into());
+    }
+    if re.iter().chain(im.iter()).any(|w| !w.is_finite()) {
+        return Err("FFT: nicht endliche Eingabe".into());
+    }
+    if rueckwaerts {
+        for w in im.iter_mut() {
+            *w = -*w;
+        }
+    }
+    // Bit-Umkehrpermutation — klassische Zweier-Schieberei.
+    let mut j = 0usize;
+    for i in 1..n {
+        let mut bit = n >> 1;
+        while j & bit != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j |= bit;
+        if i < j {
+            re.swap(i, j);
+            im.swap(i, j);
+        }
+    }
+    // Stufenweise Schmetterlinge; je Stufe ein Twiddle-Vorrat aus
+    // eigener Kosinus-/Sinus-Kurve (Winkel -2πk/m).
+    let mut m = 2usize;
+    while m <= n {
+        let halb = m / 2;
+        let mut w_cos = Vec::with_capacity(halb);
+        let mut w_sin = Vec::with_capacity(halb);
+        for k in 0..halb {
+            let (s, c) = sinus_kosinus(-2.0 * std::f64::consts::PI * k as f64 / m as f64)?;
+            w_cos.push(c);
+            w_sin.push(s);
+        }
+        let mut i = 0usize;
+        while i < n {
+            for k in 0..halb {
+                let a = i + k;
+                let b = a + halb;
+                let xr = re[b] * w_cos[k] - im[b] * w_sin[k];
+                let xi = re[b] * w_sin[k] + im[b] * w_cos[k];
+                re[b] = re[a] - xr;
+                im[b] = im[a] - xi;
+                re[a] += xr;
+                im[a] += xi;
+            }
+            i += m;
+        }
+        m *= 2;
+    }
+    if rueckwaerts {
+        let teil = 1.0 / n as f64;
+        for (r, i) in re.iter_mut().zip(im.iter_mut()) {
+            *r *= teil;
+            *i = -*i * teil;
+        }
+    }
+    Ok(())
+}
+
+// ── Die Spektralkachel — aus Energie wird Wasser ─────────────────────
+
+/// Baeckt ein periodisches N×N-Höhenfeld aus dem Phillips-Spektrum
+/// (Tessendorf 2001 in Hausmanier): Für jeden Wellenvektor k trägt
+/// die Hälfte jedes ±-Paares eine Amplitude A = sqrt(2·P(k)·dk²)
+/// ([`modus_amplitude`]) mit würfelfester Phase [`wuerfel_phase`];
+/// die Gegenprobe heißt Hermitesch-Symmetrie — die Rücktransformation
+/// muss reines reelles Wasser liefern, sonst war die Konstruktion
+/// krumm. Zeitentwicklung über die Dispersion ω(k) = sqrt(g·|k|)
+/// (Tiefwasser), als Phasendrehung — nur Grundrechenarten, sqrt und
+/// die eigene Trigonometrie, also platformfest per Bauart.
+///
+/// Konvention: Raster x_n = n·L/N, Wellenzahlen 2πi/L, Tile kachelt
+/// nahtlos (Periode L). Die mittlere Wasserlinie (k = 0) ist fest 0 —
+/// das Meer hebt sich nicht weg. Selbstständige Nyquist-Ränder
+/// (−k ≡ k) bekommen rechte Anteile A·cos(φ), damit die Summe
+/// sauber reell bleibt.
+pub fn spektral_kachel(
+    kanten: usize,
+    laenge: f64,
+    wind_x: f64,
+    wind_z: f64,
+    staerke: f64,
+    samen: u64,
+    zeit: f64,
+) -> Result<Vec<f64>, String> {
+    if kanten < 2 || kanten & kanten.saturating_sub(1) != 0 {
+        return Err("Kachel: Kantenlaenge muss Zweierpotenz >= 2 sein".into());
+    }
+    if !(laenge.is_finite() && laenge > 0.0 && zeit.is_finite()) {
+        return Err("Kachel: Fliesenlaenge/Zeit nicht endlich oder Laenge <= 0".into());
+    }
+    if !(wind_x.is_finite() && wind_z.is_finite()) {
+        return Err("Kachel: Wind nicht endlich".into());
+    }
+    if !(staerke.is_finite() && staerke >= 0.0) {
+        return Err("Kachel: Staerke nicht endlich oder negativ".into());
+    }
+    let wind_v = (wind_x * wind_x + wind_z * wind_z).sqrt();
+    if wind_v <= 0.0 {
+        return Err("Kachel: ohne Wind kein Seegang".into());
+    }
+    let n = kanten;
+    if staerke == 0.0 {
+        return Ok(vec![0.0; n * n]);
+    }
+    let l_welle = grundlaenge(wind_v)?;
+    let pi2 = 2.0 * std::f64::consts::PI;
+    let dk = pi2 / laenge;
+    let zelle = dk * dk;
+    let halbe = n / 2;
+    let mut fr = vec![0.0f64; n * n];
+    let mut fi = vec![0.0f64; n * n];
+    for a in 0..n {
+        // Residue in gefaltete Wellenzahlzahlen: (n/2, n] -> (-n/2, 0].
+        let ka = if a > halbe {
+            a as f64 - n as f64
+        } else {
+            a as f64
+        };
+        for b in 0..n {
+            let kb = if b > halbe {
+                b as f64 - n as f64
+            } else {
+                b as f64
+            };
+            if a == 0 && b == 0 {
+                continue; // mittlere Wasserlinie traegt nichts
+            }
+            let pa = (n - a) % n;
+            let pb = (n - b) % n;
+            // Jedes ±-Paar genau einmal: an dem mit dem kleineren
+            // Speicherplatz, der Partner wird konjugiert gesetzt.
+            if pa * n + pb < a * n + b {
+                continue;
+            }
+            let kx = ka * dk;
+            let kz = kb * dk;
+            let energie = phillips(kx, kz, wind_x, wind_z, l_welle, staerke)?;
+            let amplitude = modus_amplitude(energie, zelle)?;
+            if amplitude == 0.0 {
+                continue;
+            }
+            let phi = wuerfel_phase(samen, a, b);
+            let betrag = (kx * kx + kz * kz).sqrt();
+            let omega = (ERDBESCHLEUNIGUNG * betrag).sqrt();
+            let phi_t = phi - omega * zeit;
+            let (cos_t, sin_t) = sinus_kosinus(phi_t)?;
+            if pa == a && pb == b {
+                // Selbstgaenger (Nyquist-Rand, -k = +k): eine reisende
+                // Rotation waere nur mit imaginraem Anteil ehrlich —
+                // die Moduslaeufe bleiben statisch mit der Wuerfelphase
+                // (dokumentierte Vereinfachung; bei Kacheln ab 64
+                // Kanten ihr Anteil klein). Die Varianz des Feldes
+                // bleibt so zeitlich exakt erhalten.
+                let (cos_p, _) = sinus_kosinus(phi)?;
+                fr[a * n + b] = amplitude * cos_p;
+            } else {
+                let (hr, hi) = (0.5 * amplitude * cos_t, 0.5 * amplitude * sin_t);
+                fr[a * n + b] = hr;
+                fi[a * n + b] = hi;
+                fr[pa * n + pb] = hr;
+                fi[pa * n + pb] = -hi;
+            }
+        }
+    }
+    // Rueckwaerts-FFT 2D: Zeilen, dann Spalten; h = N² · ifft2(F).
+    for a in 0..n {
+        let von = a * n;
+        let bis = von + n;
+        fft_1d(&mut fr[von..bis], &mut fi[von..bis], true)?;
+    }
+    let mut spalte_r = vec![0.0f64; n];
+    let mut spalte_i = vec![0.0f64; n];
+    for b in 0..n {
+        for (z, (sr, si)) in spalte_r.iter_mut().zip(spalte_i.iter_mut()).enumerate() {
+            *sr = fr[z * n + b];
+            *si = fi[z * n + b];
+        }
+        fft_1d(&mut spalte_r, &mut spalte_i, true)?;
+        for z in 0..n {
+            fr[z * n + b] = spalte_r[z];
+            fi[z * n + b] = spalte_i[z];
+        }
+    }
+    let skalierung = (n * n) as f64;
+    for w in fr.iter_mut() {
+        *w *= skalierung;
+    }
+    // Ehrliche Hermitesche Gegenprobe: wer Imaginaeres zuruecklaesst,
+    // hat die Symmetrie verbockt — das ist ein Konstruktionsfehler.
+    let meter = fr.iter().fold(0.0f64, |m, w| {
+        let b = if w.is_sign_negative() { -*w } else { *w };
+        if b > m {
+            b
+        } else {
+            m
+        }
+    });
+    let schranke = meter * 1e-6 + 1e-12;
+    if fi.iter().any(|w| {
+        let b = if w.is_sign_negative() { -*w } else { *w };
+        b > schranke
+    }) {
+        return Err("Kachel: Hermitesche Symmetrie gebrochen".into());
+    }
+    Ok(fr)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const GOLD_STEMPEL: &str = "3d170274fb386c1b";
+    const GOLD_STEMPEL_EXP: &str = "8d903fec9c92b83b";
+    const GOLD_STEMPEL_FFT: &str = "6afaa76be54639dc";
+    const GOLD_STEMPEL_KACHEL: &str = "321eea1e1749b884";
 
     #[test]
     fn naechste_ganze_rundet_auf_gerade_wie_ieee() {
@@ -204,13 +615,14 @@ mod tests {
             .contains("Hauptwert"));
     }
 
+    fn fnv(hash: u64, byte: u8) -> u64 {
+        (hash ^ byte as u64).wrapping_mul(0x100_0000_01b3)
+    }
+
     #[test]
     fn goldstempel_pinnt_unsere_werte_plattformuebergreifend() {
-        // 4096 Samples, auf Nano gerundet trunciert, FNV über die
-        // Bytes — der gleiche Strom auf jeder Maschine, per Bauart.
-        fn fnv(hash: u64, byte: u8) -> u64 {
-            (hash ^ byte as u64).wrapping_mul(0x100_0000_01b3)
-        }
+        // 4096 Samples, auf Nano trunciert, FNV über die Bytes — der
+        // gleiche Strom auf jeder Maschine, per Bauart.
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
         for i in 0..4096u32 {
             let x = i as f64 * 0.01 - 20.48;
@@ -224,5 +636,352 @@ mod tests {
         }
         let stempel = format!("{hash:016x}");
         assert_eq!(stempel, GOLD_STEMPEL, "Goldstempel geaendert oder pinnen");
+    }
+
+    #[test]
+    fn exponentiell_null_ln2_und_libm_toleranz() {
+        assert_eq!(exponentiell(0.0).unwrap(), 1.0);
+        let zwei = exponentiell(std::f64::consts::LN_2).unwrap();
+        assert!((zwei - 2.0).abs() < 1e-14, "e^ln2 = {zwei}");
+        let halb = exponentiell(-std::f64::consts::LN_2).unwrap();
+        assert!((halb - 0.5).abs() < 1e-14, "e^-ln2 = {halb}");
+        for x in [-30.0, -3.0, -0.5, 0.5, 1.0, 10.0, 20.0] {
+            let e = exponentiell(x).unwrap();
+            let relativ = ((e - x.exp()) / x.exp()).abs();
+            assert!(
+                relativ < 1e-13,
+                "e^{x}: {e} vs {}, relativ {relativ}",
+                x.exp()
+            );
+        }
+    }
+
+    #[test]
+    fn exponentiell_halbiert_sich_konsistent_und_waechst_monoton() {
+        for x in [-40.0, -7.5, -0.25, 3.25, 19.0] {
+            let ganz = exponentiell(x).unwrap();
+            let halb = exponentiell(x / 2.0).unwrap();
+            let relativ = ((halb * halb - ganz) / ganz).abs();
+            assert!(relativ < 1e-12, "Halbungsidentitaet bei {x}: {relativ}");
+        }
+        let mut letztes = 0.0;
+        for i in 0..200 {
+            let x = i as f64 * 0.5 - 50.0;
+            let e = exponentiell(x).unwrap();
+            assert!(e >= letztes, "monoton gebrochen bei {x}");
+            letztes = e;
+        }
+    }
+
+    #[test]
+    fn exponentiell_sagt_ehrlich_ab_und_unterflieht_sauber() {
+        assert!(exponentiell(f64::NAN).is_err());
+        assert!(exponentiell(f64::INFINITY).is_err());
+        assert!(exponentiell(710.0).unwrap_err().contains("Bereich"));
+        assert_eq!(exponentiell(-800.0).unwrap(), 0.0);
+        // Am Rand rechnet die Zweischritt-Skala noch endlich. Erst
+        // näher als eine Ulp an der Absage-Kante kann +unendlich
+        // stehen — über dem größten Double ist sie die ehrliche
+        // Antwort, kein Zahlenspiel.
+        assert!(exponentiell(EXP_MAX - 0.001).unwrap().is_finite());
+        assert!(exponentiell(EXP_MAX).unwrap().is_sign_positive());
+        // Die negative Seite darf nirgends panicen — die alte
+        // `k as u64`-Umwandlung war ein Debug-Overflow-Panzer.
+        assert!(exponentiell(-700.0).unwrap().is_finite());
+    }
+
+    #[test]
+    fn goldstempel_exp_pinnt_unsere_kurve() {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for i in 0..4096u32 {
+            let x = i as f64 * 0.015625 - 40.0;
+            let e = exponentiell(x).unwrap();
+            for b in e.to_bits().to_le_bytes() {
+                hash = fnv(hash, b);
+            }
+        }
+        let stempel = format!("{hash:016x}");
+        assert_eq!(
+            stempel, GOLD_STEMPEL_EXP,
+            "Goldstempel geaendert oder pinnen"
+        );
+    }
+
+    // ── Phillips-Spektrum: Seegangs-Proben des Ziegels 3 ──────────────
+
+    #[test]
+    fn grundlaenge_waechst_quadratisch_mit_dem_wind() {
+        // l = V²/g — reine Division, auf jeder Plattform bitgleich.
+        assert_eq!(grundlaenge(10.0).unwrap(), 10.0 * 10.0 / ERDBESCHLEUNIGUNG);
+        assert!(grundlaenge(20.0).unwrap() > grundlaenge(10.0).unwrap()); // Sturm macht lange Berge
+        assert!(grundlaenge(0.0).is_err());
+        assert!(grundlaenge(-1.0).is_err());
+        assert!(grundlaenge(f64::NAN).is_err());
+    }
+
+    #[test]
+    fn phillips_quer_zum_wind_steht_still() {
+        let l = 10.0;
+        // Wind fest in x; ein Wellevektor quer dazu trägt keine Energie.
+        assert_eq!(phillips(0.0, 1.0, 1.0, 0.0, l, 1.0).unwrap(), 0.0);
+        // 3-4-5-Dreieck: Kosinus = 3/5, Richtungsfaktor = 9/25. Der
+        // Vergleich läuft gegen die Welle im Wind bei gleichem |k|.
+        let schraeg = phillips(3.0, 4.0, 1.0, 0.0, l, 1.0).unwrap();
+        let im_wind = phillips(5.0, 0.0, 1.0, 0.0, l, 1.0).unwrap();
+        assert!((schraeg / im_wind - 0.36).abs() < 1e-12);
+        assert!(im_wind > 0.0 && im_wind.is_finite());
+    }
+
+    #[test]
+    fn phillips_huetet_eingaben_und_mittlere_wasserlinie() {
+        // Auf der mittleren Wasserlinie (k ≈ 0) stehen keine Wellen.
+        assert_eq!(phillips(0.0, 0.0, 1.0, 0.0, 10.0, 1.0).unwrap(), 0.0);
+        assert_eq!(phillips(1e-7, 0.0, 1.0, 0.0, 10.0, 1.0).unwrap(), 0.0);
+        assert!(phillips(1.0, 0.0, 1.0, 0.0, 0.0, 1.0).is_err()); // Grundlänge 0
+        assert!(phillips(1.0, 0.0, 1.0, 0.0, 10.0, -1.0).is_err()); // negative Stärke
+        assert!(phillips(f64::INFINITY, 0.0, 1.0, 0.0, 10.0, 1.0).is_err());
+        // Windstille bleibt redlich isotrop statt Zahlenspiel.
+        let isotrop = phillips(1.0, 0.0, 0.0, 0.0, 10.0, 1.0).unwrap();
+        assert!(isotrop > 0.0 && isotrop.is_finite());
+    }
+
+    #[test]
+    fn phillips_hat_einen_buckel_und_laeuft_aus() {
+        // Ein Wellenband trägt die Energie: von kleinem k rising,
+        // Maximum im Mittelfeld, großes k sinkt gegen Null.
+        let l = 10.0;
+        let mut k = 0.01;
+        let mut best_k = 0.0;
+        let mut best = -1.0;
+        let mut einsatz = 0.0;
+        let mut ende = 0.0;
+        let mut erster = true;
+        while k <= 30.0 {
+            let e = phillips(k, 0.0, 1.0, 0.0, l, 1.0).unwrap();
+            assert!(e.is_finite() && e >= 0.0);
+            if erster {
+                einsatz = e;
+                erster = false;
+            }
+            ende = e;
+            if e > best {
+                best = e;
+                best_k = k;
+            }
+            k *= 1.25;
+        }
+        assert!(best_k > 0.05 && best_k < 10.0); // nirgends am Rand
+        assert!(einsatz < best && ende * 100.0 < best);
+    }
+
+    #[test]
+    fn modus_amplitude_wurzelt_die_spektralflaeche() {
+        // h0 = sqrt(2·P·A); dieselbe Rechnung, bitgleich gegenüber.
+        assert_eq!(modus_amplitude(2.0, 0.5).unwrap(), (2.0f64).sqrt());
+        assert_eq!(modus_amplitude(0.0, 0.5).unwrap(), 0.0);
+        assert!(modus_amplitude(-1.0, 1.0).is_err());
+        assert!(modus_amplitude(1.0, f64::NAN).is_err());
+    }
+
+    #[test]
+    fn wuerfel_phase_haelt_sich_an_den_kreis() {
+        let tau = std::f64::consts::TAU;
+        let mut summe = 0.0;
+        for zeile in 0..64usize {
+            for spalte in 0..64usize {
+                let phi = wuerfel_phase(0x5eed, spalte, zeile);
+                assert!(phi >= 0.0 && phi < tau);
+                assert_eq!(phi, wuerfel_phase(0x5eed, spalte, zeile)); // deterministisch
+                summe += phi;
+            }
+        }
+        // Der Mittelwert von 4096 Phasen liegt nahe der Kreismitte.
+        assert!((summe / 4096.0 - std::f64::consts::PI).abs() < 0.3);
+        // Anderer Same, andere See.
+        assert_ne!(wuerfel_phase(0x5eed, 3, 7), wuerfel_phase(0xb0ab, 3, 7));
+    }
+
+    // ── FFT: Proben des Stimmenmischers ───────────────────────────────
+
+    #[test]
+    fn fft_delta_wird_flache_kueste() {
+        let n = 64usize;
+        let mut re = vec![0.0; n];
+        let mut im = vec![0.0; n];
+        re[0] = 1.0;
+        fft_1d(&mut re, &mut im, false).unwrap();
+        for k in 0..n {
+            assert!((re[k] - 1.0).abs() < 1e-12);
+            assert!(im[k].abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn fft_kosinus_gipfelt_in_zwei_wehen() {
+        let n = 64usize;
+        let m = 7usize;
+        let mut re = vec![0.0; n];
+        let mut im = vec![0.0; n];
+        for (t, welle) in re.iter_mut().enumerate() {
+            *welle = kosinus(2.0 * std::f64::consts::PI * m as f64 * t as f64 / n as f64).unwrap();
+        }
+        fft_1d(&mut re, &mut im, false).unwrap();
+        let grenze = (n as f64) * 1e-10;
+        assert!((re[m] - n as f64 / 2.0).abs() < grenze);
+        assert!((re[n - m] - n as f64 / 2.0).abs() < grenze);
+        for k in 0..n {
+            if k != m && k != n - m && k != 0 {
+                assert!(re[k].abs() < grenze && im[k].abs() < grenze);
+            }
+        }
+    }
+
+    #[test]
+    fn fft_hin_und_zurueck_traegt_dieselbe_see() {
+        let n = 128usize;
+        let mut ur = Vec::with_capacity(n);
+        let mut ui = Vec::with_capacity(n);
+        for t in 0..n {
+            ur.push(wuerfel_phase(0xc0ffee, t, 1) * 2.0 / std::f64::consts::TAU - 1.0);
+            ui.push(wuerfel_phase(0xbeef, t, 2) * 2.0 / std::f64::consts::TAU - 1.0);
+        }
+        let (mut re, mut im) = (ur.clone(), ui.clone());
+        fft_1d(&mut re, &mut im, false).unwrap();
+        fft_1d(&mut re, &mut im, true).unwrap();
+        for t in 0..n {
+            assert!((re[t] - ur[t]).abs() < 1e-9);
+            assert!((im[t] - ui[t]).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn fft_erhaelt_energie_nach_parseval() {
+        let n = 64usize;
+        let mut re = Vec::with_capacity(n);
+        let mut im = vec![0.0; n];
+        for t in 0..n {
+            re.push(wuerfel_phase(0xfeed, t, 3) * 2.0 / std::f64::consts::TAU - 1.0);
+        }
+        let zeit: f64 =
+            re.iter().map(|w| w * w).sum::<f64>() + im.iter().map(|w| w * w).sum::<f64>();
+        fft_1d(&mut re, &mut im, false).unwrap();
+        let haeufig: f64 =
+            re.iter().map(|w| w * w).sum::<f64>() + im.iter().map(|w| w * w).sum::<f64>();
+        // Σ|X|² = n · Σ|x|²
+        assert!((haeufig - zeit * n as f64).abs() < zeit * n as f64 * 1e-9);
+    }
+
+    #[test]
+    fn fft_huetet_eingaben() {
+        let mut re = vec![1.0, 2.0, 3.0]; // keine Zweierpotenz
+        let mut im = vec![0.0; 3];
+        assert!(fft_1d(&mut re, &mut im, false).is_err());
+        let (mut r2, mut i2) = (vec![1.0; 4], vec![0.0; 3]);
+        assert!(fft_1d(&mut r2, &mut i2, false).is_err()); // Längen differn
+        let (mut r3, mut i3) = (vec![f64::NAN, 0.0, 0.0, 0.0], vec![0.0; 4]);
+        assert!(fft_1d(&mut r3, &mut i3, false).is_err());
+        let (mut r4, mut i4) = (vec![1.0], vec![0.0]); // n = 1 ist erlaubt
+        assert!(fft_1d(&mut r4, &mut i4, false).is_ok());
+    }
+
+    #[test]
+    fn goldstempel_fft_pinnt_unseren_mischer() {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        let n = 128usize;
+        let mut re = Vec::with_capacity(n);
+        let mut im = Vec::with_capacity(n);
+        for t in 0..n {
+            re.push(wuerfel_phase(0x5ea1, t, 4) * 2.0 / std::f64::consts::TAU - 1.0);
+            im.push(wuerfel_phase(0xdea1, t, 5) * 2.0 / std::f64::consts::TAU - 1.0);
+        }
+        fft_1d(&mut re, &mut im, false).unwrap();
+        fft_1d(&mut re, &mut im, true).unwrap();
+        for w in re.iter().chain(im.iter()) {
+            for b in w.to_bits().to_le_bytes() {
+                hash ^= b as u64;
+                hash = hash.wrapping_mul(0x100_0000_01b3);
+            }
+        }
+        let stempel = format!("{hash:016x}");
+        assert_eq!(
+            stempel, GOLD_STEMPEL_FFT,
+            "Goldstempel geaendert oder pinnen"
+        );
+    }
+
+    // ── Spektralkachel: Proben des gebackenen Wassers ─────────────────
+
+    #[test]
+    fn kachel_backt_endlich_und_wiederholbar() {
+        let a = spektral_kachel(16, 200.0, 10.0, 2.0, 1.0, 0x5ea1, 0.0).unwrap();
+        let b = spektral_kachel(16, 200.0, 10.0, 2.0, 1.0, 0x5ea1, 0.0).unwrap();
+        assert_eq!(a.len(), 16 * 16);
+        assert_eq!(a, b); // bitglich, kein Wrfeln zur Laufzeit
+        assert!(a.iter().all(|w| w.is_finite()));
+    }
+
+    #[test]
+    fn kachel_haelt_die_mittlere_wasserlinie() {
+        let h = spektral_kachel(16, 200.0, 10.0, 0.0, 1.0, 0x5ea1, 0.0).unwrap();
+        let mitte = h.iter().sum::<f64>() / h.len() as f64;
+        let wellen = h.iter().map(|w| w * w).sum::<f64>() / h.len() as f64;
+        assert!(mitte.abs() < 1e-9 * wellen.sqrt().max(1e-30));
+    }
+
+    #[test]
+    fn kachel_skaliert_mit_der_wurzel_der_staerke() {
+        // A ~ sqrt(P) und P ~ amp: Vierfache Staerke verdoppelt die Height.
+        let schwach = spektral_kachel(16, 200.0, 8.0, 0.0, 1.0, 0xfeed, 0.0).unwrap();
+        let stark = spektral_kachel(16, 200.0, 8.0, 0.0, 4.0, 0xfeed, 0.0).unwrap();
+        let meter = schwach
+            .iter()
+            .fold(0.0f64, |m, w| if w.abs() > m { w.abs() } else { m });
+        for (s, t) in schwach.iter().zip(stark.iter()) {
+            assert!((t - 2.0 * s).abs() < 1e-6 * meter.max(1e-12));
+        }
+    }
+
+    #[test]
+    fn kachel_huetet_eingaben() {
+        assert!(spektral_kachel(15, 200.0, 10.0, 0.0, 1.0, 1, 0.0).is_err()); // keine Zweierpotenz
+        assert!(spektral_kachel(16, 0.0, 10.0, 0.0, 1.0, 1, 0.0).is_err()); // Laenge 0
+        assert!(spektral_kachel(16, 200.0, 0.0, 0.0, 1.0, 1, 0.0).is_err()); // kein Wind
+        assert!(spektral_kachel(16, 200.0, 10.0, 0.0, -1.0, 1, 0.0).is_err()); // negative Staerke
+        assert!(spektral_kachel(16, 200.0, 10.0, 0.0, 1.0, 1, f64::NAN).is_err());
+        let stille = spektral_kachel(16, 200.0, 10.0, 0.0, 0.0, 1, 0.0).unwrap();
+        assert!(stille.iter().all(|w| *w == 0.0)); // flaiche Pftze, ehrlich null
+    }
+
+    #[test]
+    fn kachel_welle_mit_der_zeit() {
+        // Nach 30 s hat die Dispersion das Bild umgeworfelt — aber
+        // beide Zeitpunkte sind frische, endliche, deterministische See.
+        {
+            let vorher = spektral_kachel(16, 200.0, 10.0, 3.0, 1.0, 0xbeef, 0.0).unwrap();
+            let nachher = spektral_kachel(16, 200.0, 10.0, 3.0, 1.0, 0xbeef, 30.0).unwrap();
+            assert_ne!(vorher, nachher);
+            assert!(nachher.iter().all(|w| w.is_finite()));
+            // Varianz erhaelt sich: Phasendrehung ndert nichts an der Energie.
+            let v = |h: &[f64]| h.iter().map(|w| w * w).sum::<f64>();
+            let (vv, vn) = (v(&vorher), v(&nachher));
+            assert!((vv - vn).abs() < 1e-6 * vv.max(1e-30));
+        }
+    }
+
+    #[test]
+    fn goldstempel_kachel_pinnt_unsere_see() {
+        let h = spektral_kachel(32, 200.0, 10.0, 2.0, 1.0, 0x5ea1, 0.0).unwrap();
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for w in h.iter() {
+            for b in w.to_bits().to_le_bytes() {
+                hash ^= b as u64;
+                hash = hash.wrapping_mul(0x100_0000_01b3);
+            }
+        }
+        let stempel = format!("{hash:016x}");
+        assert_eq!(
+            stempel, GOLD_STEMPEL_KACHEL,
+            "Goldstempel geaendert oder pinnen"
+        );
     }
 }
