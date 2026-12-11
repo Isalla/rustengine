@@ -939,9 +939,11 @@ MMO. The RTS is the first test project; shooter and MMO follow.*
 
 ## Security & stability phase — the gate before the content era ⬜
 
-*Author's course, decided 2026-12-10: as soon as M14 lands, the
-whole engine gets one full systematic security and bug sweep
-BEFORE the content milestones (M17, M18) start. Findings are fixed
+*Author's course, decided 2026-12-10, gate order firm 2026-12-11: as
+soon as M14 lands, the last yellow dot on the Wiki milestone goes
+green (the API browser inside the editor) — and only then does the
+whole engine get one full systematic security and bug sweep BEFORE
+the content milestones (M16 onward) start. Findings are fixed
 first — then the work shows where users look: the fresh front page
 lists the stability phase right beside the new features, proof
 that this project matures what it builds instead of only growing.
@@ -1164,15 +1166,38 @@ careful milestone once the content era runs.*
 
 ## M24 — Realities: VR and XR ⬜
 
-*The author's verdict 2026-12-10: the LAST of all milestones — the
-engine bakes it once cores and contents stand; nothing before it is
-held back. OpenXR path, stereo pipeline, motion parity proofs.*
+*The author's verdict 2026-12-10, held 2026-12-11: the last
+milestone of the original course — the engine bakes it once cores
+and contents stand; nothing before it is held back. Only the patch
+& update chain (M25) stands behind it now. OpenXR path, stereo
+pipeline, motion parity proofs.*
 
 - [ ] OpenXR session plus stereo render path through the render graph
 - [ ] Locomotion kit (teleport, smooth) with comfort tiers
 - [ ] Controller and hand input through the M22 action seam
 - [ ] Honest web refusal: the profiles hide the VR doors no browser
       can open
+
+## M25 — Patch & update chain: keep games current without re-downloading the world ⬜
+
+*Author's verdict 2026-12-11: its own milestone, appended behind
+every existing card — the earlier order stays untouched. The
+shipping core already proved file-level patching (`re-pack` overlay
+archives, `buildkit` manifests); this milestone turns it into a
+delivery loop that moves only what truly changed.*
+
+- [ ] Update client (launcher side): fetch `launcher.manifest.jsonl`,
+      verify SHA-256 per file, mount the stack `[base, patch1, ...]`
+- [ ] Deletion semantics: files removed upstream vanish for the
+      player too (patches carry no deletions by design —
+      docs/packagefs.md; the manifest decides)
+- [ ] Version chain: which patch applies to which build — Semver
+      gates stand, the patch-to-release map must resolve honestly
+- [ ] Honest reporting: patch size, verified hashes, clean fallback
+      to the previous stack when a check fails
+- [ ] Binary deltas for single huge files (bsdiff-style) — only
+      scheduled once file-level granularity measurably hurts on
+      real data
 
 ## Giants and parked thoughts — not scheduled ⬜
 

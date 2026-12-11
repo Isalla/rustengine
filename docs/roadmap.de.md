@@ -1017,16 +1017,7 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
 
 ## Sicherheits- und Bug-Phase — das Tor vor der Inhalts-Ära ⬜
 
-*Kurs des Autoren, Beschluss 2026-12-10: ist M14 durch, wird die
-ganze Engine einmal vollständig und systematisch auf Sicherheit
-und Fehler durchgekämmt — BEVOR die Inhalts-Meilensteine (M17,
-M18) starten. Erst werden alle Funde gefixt, dann zeigt sich die
-Arbeit dort, wo die Leute hinschauen: die frische Startseite nennt
-die Stabilitäts-Phase neben den neuen Funktionen — der Beweis,
-dass dieses Projekt reifen lässt, was es baut, statt es nur
-wachsen zu lassen. Der Kamm folgt den vorhandenen Checklisten in
-[security.de.md](security.de.md) und [bugs.de.md](bugs.de.md);
-Funde wandern in deren Tabellen, jeder Fix durchläuft dieselben Tore wie ein Feature.*
+*Kurs des Autoren, Beschluss 2026-12-10, Tor-Reihenfolge fest 2026-12-11: ist M14 durch, macht zuerst der letzte gelbe Punkt am Wiki-Meilenstein grün (der API-Browser im Editor) — und erst danach wird die ganze Engine einmal vollständig und systematisch auf Sicherheit und Fehler durchgekämmt, BEVOR die Inhalts-Meilensteine (ab M16) starten. Erst werden alle Funde gefixt, dann zeigt sich die Arbeit dort, wo die Leute hinschauen: die frische Startseite nennt die Stabilitäts-Phase neben den neuen Funktionen — der Beweis, dass dieses Projekt reifen lässt, was es baut, statt es nur wachsen zu lassen. Der Kamm folgt den vorhandenen Checklisten in [security.de.md](security.de.md) und [bugs.de.md](bugs.de.md); Funde wandern in deren Tabellen, jeder Fix durchläuft dieselben Tore wie ein Feature.*
 
 - [ ] Beide Checklisten komplett durchlaufen (Disziplin pro
       Meilenstein)
@@ -1264,9 +1255,11 @@ Inhalts-Ära läuft.*
 
 ## M24 — Wirklichkeiten: VR und XR ⬜
 
-*Urteil des Autoren 2026-12-10: der letzte aller Meilensteine — die
-Engine packt ihn erst an, wenn Kerne und Inhalte stehen; nichts
-davor wird dadurch aufgehalten. OpenXR-Weg, Stereo-Pipeline,
+*Urteil des Autoren 2026-12-10, gehalten 2026-12-11: der letzte
+Meilenstein des ursprünglichen Kurses — die Engine packt ihn erst
+an, wenn Kerne und Inhalte stehen; nichts davor wird dadurch
+aufgehalten. Hinter ihm steht inzwischen nur noch die Patch- und
+Update-Kette (M25). OpenXR-Weg, Stereo-Pipeline,
 Bewegungs-Paritätsbeweise.*
 
 - [ ] OpenXR-Sitzung plus Stereo-Render-Pfad durch den
@@ -1275,6 +1268,30 @@ Bewegungs-Paritätsbeweise.*
 - [ ] Steuerungs- und Hand-Eingaben durch die M22-Aktions-Naht
 - [ ] Redliche Web-Absage: die Baukästen verbergen die VR-Türen,
       die kein Browser öffnen kann
+
+## M25 — Patch- und Update-Kette: Spiele aktuell halten, ohne die Welt neu zu laden ⬜
+
+*Beschluss des Autoren 2026-12-11: eigener Meilenstein, hinter alle
+bestehenden Karten gehängt — die bisherige Reihenfolge bleibt
+unangetastet. Der Verpackungs-Kern hat Datei-Patches schon bewiesen
+(Overlay-Archive in `re-pack`, Manifeste in `buildkit`); dieser
+Meilenstein macht daraus den Auslieferungs-Kreislauf, der nur
+bewegt, was sich wirklich geändert hat.*
+
+- [ ] Update-Client (Launcher-Seite): `launcher.manifest.jsonl`
+      holen, SHA-256 je Datei prüfen, den Stapel
+      `[base, patch1, ...]` mounten
+- [ ] Lösch-Semantik: was oben entfernt wurde, verschwindet auch
+      beim Spieler (Patches tragen Löschungen bewusst nicht —
+      docs/packagefs.md; das Manifest entscheidet)
+- [ ] Versions-Kette: welcher Patch auf welchen Stand passt — die
+      Semver-Tore stehen, die Patch-zu-Verbindungs-Landkarte muss
+      ehrlich auflösbar bleiben
+- [ ] Ehrliche Anzeige: Patch-Größe, geprüfte Hashes, sauberer
+      Rückfall auf den alten Stapel, wenn eine Prüfung fehlt
+- [ ] Binär-Delta für große Einzeldateien (bsdiff-artig) — erst
+      terminiert, wenn die Datei-Körnung auf echten Daten messend
+      zu grob ist
 
 ## Riesen und geparkte Gedanken — nicht terminiert ⬜
 
