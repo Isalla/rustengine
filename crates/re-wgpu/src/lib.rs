@@ -35,6 +35,7 @@ pub mod bake;
 pub mod clipmap;
 pub mod deferred;
 pub mod fx;
+pub mod meer;
 pub mod meshdf;
 pub mod offline;
 pub mod pt;
@@ -45,6 +46,7 @@ pub mod ui;
 
 pub use bake::BakeGpu;
 pub use clipmap::ClipGpu;
+pub use meer::MeerGpu;
 pub use meshdf::MeshDfGpu;
 pub use offline::OfflineGpu;
 pub use pt::PtGpu;

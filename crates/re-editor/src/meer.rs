@@ -512,6 +512,657 @@ pub fn spektral_kachel(
     Ok(fr)
 }
 
+// ── Normalen, Seegang-MAss und Sturm-Parameter ───────────────────────
+
+use re_agent::capability::ToolSpec;
+use re_plugin::{
+    EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
+};
+use serde_json::{json, Value};
+
+use crate::pcg::hex16;
+
+/// Bit-treuer FNV-1a ueber ein f64-Feld — derselbe Stempelgang wie in
+/// den Goldstempel-Tests: was die Tuer meldet, ist was die Funktion
+/// backte (Paritaet: gebacken == gesampelt).
+fn stempel(werte: &[f64]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for w in werte {
+        for b in w.to_bits().to_le_bytes() {
+            hash ^= b as u64;
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    hash
+}
+
+/// Aus einem periodischen N×N-Höhenfeld (eine [`spektral_kachel`]) die
+/// Oberflächen-Normalen: y-oben, central differenziert mit Wicklung —
+/// konsistent mit der Kachelperiode — und mit Haus-`sqrt` normiert.
+/// Die Rückgabe ist 3·N² lang (nx, ny, nz verzahnt), jeder Vektor
+/// endlich und einheitslang; ein flaches Feld liefert exakt (0, 1, 0).
+pub fn wellen_normalen(hohen: &[f64], kanten: usize, laenge: f64) -> Result<Vec<f64>, String> {
+    if kanten < 2 || kanten & kanten.saturating_sub(1) != 0 {
+        return Err("Normalen: Kantenlaenge muss Zweierpotenz >= 2 sein".into());
+    }
+    if !(laenge.is_finite() && laenge > 0.0) {
+        return Err("Normalen: Fliesenlaenge nicht endlich oder <= 0".into());
+    }
+    if hohen.len() != kanten * kanten {
+        return Err(format!(
+            "Normalen: {} Hohen passen nicht zur {}x{}-Kachel",
+            hohen.len(),
+            kanten,
+            kanten
+        ));
+    }
+    if hohen.iter().any(|w| !w.is_finite()) {
+        return Err("Normalen: nicht endliche Hohen".into());
+    }
+    let masche = laenge / kanten as f64;
+    let nenner = 2.0 * masche;
+    let mut out = Vec::with_capacity(3 * hohen.len());
+    for z in 0..kanten {
+        for x in 0..kanten {
+            let west = hohen[z * kanten + (x + kanten - 1) % kanten];
+            let ost = hohen[z * kanten + (x + 1) % kanten];
+            let nord = hohen[((z + kanten - 1) % kanten) * kanten + x];
+            let sued = hohen[((z + 1) % kanten) * kanten + x];
+            let dh_dx = (ost - west) / nenner;
+            let dh_dz = (sued - nord) / nenner;
+            if !(dh_dx.is_finite() && dh_dz.is_finite()) {
+                return Err(
+                    "Normalen: Differenzen uebersteigen den Double-Bereich — Feld zu extrem".into(),
+                );
+            }
+            // (-dh/dx, 1, -dh/dz) normiert; die y-Komponente ist nie 0,
+            // die Wurzel steht immer ueber 1 — keine lauernde Division.
+            let betrag = (dh_dx * dh_dx + 1.0 + dh_dz * dh_dz).sqrt();
+            out.push(-dh_dx / betrag);
+            out.push(1.0 / betrag);
+            out.push(-dh_dz / betrag);
+        }
+    }
+    Ok(out)
+}
+
+/// Signifikante Wellenhohe Hs aus einem Höhenfeld: viermal die
+/// Standardabweichung (die seemaennische Definition). Der Mittelwert
+/// wird redlich abgezogen — beim Spektralfeld ist er ≈ 0, ein
+/// authentes Feld darf aber driften.
+pub fn wellen_hs(hohen: &[f64]) -> Result<f64, String> {
+    let n = hohen.len();
+    if n < 2 {
+        return Err("Hs: mindestens zwei Hohen noetig".into());
+    }
+    if hohen.iter().any(|w| !w.is_finite()) {
+        return Err("Hs: nicht endliche Hohen".into());
+    }
+    let mitte = hohen.iter().sum::<f64>() / n as f64;
+    let streuung: f64 = hohen.iter().map(|w| (w - mitte) * (w - mitte)).sum::<f64>() / n as f64;
+    Ok(4.0 * streuung.sqrt())
+}
+
+/// Sturm-Parameter-Set (M14-Plan: „Sturm als Parametersatz mit Hs"):
+/// aus der Ziel-Wellenhohe wird die Phillips-Staerke — weil die
+/// Kachelhoehen mit der Wurzel der Staerke skalieren (Ziegel-5-Test),
+/// faellt dafuer kein Suchlauf an, es ist ein Closed-Form:
+/// staerke = (ziel/hs1)², mit hs1 der am selben Samen bei Staerke 1
+/// gemessenen signifikanten Wellenhohe. Gemeldet wird die Hs des
+/// zweiten Backs — nachgemessen, nicht vorgerechnet.
+pub fn sturm_setzung(
+    ziel_hs: f64,
+    wind_x: f64,
+    wind_z: f64,
+    kanten: usize,
+    laenge: f64,
+    samen: u64,
+) -> Result<Value, String> {
+    if !(ziel_hs.is_finite() && ziel_hs >= 0.0) {
+        return Err("Sturm: Ziel-Hs nicht endlich oder negativ".into());
+    }
+    let wind_v = (wind_x * wind_x + wind_z * wind_z).sqrt();
+    let grund = grundlaenge(wind_v)?;
+    if ziel_hs == 0.0 {
+        return Ok(json!({
+            "staerke": 0.0,
+            "hs_ziel": 0.0,
+            "hs_gemessen": 0.0,
+            "grundlaenge": grund,
+        }));
+    }
+    let eichung = spektral_kachel(kanten, laenge, wind_x, wind_z, 1.0, samen, 0.0)?;
+    let hs_eins = wellen_hs(&eichung)?;
+    if !hs_eins.is_finite() || hs_eins <= 0.0 {
+        return Err("Sturm: Eichung bei Staerke 1 liefert keinen Seegang".into());
+    }
+    let verhaeltnis = ziel_hs / hs_eins;
+    let staerke = verhaeltnis * verhaeltnis;
+    if !staerke.is_finite() {
+        return Err("Sturm: Ziel-Hs uebersteigt den berechenbaren Bereich".into());
+    }
+    let feld = spektral_kachel(kanten, laenge, wind_x, wind_z, staerke, samen, 0.0)?;
+    let hs = wellen_hs(&feld)?;
+    Ok(json!({
+        "staerke": staerke,
+        "hs_ziel": ziel_hs,
+        "hs_gemessen": hs,
+        "grundlaenge": grund,
+    }))
+}
+
+// ── Scrollendes Abtasten: die Kachel erreicht die Welt ────────────────
+//
+// Die Roadmap verlangt das „scrolling spectral patch around the
+// camera". Dieses Meer ist periodisch — die Kachel muss also nicht
+// neu gelegt werden, der Weltkoordinat-Abtaster wandert über sie
+// hinweg: Verschiebung mit dem Wind (Schub in Flichtung), dazu die
+// Zeitentwicklung, die schon im Back steckt. Zwei Zusagen:
+//
+// * **Gitterparity.** Die Texel sitzen auf ganzzahligen Maschen, und
+//   die bilineare Mischung steht in `mix`-Form — auf dem Gitter ist
+//   der Mischer-Faktor exakt 0, der Abtaster liefert das gebackene
+//   Bitwort zurück. Gebacken == gesampelt, ohne Toleranz.
+// * **Spiegelbarkeit.** Dieselben Schritte in f32 (der Upload aufs
+//   Gerät verengt ohnehin auf f32) ergeben den Abtaster, den der
+//   Compute-Kernel Wort für Wort spiegelt — das Parity-Tor prüft
+//   gegen diesen, wie es die Wolken-Hash- und Clipmap-Tore halten.
+
+/// Betrabere Obergrenze für Weltkoordinaten der Abtastung — jenseits
+/// von 1e6 m verliert das Raster an Sinn (und die Phillips-Periode).
+const POS_MAX: f64 = 1_000_000.0;
+
+/// Schub-Kappe (m/s): die Oberfläche darf nicht schneller driften als
+/// der Wind es erlauben kann — ehrliche Absage statt Wackelkandidat.
+const SCHUB_MAX: f64 = 60.0;
+
+/// Zweifache lineare Mischung in `mix`-Form — exakt dieselbe
+/// Ausdrucksform, die der WGSL-Kern schreibt. Auf dem Gitter (a == 0)
+/// liefert sie den linken Wert bit-treu zurück.
+fn mischen(x: f64, y: f64, a: f64) -> f64 {
+    x * (1.0 - a) + y * a
+}
+
+/// Schiebevektor des Blattes: Schub (m/s) die Zeit lang in Windrichtung.
+fn schiebung(wind_x: f64, wind_z: f64, schub: f64, zeit: f64) -> Result<(f64, f64), String> {
+    if !(schub.is_finite() && (0.0..=SCHUB_MAX).contains(&schub)) {
+        return Err(format!("Schub muss zwischen 0 und {SCHUB_MAX} m/s liegen"));
+    }
+    if !(zeit.is_finite() && zeit.abs() <= 30.0 * 86_400.0) {
+        return Err("Zeit ausserhalb von 30 Tagen".into());
+    }
+    if schub == 0.0 || zeit == 0.0 {
+        return Ok((0.0, 0.0));
+    }
+    if !(wind_x.is_finite() && wind_z.is_finite()) {
+        return Err("Wind nicht endlich".into());
+    }
+    let betrag = (wind_x * wind_x + wind_z * wind_z).sqrt();
+    if betrag <= 0.0 {
+        return Err("Schub in Windrichtung braucht Wind — Windstille schiebt nichts".into());
+    }
+    let f = schub * zeit / betrag;
+    Ok((wind_x * f, wind_z * f))
+}
+
+/// Prüfgemeinschaft beider Abtaster: Parameter und Feld auf Hub und
+/// Breite; gibt (Maschenzahl, Skalierung, Schiebevektor) zurück.
+fn abtast_ruestzeug(
+    hohen: &[f64],
+    kanten: usize,
+    laenge: f64,
+    s_x: f64,
+    s_z: f64,
+) -> Result<f64, String> {
+    if kanten < 2 || kanten & kanten.saturating_sub(1) != 0 {
+        return Err("Abtaster: Kantenlaenge muss Zweierpotenz >= 2 sein".into());
+    }
+    if !(laenge.is_finite() && laenge > 0.0) {
+        return Err("Abtaster: Fliesenlaenge nicht endlich oder <= 0".into());
+    }
+    if hohen.len() != kanten * kanten {
+        return Err(format!(
+            "Abtaster: {} Hohen passen nicht zur {}x{}-Kachel",
+            hohen.len(),
+            kanten,
+            kanten
+        ));
+    }
+    if hohen.iter().any(|w| !w.is_finite()) {
+        return Err("Abtaster: nicht endliche Hohen".into());
+    }
+    if !(s_x.is_finite() && s_z.is_finite()) {
+        return Err("Abtaster: Schiebevektor nicht endlich".into());
+    }
+    Ok(kanten as f64 / laenge)
+}
+
+/// Die Höhenader der See an der Weltstelle (x, z) zur Zeit, f64-Pfad:
+/// Blatt um `schiebung` wandernd, bilinear gewickelt abgetastet. Die
+/// Masche liegt bei ganzzahligen Vielfachen der Gitterweite (und bei
+/// Masche + Schiebevektor), dort ist das Ergebnis bitgleich dem
+/// Backwert — die Paritaetzaegel pruefen genau das.
+pub fn see_abtasten(
+    hohen: &[f64],
+    kanten: usize,
+    laenge: f64,
+    verschieb_x: f64,
+    verschieb_z: f64,
+    x: f64,
+    z: f64,
+) -> Result<f64, String> {
+    let skalen = abtast_ruestzeug(hohen, kanten, laenge, verschieb_x, verschieb_z)?;
+    if !(x.is_finite() && z.is_finite() && x.abs() <= POS_MAX && z.abs() <= POS_MAX) {
+        return Err(format!("Abtaster: Weltstelle jenseits von {POS_MAX} m"));
+    }
+    let u = (x - verschieb_x) * skalen;
+    let w = (z - verschieb_z) * skalen;
+    let i0 = u.floor();
+    let j0 = w.floor();
+    let fx = u - i0;
+    let fz = w - j0;
+    let n = kanten as i64;
+    let ix0 = ((i0 as i64 % n) + n) % n;
+    let iz0 = ((j0 as i64 % n) + n) % n;
+    let ix1 = (ix0 + 1) % n;
+    let iz1 = (iz0 + 1) % n;
+    let h00 = hohen[(iz0 * n) as usize + ix0 as usize];
+    let h10 = hohen[(iz0 * n) as usize + ix1 as usize];
+    let h01 = hohen[(iz1 * n) as usize + ix0 as usize];
+    let h11 = hohen[(iz1 * n) as usize + ix1 as usize];
+    Ok(mischen(mischen(h00, h10, fx), mischen(h01, h11, fx), fz))
+}
+
+/// Der f32-Spiegel des Abtasters — delegiert an `re_render::ocean`, den
+/// Allein-Wohnort dieses Kernels: Compute-Kern (`re_wgpu::MeerGpu`) und
+/// Editortür spiegeln damit denselben Code, Divergenz ist ausgeschlossen
+/// statt nur verhandelt. Auf dem Gitter (Faktor 0) ist die mix-Form die
+/// Identität — Gitter-Parität ohne Toleranz.
+pub fn see_abtasten_f32(
+    hohen: &[f32],
+    kanten: usize,
+    laenge: f32,
+    verschieb_x: f32,
+    verschieb_z: f32,
+    x: f32,
+    z: f32,
+) -> Result<f32, String> {
+    re_render::ocean::abtasten(hohen, kanten, laenge, verschieb_x, verschieb_z, x, z)
+}
+
+// ── Die Tueren: das Meer wird adressierbar ───────────────────────────
+
+/// Parameter-Lesebecher fuer die See-Tueren — ueberall dieselben
+/// Grenzen, damit Maus und Agentin durch dieselbe Tuere gehen.
+fn kanten_aus(args: &Value, vorgabe: usize) -> Result<usize, String> {
+    let k = match args.get("kanten") {
+        None => vorgabe as u64,
+        Some(v) => v
+            .as_u64()
+            .ok_or("Parameter 'kanten' muss eine ganze Zahl sein")?,
+    };
+    if !(2..=64).contains(&k) || k & k.saturating_sub(1) != 0 {
+        return Err("Parameter 'kanten' muss Zweierpotenz zwischen 2 und 64 sein".into());
+    }
+    Ok(k as usize)
+}
+
+fn laenge_aus(args: &Value) -> Result<f64, String> {
+    let l = match args.get("laenge") {
+        None => 200.0,
+        Some(v) => v.as_f64().ok_or("Parameter 'laenge' keine Zahl")?,
+    };
+    if !(l.is_finite() && (1.0..=10_000.0).contains(&l)) {
+        return Err("Parameter 'laenge' muss zwischen 1 und 10000 Metern liegen".into());
+    }
+    Ok(l)
+}
+
+fn wind_aus(args: &Value) -> Result<(f64, f64), String> {
+    let wx = match args.get("wind_x") {
+        None => 10.0,
+        Some(v) => v.as_f64().ok_or("Parameter 'wind_x' keine Zahl")?,
+    };
+    let wz = match args.get("wind_z") {
+        None => 0.0,
+        Some(v) => v.as_f64().ok_or("Parameter 'wind_z' keine Zahl")?,
+    };
+    if !(wx.is_finite() && wz.is_finite()) {
+        return Err("Wind nicht endlich".into());
+    }
+    let v = (wx * wx + wz * wz).sqrt();
+    if v <= 0.0 {
+        return Err("Ohne Wind kein Seegang — Ziel-Hs 0 ist als Sturm-Wert erlaubt".into());
+    }
+    if v > 75.0 {
+        return Err("Wind ueber 75 m/s — da hoert die Phillips-Naeherung auf, ehrlich".into());
+    }
+    Ok((wx, wz))
+}
+
+fn samen_aus(args: &Value) -> Result<u64, String> {
+    match args.get("samen") {
+        None => Ok(0x5ea1),
+        Some(v) => {
+            if let Some(z) = v.as_u64() {
+                return Ok(z);
+            }
+            if let Some(t) = v.as_str() {
+                let kern = t.trim().trim_start_matches("0x").trim_start_matches("0X");
+                return u64::from_str_radix(kern, 16)
+                    .map_err(|_| "Parameter 'samen' keine Zahl und kein Hextext".to_string());
+            }
+            Err("Parameter 'samen' keine Zahl und kein Text".into())
+        }
+    }
+}
+
+fn feld_aus(args: &Value, feldname: &str, kanten: usize) -> Result<Vec<f64>, String> {
+    let liste = args
+        .get(feldname)
+        .and_then(|v| v.as_array())
+        .ok_or(format!(
+            "Parameter '{feldname}' fehlt (flache Liste von Zahlen)"
+        ))?;
+    if liste.len() > 4096 {
+        return Err(format!(
+            "Parameter '{feldname}' uebersteigt 4096 Werte (Kappengrenze 64x64)"
+        ));
+    }
+    let werte: Result<Vec<f64>, String> = liste
+        .iter()
+        .map(|w| w.as_f64().ok_or(format!("'{feldname}' traegt keine Zahl")))
+        .collect();
+    let werte = werte?;
+    if werte.len() != kanten * kanten {
+        return Err(format!(
+            "Parameter '{feldname}': {} Werte passen nicht zur {}x{}-Kachel",
+            werte.len(),
+            kanten,
+            kanten
+        ));
+    }
+    Ok(werte)
+}
+
+/// Der Deskriptor der See-Stufe: alle Türen unter `meer.`.
+pub fn meer_descriptor() -> PluginDescriptor {
+    PluginDescriptor {
+        id: "re-meer".into(),
+        major: 1,
+        min_api: PLUGIN_API_VERSION,
+        tool_prefix: "meer.".into(),
+        summary: "Deterministischer FFT-Seegang: Phillips-Spektrum auf eigener \
+                  Polynom-Trigonometrie, periodische Hoehenkacheln ueber \
+                  Ruecktransformation, Oberflaechen-Normalen, signifikante \
+                  Wellenhohe Hs, Sturm-Parameter (Ziel-Hs -> Phillips-Staerke) \
+                  und scrollendes Abtasten der Kachel in Weltkoordinaten \
+                  — gleicher Same, gleiche See, auf jeder Maschine bitgleich"
+            .into(),
+    }
+}
+
+/// Stufe-1-Plugin (In-Tree, ADR-0007): `meer.*`-Werkzeuge ueber die
+/// Naht. Reine Rechnungen ohne eigenen Zustand — der Seegrund sitzt
+/// (noch) nicht im Dokument, jede Tür backt frisch und gleich.
+pub struct MeerPlugin {
+    desc: PluginDescriptor,
+}
+
+impl MeerPlugin {
+    pub fn new() -> Self {
+        Self {
+            desc: meer_descriptor(),
+        }
+    }
+}
+
+impl Default for MeerPlugin {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl EnginePlugin for MeerPlugin {
+    fn descriptor(&self) -> &PluginDescriptor {
+        &self.desc
+    }
+
+    fn register(&self, host: &mut PluginHost<'_>) -> Result<(), PluginError> {
+        let PluginHost {
+            capabilities,
+            panels: _,
+        } = host;
+        let mut seam = Seam::new(*capabilities, self.desc.clone());
+        register_meer_tools(&mut seam);
+        Ok(())
+    }
+}
+
+/// Haengt die See-Werkzeuge an die Naht — reine Funktionen, kein
+/// eigener Zustand, alle Grenzen identisch zur Bibliothek.
+pub fn register_meer_tools(seam: &mut Seam) {
+    seam.register(
+        ToolSpec::new(
+            "meer.kachel",
+            "Eine periodische See-Kachel als Hoehenfeld backen: 'kanten' (Zweierpotenz 2..=64, Vorgabe 32), 'laenge' (Meter 1..=10000, Vorgabe 200), 'wind_x'/'wind_z' (m/s, Vorgabe 10/0, Betrag bis 75), 'staerke' (Phillips-Staerke 0..=100, Vorgabe 1), 'samen' (Zahl oder Hextext, Vorgabe 0x5ea1), optional 'zeit' (Sekunden, Vorgabe 0) und 'mit_hohen' (liefert das flache Feld zeilenweise mit) — meldet Stempel (FNV-1a ueber die Hoehenbits), Hs, Minimum und Maximum; gleicher Same, gleiche See, bitgleich auf jeder Maschine",
+            json!({ "typ": "object", "felder": {
+                "kanten": { "typ": "number" },
+                "laenge": { "typ": "number" },
+                "wind_x": { "typ": "number" },
+                "wind_z": { "typ": "number" },
+                "staerke": { "typ": "number" },
+                "samen": {},
+                "zeit": { "typ": "number" },
+                "mit_hohen": { "typ": "boolean" }
+            } }),
+        ),
+        |args| {
+            let kanten = kanten_aus(&args, 32)?;
+            let laenge = laenge_aus(&args)?;
+            let (wx, wz) = wind_aus(&args)?;
+            let staerke = match args.get("staerke") {
+                None => 1.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'staerke' keine Zahl")?,
+            };
+            if !(staerke.is_finite() && (0.0..=100.0).contains(&staerke)) {
+                return Err("Parameter 'staerke' muss zwischen 0 und 100 liegen".into());
+            }
+            let samen = samen_aus(&args)?;
+            let zeit = match args.get("zeit") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'zeit' keine Zahl")?,
+            };
+            if !(zeit.is_finite() && zeit.abs() <= 30.0 * 86_400.0) {
+                return Err("Parameter 'zeit' ausserhalb von 30 Tagen".into());
+            }
+            let feld = spektral_kachel(kanten, laenge, wx, wz, staerke, samen, zeit)?;
+            let min = feld.iter().copied().fold(f64::INFINITY, f64::min);
+            let max = feld.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let mut antwort = json!({
+                "kanten": kanten,
+                "laenge": laenge,
+                "staerke": staerke,
+                "samen": hex16(samen),
+                "zeit": zeit,
+                "stempel": hex16(stempel(&feld)),
+                "hs": wellen_hs(&feld)?,
+                "min": min,
+                "max": max,
+            });
+            if args.get("mit_hohen").and_then(|v| v.as_bool()).unwrap_or(false) {
+                antwort["hoehen"] = json!(feld);
+            }
+            Ok(antwort)
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "meer.normalen",
+            "Normalen aus einem mitgebrachten Hoehenfeld: 'kanten' (Zweierpotenz 2..=64, Vorgabe 32), 'laenge' (Meter, Vorgabe 200), 'hoehen' (kanten² Zahlen, zeilenweise, hoechstens 4096 Werte) und optional 'mit_normalen' (liefert nx,ny,nz verzahnt mit) — central differenziert mit Wicklung, y-oben, normiert; meldet Stempel, Anzahl und die groesste Neigung",
+            json!({ "typ": "object", "felder": {
+                "kanten": { "typ": "number" },
+                "laenge": { "typ": "number" },
+                "hoehen": {},
+                "mit_normalen": { "typ": "boolean" }
+            } }),
+        ),
+        |args| {
+            let kanten = kanten_aus(&args, 32)?;
+            let laenge = laenge_aus(&args)?;
+            let hoehen = feld_aus(&args, "hoehen", kanten)?;
+            let normalen = wellen_normalen(&hoehen, kanten, laenge)?;
+            let neigung = normalen
+                .chunks(3)
+                .map(|n| (n[0] * n[0] + n[2] * n[2]).sqrt() / n[1])
+                .fold(0.0f64, f64::max);
+            let mut antwort = json!({
+                "kanten": kanten,
+                "stempel": hex16(stempel(&normalen)),
+                "anzahl": kanten * kanten,
+                "max_neigung": neigung,
+            });
+            if args
+                .get("mit_normalen")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                antwort["normalen"] = json!(normalen);
+            }
+            Ok(antwort)
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "meer.hs",
+            "Die signifikante Wellenhohe eines Hoehenfeldes messen: 'hoehen' ( Liste von Zahlen, hoechstens 4096 Werte) — viermal die Standardabweichung um den gemittelten Wert; meldet Hs und den Mittelwert",
+            json!({ "typ": "object", "felder": { "hoehen": {} } }),
+        ),
+        |args| {
+            let liste = args
+                .get("hoehen")
+                .and_then(|v| v.as_array())
+                .ok_or("Parameter 'hoehen' fehlt (Liste von Zahlen)")?;
+            if liste.is_empty() || liste.len() > 4096 {
+                return Err("Parameter 'hoehen': mindestens 2, hoechstens 4096 Werte".into());
+            }
+            let werte: Result<Vec<f64>, String> = liste
+                .iter()
+                .map(|w| w.as_f64().ok_or("'hoehen' traegt keine Zahl".to_string()))
+                .collect();
+            let werte = werte?;
+            let hs = wellen_hs(&werte)?;
+            let mitte = werte.iter().sum::<f64>() / werte.len() as f64;
+            Ok(json!({ "hs": hs, "mittelwert": mitte, "anzahl": werte.len() }))
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "meer.sturm",
+            "Den Sturm-Parameter-Satz loesen: zielgebend ist die signifikante Wellenhohe — 'ziel_hs' (Meter, 0..=20, Pflicht; 0 = flache Pfuetze), dazu 'wind_x'/'wind_z' (Vorgabe 10/0), 'kanten' (Eichkachel, Vorgabe 32), 'laenge' (Vorgabe 200), 'samen' (Vorgabe 0x5ea1) — meldet die geforderte Phillips-'staerke' (Closed-Form ueber diesqrt-Skalierung der Kachel) und die nach dem zweiten Back nachgemessene 'hs_gemessen' samt Grundlaenge",
+            json!({ "typ": "object", "felder": {
+                "ziel_hs": { "typ": "number" },
+                "wind_x": { "typ": "number" },
+                "wind_z": { "typ": "number" },
+                "kanten": { "typ": "number" },
+                "laenge": { "typ": "number" },
+                "samen": {}
+            } }),
+        ),
+        |args| {
+            let ziel = args
+                .get("ziel_hs")
+                .and_then(|v| v.as_f64())
+                .ok_or("Parameter 'ziel_hs' (Meter) fehlt")?;
+            if !(ziel.is_finite() && (0.0..=20.0).contains(&ziel)) {
+                return Err("Parameter 'ziel_hs' muss zwischen 0 und 20 Metern liegen".into());
+            }
+            let (wx, wz) = wind_aus(&args)?;
+            let kanten = kanten_aus(&args, 32)?;
+            let laenge = laenge_aus(&args)?;
+            let samen = samen_aus(&args)?;
+            sturm_setzung(ziel, wx, wz, kanten, laenge, samen)
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "meer.strom",
+            "Die See an einer Weltstelle abtasten — das scrollende Spektralblatt: backt die Kachel ('kanten' Zweierpotenz 2..=64 Vorgabe 32, 'laenge' Meter Vorgabe 200, 'wind_x'/'wind_z' Vorgabe 10/0, 'staerke' 0..=100 Vorgabe 1, 'samen', 'zeit' Sekunden Vorgabe 0) und wandert ueber sie hinweg: 'schub' (m/s 0..=60, Vorgabe 0) schiebt das Blatt in Windrichtung, 'x'/'z' (Meter, Betrag bis 1e6) sind die Weltstelle; meldet die Hohe als 'hoehe' (f64-Pfad) und 'hoehe_f32' (Spiegel des Compute-Kerns), Schiebevektor, Gitterweite und Kachelstempel — auf dem Gitter (Weltstelle = Masche + Verschiebung) bitgleich dem Backwert: gebacken == gesampelt",
+            json!({ "typ": "object", "felder": {
+                "kanten": { "typ": "number" },
+                "laenge": { "typ": "number" },
+                "wind_x": { "typ": "number" },
+                "wind_z": { "typ": "number" },
+                "staerke": { "typ": "number" },
+                "samen": {},
+                "zeit": { "typ": "number" },
+                "schub": { "typ": "number" },
+                "x": { "typ": "number" },
+                "z": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let kanten = kanten_aus(&args, 32)?;
+            let laenge = laenge_aus(&args)?;
+            let (wx, wz) = wind_aus(&args)?;
+            let staerke = match args.get("staerke") {
+                None => 1.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'staerke' keine Zahl")?,
+            };
+            if !(staerke.is_finite() && (0.0..=100.0).contains(&staerke)) {
+                return Err("Parameter 'staerke' muss zwischen 0 und 100 liegen".into());
+            }
+            let samen = samen_aus(&args)?;
+            let zeit = match args.get("zeit") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'zeit' keine Zahl")?,
+            };
+            let schub = match args.get("schub") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'schub' keine Zahl")?,
+            };
+            let (s_x, s_z) = schiebung(wx, wz, schub, zeit)?;
+            let x = match args.get("x") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'x' keine Zahl")?,
+            };
+            let z = match args.get("z") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'z' keine Zahl")?,
+            };
+            if !(x.is_finite() && z.is_finite() && x.abs() <= POS_MAX && z.abs() <= POS_MAX) {
+                return Err(format!("Parameter 'x'/'z' jenseits von {POS_MAX} Metern"));
+            }
+            let feld = spektral_kachel(kanten, laenge, wx, wz, staerke, samen, zeit)?;
+            let hoehe = see_abtasten(&feld, kanten, laenge, s_x, s_z, x, z)?;
+            let f32_feld: Vec<f32> = feld.iter().map(|w| *w as f32).collect();
+            let hoehe_f32 = see_abtasten_f32(
+                &f32_feld,
+                kanten,
+                laenge as f32,
+                s_x as f32,
+                s_z as f32,
+                x as f32,
+                z as f32,
+            )?;
+            Ok(json!({
+                "kanten": kanten,
+                "laenge": laenge,
+                "zeit": zeit,
+                "schub": schub,
+                "verschiebung_x": s_x,
+                "verschiebung_z": s_z,
+                "gitterweite": laenge / kanten as f64,
+                "x": x,
+                "z": z,
+                "hoehe": hoehe,
+                "hoehe_f32": hoehe_f32 as f64,
+                "kachel_stempel": hex16(stempel(&feld)),
+            }))
+        },
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -983,5 +1634,316 @@ mod tests {
             stempel, GOLD_STEMPEL_KACHEL,
             "Goldstempel geaendert oder pinnen"
         );
+    }
+
+    // ── Normalen, Hs und Sturm: Proben der Kasten-4b-Scheibe ──────────
+
+    #[test]
+    fn normalen_auf_flachwasser_zeigen_exakt_nach_oben() {
+        let n = 16usize;
+        let flach = vec![0.0; n * n];
+        let normalen = wellen_normalen(&flach, n, 100.0).unwrap();
+        assert_eq!(normalen.len(), 3 * n * n);
+        for brocken in normalen.chunks(3) {
+            assert_eq!(brocken[0], 0.0);
+            assert_eq!(brocken[1], 1.0);
+            assert_eq!(brocken[2], 0.0);
+        }
+    }
+
+    #[test]
+    fn normalen_folgen_dem_zentralen_kamm() {
+        // Kammstrasse in x, konstant in z: h(i) = cos(2 pi i/N).
+        // Die zentrale Differenz ist exakt -sin(theta)·sin(delta)/masche —
+        // der Test rechnet die Erwartung auf diesem Weg und prueft
+        // Einheitslaenge bis 1e-12.
+        let n = 32usize;
+        let l = 128.0f64;
+        let masche = l / n as f64;
+        let delta = std::f64::consts::TAU / n as f64;
+        let hohen: Vec<f64> = (0..n * n)
+            .map(|i| (std::f64::consts::TAU * (i % n) as f64 / n as f64).cos())
+            .collect();
+        let normalen = wellen_normalen(&hohen, n, l).unwrap();
+        for i in 0..n {
+            let theta = std::f64::consts::TAU * i as f64 / n as f64;
+            let dh_dx = -(theta.sin() * delta.sin()) / masche;
+            let betrag = (dh_dx * dh_dx + 1.0).sqrt();
+            let brocken = &normalen[3 * i..3 * i + 3];
+            assert!((brocken[0] - -dh_dx / betrag).abs() < 1e-12);
+            assert!((brocken[1] - 1.0 / betrag).abs() < 1e-12);
+            assert_eq!(brocken[2], 0.0); // konstant in z
+            let laenge =
+                brocken[0] * brocken[0] + brocken[1] * brocken[1] + brocken[2] * brocken[2];
+            assert!((laenge - 1.0).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn normalen_hueten_wie_die_bibliothek() {
+        assert!(wellen_normalen(&[0.0; 4], 3, 10.0).is_err()); // kanten keine Zweierpotenz
+        assert!(wellen_normalen(&[0.0; 4], 2, 0.0).is_err()); // Laenge 0
+        assert!(wellen_normalen(&[0.0; 5], 2, 10.0).is_err()); // Laenge passt nicht
+        assert!(wellen_normalen(&[f64::NAN, 0.0, 0.0, 0.0], 2, 10.0).is_err());
+    }
+
+    #[test]
+    fn hs_einer_puren_kosinuswelle() {
+        // Sigma = A/sqrt(2) ueber eine Periode, Hs = 4 Sigma.
+        let n = 256usize;
+        let a = 1.5;
+        let hohen: Vec<f64> = (0..n)
+            .map(|i| a * (std::f64::consts::TAU * i as f64 / n as f64).cos())
+            .collect();
+        let hs = wellen_hs(&hohen).unwrap();
+        let erwart = 4.0 * (a * a / 2.0).sqrt();
+        assert!((hs - erwart).abs() < 1e-9 * erwart);
+        assert!(wellen_hs(&[1.0]).is_err());
+        assert!(wellen_hs(&[1.0, f64::INFINITY]).is_err());
+    }
+
+    #[test]
+    fn sturm_trifft_die_zielhoehe_geschlossen() {
+        let eins = sturm_setzung(1.5, 10.0, 0.0, 32, 300.0, 0x5ea1).unwrap();
+        let ziel = eins["hs_ziel"].as_f64().unwrap();
+        let gemessen = eins["hs_gemessen"].as_f64().unwrap();
+        assert!(
+            (gemessen / ziel - 1.0).abs() < 1e-6,
+            "Hs-Fehlschuss: {gemessen}"
+        );
+        let staerke = eins["staerke"].as_f64().unwrap();
+        assert!(staerke > 0.0 && staerke.is_finite());
+        // Zielverdopplung vervierfacht die Staerke (sqrt-Gesetz).
+        let zwei = sturm_setzung(3.0, 10.0, 0.0, 32, 300.0, 0x5ea1).unwrap();
+        let s2 = zwei["staerke"].as_f64().unwrap();
+        assert!((s2 / staerke - 4.0).abs() < 1e-9);
+        // Flache Pfuetze meldet ehrlich Null statt Backarbeit.
+        let null = sturm_setzung(0.0, 10.0, 0.0, 32, 300.0, 0x5ea1).unwrap();
+        assert_eq!(null["staerke"].as_f64().unwrap(), 0.0);
+        assert_eq!(null["hs_gemessen"].as_f64().unwrap(), 0.0);
+    }
+
+    #[test]
+    fn sturm_huetet_eingaben() {
+        assert!(sturm_setzung(-1.0, 10.0, 0.0, 32, 300.0, 1).is_err());
+        assert!(sturm_setzung(1.0, 0.0, 0.0, 32, 300.0, 1).is_err()); // Windstille
+        assert!(sturm_setzung(f64::NAN, 10.0, 0.0, 32, 300.0, 1).is_err());
+    }
+
+    // ── Die meertueren: Maus und Agentin, dieselbe See ────────────────
+
+    fn welt(name: &str) -> crate::EditorContext {
+        let ordner = std::env::temp_dir().join(format!("re-meer-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        crate::EditorContext::new_gebootet_mit_workspace(
+            glam::Vec3::ZERO,
+            crate::settings::EngineBoot::default(),
+            None,
+            std::sync::Arc::new(crate::workspace::Workspace::new(&ordner)),
+        )
+    }
+
+    #[test]
+    fn meertuer_backt_dieselbe_see_wie_die_funktion() {
+        // Paritaet gebacken == gesampelt: der Weg durch die Tuer liefert
+        // bitgleich dasselbe Feld wie der direkte Bibliotheksanruf.
+        let ctx = welt("paritaet");
+        let meldung = ctx
+            .call(
+                "meer.kachel",
+                json!({
+                    "kanten": 16, "laenge": 200.0, "wind_x": 10.0, "wind_z": 2.0,
+                    "staerke": 1.0, "samen": "5ea1", "mit_hohen": true
+                }),
+            )
+            .unwrap();
+        let direkt = spektral_kachel(16, 200.0, 10.0, 2.0, 1.0, 0x5ea1, 0.0).unwrap();
+        let durch_tuer: Vec<f64> = meldung["hoehen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w.as_f64().unwrap())
+            .collect();
+        assert_eq!(durch_tuer, direkt, "Tuer und Bibliothek divergieren");
+        assert_eq!(
+            meldung["stempel"].as_str().unwrap(),
+            hex16(stempel(&direkt))
+        );
+        // Zweiter Anruf, gleicher Stempel — keine Laufzeitwuerfel.
+        let nochmal = ctx
+            .call(
+                "meer.kachel",
+                json!({
+                    "kanten": 16, "laenge": 200.0, "wind_x": 10.0, "wind_z": 2.0,
+                    "staerke": 1.0, "samen": "5ea1"
+                }),
+            )
+            .unwrap();
+        assert_eq!(meldung["stempel"], nochmal["stempel"]);
+    }
+
+    #[test]
+    fn meertuer_misst_und_normiert_wie_die_felder() {
+        let ctx = welt("masse");
+        let n = 16usize;
+        let feld = spektral_kachel(n, 200.0, 12.0, 0.0, 1.0, 0xfeed, 0.0).unwrap();
+        let messung = ctx.call("meer.hs", json!({ "hoehen": feld })).unwrap();
+        assert_eq!(messung["hs"].as_f64().unwrap(), wellen_hs(&feld).unwrap());
+        let normalen = wellen_normalen(&feld, n, 200.0).unwrap();
+        let meldung = ctx
+            .call(
+                "meer.normalen",
+                json!({ "kanten": 16, "laenge": 200.0, "hoehen": feld }),
+            )
+            .unwrap();
+        assert_eq!(
+            meldung["stempel"].as_str().unwrap(),
+            hex16(stempel(&normalen))
+        );
+        assert!(meldung["max_neigung"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn meertuer_huetet_wie_die_bibliothek() {
+        let ctx = welt("hueter");
+        assert!(ctx.call("meer.kachel", json!({ "kanten": 3 })).is_err());
+        assert!(ctx.call("meer.kachel", json!({ "kanten": 128 })).is_err());
+        assert!(ctx
+            .call("meer.kachel", json!({ "wind_x": 0.0, "wind_z": 0.0 }))
+            .is_err());
+        assert!(ctx.call("meer.hs", json!({ "hoehen": [1.0] })).is_err());
+        let nullen = vec![0.0; 16];
+        assert!(ctx
+            .call("meer.normalen", json!({ "kanten": 16, "hoehen": nullen }))
+            .is_err());
+        assert!(ctx.call("meer.sturm", json!({ "wind_x": 10.0 })).is_err()); // ziel_hs fehlt
+                                                                             // Der Sturmweg durch die Tuer == der direkte Aufruf, bitgleich.
+        let tuer = ctx
+            .call("meer.sturm", json!({ "ziel_hs": 1.5, "wind_x": 10.0 }))
+            .unwrap();
+        let direkt = sturm_setzung(1.5, 10.0, 0.0, 32, 200.0, 0x5ea1).unwrap();
+        assert_eq!(tuer, direkt);
+    }
+
+    // ── Scrollendes Abtasten: Gitterparity und Spiegel ─────────────────
+
+    #[test]
+    fn gitter_parity_gebacken_ist_gesampelt() {
+        // Zweierpotenz-Laenge: Masche 16.0 exakt darstellbar, die
+        // Gitterpunkte fallen auf exakte doubles — Paritaet ohne
+        // Toleranz, bit fuer Bit.
+        let n = 16usize;
+        let l = 256.0f64;
+        let masche = l / n as f64;
+        let feld = spektral_kachel(n, l, 10.0, 0.0, 1.0, 0x5ea1, 0.0).unwrap();
+        for z in 0..n {
+            for x in 0..n {
+                let h = see_abtasten(&feld, n, l, 0.0, 0.0, x as f64 * masche, z as f64 * masche)
+                    .unwrap();
+                assert_eq!(h, feld[z * n + x], "Ruhe-Paritaet bei ({x},{z})");
+            }
+        }
+        // Scrollend: Weltstelle = Schiebevektor + Masche. Wind (4,0),
+        // Schub 4 m/s, 2 s — Schiebung 8.0 exakt.
+        let (sx, sz) = schiebung(4.0, 0.0, 4.0, 2.0).unwrap();
+        assert_eq!(sx, 8.0);
+        assert_eq!(sz, 0.0);
+        for z in 0..n {
+            for x in 0..n {
+                let h = see_abtasten(
+                    &feld,
+                    n,
+                    l,
+                    sx,
+                    sz,
+                    sx + x as f64 * masche,
+                    sz + z as f64 * masche,
+                )
+                .unwrap();
+                assert_eq!(h, feld[z * n + x], "Scroll-Paritaet bei ({x},{z})");
+            }
+        }
+        // Wicklung: -8 m ist dieselbe Stelle wie 248 m (Periode 256).
+        let links = see_abtasten(&feld, n, l, 0.0, 0.0, -8.0, 0.0).unwrap();
+        let rechts = see_abtasten(&feld, n, l, 0.0, 0.0, 248.0, 0.0).unwrap();
+        assert_eq!(links, rechts, "periodische Wicklung");
+    }
+
+    #[test]
+    fn abtaster_spiegel_und_hueter() {
+        let n = 16usize;
+        let l = 256.0f64;
+        let masche = l / n as f64;
+        let feld = spektral_kachel(n, l, 10.0, 2.0, 1.0, 0xc0ffee, 0.0).unwrap();
+        // Der f32-Spiegel liefert auf dem Gitter bitgleich den
+        // Upload-Wert — die mix-Form ist bei Faktor 0 die Identitaet.
+        let f32_feld: Vec<f32> = feld.iter().map(|w| *w as f32).collect();
+        for z in 0..n {
+            for x in 0..n {
+                let h = see_abtasten_f32(
+                    &f32_feld,
+                    n,
+                    l as f32,
+                    0.0,
+                    0.0,
+                    (x as f64 * masche) as f32,
+                    (z as f64 * masche) as f32,
+                )
+                .unwrap();
+                assert_eq!(h, f32_feld[z * n + x], "f32-Gitterparity bei ({x},{z})");
+            }
+        }
+        // Hueter: beider Pfadformen.
+        assert!(see_abtasten(&[0.0; 4], 3, 10.0, 0.0, 0.0, 1.0, 1.0).is_err());
+        assert!(see_abtasten(&[0.0; 5], 2, 10.0, 0.0, 0.0, 1.0, 1.0).is_err());
+        assert!(see_abtasten(&[f64::NAN, 0.0, 0.0, 0.0], 2, 10.0, 0.0, 0.0, 1.0, 1.0).is_err());
+        assert!(see_abtasten(&[0.0; 4], 2, 10.0, 0.0, 0.0, 2e6, 0.0).is_err());
+        assert!(see_abtasten_f32(&[0.0f32; 4], 3, 10.0, 0.0, 0.0, 1.0, 1.0).is_err());
+        assert!(schiebung(10.0, 0.0, -1.0, 1.0).is_err());
+        assert!(schiebung(10.0, 0.0, 61.0, 1.0).is_err());
+        assert!(schiebung(0.0, 0.0, 5.0, 1.0).is_err()); // Windstille + Schub
+        assert_eq!(schiebung(0.0, 0.0, 0.0, 1.0).unwrap(), (0.0, 0.0)); // ohne Schub egal
+    }
+
+    #[test]
+    fn meertuer_strom_ist_paritaet_und_dasselbe_blatt() {
+        let ctx = welt("strom");
+        let feld = spektral_kachel(16, 256.0, 10.0, 0.0, 1.0, 0x5ea1, 0.0).unwrap();
+        let meldung = ctx
+            .call(
+                "meer.strom",
+                json!({
+                    "kanten": 16, "laenge": 256.0, "wind_x": 10.0, "wind_z": 0.0,
+                    "staerke": 1.0, "samen": "5ea1", "zeit": 0.0, "schub": 0.0,
+                    "x": 48.0, "z": 0.0
+                }),
+            )
+            .unwrap();
+        // Tuer == Bibliothek, bitgleich, auf dem Gitter == Backwert.
+        let direkt = see_abtasten(&feld, 16, 256.0, 0.0, 0.0, 48.0, 0.0).unwrap();
+        assert_eq!(meldung["hoehe"].as_f64().unwrap(), direkt);
+        assert_eq!(meldung["hoehe"].as_f64().unwrap(), feld[3]);
+        let f32_feld: Vec<f32> = feld.iter().map(|w| *w as f32).collect();
+        let spiegel = see_abtasten_f32(&f32_feld, 16, 256.0, 0.0, 0.0, 48.0, 0.0).unwrap();
+        assert_eq!(meldung["hoehe_f32"].as_f64().unwrap(), spiegel as f64);
+        // Dasselbe Blatt wie die Kachel-Tuere: gleicher Stempel.
+        let kachel = ctx
+            .call(
+                "meer.kachel",
+                json!({
+                    "kanten": 16, "laenge": 256.0, "wind_x": 10.0, "wind_z": 0.0,
+                    "staerke": 1.0, "samen": "5ea1", "zeit": 0.0
+                }),
+            )
+            .unwrap();
+        assert_eq!(meldung["kachel_stempel"], kachel["stempel"]);
+        // Hueter hinter der Tuer.
+        assert!(ctx
+            .call("meer.strom", json!({ "x": 2e6, "wind_x": 10.0 }))
+            .is_err());
+        assert!(ctx
+            .call("meer.strom", json!({ "schub": 61.0, "wind_x": 10.0 }))
+            .is_err());
     }
 }

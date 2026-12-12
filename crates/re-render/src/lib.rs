@@ -53,6 +53,7 @@ pub mod graph;
 pub mod hdr;
 pub mod jitter;
 pub mod meshdf;
+pub mod ocean;
 pub mod offline;
 pub mod pointshadow;
 pub mod pt;
