@@ -822,12 +822,21 @@ stack once the media basics are through. Plan details:
       camera-chasing clipmap patch yet — the `meer.*` doors carry
       field, normals, storm set, sampler and mesh, `--meer` binds it
       into the streamed picture opt-in, and the device mirror keeps
-      parity tap for tap; breaking, solver coupling and weather maps
-      stay open in this milestone)
+      parity tap for tap; the breaking box landed its whitecap half
+      (next box), solver coupling and weather maps stay open in this
+      milestone)
 - [ ] Breaking waves: whitecaps from the displacement-Jacobian trace
       (crest fold ⇒ foam + spray), shore break via a shallow-water
       heightfield/flow solver on a coarse local coastal map; foam
       feeds the M8 particle path, wetness feeds materials
+      (whitecap half landed 2026-12-12: the Jacobian trace of the
+      Tessendorf displacement fields folds crests into a foam sheet
+      on the same scrolling tile — doors `meer.brecher`, `meer.schaum`
+      (on-grid proof) and `meer.schaumnetz`; the f32 foam sampler runs
+      through the same device kernel as the height, parity tap for
+      tap, and `--meer-schaum` rides the net into the picture as its
+      own white mesh, opt-in; shore break, the M8 spray feed and the
+      wetness materials stay open)
 - [ ] Two-tier physics coupling: on open-ocean FFT water bodies only
       read (buoyancy from submersion, drift from the flow field);
       where the shallow-water/river solver runs, displacement-capable

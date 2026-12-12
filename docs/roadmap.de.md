@@ -894,7 +894,8 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       Weltursprung, noch kein kameralgender Clipmap-Flicken — die
       `meer.*`-Türen tragen Feld, Normalen, Sturmsatz, Abtaster und
       Netz, `--meer` bindet es opt-in ins gestreamte Bild, und das
-      Geräte-Spiegel hält die Parität tap für tap; Brecher,
+      Geräte-Spiegel hält die Parität tap für tap; der Brecher-Kasten
+      hat seine Hauben-Hälfte gelandet (nächster Kasten),
       Physik-Kopplung und Wetterkarten bleiben in diesem Meilenstein
       offen)
 - [ ] Brechende Wellen: Weiße Hauben aus der Spur des
@@ -902,6 +903,14 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       Brandung über einen Flachwasser-Höhenfeld-/Strömungslöser auf
       einer groben lokalen Küstenkarte; Schaum speist den
       M8-Partikelpfad, Nässe speist die Materialien
+      (Hauben-Hälfte gelandet 2026-12-12: die Spur des
+      Verschiebungs-Jacobians faltet die Kämme zu einer Schaumdecke
+      auf demselben scrollenden Blatt — Türen `meer.brecher`,
+      `meer.schaum` (mit Gitternachweis) und `meer.schaumnetz`; der
+      f32-Schaum-Abtaster läuft durch denselben Geräte-Kern wie die
+      Höhe, Parität tap für tap, und `--meer-schaum` legt das Netz als
+      eigenes weißes Mesh ins Bild, opt-in; Brandung, M8-Gischt-
+      Fütterung und Nässe-Materialien bleiben offen)
 - [ ] Physik-Kopplung in zwei Stufen: auf dem Offensee-FFT-Wasser
       lesen Körper nur (Auftrieb aus Überflutungstiefe, Drift aus
       dem Strömungsfeld); wo der Flachwasser-/Flusslöser läuft,

@@ -504,7 +504,16 @@ that piles up swell when the weather turns bad.*
   heightfield/flow solver on a coarse local map around coastlines,
   where waves steepen and break as `√(g·h)` falls below the swell
   speed. Foam feeds the M8 particle path (spray, whitewater), wetness
-  feeds the materials.
+  feeds the materials. *Whitecap half landed 2026-12-12 (M14 box 5a):
+  on the open-ocean tile the Jacobian trace folds crests into a foam
+  sheet — `meer.brecher` bakes it with the fold bounds, `meer.schaum`
+  samples it (on-grid parity with the bake), `meer.schaumnetz` bakes
+  the net; the f32 sampler shares `re_wgpu::MeerGpu`'s kernel with the
+  height, and `--meer-schaum` rides the net into the picture as its
+  own white mesh (opt-in). Note: on the Nyquist lines the displacement
+  axis sign is undecidable, so there the component stays zero —
+  documented, like the Nyquist corners. Shore-break solver, the M8
+  spray feed and wetness materials are still open.*
 * **Physics couples in two tiers — a ship displaces, a wader does
   not:** on the open-ocean FFT water, bodies only ever read
   (buoyancy from submersion, drift from the flow field) — the

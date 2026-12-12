@@ -762,6 +762,20 @@ mod live {
         normal_texture_id: None,
     };
 
+    /// Kiste 5a: Material der Schaumdecke — kühles Weiß, matte Streuung,
+    /// beidseitig (die Decke endet an der Kachelkante); keine Texturen,
+    /// kein Shader-Touch: Muster Flussband — eigenes Netz, eigenes Material.
+    const SCHAUM_MATERIAL: Material = Material {
+        name: String::new(),
+        base_color: [0.92, 0.95, 0.97, 1.0],
+        metallic: 0.0,
+        roughness: 0.9,
+        emissive: [0.0; 3],
+        double_sided: true,
+        albedo_texture_id: None,
+        normal_texture_id: None,
+    };
+
     /// Box AB: Material des Landscape-Reliefs — weißer Tint, weil die
     /// Farbe aus dem Farbblatt kommt; beidseitig, damit von unten nicht
     /// durch die Kulisse sieht.
@@ -840,6 +854,41 @@ mod live {
         })
     }
 
+    /// Das Opt-in-Schaumnetz (M14 Kiste 5a) als Renderer-Mesh: gebacken
+    /// aus `re_editor::meer::schaum_netz` — demselben Kern, den die Tuer
+    /// `meer.schaumnetz` meldet. Gleiche Kachel wie die See (32 Kanten,
+    /// 200 m, Wind (10, 0) m/s); Netzschwelle 0.5, Scheitel 2 cm ueber
+    /// der Wasserflaeche. Wo die See keine Weißen Hauben traegt, bleibt
+    /// das Netz leer — `None` ist hier die ehrliche Antwort.
+    fn schaum_netz(staerke: f64, zeit: f64, schwelle: f64) -> Result<Option<Mesh>> {
+        let kern =
+            re_editor::meer::brecher_kern(32, 200.0, 10.0, 0.0, staerke, 0x5ea1, zeit, schwelle)
+                .map_err(anyhow::Error::msg)?;
+        let see = re_editor::meer::meeresflaeche(32, 200.0, 10.0, 0.0, staerke, 0x5ea1, zeit)
+            .map_err(anyhow::Error::msg)?;
+        let netz = re_editor::meer::schaum_netz(&see, &kern.schaum, 32, 0.5, 0.02)
+            .map_err(anyhow::Error::msg)?;
+        if netz.index.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Mesh {
+            name: "schaum".into(),
+            positions: netz
+                .positionen
+                .iter()
+                .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
+                .collect(),
+            normals: Some(
+                netz.normalen
+                    .iter()
+                    .map(|n| [n[0] as f32, n[1] as f32, n[2] as f32])
+                    .collect(),
+            ),
+            indices: Some(netz.index),
+            ..Default::default()
+        }))
+    }
+
     struct ExecState {
         next_id: u64,
         ids: std::collections::BTreeMap<CellKey, Vec<u64>>,
@@ -901,6 +950,9 @@ mod live {
         outer: f64,
         /// Kiste 4c: Opt-in-Meer (Netz + Wasserlinie) — None ohne `--meer`.
         meer: Option<(Mesh, f64)>,
+        /// Kiste 5a: Schaumdecke als eigenes weisses Netz — Some nur
+        /// mit `--meer-schaum` (das Flag impliziert `--meer`).
+        meer_schaum: Option<Mesh>,
         /// Preset-Rahmen (Manifest + Theme + Widget-Zustand, M4 P1).
         ui: EditorUi,
         /// Eingabe-Kanten für den nächsten UI-Frame.
@@ -943,7 +995,7 @@ mod live {
             seed_x: Range<f64>,
             scene: Option<PathBuf>,
             scene_time: f32,
-            meer: Option<(f64, f64)>,
+            meer: Option<(f64, f64, Option<f64>)>,
         ) -> Result<Self> {
             let (seed_x0, seed_x1) = (seed_x.start, seed_x.end);
             let clip_cfg = ClipmapConfig {
@@ -988,9 +1040,16 @@ mod live {
             }
             // Kiste 4c: das Opt-in-Meer wird einmal gebacken — ruhig
             // bei Zeit 0; der Sichtbarkeitsbeweis laeuft headless.
-            let meer = match meer {
-                Some((staerke, linie)) => Some((meer_netz(staerke, 0.0)?, linie)),
-                None => None,
+            // Kiste 5a: die Schaumdecke wandert als zweites Netz mit.
+            let (meer, meer_schaum) = match meer {
+                Some((staerke, linie, schaum)) => (
+                    Some((meer_netz(staerke, 0.0)?, linie)),
+                    match schaum {
+                        Some(schwelle) => schaum_netz(staerke, 0.0, schwelle)?,
+                        None => None,
+                    },
+                ),
+                None => (None, None),
             };
             Ok(Self {
                 window_src: None,
@@ -1011,6 +1070,7 @@ mod live {
                 hlod,
                 outer,
                 meer,
+                meer_schaum,
                 ui,
                 ui_pointer: None,
                 ui_pressed: false,
@@ -1431,6 +1491,7 @@ mod live {
                     let hlod_quads = hlod_quad();
                     let hlod_material = &HLOD_MATERIAL;
                     let meer_material = &MEER_MATERIAL;
+                    let schaum_material = &SCHAUM_MATERIAL;
                     let camera = self.camera.camera(self.size.0, self.size.1);
                     let mut batches: Vec<DrawBatch> = Vec::new();
                     for cell in self.handoff.resident_cells() {
@@ -1842,6 +1903,20 @@ mod live {
                             bones: None,
                         });
                     }
+                    // Kiste 5a: Schaumdecke obenauf — eigenes weisses
+                    // Netz, eigenes Material, gleiche Wasserlinie; ohne
+                    // `--meer-schaum` bleibt der Batch-Strom unangetastet.
+                    if let Some(mesh) = self.meer_schaum.as_ref() {
+                        let linie = self.meer.as_ref().map(|(_, l)| *l).unwrap_or(0.0);
+                        batches.push(DrawBatch {
+                            mesh,
+                            material: schaum_material,
+                            world: Mat4::from_translation(Vec3::new(0.0, linie as f32, 0.0)),
+                            sprite: None,
+                            cell: None,
+                            bones: None,
+                        });
+                    }
                     // Box AB: das Relief reitet als eigener Batch-Strom —
                     // Farbblatt ueber die Sprite-Route (unlit, die reine
                     // Farbe der Farblayer), Streu-Buendel als Huegel
@@ -1963,7 +2038,7 @@ mod live {
         scene: Option<PathBuf>,
         scene_time: f32,
         ton: bool,
-        meer: Option<(f64, f64)>,
+        meer: Option<(f64, f64, Option<f64>)>,
     ) -> Result<()> {
         let (seed_x0, seed_x1) = (seed_x.start, seed_x.end);
         // Welt backen.
@@ -2007,7 +2082,7 @@ mod live {
         seed_x: Range<f64>,
         scene: Option<PathBuf>,
         scene_time: f32,
-        meer: Option<(f64, f64)>,
+        meer: Option<(f64, f64, Option<f64>)>,
     ) -> Result<()> {
         let (seed_x0, seed_x1) = (seed_x.start, seed_x.end);
         std::fs::remove_dir_all(&cells_dir).ok();
@@ -2095,12 +2170,19 @@ mod live {
         let hlod_quads = hlod_quad();
         let hlod_material = &HLOD_MATERIAL;
         let meer_material = &MEER_MATERIAL;
+        let schaum_material = &SCHAUM_MATERIAL;
         // Kiste 4c: Opt-in-Meer — dasselbe gittergenaue Netz, das die
         // Tuer `meer.flaeche` meldet; ohne das Flag bleibt die
         // Batch-Liste und damit jedes Bild unangetastet.
         let meer_netz = match meer {
-            Some((staerke, _)) => Some(meer_netz(staerke, now)?),
+            Some((staerke, _, _)) => Some(meer_netz(staerke, now)?),
             None => None,
+        };
+        // Kiste 5a: die Schaumdecke als zweites Netz — nur mit dem
+        // Zusatzflag; ohne es bleibt auch dieser Strom leer.
+        let schaum_netz = match meer {
+            Some((staerke, _, Some(schwelle))) => schaum_netz(staerke, now, schwelle)?,
+            _ => None,
         };
         let cam = camera.camera(w, h);
         let mut batches: Vec<DrawBatch> = Vec::new();
@@ -2156,10 +2238,23 @@ mod live {
         }
         // Das Meer zuunterst in der Reihenfolge nicht — es liegt auf
         // dem Relief auf, weil die Masche die Hoehen des Backfeldes traegt.
-        if let (Some(mesh), Some((_, linie))) = (meer_netz.as_ref(), meer) {
+        if let (Some(mesh), Some((_, linie, _))) = (meer_netz.as_ref(), meer) {
             batches.push(DrawBatch {
                 mesh,
                 material: meer_material,
+                world: Mat4::from_translation(Vec3::new(0.0, linie as f32, 0.0)),
+                sprite: None,
+                cell: None,
+                bones: None,
+            });
+        }
+        // Kiste 5a: Schaum obenauf, gleiche Linie — eigenes Netz,
+        // eigenes Material; ohne Flag war der Strom nie gebaut worden.
+        if let Some(mesh) = schaum_netz.as_ref() {
+            let linie = meer.map(|(_, l, _)| l).unwrap_or(0.0);
+            batches.push(DrawBatch {
+                mesh,
+                material: schaum_material,
                 world: Mat4::from_translation(Vec3::new(0.0, linie as f32, 0.0)),
                 sprite: None,
                 cell: None,
@@ -2331,7 +2426,32 @@ fn main() -> Result<()> {
         argv.splice(i..i + 2, []);
         meer_hoehe = v;
     }
-    let meer = meer.map(|staerke| (staerke, meer_hoehe));
+    // `--meer-schaum [schwelle]` (M14 Kasten 5a): die Weißen Hauben
+    // zuschalten — wie `--meer-hoehe` wirkt es nur mit `--meer` und
+    // bleibt opt-in (ohne Flag bleibt jedes Bild bitgleich). Es backt
+    // das Schaumnetz der Tuer `meer.schaumnetz` als eigenen weissen
+    // Netz-Strom: Jacobian-Schwelle des Feldes (Vorgabe 0.3), Netz-
+    // schwelle 0.5, Scheitel 2 cm ueber der See.
+    let mut meer_schaum: Option<f64> = None;
+    if let Some(i) = argv.iter().position(|a| a == "--meer-schaum") {
+        if meer.is_none() {
+            anyhow::bail!("--meer-schaum wirkt nur zusammen mit --meer");
+        }
+        let folgt_zahl = argv
+            .get(i + 1)
+            .map(|s| s.parse::<f64>().is_ok())
+            .unwrap_or(false);
+        let schwelle = if folgt_zahl {
+            let v = argv[i + 1].parse::<f64>().unwrap_or(0.3);
+            argv.splice(i..i + 2, []);
+            v
+        } else {
+            argv.remove(i);
+            0.3
+        };
+        meer_schaum = Some(schwelle);
+    }
+    let meer = meer.map(|staerke| (staerke, meer_hoehe, meer_schaum));
     // `--registry-audit` (M11 Box K, ADR-0007): Boot den Kompositions-
     // wurzel, frage das Audit der doppelten Adressierbarkeit ab und
     // melde Probleme als Exit-Fehler — der CI-Kanal für das Naht-Tor.

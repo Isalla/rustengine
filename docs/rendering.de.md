@@ -539,7 +539,17 @@ brechen.*
   Karte um Küstenlinien, wo Wellen sich aufsteilen und brechen,
   sobald `√(g·h)` unter die Dünungsgeschwindigkeit fällt. Schaum
   speist den M8-Partikelpfad (Gischt, Weißwasser), Nässe speist die
-  Materialien.
+  Materialien. *Hauben-Hälfte gelandet 2026-12-12 (M14-Kasten 5a):
+  auf dem Offensee-Blatt faltet die Jacobian-Spur die Kämme zu einer
+  Schaumdecke — `meer.brecher` backt sie samt Faltungsgrenzen,
+  `meer.schaum` tastet sie ab (Gitternachweis: gebacken == gesampelt),
+  `meer.schaumnetz` backt das Netz; der f32-Abtaster teilt sich den
+  Geräte-Kern von `re_wgpu::MeerGpu` mit der Höhe, und `--meer-schaum`
+  legt das Netz als eigenes weißes Mesh ins Bild (opt-in). Notiz: auf
+  den Nyquist-Linien ist das Achsenvorzeichen der Verschiebung nicht
+  entscheidbar — dort bleibt die Komponente 0, dokumentiert wie die
+  Nyquist-Ecken. Brandungs-Löser, M8-Gischt-Fütterung und
+  Nässe-Materialien stehen noch aus.*
 * **Physik koppelt in zwei Stufen — ein Schiff verdrängt, ein
   Watender nicht:** auf dem Offensee-FFT-Wasser lesen Körper nur
   (Auftrieb aus Überflutungstiefe, Drift aus dem Strömungsfeld) —

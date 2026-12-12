@@ -380,7 +380,15 @@ pub fn fft_1d(re: &mut [f64], im: &mut [f64], rueckwaerts: bool) -> Result<(), S
 /// das Meer hebt sich nicht weg. Selbstständige Nyquist-Ränder
 /// (−k ≡ k) bekommen rechte Anteile A·cos(φ), damit die Summe
 /// sauber reell bleibt.
-pub fn spektral_kachel(
+/// Die fertige Blattherrichtung (Kasten-5a-Schnitt): das hermitesche
+/// Paar (re, im) und die Wellenzahl-Schrittweite dk.
+type Blattspektrum = (Vec<f64>, Vec<f64>, f64);
+
+/// Die eine Blattherrichtung (Kasten-5a-Schnitt): alle Wächter und der
+/// Moduslauf, Zug für Zug wie zur 4a-Zeit. Liefert das hermitesche
+/// Paar (re, im) und die Wellenzahl-Schrittweite dk; `None` meldet die
+/// ruhige See (Staerke 0) — kein Spektrum, kein Seegang.
+fn spektrum_bauen(
     kanten: usize,
     laenge: f64,
     wind_x: f64,
@@ -388,7 +396,7 @@ pub fn spektral_kachel(
     staerke: f64,
     samen: u64,
     zeit: f64,
-) -> Result<Vec<f64>, String> {
+) -> Result<Option<Blattspektrum>, String> {
     if kanten < 2 || kanten & kanten.saturating_sub(1) != 0 {
         return Err("Kachel: Kantenlaenge muss Zweierpotenz >= 2 sein".into());
     }
@@ -407,7 +415,7 @@ pub fn spektral_kachel(
     }
     let n = kanten;
     if staerke == 0.0 {
-        return Ok(vec![0.0; n * n]);
+        return Ok(None);
     }
     let l_welle = grundlaenge(wind_v)?;
     let pi2 = 2.0 * std::f64::consts::PI;
@@ -469,7 +477,14 @@ pub fn spektral_kachel(
             }
         }
     }
-    // Rueckwaerts-FFT 2D: Zeilen, dann Spalten; h = N² · ifft2(F).
+    Ok(Some((fr, fi, dk)))
+}
+
+/// Rückwärts-FFT 2D: Zeilen, dann Spalten; h = N² · ifft2(F). Die
+/// Hermitesche Gegenprobe bleibt die ehrliche Konstruktionswache.
+/// (Kasten-5a-Schnitt: aus `spektral_kachel` herausgezogen — Höhe und
+/// Verschiebung laufen durch GENAU diese Transformation.)
+fn rueckwaerts_2d(mut fr: Vec<f64>, fi: &mut [f64], n: usize) -> Result<Vec<f64>, String> {
     for a in 0..n {
         let von = a * n;
         let bis = von + n;
@@ -510,6 +525,26 @@ pub fn spektral_kachel(
         return Err("Kachel: Hermitesche Symmetrie gebrochen".into());
     }
     Ok(fr)
+}
+
+/// Die Höhenkachel (Kiste 4a): Spektrum bauen und zurücktransformieren —
+/// die Zwei-Schritt-Zerlegung des Kastens 5a ist bitgleich zum alten
+/// Einzellauf (die Goldstempel der 4a/4b-Tests beweisen es).
+pub fn spektral_kachel(
+    kanten: usize,
+    laenge: f64,
+    wind_x: f64,
+    wind_z: f64,
+    staerke: f64,
+    samen: u64,
+    zeit: f64,
+) -> Result<Vec<f64>, String> {
+    let Some((fr, mut fi, _dk)) =
+        spektrum_bauen(kanten, laenge, wind_x, wind_z, staerke, samen, zeit)?
+    else {
+        return Ok(vec![0.0; kanten * kanten]);
+    };
+    rueckwaerts_2d(fr, &mut fi, kanten)
 }
 
 // ── Normalen, Seegang-MAss und Sturm-Parameter ───────────────────────
@@ -667,6 +702,308 @@ pub fn sturm_setzung(
 //   Gerät verengt ohnehin auf f32) ergeben den Abtaster, den der
 //   Compute-Kernel Wort für Wort spiegelt — das Parity-Tor prüft
 //   gegen diesen, wie es die Wolken-Hash- und Clipmap-Tore halten.
+
+// ── Kiste 5a: Brecher und Schaum ─────────────────────────────────────
+//
+// Die Roadmap nennt die Quelle der Weißen Hauben beim Namen: die Spur des
+// Verschiebungs-Jacobians. Tessendorfs Verschiebungsfeld ist dieselbe
+// Spektralflaeche, vor der Ruecktransformation mit -i·k̂ gedreht —
+// eine Blattherrichtung, zwei Seiten ( Hoehe hier, Schaum dort ).
+// Die Selbstgaenger-Modi (Nyquist-Ecken) tragen zur Verschiebung nichts
+// bei: ihre Hoehe ist bereits als statisch dokumentiert, und eine
+// Verschiebung waere dort nicht hermitesch treu darstellbar.
+
+/// Verschiebungsfelder des Blattes (Tessendorf): D~(k) = −i·k̂·h~(k)
+/// auf DEMSELBEN Spektrum wie die Höhe; danach dieselbe Rückwärts-FFT.
+/// Auf den Nyquist-Ecken bleibt das Feld Null (ihre Höhe ist statisch
+/// dokumentiert), auf den Nyquist-Linien (Index == n/2) die Achsen-
+/// Komponente der Linie: ihr Vorzeichen ist dort nicht entscheidbar,
+/// sonst bricht die hermitesche Symmetrie (dokumentierte Vereinfachung).
+pub fn verschiebung_felder(
+    kanten: usize,
+    laenge: f64,
+    wind_x: f64,
+    wind_z: f64,
+    staerke: f64,
+    samen: u64,
+    zeit: f64,
+) -> Result<(Vec<f64>, Vec<f64>), String> {
+    let n = kanten;
+    let Some((fr, fi, dk)) = spektrum_bauen(kanten, laenge, wind_x, wind_z, staerke, samen, zeit)?
+    else {
+        return Ok((vec![0.0; n * n], vec![0.0; n * n]));
+    };
+    let halbe = n / 2;
+    let mut dx_r = vec![0.0f64; n * n];
+    let mut dx_i = vec![0.0f64; n * n];
+    let mut dz_r = vec![0.0f64; n * n];
+    let mut dz_i = vec![0.0f64; n * n];
+    for a in 0..n {
+        let ka = if a > halbe {
+            a as f64 - n as f64
+        } else {
+            a as f64
+        };
+        for b in 0..n {
+            let idx = a * n + b;
+            if fr[idx] == 0.0 && fi[idx] == 0.0 {
+                continue;
+            }
+            let kb = if b > halbe {
+                b as f64 - n as f64
+            } else {
+                b as f64
+            };
+            let (pa, pb) = ((n - a) % n, (n - b) % n);
+            if pa == a && pb == b {
+                continue; // Selbstgaenger: dokumentierte Nullstelle
+            }
+            let kx = ka * dk;
+            let kz = kb * dk;
+            let betrag = (kx * kx + kz * kz).sqrt();
+            let (hx, hi) = (fr[idx], fi[idx]);
+            // −i·(hx + i·hi) = hi − i·hx, skaliert mit der k̂-Komponente.
+            // Auf der Nyquist-Linie (Index == n/2) ist das Vorzeichen
+            // der Achse nicht entscheidbar — ihre Komponente bleibt 0,
+            // sonst bricht die hermitesche Symmetrie (dokumentierte
+            // Vereinfachung, wie bei den Nyquist-Ecken der Höhe).
+            let cx = if a == halbe { 0.0 } else { kx / betrag };
+            let cz = if b == halbe { 0.0 } else { kz / betrag };
+            dx_r[idx] = cx * hi;
+            dx_i[idx] = -cx * hx;
+            dz_r[idx] = cz * hi;
+            dz_i[idx] = -cz * hx;
+        }
+    }
+    let dx = rueckwaerts_2d(dx_r, &mut dx_i, n)?;
+    let dz = rueckwaerts_2d(dz_r, &mut dz_i, n)?;
+    Ok((dx, dz))
+}
+
+/// Schaumfeld und Jacobian-Grenzen in einem Zug: J =
+/// (1+∂dx/∂x)·(1+∂dz/∂z) − ∂dx/∂z·∂dz/∂x; wo J unter die Schwelle
+/// fällt, wirft die Oberfläche Kämme zusammen — Weiße Hauben bis zur
+/// Falte (J ≤ 0) mit der Stärke 1. Gewickelte zentrale Differenzen wie
+/// in `wellen_normalen` — dieselbe Blattmathematik, kein neuer Pfad.
+fn schaum_und_grenzen(
+    dx: &[f64],
+    dz: &[f64],
+    kanten: usize,
+    laenge: f64,
+    schwelle: f64,
+) -> Result<(Vec<f64>, f64, f64), String> {
+    if kanten < 2 || kanten & kanten.saturating_sub(1) != 0 {
+        return Err("Schaum: Kantenlaenge muss Zweierpotenz >= 2 sein".into());
+    }
+    if !(laenge.is_finite() && laenge > 0.0) {
+        return Err("Schaum: Fliesenlaenge nicht endlich oder <= 0".into());
+    }
+    if dx.len() != kanten * kanten || dz.len() != kanten * kanten {
+        return Err(format!(
+            "Schaum: Feldgroessen passen nicht zur {}x{}-Kachel",
+            kanten, kanten
+        ));
+    }
+    if dx.iter().chain(dz.iter()).any(|w| !w.is_finite()) {
+        return Err("Schaum: nicht endliche Verschiebungen".into());
+    }
+    if !(schwelle.is_finite() && schwelle > 0.0) {
+        return Err("Schaum: Schwelle nicht endlich oder <= 0".into());
+    }
+    let masche = laenge / kanten as f64;
+    let nenner = 2.0 * masche;
+    let mut schaum = Vec::with_capacity(kanten * kanten);
+    let mut j_min = f64::INFINITY;
+    let mut j_max = f64::NEG_INFINITY;
+    for z in 0..kanten {
+        for x in 0..kanten {
+            let li = (x + kanten - 1) % kanten;
+            let ri = (x + 1) % kanten;
+            let ob = (z + kanten - 1) % kanten;
+            let un = (z + 1) % kanten;
+            let ddx_dx = (dx[z * kanten + ri] - dx[z * kanten + li]) / nenner;
+            let ddx_dz = (dx[un * kanten + x] - dx[ob * kanten + x]) / nenner;
+            let ddz_dx = (dz[z * kanten + ri] - dz[z * kanten + li]) / nenner;
+            let ddz_dz = (dz[un * kanten + x] - dz[ob * kanten + x]) / nenner;
+            let j = (1.0 + ddx_dx) * (1.0 + ddz_dz) - ddx_dz * ddz_dx;
+            if j < j_min {
+                j_min = j;
+            }
+            if j > j_max {
+                j_max = j;
+            }
+            let s = if j >= schwelle {
+                0.0
+            } else {
+                let w = (schwelle - j) / schwelle;
+                if w > 1.0 {
+                    1.0
+                } else {
+                    w
+                }
+            };
+            schaum.push(s);
+        }
+    }
+    Ok((schaum, j_min, j_max))
+}
+
+/// Nur das Schaumfeld (Werte 0..=1) aus den Verschiebungsfeldern.
+pub fn schaum_feld(
+    dx: &[f64],
+    dz: &[f64],
+    kanten: usize,
+    laenge: f64,
+    schwelle: f64,
+) -> Result<Vec<f64>, String> {
+    Ok(schaum_und_grenzen(dx, dz, kanten, laenge, schwelle)?.0)
+}
+
+/// Der Brecher-Kern: Verschiebungen, Schaumdecke, Jacobian-Grenzen und
+/// Stempel — ein Backvorgang, alles Weitere liest davon.
+pub struct BrecherKern {
+    pub dx: Vec<f64>,
+    pub dz: Vec<f64>,
+    pub schaum: Vec<f64>,
+    pub j_min: f64,
+    pub j_max: f64,
+    pub schaum_max: f64,
+    pub stempel: u64,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn brecher_kern(
+    kanten: usize,
+    laenge: f64,
+    wind_x: f64,
+    wind_z: f64,
+    staerke: f64,
+    samen: u64,
+    zeit: f64,
+    schwelle: f64,
+) -> Result<BrecherKern, String> {
+    let (dx, dz) = verschiebung_felder(kanten, laenge, wind_x, wind_z, staerke, samen, zeit)?;
+    let (schaum, j_min, j_max) = schaum_und_grenzen(&dx, &dz, kanten, laenge, schwelle)?;
+    let schaum_max = schaum
+        .iter()
+        .fold(0.0f64, |m, w| if *w > m { *w } else { m });
+    let stempel = stempel(&schaum);
+    Ok(BrecherKern {
+        dx,
+        dz,
+        schaum,
+        j_min,
+        j_max,
+        schaum_max,
+        stempel,
+    })
+}
+
+/// Der Schaum-Abtaster (f32): delegiert an `re_render::ocean` — der
+/// Allein-Wohnort des Blattmusters, hier nur die Editortür-Seite.
+pub fn schaum_abtasten_f32(
+    feld: &[f32],
+    kanten: usize,
+    laenge: f32,
+    verschieb_x: f32,
+    verschieb_z: f32,
+    x: f32,
+    z: f32,
+) -> Result<f32, String> {
+    re_render::ocean::schaum_abtasten(feld, kanten, laenge, verschieb_x, verschieb_z, x, z)
+}
+
+/// Das Schaumnetz: Dreiecke genau über den Maschen, deren Schaum in
+/// einer der vier Ecken die Netzschwelle erreicht — Vorbild Flussband
+/// aus Kiste 1: eigene Geometrie, eigenes Material, kein Shader-Touch.
+/// Scheitel sind die See-Scheitel um `versatz` Meter gehoben.
+pub struct SchaumNetz {
+    pub positionen: Vec<[f64; 3]>,
+    pub normalen: Vec<[f64; 3]>,
+    pub index: Vec<u32>,
+    pub stempel_schaum: u64,
+}
+
+pub fn schaum_netz(
+    see: &SeeFlaeche,
+    schaum: &[f64],
+    kanten: usize,
+    schwelle_netz: f64,
+    versatz: f64,
+) -> Result<SchaumNetz, String> {
+    if kanten < 2 || kanten & kanten.saturating_sub(1) != 0 {
+        return Err("Schaumnetz: Kantenlaenge muss Zweierpotenz >= 2 sein".into());
+    }
+    if schaum.len() != kanten * kanten {
+        return Err(format!(
+            "Schaumnetz: {} Schaumwerte passen nicht zur {}x{}-Kachel",
+            schaum.len(),
+            kanten,
+            kanten
+        ));
+    }
+    if see.positionen.len() != kanten * kanten || see.normalen.len() != kanten * kanten {
+        return Err("Schaumnetz: See-Netz passt nicht zur Kachel".into());
+    }
+    if !(schwelle_netz.is_finite() && (0.0..=1.0).contains(&schwelle_netz)) {
+        return Err("Schaumnetz: Netzschwelle muss zwischen 0 und 1 liegen".into());
+    }
+    if !versatz.is_finite() {
+        return Err("Schaumnetz: Versatz nicht endlich".into());
+    }
+    // Ecken sammeln, Maschen verdrahten — Gitterordnung, keine Wicklung
+    // (das Netz endet an der Kachelkante, Muster meeresflaeche).
+    let nutzt = |x: usize, z: usize| {
+        schaum[z * kanten + x] >= schwelle_netz
+            || schaum[z * kanten + x + 1] >= schwelle_netz
+            || schaum[(z + 1) * kanten + x] >= schwelle_netz
+            || schaum[(z + 1) * kanten + x + 1] >= schwelle_netz
+    };
+    let mut nutzt_ecke = vec![false; kanten * kanten];
+    for z in 0..kanten - 1 {
+        for x in 0..kanten - 1 {
+            if nutzt(x, z) {
+                nutzt_ecke[z * kanten + x] = true;
+                nutzt_ecke[z * kanten + x + 1] = true;
+                nutzt_ecke[(z + 1) * kanten + x] = true;
+                nutzt_ecke[(z + 1) * kanten + x + 1] = true;
+            }
+        }
+    }
+    let mut umkarte = vec![u32::MAX; kanten * kanten];
+    let mut positionen = Vec::new();
+    let mut normalen = Vec::new();
+    for i in 0..kanten * kanten {
+        if nutzt_ecke[i] {
+            umkarte[i] = positionen.len() as u32;
+            let mut p = see.positionen[i];
+            p[1] += versatz;
+            positionen.push(p);
+            normalen.push(see.normalen[i]);
+        }
+    }
+    let mut index = Vec::new();
+    for z in 0..kanten - 1 {
+        for x in 0..kanten - 1 {
+            if !nutzt(x, z) {
+                continue;
+            }
+            let a = umkarte[z * kanten + x];
+            let b = umkarte[z * kanten + x + 1];
+            let c = umkarte[(z + 1) * kanten + x];
+            let d = umkarte[(z + 1) * kanten + x + 1];
+            // Drehung wie beim See-Netz: die Oberseite (y+) zeigt nach oben.
+            index.extend_from_slice(&[a, c, b, b, c, d]);
+        }
+    }
+    let stempel_schaum = stempel(schaum);
+    Ok(SchaumNetz {
+        positionen,
+        normalen,
+        index,
+        stempel_schaum,
+    })
+}
 
 /// Betrabere Obergrenze für Weltkoordinaten der Abtastung — jenseits
 /// von 1e6 m verliert das Raster an Sinn (und die Phillips-Periode).
@@ -1292,6 +1629,231 @@ pub fn register_meer_tools(seam: &mut Seam) {
             Ok(antwort)
         },
     );
+    seam.register(
+        ToolSpec::new(
+            "meer.brecher",
+            "Das Brecherfeld der See backen — Tessendorfs Verschiebungsfelder auf DEMSELBEN Spektrum wie `meer.kachel` (ein Blatt, zwei Seiten: Hoehe hier, Weiße Hauben dort): 'kanten' (Zweierpotenz 2..=64, Vorgabe 32), 'laenge' (Meter, Vorgabe 200), 'wind_x'/'wind_z' (Vorgabe 10/0), 'staerke' (0..=100, Vorgabe 1), 'samen' (Vorgabe 0x5ea1), 'zeit' (Sekunden, Vorgabe 0) wie bei `meer.kachel`, dazu 'schwelle' (positive Jacobian-Schwelle, Vorgabe 0.3); meldet den Hoehenstempel (bitgleich `meer.kachel` bei selben Werten), Schaumstempel und Schaummaximum, die Jacobian-Grenzen (faellt er unter die Schwelle, wirft die Welle Kämme zusammen — bis zur Falte J <= 0 mit Staerke 1) und den Schaum in der Blatthaelfte",
+            json!({ "typ": "object", "felder": {
+                "kanten": { "typ": "number" },
+                "laenge": { "typ": "number" },
+                "wind_x": { "typ": "number" },
+                "wind_z": { "typ": "number" },
+                "staerke": { "typ": "number" },
+                "samen": {},
+                "zeit": { "typ": "number" },
+                "schwelle": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let kanten = kanten_aus(&args, 32)?;
+            let laenge = laenge_aus(&args)?;
+            let (wx, wz) = wind_aus(&args)?;
+            let staerke = match args.get("staerke") {
+                None => 1.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'staerke' keine Zahl")?,
+            };
+            if !(staerke.is_finite() && (0.0..=100.0).contains(&staerke)) {
+                return Err("Parameter 'staerke' muss zwischen 0 und 100 liegen".into());
+            }
+            let samen = samen_aus(&args)?;
+            let zeit = match args.get("zeit") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'zeit' keine Zahl")?,
+            };
+            if !(zeit.is_finite() && zeit.abs() <= 30.0 * 86_400.0) {
+                return Err("Parameter 'zeit' ausserhalb von 30 Tagen".into());
+            }
+            let schwelle = match args.get("schwelle") {
+                None => 0.3,
+                Some(v) => v.as_f64().ok_or("Parameter 'schwelle' keine Zahl")?,
+            };
+            if !(schwelle.is_finite() && schwelle > 0.0 && schwelle <= 10.0) {
+                return Err("Parameter 'schwelle' muss zwischen 0 und 10 liegen".into());
+            }
+            let kern = brecher_kern(kanten, laenge, wx, wz, staerke, samen, zeit, schwelle)?;
+            let feld = spektral_kachel(kanten, laenge, wx, wz, staerke, samen, zeit)?;
+            let mitte = kernen_mitte(&kern.schaum, kanten);
+            Ok(json!({
+                "kanten": kanten,
+                "laenge": laenge,
+                "zeit": zeit,
+                "schwelle": schwelle,
+                "feld_stempel": hex16(stempel(&feld)),
+                "schaum_stempel": hex16(kern.stempel),
+                "schaum_max": kern.schaum_max,
+                "mitte_schaum": mitte,
+                "j_min": kern.j_min,
+                "j_max": kern.j_max,
+            }))
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "meer.schaum",
+            "Den Schaum an einer Weltstelle abtasten — dasselbe scrollende Blatt wie `meer.strom`, die andere Seite: backt das Schaumfeld ('kanten'/'laenge'/'wind_x'/'wind_z'/'staerke'/'samen'/'zeit' wie bei `meer.brecher`, 'schwelle' Vorgabe 0.3) und schiebt es mit 'schub' (m/s, Vorgabe 0) in Windrichtung; 'x'/'z' (Meter, Betrag bis 1e6) sind die Weltstelle; meldet 'schaum_f32' (Spiegel des Compute-Kerns, Geruest fuer das Geraet), 'auf_gitter' (Weltstelle = Masche + Verschiebung: dann ist der Wert bitgleich dem gebackenen Blatt) und den Blattstempel (bitgleich `meer.brecher` bei selben Werten)",
+            json!({ "typ": "object", "felder": {
+                "kanten": { "typ": "number" },
+                "laenge": { "typ": "number" },
+                "wind_x": { "typ": "number" },
+                "wind_z": { "typ": "number" },
+                "staerke": { "typ": "number" },
+                "samen": {},
+                "zeit": { "typ": "number" },
+                "schwelle": { "typ": "number" },
+                "schub": { "typ": "number" },
+                "x": { "typ": "number" },
+                "z": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let kanten = kanten_aus(&args, 32)?;
+            let laenge = laenge_aus(&args)?;
+            let (wx, wz) = wind_aus(&args)?;
+            let staerke = match args.get("staerke") {
+                None => 1.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'staerke' keine Zahl")?,
+            };
+            if !(staerke.is_finite() && (0.0..=100.0).contains(&staerke)) {
+                return Err("Parameter 'staerke' muss zwischen 0 und 100 liegen".into());
+            }
+            let samen = samen_aus(&args)?;
+            let zeit = match args.get("zeit") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'zeit' keine Zahl")?,
+            };
+            let schwelle = match args.get("schwelle") {
+                None => 0.3,
+                Some(v) => v.as_f64().ok_or("Parameter 'schwelle' keine Zahl")?,
+            };
+            if !(schwelle.is_finite() && schwelle > 0.0 && schwelle <= 10.0) {
+                return Err("Parameter 'schwelle' muss zwischen 0 und 10 liegen".into());
+            }
+            let schub = match args.get("schub") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'schub' keine Zahl")?,
+            };
+            let (s_x, s_z) = schiebung(wx, wz, schub, zeit)?;
+            let x = match args.get("x") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'x' keine Zahl")?,
+            };
+            let z = match args.get("z") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'z' keine Zahl")?,
+            };
+            if !(x.is_finite() && z.is_finite() && x.abs() <= POS_MAX && z.abs() <= POS_MAX) {
+                return Err(format!("Parameter 'x'/'z' jenseits von {POS_MAX} Metern"));
+            }
+            let (dx, dz) = verschiebung_felder(kanten, laenge, wx, wz, staerke, samen, zeit)?;
+            let schaum = schaum_feld(&dx, &dz, kanten, laenge, schwelle)?;
+            let f32_feld: Vec<f32> = schaum.iter().map(|w| *w as f32).collect();
+            let schaum_f32 = schaum_abtasten_f32(
+                &f32_feld,
+                kanten,
+                laenge as f32,
+                s_x as f32,
+                s_z as f32,
+                x as f32,
+                z as f32,
+            )?;
+            // Gitternachweis: Weltstelle == Masche + Verschiebung? Dann
+            // liefert der Abtaster den Backwert bit-treu (Mischung a == 0).
+            let skalen = kanten as f64 / laenge;
+            let auf_gitter = {
+                let u = (x - s_x) * skalen;
+                let w = (z - s_z) * skalen;
+                u.fract() == 0.0 && w.fract() == 0.0
+            };
+            Ok(json!({
+                "kanten": kanten,
+                "laenge": laenge,
+                "zeit": zeit,
+                "schub": schub,
+                "schwelle": schwelle,
+                "verschiebung_x": s_x,
+                "verschiebung_z": s_z,
+                "gitterweite": laenge / kanten as f64,
+                "x": x,
+                "z": z,
+                "schaum_f32": schaum_f32 as f64,
+                "auf_gitter": auf_gitter,
+                "blatt_stempel": hex16(stempel(&schaum)),
+            }))
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "meer.schaumnetz",
+            "Den Schaum als eigenes Netz backen — Dreiecke ueber den Maschen, deren Schaum in einer der vier Ecken die Netzschwelle 'schwelle_netz' (0..=1, Vorgabe 0.5) erreicht, Scheitel um 'versatz' Meter ueber der See (Vorgabe 0.02): Parameter wie `meer.brecher` (inklusive 'schwelle'); meldet Scheitel- und Dreieckszahlen und den Schaumstempel (bitgleich `meer.brecher` bei selben Werten) — Muster Flussband: eigene Geometrie, eigenes Material, kein Shader-Touch",
+            json!({ "typ": "object", "felder": {
+                "kanten": { "typ": "number" },
+                "laenge": { "typ": "number" },
+                "wind_x": { "typ": "number" },
+                "wind_z": { "typ": "number" },
+                "staerke": { "typ": "number" },
+                "samen": {},
+                "zeit": { "typ": "number" },
+                "schwelle": { "typ": "number" },
+                "schwelle_netz": { "typ": "number" },
+                "versatz": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let kanten = kanten_aus(&args, 32)?;
+            let laenge = laenge_aus(&args)?;
+            let (wx, wz) = wind_aus(&args)?;
+            let staerke = match args.get("staerke") {
+                None => 1.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'staerke' keine Zahl")?,
+            };
+            if !(staerke.is_finite() && (0.0..=100.0).contains(&staerke)) {
+                return Err("Parameter 'staerke' muss zwischen 0 und 100 liegen".into());
+            }
+            let samen = samen_aus(&args)?;
+            let zeit = match args.get("zeit") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'zeit' keine Zahl")?,
+            };
+            if !(zeit.is_finite() && zeit.abs() <= 30.0 * 86_400.0) {
+                return Err("Parameter 'zeit' ausserhalb von 30 Tagen".into());
+            }
+            let schwelle = match args.get("schwelle") {
+                None => 0.3,
+                Some(v) => v.as_f64().ok_or("Parameter 'schwelle' keine Zahl")?,
+            };
+            if !(schwelle.is_finite() && schwelle > 0.0 && schwelle <= 10.0) {
+                return Err("Parameter 'schwelle' muss zwischen 0 und 10 liegen".into());
+            }
+            let schwelle_netz = match args.get("schwelle_netz") {
+                None => 0.5,
+                Some(v) => v.as_f64().ok_or("Parameter 'schwelle_netz' keine Zahl")?,
+            };
+            let versatz = match args.get("versatz") {
+                None => 0.02,
+                Some(v) => v.as_f64().ok_or("Parameter 'versatz' keine Zahl")?,
+            };
+            let kern = brecher_kern(kanten, laenge, wx, wz, staerke, samen, zeit, schwelle)?;
+            let see = meeresflaeche(kanten, laenge, wx, wz, staerke, samen, zeit)?;
+            let netz = schaum_netz(&see, &kern.schaum, kanten, schwelle_netz, versatz)?;
+            Ok(json!({
+                "kanten": kanten,
+                "laenge": laenge,
+                "zeit": zeit,
+                "schwelle": schwelle,
+                "schwelle_netz": schwelle_netz,
+                "versatz": versatz,
+                "scheitel": netz.positionen.len(),
+                "dreiecke": netz.index.len() / 3,
+                "schaum_stempel": hex16(kern.stempel),
+            }))
+        },
+    );
+}
+
+/// Der Schaumwert in der Blatthaelfte (fester Pruefpunkt der Tuer
+/// `meer.brecher`) — der Kern hat alle Wächter, hier nur Abtasten.
+fn kernen_mitte(schaum: &[f64], kanten: usize) -> f64 {
+    schaum[(kanten / 2) * kanten + kanten / 2]
 }
 
 #[cfg(test)]
@@ -1302,6 +1864,41 @@ mod tests {
     const GOLD_STEMPEL_EXP: &str = "8d903fec9c92b83b";
     const GOLD_STEMPEL_FFT: &str = "6afaa76be54639dc";
     const GOLD_STEMPEL_KACHEL: &str = "321eea1e1749b884";
+    // Kiste 5a: Verschiebung und Schaum (16 Kanten, 256 m, Wind 10/2,
+    // Staerke 8, Samen 0x5ea1, Zeit 0, Schwelle 0.3) — gemessen am
+    // echten Lauf 2026-12-12. Wer die Mathematik umlaufen laeuft,
+    // faellt hier zuerst durch.
+    const GOLD_STEMPEL_DX: &str = "a49aee98c4db15f7";
+    const GOLD_STEMPEL_DZ: &str = "8ec9ec9cf483436f";
+    const GOLD_STEMPEL_SCHAUM: &str = "ee012ff69f7e5537";
+
+    #[test]
+    fn goldstempel_kiste_5a_haelt() {
+        let kern = brecher_kern(16, 256.0, 10.0, 2.0, 8.0, 0x5ea1, 0.0, 0.3).unwrap();
+        assert_eq!(hex16(stempel(&kern.dx)), GOLD_STEMPEL_DX);
+        assert_eq!(hex16(stempel(&kern.dz)), GOLD_STEMPEL_DZ);
+        assert_eq!(hex16(kern.stempel), GOLD_STEMPEL_SCHAUM);
+    }
+
+    #[test]
+    fn editor_kachel_traegt_schaum_haube() {
+        // Vorbild des dritten Beweis-Shots (32 Kanten, 200 m, Wind
+        // 10/0, Staerke 8, Schwelle 0.3): die Editor-Kachel wirft bei
+        // dieser Staerke Weiße Hauben — der Jacobian faellt unter die
+        // Null (Falte), und das Schaumnetz ist gefüllt. Die festen
+        // Zahlen sind am echten Lauf 2026-12-12 gemessen: wer sie
+        // aendert, aendert das Beweisbild.
+        let kern = brecher_kern(32, 200.0, 10.0, 0.0, 8.0, 0x5ea1, 0.0, 0.3).unwrap();
+        assert!(
+            kern.j_min < 0.0,
+            "bei Staerke 8 muss das Blatt bis zur Falte laufen: j_min = {}",
+            kern.j_min
+        );
+        let see = meeresflaeche(32, 200.0, 10.0, 0.0, 8.0, 0x5ea1, 0.0).unwrap();
+        let netz = schaum_netz(&see, &kern.schaum, 32, 0.5, 0.02).unwrap();
+        assert_eq!(netz.positionen.len(), 940);
+        assert_eq!(netz.index.len() / 3, 1428);
+    }
 
     #[test]
     fn naechste_ganze_rundet_auf_gerade_wie_ieee() {
@@ -2146,5 +2743,147 @@ mod tests {
             .unwrap();
         assert_eq!(meldung["feld_stempel"], kachel["stempel"]);
         assert!(ctx.call("meer.flaeche", json!({ "kanten": 3 })).is_err());
+    }
+
+    // ── Kiste 5a: Brecher und Schaum ─────────────────────────────────────
+
+    #[test]
+    fn verschiebung_und_schaum_tragen_dasselbe_blatt() {
+        // Goldzusage: Verschiebung und Schaum laufen durch dieselbe
+        // Blattmathematik wie die Hoehe — Hermitesche Gegenprobe,
+        // Determinismus und endliche Werte gelten fuer sie genauso.
+        let n = 16usize;
+        let l = 256.0f64;
+        let kern = brecher_kern(n, l, 10.0, 2.0, 8.0, 0x5ea1, 0.0, 0.3).unwrap();
+        assert_eq!(kern.dx.len(), n * n);
+        assert_eq!(kern.dz.len(), n * n);
+        assert_eq!(kern.schaum.len(), n * n);
+        assert!(kern.dx.iter().all(|w| w.is_finite()));
+        assert!(kern.dz.iter().all(|w| w.is_finite()));
+        assert!(kern.schaum.iter().all(|w| (0.0..=1.0).contains(w)));
+        // Der Jacobian mittelt um 1 (die Wasserlinie hebt das Blatt
+        // nicht), streut aber mit der Staerke nach beiden Seiten: bei
+        // Staerke 8 reicht er bis weit ueber 1 und unter die Schwelle —
+        // genau dorthin, wo die Weißen Hauben entstehen.
+        assert!(
+            kern.j_max > 1.0 && kern.j_max < 50.0,
+            "j_max = {}",
+            kern.j_max
+        );
+        assert!(
+            kern.j_min < 0.3,
+            "bei Staerke 8 muss der Jacobian unter die Schwelle fallen: j_min = {}",
+            kern.j_min
+        );
+        assert!(kern.schaum_max > 0.0, "Schaum bei Staerke 8 erwartet");
+        let nochmal = brecher_kern(n, l, 10.0, 2.0, 8.0, 0x5ea1, 0.0, 0.3).unwrap();
+        assert_eq!(
+            kern.stempel, nochmal.stempel,
+            "Schaum muss deterministisch sein"
+        );
+        assert_eq!(kern.j_min, nochmal.j_min);
+        // Hueter: Zweierpotenz, endliche Schwelle.
+        assert!(verschiebung_felder(3, l, 10.0, 0.0, 1.0, 0x5ea1, 0.0).is_err());
+        assert!(schaum_feld(&kern.dx, &kern.dz, n, l, 0.0).is_err());
+        assert!(schaum_feld(&kern.dx, &kern.dz, n, l, f64::NAN).is_err());
+        assert!(schaum_feld(&kern.dx, &kern.dz, n + 1, l, 0.3).is_err());
+    }
+
+    #[test]
+    fn schaumnetz_nur_ueber_schaum_und_einen_ring_hoeher() {
+        let n = 16usize;
+        let l = 256.0f64;
+        let see = meeresflaeche(n, l, 10.0, 0.0, 1.0, 0x5ea1, 0.0).unwrap();
+        // Ruhiges Blatt: keine Masche nutzt — das Netz bleibt leer.
+        let still = vec![0.0f64; n * n];
+        let netz = schaum_netz(&see, &still, n, 0.5, 0.02).unwrap();
+        assert_eq!(netz.positionen.len(), 0);
+        assert_eq!(netz.index.len(), 0);
+        // Eine Schaum-Masche bei (x=7, z=5): der Punkt ist Ecke von
+        // vier Maschen — sie werden getragen, mit ihren neun Gitter-
+        // punkten und zwei Dreiecken je Masche (Muster Flussband).
+        let mut punk = still.clone();
+        punk[5 * n + 7] = 1.0;
+        let netz = schaum_netz(&see, &punk, n, 0.5, 0.02).unwrap();
+        assert_eq!(netz.positionen.len(), 9);
+        assert_eq!(netz.index.len(), 8 * 3);
+        let mut j = 0usize;
+        for z in 4..=6 {
+            for x in 6..=8 {
+                let e = z * n + x;
+                assert_eq!(netz.positionen[j][0], see.positionen[e][0]);
+                assert_eq!(netz.positionen[j][1], see.positionen[e][1] + 0.02);
+                assert_eq!(netz.positionen[j][2], see.positionen[e][2]);
+                assert_eq!(netz.normalen[j], see.normalen[e]);
+                j += 1;
+            }
+        }
+        assert_eq!(*netz.index.iter().max().unwrap(), 8);
+        assert_eq!(*netz.index.iter().min().unwrap(), 0);
+        assert_eq!(netz.stempel_schaum, stempel(&punk));
+        // Hueter.
+        assert!(schaum_netz(&see, &still, n, 1.5, 0.02).is_err());
+        assert!(schaum_netz(&see, &still, 3, 0.5, 0.02).is_err());
+        assert!(schaum_netz(&see, &[0.0; 8], n, 0.5, 0.02).is_err());
+    }
+
+    #[test]
+    fn meertueren_brecher_schaum_netz_ist_dasselbe_blatt() {
+        let ctx = welt("brecher");
+        let stamm = json!({
+            "kanten": 16, "laenge": 256.0, "wind_x": 10.0, "wind_z": 0.0,
+            "staerke": 8.0, "samen": "5ea1"
+        });
+        let brecher = ctx.call("meer.brecher", stamm.clone()).unwrap();
+        let kachel = ctx.call("meer.kachel", stamm.clone()).unwrap();
+        // Ein Blatt, zwei Seiten: der Hoehenstempel des Brechers ist
+        // bitgleich der Kachel-Stempel.
+        assert_eq!(brecher["feld_stempel"], kachel["stempel"]);
+        assert!(brecher["schaum_max"].as_f64().unwrap() > 0.0);
+        // Der Schaum-Abtaster: Tür == Bibliothek, auf dem Gitter ==
+        // Backwert (Masche 3×2 auf 16 m Gitterweite = (48, 32)).
+        let mut schaum_param = stamm.clone();
+        schaum_param["x"] = json!(48.0);
+        schaum_param["z"] = json!(32.0);
+        let schaum = ctx.call("meer.schaum", schaum_param.clone()).unwrap();
+        assert!(schaum["auf_gitter"].as_bool().unwrap());
+        let (dx, dz) = verschiebung_felder(16, 256.0, 10.0, 0.0, 8.0, 0x5ea1, 0.0).unwrap();
+        let feld = schaum_feld(&dx, &dz, 16, 256.0, 0.3).unwrap();
+        let f32_feld: Vec<f32> = feld.iter().map(|w| *w as f32).collect();
+        let spiegel = schaum_abtasten_f32(&f32_feld, 16, 256.0, 0.0, 0.0, 48.0, 32.0).unwrap();
+        assert_eq!(schaum["schaum_f32"].as_f64().unwrap(), spiegel as f64);
+        assert_eq!(
+            schaum["schaum_f32"].as_f64().unwrap(),
+            f32_feld[2 * 16 + 3] as f64
+        );
+        assert_eq!(schaum["blatt_stempel"], brecher["schaum_stempel"]);
+        // Nicht auf dem Gitter: Zwischenstelle meldet honest Nein.
+        schaum_param["x"] = json!(47.0);
+        assert!(
+            !ctx.call("meer.schaum", schaum_param).unwrap()["auf_gitter"]
+                .as_bool()
+                .unwrap()
+        );
+        // Das Netz: Schaumstempel bitgleich zum Brecher, Masche > 0.
+        let netz = ctx.call("meer.schaumnetz", stamm.clone()).unwrap();
+        assert_eq!(netz["schaum_stempel"], brecher["schaum_stempel"]);
+        assert!(netz["scheitel"].as_u64().unwrap() > 0);
+        assert!(netz["dreiecke"].as_u64().unwrap() > 0);
+        // Hueter hinter allen drei Tueren.
+        assert!(ctx
+            .call("meer.brecher", json!({ "kanten": 3, "wind_x": 10.0 }))
+            .is_err());
+        assert!(ctx
+            .call("meer.brecher", json!({ "schwelle": 0.0, "wind_x": 10.0 }))
+            .is_err());
+        assert!(ctx
+            .call("meer.schaum", json!({ "x": 2e6, "wind_x": 10.0 }))
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.schaumnetz",
+                json!({ "schwelle_netz": 1.5, "wind_x": 10.0 })
+            )
+            .is_err());
     }
 }
