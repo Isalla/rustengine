@@ -526,7 +526,12 @@ brechen.*
   Höhe und Normalen aus der Rücktransformation, Sturm als
   Parametersatz (Windgeschwindigkeit und -richtung, signifikante
   Wellenhöhe `Hs`, Phillips-`k²`- und Kapillarbereich) statt
-  eigenem Code-Pfad.
+  eigenem Code-Pfad. *Gelandet 2026-12-12 (M14-Kästen 4a–4c): der
+  deterministische Kern hinter den `meer.*`-Türen, `re_render::ocean`
+  von `re_wgpu::MeerGpu` tap für tap gespiegelt, die Bildbindung
+  opt-in über `--meer`; das gezeigte Blatt steht auf fester 200 m um
+  den Weltursprung — der kameralgende Clipmap-Flicken steht noch
+  aus.*
 * **Brechen, wo die Physik bricht:** Weiße Hauben auf offener See
   lesen die Kammfaltung aus der Spur des Verschiebungs-Jacobians —
   wo er kollabiert, entstehen Schaum und Gischt; die Brandung läuft

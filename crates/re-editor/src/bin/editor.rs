@@ -18,6 +18,7 @@
 //! `default`-Presets der Engine; `--preset anim` dockt das Timeline-
 //! & Kurven-Panel (M8 Animation Box C), `--preset vfx` den VFX-Graph.
 
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -748,6 +749,19 @@ mod live {
         normal_texture_id: None,
     };
 
+    /// Material der opt-in See (M14 Kasten 4c): tiefblau, leicht
+    /// metallisch, beidseitig — die Netzdrehung traegt das Bild nicht.
+    const MEER_MATERIAL: Material = Material {
+        name: String::new(),
+        base_color: [0.07, 0.16, 0.34, 1.0],
+        metallic: 0.2,
+        roughness: 0.28,
+        emissive: [0.0; 3],
+        double_sided: true,
+        albedo_texture_id: None,
+        normal_texture_id: None,
+    };
+
     /// Box AB: Material des Landscape-Reliefs — weißer Tint, weil die
     /// Farbe aus dem Farbblatt kommt; beidseitig, damit von unten nicht
     /// durch die Kulisse sieht.
@@ -797,6 +811,33 @@ mod live {
             indices: Some(vec![0, 1, 2, 0, 2, 3]),
             ..Default::default()
         }
+    }
+
+    /// Das Opt-in-Meer (M14 Kiste 4c) als Renderer-Mesh: gebacken aus
+    /// `re_editor::meer::meeresflaeche` — demselben Kern, den die Tuer
+    /// `meer.flaeche` meldet. 32 Kanten auf 200 m Periode, Wind fest
+    /// (10, 0) m/s; der f64→f32-Übergang liegt allein im Bildweg,
+    /// Beweise bleiben auf dem f64-Netz. Vorlage-Staerken ausserhalb
+    /// der Bibliotheksgrenzen melden ehrlich.
+    fn meer_netz(staerke: f64, zeit: f64) -> Result<Mesh> {
+        let fl = re_editor::meer::meeresflaeche(32, 200.0, 10.0, 0.0, staerke, 0x5ea1, zeit)
+            .map_err(anyhow::Error::msg)?;
+        Ok(Mesh {
+            name: "meer".into(),
+            positions: fl
+                .positionen
+                .iter()
+                .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
+                .collect(),
+            normals: Some(
+                fl.normalen
+                    .iter()
+                    .map(|n| [n[0] as f32, n[1] as f32, n[2] as f32])
+                    .collect(),
+            ),
+            indices: Some(fl.index),
+            ..Default::default()
+        })
     }
 
     struct ExecState {
@@ -858,6 +899,8 @@ mod live {
         now: f64,
         hlod: re_world::HlodSet,
         outer: f64,
+        /// Kiste 4c: Opt-in-Meer (Netz + Wasserlinie) — None ohne `--meer`.
+        meer: Option<(Mesh, f64)>,
         /// Preset-Rahmen (Manifest + Theme + Widget-Zustand, M4 P1).
         ui: EditorUi,
         /// Eingabe-Kanten für den nächsten UI-Frame.
@@ -897,11 +940,12 @@ mod live {
         pub fn new(
             cells_dir: PathBuf,
             preset: &str,
-            seed_x0: f64,
-            seed_x1: f64,
+            seed_x: Range<f64>,
             scene: Option<PathBuf>,
             scene_time: f32,
+            meer: Option<(f64, f64)>,
         ) -> Result<Self> {
+            let (seed_x0, seed_x1) = (seed_x.start, seed_x.end);
             let clip_cfg = ClipmapConfig {
                 base_cell: BASE_CELL,
                 radius: 2,
@@ -942,6 +986,12 @@ mod live {
             if let Some(pfad) = scene.as_deref() {
                 load_scene(&ui.ctx, pfad, scene_time)?;
             }
+            // Kiste 4c: das Opt-in-Meer wird einmal gebacken — ruhig
+            // bei Zeit 0; der Sichtbarkeitsbeweis laeuft headless.
+            let meer = match meer {
+                Some((staerke, linie)) => Some((meer_netz(staerke, 0.0)?, linie)),
+                None => None,
+            };
             Ok(Self {
                 window_src: None,
                 size: (1280, 720),
@@ -960,6 +1010,7 @@ mod live {
                 now: 0.0,
                 hlod,
                 outer,
+                meer,
                 ui,
                 ui_pointer: None,
                 ui_pressed: false,
@@ -1379,6 +1430,7 @@ mod live {
                     let materials = &MATERIALS;
                     let hlod_quads = hlod_quad();
                     let hlod_material = &HLOD_MATERIAL;
+                    let meer_material = &MEER_MATERIAL;
                     let camera = self.camera.camera(self.size.0, self.size.1);
                     let mut batches: Vec<DrawBatch> = Vec::new();
                     for cell in self.handoff.resident_cells() {
@@ -1778,6 +1830,18 @@ mod live {
                             Some(&bone_table),
                         ));
                     }
+                    // Kiste 4c: Opt-in-Meer (Netz + Wasserlinie), vom
+                    // Startflag gebaut — ohne Flag kein Batch, kein Bild.
+                    if let Some((mesh, linie)) = self.meer.as_ref() {
+                        batches.push(DrawBatch {
+                            mesh,
+                            material: meer_material,
+                            world: Mat4::from_translation(Vec3::new(0.0, *linie as f32, 0.0)),
+                            sprite: None,
+                            cell: None,
+                            bones: None,
+                        });
+                    }
                     // Box AB: das Relief reitet als eigener Batch-Strom —
                     // Farbblatt ueber die Sprite-Route (unlit, die reine
                     // Farbe der Farblayer), Streu-Buendel als Huegel
@@ -1895,12 +1959,13 @@ mod live {
     pub fn run_windowed(
         cells_dir: PathBuf,
         preset: &str,
-        seed_x0: f64,
-        seed_x1: f64,
+        seed_x: Range<f64>,
         scene: Option<PathBuf>,
         scene_time: f32,
         ton: bool,
+        meer: Option<(f64, f64)>,
     ) -> Result<()> {
+        let (seed_x0, seed_x1) = (seed_x.start, seed_x.end);
         // Welt backen.
         std::fs::remove_dir_all(&cells_dir).ok();
         std::fs::create_dir_all(&cells_dir).context("Zellen-Ordner")?;
@@ -1916,7 +1981,7 @@ mod live {
             cells_dir.display(),
             (seed_x1 - seed_x0)
         );
-        let mut app = EditorApp::new(cells_dir, preset, seed_x0, seed_x1, scene, scene_time)?;
+        let mut app = EditorApp::new(cells_dir, preset, seed_x, scene, scene_time, meer)?;
         // Kasten "Ton": `--sound` oeffnet beim Boot das Ausgabegeraet —
         // ohne Feature `sound`, ohne Geraet oder bei Satzraten-Streit
         // bleibt alles stumm und wird auf stderr gemeldet (der Ton-
@@ -1939,11 +2004,12 @@ mod live {
         cells_dir: PathBuf,
         frames: u32,
         out_path: PathBuf,
-        seed_x0: f64,
-        seed_x1: f64,
+        seed_x: Range<f64>,
         scene: Option<PathBuf>,
         scene_time: f32,
+        meer: Option<(f64, f64)>,
     ) -> Result<()> {
+        let (seed_x0, seed_x1) = (seed_x.start, seed_x.end);
         std::fs::remove_dir_all(&cells_dir).ok();
         std::fs::create_dir_all(&cells_dir).context("Zellen-Ordner")?;
         let clip_cfg = ClipmapConfig {
@@ -2028,6 +2094,14 @@ mod live {
         let materials = &MATERIALS;
         let hlod_quads = hlod_quad();
         let hlod_material = &HLOD_MATERIAL;
+        let meer_material = &MEER_MATERIAL;
+        // Kiste 4c: Opt-in-Meer — dasselbe gittergenaue Netz, das die
+        // Tuer `meer.flaeche` meldet; ohne das Flag bleibt die
+        // Batch-Liste und damit jedes Bild unangetastet.
+        let meer_netz = match meer {
+            Some((staerke, _)) => Some(meer_netz(staerke, now)?),
+            None => None,
+        };
         let cam = camera.camera(w, h);
         let mut batches: Vec<DrawBatch> = Vec::new();
         for cell in handoff.resident_cells() {
@@ -2079,6 +2153,18 @@ mod live {
                 &scene_material,
                 Some(&bone_table),
             ));
+        }
+        // Das Meer zuunterst in der Reihenfolge nicht — es liegt auf
+        // dem Relief auf, weil die Masche die Hoehen des Backfeldes traegt.
+        if let (Some(mesh), Some((_, linie))) = (meer_netz.as_ref(), meer) {
+            batches.push(DrawBatch {
+                mesh,
+                material: meer_material,
+                world: Mat4::from_translation(Vec3::new(0.0, linie as f32, 0.0)),
+                sprite: None,
+                cell: None,
+                bones: None,
+            });
         }
         backend.render(&cam, &batches).context("render")?;
         let (rw, rh, rgba) = backend.readback_rgba().context("readback")?;
@@ -2208,6 +2294,44 @@ fn main() -> Result<()> {
         argv.remove(i);
         ton = true;
     }
+    // `--meer [staerke]` (M14 Kasten 4c): das scrollende Spektralblatt
+    // opt-in ins gestreamte Kopf-Bild legen — ohne den Schalter bleibt
+    // jedes Bild bitgleich (Headless-Baseline 532b77796883b766...);
+    // der See-Beweis wird als eigenes Bild gefuehrt, nicht als neuer
+    // Default-Stempel. Vorgabe-Staerke 1.0; Hueter meldet die
+    // Bibliothek ehrlich weiter.
+    let mut meer: Option<f64> = None;
+    if let Some(i) = argv.iter().position(|a| a == "--meer") {
+        let folgt_zahl = argv
+            .get(i + 1)
+            .map(|s| s.parse::<f64>().is_ok())
+            .unwrap_or(false);
+        let staerke = if folgt_zahl {
+            let v = argv[i + 1].parse::<f64>().unwrap_or(1.0);
+            argv.splice(i..i + 2, []);
+            v
+        } else {
+            argv.remove(i);
+            1.0
+        };
+        meer = Some(staerke);
+    }
+    // `--meer-hoehe <m>`: Wasserlinie des Opt-in-Meeres (Vorgabe 0 =
+    // Weltmeerhoehe). Das Demo-Relief hebt sich bis ~82 m — ein See
+    // auf Talsohle braucht eine sichtbare Linie; ehrlich dokumentiert.
+    let mut meer_hoehe = 0.0f64;
+    if let Some(i) = argv.iter().position(|a| a == "--meer-hoehe") {
+        if meer.is_none() {
+            anyhow::bail!("--meer-hoehe wirkt nur zusammen mit --meer");
+        }
+        let v = argv
+            .get(i + 1)
+            .and_then(|s| s.parse::<f64>().ok())
+            .ok_or_else(|| anyhow::anyhow!("--meer-hoehe braucht eine Zahl (Meter)"))?;
+        argv.splice(i..i + 2, []);
+        meer_hoehe = v;
+    }
+    let meer = meer.map(|staerke| (staerke, meer_hoehe));
     // `--registry-audit` (M11 Box K, ADR-0007): Boot den Kompositions-
     // wurzel, frage das Audit der doppelten Adressierbarkeit ab und
     // melde Probleme als Exit-Fehler — der CI-Kanal für das Naht-Tor.
@@ -2247,6 +2371,12 @@ fn main() -> Result<()> {
         );
         let w: u32 = argv.get(2).and_then(|s| s.parse().ok()).unwrap_or(1280);
         let h: u32 = argv.get(3).and_then(|s| s.parse().ok()).unwrap_or(720);
+        if meer.is_some() {
+            eprintln!(
+                "Warnung: --meer wirkt nur im Fenster- und --headless-Modus; \
+                 der ui-png-Rahmen bleibt das bewaehrte Bild."
+            );
+        }
         return run_ui_png(out, w, h, &preset, scene, scene_time);
     }
     if argv.first().map(|s| s.as_str()) == Some("--headless") {
@@ -2263,15 +2393,15 @@ fn main() -> Result<()> {
                 cells,
                 frames,
                 out,
-                -SEED_AHEAD,
-                SEED_AHEAD,
+                -SEED_AHEAD..SEED_AHEAD,
                 scene,
                 scene_time,
+                meer,
             );
         }
         #[cfg(not(feature = "window"))]
         {
-            let _ = (cells, frames, out);
+            let _ = (cells, frames, out, meer);
             anyhow::bail!("window feature deaktiviert");
         }
     }
@@ -2285,17 +2415,18 @@ fn main() -> Result<()> {
         live::run_windowed(
             cells,
             &preset,
-            -SEED_AHEAD,
-            SEED_AHEAD,
+            -SEED_AHEAD..SEED_AHEAD,
             scene,
             scene_time,
             ton,
+            meer,
         )
     }
     #[cfg(not(feature = "window"))]
     {
         let _ = cells;
         let _ = ton;
+        let _ = meer;
         anyhow::bail!("window feature deaktiviert");
     }
 }

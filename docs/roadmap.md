@@ -813,10 +813,17 @@ stack once the media basics are through. Plan details:
       stair-stepping; water ribbon geometry with flow-direction UV;
       deterministic under M12's description-first rule (curve
       parameters are authoring input, seed derives from them)
-- [ ] FFT ocean (Phillips/Tessendorf): scrolling spectral patch
+- [x] FFT ocean (Phillips/Tessendorf): scrolling spectral patch
       around the camera in the clipmap streamer, height + normals via
       inverse transform; storms as a parameter set (wind, significant
       wave height `Hs`) — high swell when the weather turns bad
+      (landed 2026-12-12 as M14's sea boxes, with an honest limit: the
+      shown sheet is a fixed 200 m tile around the world origin, not a
+      camera-chasing clipmap patch yet — the `meer.*` doors carry
+      field, normals, storm set, sampler and mesh, `--meer` binds it
+      into the streamed picture opt-in, and the device mirror keeps
+      parity tap for tap; breaking, solver coupling and weather maps
+      stay open in this milestone)
 - [ ] Breaking waves: whitecaps from the displacement-Jacobian trace
       (crest fold ⇒ foam + spray), shore break via a shallow-water
       heightfield/flow solver on a coarse local coastal map; foam

@@ -790,6 +790,84 @@ pub fn see_abtasten_f32(
     re_render::ocean::abtasten(hohen, kanten, laenge, verschieb_x, verschieb_z, x, z)
 }
 
+// ── Das Oberflaechen-Netz: der Weg ins gestreamte Bild ───────────────
+
+/// Die fertige See-Oberflaeche als Dreiecksn Netz: ein voller
+/// Kachelzyklus (kanten² Gitterpunkte, `laenge` Meter Periode) um den
+/// Weltursprung, Hoehen **bitgleich dem Backfeld** (Gitterparity: die
+/// Netzpunkte sitzen exakt auf dem Gitter), Normalen aus
+/// [`wellen_normalen`]. Was die Tuer `meer.flaeche` meldet und was
+/// der Viewport unter `--meer` zeichnet, entspringt derselben
+/// Funktion — Bild und Beweis tragen dasselbe Netz.
+pub struct SeeFlaeche {
+    /// Weltkoordinaten der Gitterpunkte (x, hoehe, z), zeilenmajor.
+    pub positionen: Vec<[f64; 3]>,
+    /// Einheitsnormalen, verzahnt wie die Positionen.
+    pub normalen: Vec<[f64; 3]>,
+    /// Dreiecke als Indexliste (2 pro Masche, drehungsaufwaerts).
+    pub index: Vec<u32>,
+    /// FNV-Stempel des Hoehenfeldes — identisch zum Kachel-Stempel.
+    pub stempel_feld: u64,
+    /// FNV-Stempel der Normalen — identisch zum Normalen-Stempel.
+    pub stempel_normalen: u64,
+    pub min: f64,
+    pub max: f64,
+}
+
+/// Backt das Netz: Kachel Ruecktransformation, Normalen, Gitterpunkte
+/// um den Ursprung zentriert. Deterministisch wie das Backfeld
+/// selbst — gleicher Same, gleiche See, gleiches Netz.
+pub fn meeresflaeche(
+    kanten: usize,
+    laenge: f64,
+    wind_x: f64,
+    wind_z: f64,
+    staerke: f64,
+    samen: u64,
+    zeit: f64,
+) -> Result<SeeFlaeche, String> {
+    let feld = spektral_kachel(kanten, laenge, wind_x, wind_z, staerke, samen, zeit)?;
+    let normalen = wellen_normalen(&feld, kanten, laenge)?;
+    let masche = laenge / kanten as f64;
+    let halb = laenge / 2.0;
+    let mut positionen = Vec::with_capacity(kanten * kanten);
+    for z in 0..kanten {
+        for x in 0..kanten {
+            positionen.push([
+                x as f64 * masche - halb,
+                feld[z * kanten + x],
+                z as f64 * masche - halb,
+            ]);
+        }
+    }
+    let mut index = Vec::with_capacity(6 * (kanten - 1) * (kanten - 1));
+    for z in 0..kanten - 1 {
+        for x in 0..kanten - 1 {
+            let a = (z * kanten + x) as u32;
+            let b = a + 1;
+            let c = a + kanten as u32;
+            let d = c + 1;
+            // Drehung so, dass die Oberseite (y+) zeigt: (a,c,b), (b,c,d).
+            index.extend_from_slice(&[a, c, b, b, c, d]);
+        }
+    }
+    let normalen: Vec<[f64; 3]> = normalen.chunks(3).map(|n| [n[0], n[1], n[2]]).collect();
+    let min = feld.iter().copied().fold(f64::INFINITY, f64::min);
+    let max = feld.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    // Stempel vor dem Umzug rechnen — sie stammen aus demselben Netz.
+    let stempel_feld = stempel(&feld);
+    let stempel_normalen = stempel(&normalen.iter().flatten().copied().collect::<Vec<f64>>());
+    Ok(SeeFlaeche {
+        positionen,
+        normalen,
+        index,
+        stempel_feld,
+        stempel_normalen,
+        min,
+        max,
+    })
+}
+
 // ── Die Tueren: das Meer wird adressierbar ───────────────────────────
 
 /// Parameter-Lesebecher fuer die See-Tueren — ueberall dieselben
@@ -1159,6 +1237,59 @@ pub fn register_meer_tools(seam: &mut Seam) {
                 "hoehe_f32": hoehe_f32 as f64,
                 "kachel_stempel": hex16(stempel(&feld)),
             }))
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "meer.flaeche",
+            "Die See-Oberflaeche als fertiges Netz backen — derselbe Weg, den der Viewport unter `--meer` geht: 'kanten' (Zweierpotenz 2..=64, Vorgabe 32), 'laenge' (Meter Vorgabe 200), 'wind_x'/'wind_z' (Vorgabe 10/0), 'staerke' (0..=100 Vorgabe 1), 'samen' (Vorgabe 0x5ea1), 'zeit' (Sekunden Vorgabe 0) und optional 'mit_netz' (liefert Positionen und Normalen als flache Listen mit) — meldet Scheitel- und Dreieckszahlen, Feld- und Normalenstempel (bitgleich zu `meer.kachel` und `meer.normalen` bei selben Parametern: Gitterparity) sowie Minimum und Maximum der Hoehen",
+            json!({ "typ": "object", "felder": {
+                "kanten": { "typ": "number" },
+                "laenge": { "typ": "number" },
+                "wind_x": { "typ": "number" },
+                "wind_z": { "typ": "number" },
+                "staerke": { "typ": "number" },
+                "samen": {},
+                "zeit": { "typ": "number" },
+                "mit_netz": { "typ": "boolean" }
+            } }),
+        ),
+        |args| {
+            let kanten = kanten_aus(&args, 32)?;
+            let laenge = laenge_aus(&args)?;
+            let (wx, wz) = wind_aus(&args)?;
+            let staerke = match args.get("staerke") {
+                None => 1.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'staerke' keine Zahl")?,
+            };
+            if !(staerke.is_finite() && (0.0..=100.0).contains(&staerke)) {
+                return Err("Parameter 'staerke' muss zwischen 0 und 100 liegen".into());
+            }
+            let samen = samen_aus(&args)?;
+            let zeit = match args.get("zeit") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'zeit' keine Zahl")?,
+            };
+            if !(zeit.is_finite() && zeit.abs() <= 30.0 * 86_400.0) {
+                return Err("Parameter 'zeit' ausserhalb von 30 Tagen".into());
+            }
+            let fl = meeresflaeche(kanten, laenge, wx, wz, staerke, samen, zeit)?;
+            let dreiecke = fl.index.len() / 3;
+            let mut antwort = json!({
+                "kanten": kanten,
+                "laenge": laenge,
+                "scheitel": fl.positionen.len(),
+                "dreiecke": dreiecke,
+                "feld_stempel": hex16(fl.stempel_feld),
+                "normalen_stempel": hex16(fl.stempel_normalen),
+                "min": fl.min,
+                "max": fl.max,
+            });
+            if args.get("mit_netz").and_then(|v| v.as_bool()).unwrap_or(false) {
+                antwort["positionen"] = json!(fl.positionen.iter().flatten().copied().collect::<Vec<f64>>());
+                antwort["normalen"] = json!(fl.normalen.iter().flatten().copied().collect::<Vec<f64>>());
+            }
+            Ok(antwort)
         },
     );
 }
@@ -1945,5 +2076,75 @@ mod tests {
         assert!(ctx
             .call("meer.strom", json!({ "schub": 61.0, "wind_x": 10.0 }))
             .is_err());
+    }
+
+    // ── Oberflaechen-Netz: Bild und Beweis, dasselbe Netz ─────────────
+
+    #[test]
+    fn netz_sitzt_bitgleich_auf_dem_backfeld() {
+        let n = 16usize;
+        let l = 256.0f64;
+        let fl = meeresflaeche(n, l, 10.0, 0.0, 1.0, 0x5ea1, 0.0).unwrap();
+        let feld = spektral_kachel(n, l, 10.0, 0.0, 1.0, 0x5ea1, 0.0).unwrap();
+        let normalen = wellen_normalen(&feld, n, l).unwrap();
+        assert_eq!(fl.positionen.len(), n * n);
+        assert_eq!(fl.normalen.len(), n * n);
+        assert_eq!(fl.index.len(), 6 * (n - 1) * (n - 1));
+        // Hohen und Normalen bitgleich auf allen Punkten — das Netz
+        // sitzt auf dem Gitter, die Paritaet gilt ohne Toleranz.
+        for z in 0..n {
+            for x in 0..n {
+                assert_eq!(fl.positionen[z * n + x][1], feld[z * n + x]);
+                let b = fl.normalen[z * n + x];
+                let k = 3 * (z * n + x);
+                assert_eq!(
+                    [b[0], b[1], b[2]],
+                    [normalen[k], normalen[k + 1], normalen[k + 2]]
+                );
+            }
+        }
+        assert_eq!(fl.stempel_feld, stempel(&feld));
+        assert_eq!(fl.stempel_normalen, stempel(&normalen));
+        // Indexliste bleibt in den Schranken und deckt die Randpunkte.
+        assert_eq!(*fl.index.iter().max().unwrap() as usize, n * n - 1);
+        assert_eq!(*fl.index.iter().min().unwrap(), 0);
+    }
+
+    #[test]
+    fn meertuer_flaeche_meldet_dasselbe_netz() {
+        let ctx = welt("flaeche");
+        let direkt = meeresflaeche(16, 256.0, 10.0, 2.0, 1.0, 0xbeef, 0.0).unwrap();
+        let meldung = ctx
+            .call(
+                "meer.flaeche",
+                json!({
+                    "kanten": 16, "laenge": 256.0, "wind_x": 10.0, "wind_z": 2.0,
+                    "samen": "beef"
+                }),
+            )
+            .unwrap();
+        assert_eq!(meldung["scheitel"].as_u64().unwrap(), (16 * 16) as u64);
+        assert_eq!(meldung["dreiecke"].as_u64().unwrap(), (2 * 15 * 15) as u64);
+        assert_eq!(
+            meldung["feld_stempel"].as_str().unwrap(),
+            hex16(direkt.stempel_feld)
+        );
+        assert_eq!(
+            meldung["normalen_stempel"].as_str().unwrap(),
+            hex16(direkt.stempel_normalen)
+        );
+        // Feldstempel == meer.kachel bei denselben Parametern —
+        // Gitterparity ueber die Tueren hinweg.
+        let kachel = ctx
+            .call(
+                "meer.kachel",
+                json!({
+                    "kanten": 16, "laenge": 256.0, "wind_x": 10.0, "wind_z": 2.0,
+                    "samen": "beef"
+                }),
+            )
+            .unwrap();
+        assert_eq!(meldung["feld_stempel"], kachel["stempel"]);
+        assert!(ctx.call("meer.flaeche", json!({ "kanten": 3 })).is_err());
     }
 }

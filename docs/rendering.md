@@ -493,7 +493,11 @@ that piles up swell when the weather turns bad.*
   streamer; height and normals from the inverse transform, storm as a
   parameter set (wind speed and direction, significant wave height
   `Hs`, Phillips `k²`- and capillar ranges) rather than a separate
-  code path.
+  code path. *Landed 2026-12-12 (M14 boxes 4a–4c): the deterministic
+  core behind the `meer.*` doors, `re_render::ocean` mirrored tap for
+  tap by `re_wgpu::MeerGpu`, the picture binding opt-in via `--meer`;
+  the shown tile stands on a fixed 200 m around the world origin —
+  the camera-chasing clipmap patch is still open.*
 * **Breaking where physics breaks it:** deep-water whitecaps read the
   crest fold from the trace of the displacement Jacobian — where it
   collapses, foam and spray appear; shore break runs a shallow-water

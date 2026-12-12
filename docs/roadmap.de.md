@@ -885,10 +885,18 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       entlang der Spline mit UV in Fließrichtung; deterministisch
       nach der M12-Regel (Kurvenparameter sind Autoren-Input, der
       Seed leitet sich daraus ab)
-- [ ] FFT-Meer (Phillips/Tessendorf): mitschiebendes Spektralfeld um
+- [x] FFT-Meer (Phillips/Tessendorf): mitschiebendes Spektralfeld um
       die Kamera im Clipmap-Streamer, Höhe + Normalen über die
       Rücktransformation; Sturm als Parametersatz (Wind, signifikante
       Wellenhöhe `Hs`) — hohe Dünung bei schlechtem Wetter
+      (gelandet 2026-12-12 als M14s Meeres-Kästen, mit ehrlicher
+      Grenze: das gezeigte Blatt ist eine feste 200-m-Kachel um den
+      Weltursprung, noch kein kameralgender Clipmap-Flicken — die
+      `meer.*`-Türen tragen Feld, Normalen, Sturmsatz, Abtaster und
+      Netz, `--meer` bindet es opt-in ins gestreamte Bild, und das
+      Geräte-Spiegel hält die Parität tap für tap; Brecher,
+      Physik-Kopplung und Wetterkarten bleiben in diesem Meilenstein
+      offen)
 - [ ] Brechende Wellen: Weiße Hauben aus der Spur des
       Verschiebungs-Jacobians (Kammfaltung ⇒ Schaum + Gischt),
       Brandung über einen Flachwasser-Höhenfeld-/Strömungslöser auf
