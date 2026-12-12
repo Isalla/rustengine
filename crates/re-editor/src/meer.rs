@@ -560,7 +560,7 @@ use crate::pcg::hex16;
 /// Bit-treuer FNV-1a ueber ein f64-Feld — derselbe Stempelgang wie in
 /// den Goldstempel-Tests: was die Tuer meldet, ist was die Funktion
 /// backte (Paritaet: gebacken == gesampelt).
-fn stempel(werte: &[f64]) -> u64 {
+pub(crate) fn stempel(werte: &[f64]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for w in werte {
         for b in w.to_bits().to_le_bytes() {
@@ -1350,6 +1350,7 @@ impl EnginePlugin for MeerPlugin {
         } = host;
         let mut seam = Seam::new(*capabilities, self.desc.clone());
         register_meer_tools(&mut seam);
+        crate::flachwasser::register_flachwasser_tools(&mut seam);
         Ok(())
     }
 }

@@ -835,8 +835,14 @@ stack once the media basics are through. Plan details:
       (on-grid proof) and `meer.schaumnetz`; the f32 foam sampler runs
       through the same device kernel as the height, parity tap for
       tap, and `--meer-schaum` rides the net into the picture as its
-      own white mesh, opt-in; shore break, the M8 spray feed and the
-      wetness materials stay open)
+      own white mesh, opt-in; the shore-break half landed as a data
+      box 2026-12-12: a linear long-wave solver on a staggered grid
+      with a ramp-beach bed and CFL refusal (`meer.flachwasser`), the
+      resting coast mask (`meer.kueste`) and the breaking ledger —
+      read criterion depth < 0.78·crest, first breaker provably
+      satisfying it (`meer.brandung`) — no feedback, no picture (the
+      terrain-linked coastline rides with M26); the M8 spray feed and
+      the wetness materials stay open)
 - [ ] Two-tier physics coupling: on open-ocean FFT water bodies only
       read (buoyancy from submersion, drift from the flow field);
       where the shallow-water/river solver runs, displacement-capable

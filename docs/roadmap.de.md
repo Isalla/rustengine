@@ -909,7 +909,14 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       `meer.schaum` (mit Gitternachweis) und `meer.schaumnetz`; der
       f32-Schaum-Abtaster läuft durch denselben Geräte-Kern wie die
       Höhe, Parität tap für tap, und `--meer-schaum` legt das Netz als
-      eigenes weißes Mesh ins Bild, opt-in; Brandung, M8-Gischt-
+      eigenes weißes Mesh ins Bild, opt-in; die Brandungs-Hälfte ist am
+      2026-12-12 als Daten-Kiste gelandet: ein linearer
+      Langwellen-Löser auf gestaffeltem Gitter mit Spülrinnen-Bett und
+      CFL-Weigerung (`meer.flachwasser`), die Ruheküstenmaske
+      (`meer.kueste`) und die Brandungs-Bilanz — Lesekriterium Tiefe <
+      0,78·Kammhöhe, erster Brecher erfüllt sie nachweislich
+      (`meer.brandung`) — ohne Rückkopplung und ohne Bild (die
+      Gelände-Anbindung der Küstenlinie reist mit M26); M8-Gischt-
       Fütterung und Nässe-Materialien bleiben offen)
 - [ ] Physik-Kopplung in zwei Stufen: auf dem Offensee-FFT-Wasser
       lesen Körper nur (Auftrieb aus Überflutungstiefe, Drift aus

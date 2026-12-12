@@ -512,8 +512,16 @@ that piles up swell when the weather turns bad.*
   height, and `--meer-schaum` rides the net into the picture as its
   own white mesh (opt-in). Note: on the Nyquist lines the displacement
   axis sign is undecidable, so there the component stays zero —
-  documented, like the Nyquist corners. Shore-break solver, the M8
-  spray feed and wetness materials are still open.*
+  documented, like the Nyquist corners. Shore-break half landed
+  2026-12-12 (M14 box 5b, a data box, honestly without a picture): a
+  linear long-wave leapfrog solver on a staggered grid rides a ramp
+  beach bed — `meer.flachwasser` runs it parametrically (polynomial
+  source bump, CFL-chosen timestep with refusal above the limit, eta
+  and foam stamps), `meer.kueste` reports the resting coast line,
+  `meer.brandung` the breaking ledger; breaking is a read criterion
+  (depth < 0.78·crest) without feedback, and the gold stamps are
+  pinned from the first real run. The M8 spray feed, the wetness
+  materials and the terrain-linked coastline (M26) stay open.*
 * **Physics couples in two tiers — a ship displaces, a wader does
   not:** on the open-ocean FFT water, bodies only ever read
   (buoyancy from submersion, drift from the flow field) — the

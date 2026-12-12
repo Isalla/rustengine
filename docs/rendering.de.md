@@ -548,8 +548,17 @@ brechen.*
   legt das Netz als eigenes weißes Mesh ins Bild (opt-in). Notiz: auf
   den Nyquist-Linien ist das Achsenvorzeichen der Verschiebung nicht
   entscheidbar — dort bleibt die Komponente 0, dokumentiert wie die
-  Nyquist-Ecken. Brandungs-Löser, M8-Gischt-Fütterung und
-  Nässe-Materialien stehen noch aus.*
+  Nyquist-Ecken. Brandungs-Hälfte gelandet 2026-12-12 (M14-Kasten 5b,
+  eine Daten-Kiste ehrlich ohne Bild): ein linearer
+  Langwellen-Sprungverfahren-Löser auf gestaffeltem Gitter reitet ein
+  Spülrinnen-Bett — `meer.flachwasser` backt ihn parametrisch
+  (Quell-Buckel, Zeitschritt aus der CFL-Grenze mit Weigerung darüber,
+  eta- und Schaumstempel), `meer.kueste` meldet die Ruheküstenlinie,
+  `meer.brandung` die Brandungs-Bilanz; Brechen ist ein
+  Lesekriterium (Tiefe < 0,78·Kammhöhe) ohne Rückkopplung, die
+  Goldstempel sind aus dem ersten echten Lauf genagelt.
+  M8-Gischt-Fütterung, Nässe-Materialien und die geländeangebundene
+  Küstenlinie (M26) stehen noch aus.*
 * **Physik koppelt in zwei Stufen — ein Schiff verdrängt, ein
   Watender nicht:** auf dem Offensee-FFT-Wasser lesen Körper nur
   (Auftrieb aus Überflutungstiefe, Drift aus dem Strömungsfeld) —
