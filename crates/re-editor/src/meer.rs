@@ -1007,7 +1007,7 @@ pub fn schaum_netz(
 
 /// Betrabere Obergrenze für Weltkoordinaten der Abtastung — jenseits
 /// von 1e6 m verliert das Raster an Sinn (und die Phillips-Periode).
-const POS_MAX: f64 = 1_000_000.0;
+pub(crate) const POS_MAX: f64 = 1_000_000.0;
 
 /// Schub-Kappe (m/s): die Oberfläche darf nicht schneller driften als
 /// der Wind es erlauben kann — ehrliche Absage statt Wackelkandidat.
@@ -1021,7 +1021,12 @@ fn mischen(x: f64, y: f64, a: f64) -> f64 {
 }
 
 /// Schiebevektor des Blattes: Schub (m/s) die Zeit lang in Windrichtung.
-fn schiebung(wind_x: f64, wind_z: f64, schub: f64, zeit: f64) -> Result<(f64, f64), String> {
+pub(crate) fn schiebung(
+    wind_x: f64,
+    wind_z: f64,
+    schub: f64,
+    zeit: f64,
+) -> Result<(f64, f64), String> {
     if !(schub.is_finite() && (0.0..=SCHUB_MAX).contains(&schub)) {
         return Err(format!("Schub muss zwischen 0 und {SCHUB_MAX} m/s liegen"));
     }

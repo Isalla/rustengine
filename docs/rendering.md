@@ -534,7 +534,22 @@ that piles up swell when the weather turns bad.*
   small in displacement and slow, produces only tiny ripples that
   dissipate on the grid. Source energy and grid stay budget-capped;
   the low tier falls back to the read-only path (Gerstner sum without
-  FFT, no solver).
+  FFT, no solver). *Landed 2026-12-12 (M14 box 5c, a data box — no
+  picture, coupling only): four `schwimmen.*` doors run the coupling
+  loop outside `World::step`, re-physics bit-untouched — the read
+  tier floats bodies on the scrolling FFT tile (linear draft law,
+  wind drift, the spectral field never written back), the coupling
+  tier feeds displacement into the 5b shallow-water sheet as a capped
+  eta source (0.5 m³/step, facet take-along capped at 0.25 m/s,
+  overages report `cap_aktiv`); `ufer_max` proves the ship's bow wave
+  reaches the shore with tenfold the wading ripple's amplitude —
+  arrival time alone would be credited even to the ramp's own initial
+  settling — and a splash splits its fall energy into an
+  energy-conserving eta crater under a 2 kJ cap, the remainder
+  counted as spray particles; no solver means refusal, the sea stays
+  rigid. The Gerstner-without-FFT downgrade, the breaker-ledger event
+  of ship waves at the bank (M26 coastline) and the M8 spray and
+  wetness feeds stay open.*
 * **Weather integration:** the M12 feature rules ("river from the
   mountains to the southern sea") and weather maps drive the storm
   parameter set, so seas and rivers are world description, not

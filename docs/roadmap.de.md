@@ -895,9 +895,10 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       `meer.*`-Türen tragen Feld, Normalen, Sturmsatz, Abtaster und
       Netz, `--meer` bindet es opt-in ins gestreamte Bild, und das
       Geräte-Spiegel hält die Parität tap für tap; der Brecher-Kasten
-      hat seine Hauben-Hälfte gelandet (nächster Kasten),
-      Physik-Kopplung und Wetterkarten bleiben in diesem Meilenstein
-      offen)
+      hat seine Hauben-Hälfte und die Brandungs-Hälfte als Daten-Kiste
+      gelandet, die Physik-Kopplung ist mit der Kopplungs-Kiste
+      gelandet (`schwimmen.*`), Wetterkarten bleiben in diesem
+      Meilenstein offen)
 - [ ] Brechende Wellen: Weiße Hauben aus der Spur des
       Verschiebungs-Jacobians (Kammfaltung ⇒ Schaum + Gischt),
       Brandung über einen Flachwasser-Höhenfeld-/Strömungslöser auf
@@ -918,7 +919,7 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       (`meer.brandung`) — ohne Rückkopplung und ohne Bild (die
       Gelände-Anbindung der Küstenlinie reist mit M26); M8-Gischt-
       Fütterung und Nässe-Materialien bleiben offen)
-- [ ] Physik-Kopplung in zwei Stufen: auf dem Offensee-FFT-Wasser
+- [x] Physik-Kopplung in zwei Stufen: auf dem Offensee-FFT-Wasser
       lesen Körper nur (Auftrieb aus Überflutungstiefe, Drift aus
       dem Strömungsfeld); wo der Flachwasser-/Flusslöser läuft,
       schreiben verdrängungsfähige Körper Quellterme — ein
@@ -926,7 +927,22 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       erreichen und dort brechen; eine watende Person macht nur
       kleine Kreise, die zerfallen; Quellenergie gekapselt, die
       schwache Stufe behält den Lese-Downgrade-Pfad (Gerstner ohne FFT,
-      ohne Löser)
+      ohne Löser) (gelandet 2026-12-12 als die `schwimmen.*`-Türen:
+      die Lese-Stufe trägt Körper auf der FFT-Kachel nach linearem
+      Tiefgangsgesetz und Winddrift, ohne je ins Spektralfeld
+      zurückzuschreiben; die Koppelstufe speist gedeckte Verdrängung
+      (0,5 m³ je Schritt, gedeckelte Facetten-Mitnahme) ins
+      Flachwasser-Blatt aus 5b — die Kielwelle erreicht das Ufer mit
+      zehnfacher Amplitude des Watenden-Kreises (als `ufer_max`
+      gemessen, weil die bloße Ankunftszeit selbst der stillen Rampe
+      gutgeschrieben würde), und ein Plantscher teilt seine Fall-Energie
+      unter einer 2-kJ-Quellkappe, der Rest zählt als Spritzteilchen;
+      ohne Löser gilt die Absage: die See bleibt starr, statt einen
+      Platscher zu heucheln; ehrliche Schranken: die schwache Stufe
+      reitet die FFT-Kachel — der analytische Gerstner-Downgrade ist
+      noch nicht entworfen — und dass die Schiffswelle am Ufer bricht,
+      ist als Amplitude an den Uferreihen bewiesen, ihr Brecher-Ereignis
+      im Brandungs-Buch reist mit der M26-Küste)
 - [ ] Wetterintegration und Registry-Werkzeuge: M12-Wetterkarten
       treiben den Sturm-Parametersatz; Kurve authorn, Ufer ziehn,
       Sturm setzen sind Registry-Werkzeuge für Menschen und Agenten

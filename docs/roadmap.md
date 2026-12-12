@@ -823,8 +823,9 @@ stack once the media basics are through. Plan details:
       field, normals, storm set, sampler and mesh, `--meer` binds it
       into the streamed picture opt-in, and the device mirror keeps
       parity tap for tap; the breaking box landed its whitecap half
-      (next box), solver coupling and weather maps stay open in this
-      milestone)
+      and its shore-break half as a data box, solver coupling landed
+      with the physics tier (`schwimmen.*`), weather maps stay open
+      in this milestone)
 - [ ] Breaking waves: whitecaps from the displacement-Jacobian trace
       (crest fold ⇒ foam + spray), shore break via a shallow-water
       heightfield/flow solver on a coarse local coastal map; foam
@@ -843,14 +844,28 @@ stack once the media basics are through. Plan details:
       satisfying it (`meer.brandung`) — no feedback, no picture (the
       terrain-linked coastline rides with M26); the M8 spray feed and
       the wetness materials stay open)
-- [ ] Two-tier physics coupling: on open-ocean FFT water bodies only
+- [x] Two-tier physics coupling: on open-ocean FFT water bodies only
       read (buoyancy from submersion, drift from the flow field);
       where the shallow-water/river solver runs, displacement-capable
       bodies write source terms — a ship's hull drives a bow wave
       and wake that reaches and breaks at the bank, a wading person
       only makes small ripples that dissipate; source energy capped,
       the low tier keeps the read-only downgrade path (Gerstner without
-      FFT, no solver)
+      FFT, no solver) (landed 2026-12-12 as the `schwimmen.*` doors:
+      the read tier floats bodies on the FFT tile with a linear draft
+      law and wind drift, never writing back to the spectral field;
+      the coupling tier feeds capped displacement (0.5 m³/step, capped
+      facet take-along) into the 5b shallow-water sheet — the bow wave
+      reaches the shore with tenfold the wading ripple's amplitude
+      (measured as `ufer_max`, because arrival time alone would be
+      credited even to the calm sheet's own initial settling), and a
+      splash splits its fall energy under a 2 kJ source cap with the
+      remainder counted as spray; no solver means refusal: the sea
+      stays rigid instead of faking a plash; honest limits: the low
+      tier rides the FFT tile — the analytic Gerstner-without-FFT
+      downgrade is not yet drafted, and breaking a ship wave at the
+      bank is proven as amplitude at the shore rows, its breaker-ledger
+      event rides with M26's terrain-linked coastline)
 - [ ] Weather integration and registry tools: M12 weather maps drive
       the storm parameter set; authoring a curve, carving a bank,
       setting a storm are registry tools for humans and agents (M11

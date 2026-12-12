@@ -31,6 +31,7 @@ re-world.workspace = true
 re-agent.workspace = true
 re-io.workspace = true
 re-plugin.workspace = true
+re-physics.workspace = true
 re-script.workspace = true
 re-audio.workspace = true
 re-vfx.workspace = true

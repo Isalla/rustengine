@@ -48,6 +48,7 @@ re-world = { path = "crates/re-world" }
 re-agent = { path = "crates/re-agent" }
 re-native = { path = "crates/re-native" }
 re-plugin = { path = "crates/re-plugin" }
+re-physics = { path = "crates/re-physics" }
 re-script = { path = "crates/re-script" }
 # mlua: die eingebettete Lua-VM (ADR-0008). `vendored` baut die
 # Lua-5.4-C-Quellen im Build mit ein — keine Systempakete, Pi und CI

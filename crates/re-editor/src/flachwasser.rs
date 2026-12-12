@@ -359,7 +359,7 @@ pub fn simulation(
 // ────────────────────────────── Türen ──────────────────────────────
 
 /// Liest eine optionale Zahl mit Vorgabe.
-fn zahl(args: &Value, name: &str, default: f64) -> Result<f64, String> {
+pub(crate) fn zahl(args: &Value, name: &str, default: f64) -> Result<f64, String> {
     match args.get(name) {
         None => Ok(default),
         Some(v) => v
@@ -369,7 +369,7 @@ fn zahl(args: &Value, name: &str, default: f64) -> Result<f64, String> {
 }
 
 /// Liest eine Ganzzahl-Parameter (JSON-Zahl, wert == ganzzahlig).
-fn ganzzahl(args: &Value, name: &str, default: i64) -> Result<i64, String> {
+pub(crate) fn ganzzahl(args: &Value, name: &str, default: i64) -> Result<i64, String> {
     match args.get(name) {
         None => Ok(default),
         Some(v) => {

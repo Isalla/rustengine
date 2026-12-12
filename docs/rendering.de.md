@@ -572,7 +572,23 @@ brechen.*
   erzeugt nur winzige Kreise, die im Raster zerfallen.
   Quellenergie und Raster bleiben Budget-gekapselt; die schwache Stufe
   fällt auf den reinen Lese-Pfad zurück (Gerstner-Summe ohne FFT,
-  ohne Löser).
+  ohne Löser). *Gelandet 2026-12-12 (M14-Kiste 5c, eine Daten-Kiste —
+  kein Bild, nur Kopplung): vier `schwimmen.*`-Türen laufen die
+  Kopplungsschleife außerhalb von `World::step`, `re-physics`
+  bitgenau unangetastet — die Lese-Stufe trägt Körper auf dem
+  scrollenden FFT-Blatt (lineares Tiefgangsgesetz, Winddrift, das
+  Spektralfeld wird nie zurückgeschrieben), die Koppelstufe speist
+  Verdrängung als gedeckelte eta-Quelle ins Flachwasser-Blatt aus 5b
+  (0,5 m³ je Schritt, Facetten-Mitnahme bei 0,25 m/s gedeckelt,
+  Überschreitungen melden `cap_aktiv`); `ufer_max` beweist, dass die
+  Bugwelle des Schiffs das Ufer mit zehnfacher Amplitude des
+  Watenden-Kreises erreicht — die bloße Ankunftszeit wäre selbst der
+  Anfangsanpassung der Rampe gutzuschreiben —, und ein Plantscher
+  teilt seine Fall-Energie in einen energieerhaltenden eta-Krater unter
+  einer 2-kJ-Kappe, der Rest zählt als Spritzteilchen; ohne Löser gilt
+  die Absage, die See bleibt starr. Offen bleiben der
+  Gerstner-Downgrade ohne FFT, das Brecher-Ereignis der Schiffswelle
+  am Ufer (M26-Küste) sowie die M8-Zuflüsse für Gischt und Nässe.*
 * **Wetterintegration:** die M12-Feature-Regeln („Fluss vom Gebirge
   zum südlichen Meer“) und Wetters Karten treiben den
   Sturm-Parametersatz; See und Fluss sind Weltbeschreibung, nicht

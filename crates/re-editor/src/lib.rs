@@ -38,6 +38,7 @@ pub mod plugin;
 pub mod profile;
 pub mod project;
 pub mod scene_view;
+pub mod schwimmen;
 pub mod script;
 pub mod seq;
 pub mod settings;
