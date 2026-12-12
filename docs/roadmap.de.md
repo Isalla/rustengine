@@ -1301,6 +1301,169 @@ bewegt, was sich wirklich geändert hat.*
       terminiert, wenn die Datei-Körnung auf echten Daten messend
       zu grob ist
 
+## M26 — Wasserwelt: alles unter der Oberfläche ⬜
+
+*Autoren-Beschluss 2026-12-12 (der Kochtopf auf dem Herd, und ein
+Tauchgang darunter): Eine Küchen-Beobachtung wird Meilenstein —
+bewegtes Wasser bricht das Licht, sodass der Topfboden zu schwimmen
+scheint; die Sonne wirft kriechende Muster-Netze (Kaustiken) auf
+Sandböden; und tief unten wird es finster bis auf die helle Haut über
+mir, während trübes Wasser jedem Lichtstrahl das Leben schwer macht.
+M14 gab dem Wasser seine Oberfläche und seine Strömung; dieser
+Meilenstein ist die zweite Hälfte — alles, was man *durch* es
+hindurch sieht, was es beleuchtet und was es trägt. Er baut auf
+M14s Flachwasser-Löser und Brecher-Kästen auf und landet hinter der
+Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
+
+- [ ] Brechungs-Durchgang (Echtzeit): die Szene OHNE Wasserflächen in
+      ein Zusatz-Bild rendern, es durch die Oberflächen-Normalen von
+      See und Flüssen sampeln (Schirm-Raum-Versatz), Fresnel-Mischung
+      mit der bestehenden Spiegelung, Tiefen-Fade zum sichtbaren
+      Grund; nur opt-in-Türen, Idle-Bild und beide Beweis-Stempel
+      bleiben bitgleich
+- [ ] Kaustiken auf dem Grund: animierte Lichtmuster, getrieben von
+      demselben Spektralblatt, das schon weiß, wo sich Kämme ballen,
+      auf Sand und Fels projiziert, Stärke nach Wassertiefe und mit
+      der Trübung ausklingend; ehrlich als Echtzeit-Näherung
+      dokumentiert, nicht als getracktes Licht
+- [ ] Extinktion und Tiefen-Gefälle: Beer-Lambert-Dämpfung entlang des
+      Blickstrahls unter Wasser — Rot weicht zuerst, tiefes Wasser wird
+      blaugrün und dunkler, je tiefer man schwimmt, und nach oben
+      sieht man die helle Haut der Oberfläche; Trübung skaliert
+      denselben Koeffizienten, damit eine Handvoll Sediment die Welt
+      sichtbar verdüstert
+- [ ] Trübung und Befeuchtung als Autor-Türen: klares bis milchiges
+      Wasser, dunkler werdender Sand — je eine Registry-Tür, Maus und
+      Agentin durch dieselbe (füttert M17s Material-Zeit)
+- [ ] Treiber: kleine Objekte, die die Strömung mitnimmt (M8s
+      Partikel-Pfad) — ein Blatt schommelt oben, ein schweres Körnchen
+      sinkt langsam, die Dichte entscheidet; aussetzen, treiben und
+      wieder einfangen über dieselben Türen, die die Strömung melden
+- [ ] Strand-Sediment: die Brandung schiebt Sand und Muscheln hin und
+      her (Grundlast), Brecher über Sandboden wirbeln Fahnen auf
+      (Resuspension), und die Fahne wandert langsam zu Boden, wo das
+      Wasser ruht, und baut den Grund wieder auf (grobe Ablagerung,
+      ehrlich als grobe Stufe gekennzeichnet); das Konzentrations-Feld
+      IST die
+      Trübung — eine Wahrheit, nicht zwei Regler
+- [ ] Physikalisch getrackte Kaustiken (die M7-Spur): dielektrisches
+      Material im Pathtrader-Kern und seinem WGSL-Spiegel — Snell,
+      Totalreflexion, Fresnel; der Bake zeigt dann die echten Brenn-
+      linien, die der Echtzeit-Durchgang nur nähert, Parität Zug um
+      Zug wie immer
+- [ ] Beweis-Szenen: der **Topf-Test** — Topf, schwallendes Wasser
+      (M14s Löser), gestreifter Boden — in der die Oberflächen-
+      bewegung das Bodenbild sichtbar durch das Wasser schwimmen muss,
+      Stempel-Paare headless-vergleichbar in beiden Zuständen; und
+      der **Strand-Test** — ein Brecher über flachem Sand hebt eine
+      Sediment-Fahne, die Trübung steigt, das Wasser klart wieder auf
+      wie die Fahne sinkt, eine von Lauf zu Lauf vergleichbare
+      Stempel-Kette
+- *Depot-Gedanken, nicht eingeplant:* Perlen und Sprudeln,
+      Regen-Tüpfel auf stehendem Wasser, wallende Wasserpflanzen, Eis
+      und Zufrieren — jeder wird ein Kasten, wenn der Boden darunter
+      existiert.
+
+## M27 — Zerstörung aller Art: Dinge, die gut zerfallen ⬜
+
+*Autoren-Beschluss 2026-12-12 (die Abriss-Liste des Nutzers): wird ein
+Baum gefällt, soll er fallen wie Holz fällt; wird er gesprengt, soll
+er in Splitter und Äste bersten;beim Auto bleibt die Delle, bis die
+Welle bricht und der Tank geht; am Haus fliegt eine Wand raus oder das
+ganze Haus geht über seine eigenen Lastpfade zu Stein; Bruch bleibt
+Bruch — Stein zu Stein, Glas zu Splittern. Jeder Bruch ist
+deterministisch (der Same wählt die Bruchlinien — gleicher Same,
+gleiche Ruine), jede Tür ist eine Registry-Tür — Maus und Agentin
+zerstören durch genau dieselbe. Baut auf M23s Gelenke (Scharniere,
+Ausreißen; wo M23 noch nicht steht, reißt es ohne Scharnier) und auf
+M14s Wasser-Kopplung (ein Aufschlag ist Verdrängung, keine Deko).
+Hinter M26 eingeplant, solange der Autor nicht anders entscheidet.*
+
+- [ ] Schaden als Zustand, nicht als Flag: materialgerechte Antwort
+      nach Schwellen — Holz splittert, Stein platzt ab, Metall
+      verbeult und reißt, Glas bricht; Schaden sammelt sichtbar an
+      (vor dem Schrott kommt die Delle) und ist türseitig lesbar und
+      reparierbar
+- [ ] Deterministischer Zerbruch: Stückelung nach Same — gleiches
+      Objekt, gleicher Schlag, gleicher Same ⇒ gleiche Stücke; die
+      Brocken sind konvexe Physik-Körper mit eigener Material-Identität
+      und werden über ein Trümmer-LOD ausgedünnt, damit alte Ruinen
+      weniger kosten
+- [ ] Bäume: ein Säge-Schnitt setzt Kerbe und Fallrichtung; der Stamm
+      fällt, bricht an der Kerbe, die Wurzeln reißen aus dem Grund;
+      Sprengung fällt den Baum nicht — sie zerlegt ihn (Stamm zu
+      Splittern, Krone zu Astwerk)
+- [ ] Fahrzeuge: Schaden wandert von der Delle bis zum Totalschaden —
+      Türen reißen ab, Achsen brechen (M23s Gelenke), ein brennender
+      Tank raucht und zählt seine Zeit herunter, sein Bersten ist der
+      nächste Knall in der Kette
+- [ ] Gebäude: Lastpfade sind das Modell — jede Wand und jeder Balken
+      kennt seine Last; fliegt eine Wand raus, fällt nur das Fach über
+      ihr; fällt eine Stütze, geht der fortlaufende Einsturz durchs
+      ganze Haus, Geschoss für Geschoss, in einen Trümmerhaufen
+- [ ] Sprengung ist eine Tür: Impuls mit Abfall, Schadensradien mit
+      Material-Abfall, Kettenreaktion in benachbarte Tanks und
+      Träger; der Krater gräbt sich durch dieselbe Schnitz-Tür ins
+      M12-Gelände, die auch die Flüsse benutzen
+- [ ] Trümmer kennen ihr Material: Steine stapeln und setzen sich
+      (grobe Stufe, ehrlich so gekennzeichnet), Splitter verrotten auf
+      Zeit, Metallteile bleiben liegen, wo sie zum Liegen kamen; was
+      ins Wasser fällt, ist M26s Sache — Spritzer, Welle und Nasse
+      sind längst Türen von M14 und M26
+- [ ] Beweis-Szenen: der Abriss-Test — headless und deterministisch —
+      der Baum fällt zur Säge, das Haus geht Geschoss für Geschoss,
+      eine Tank-Kette zündet durch, ein Stein plumpst ins Wasser und
+      die Oberfläche antwortet mit rollender Welle; in jedem Zustand
+      von Lauf zu Lauf vergleichbare Stempel-Ketten
+- *Depot-Gedanken, nicht eingeplant:* weiter brennende Wracks,
+      übergreifendes Feuer, klebriger Schlamm, Bodenverdichtung unter
+      Ketten, wiederverwendbare Trag-Skelette für gebaute Häuser —
+      jeder wird ein Kasten, wenn der Boden darunter steht.
+
+## M28 — Langsam und zäh: Flüssigkeiten, die nicht platschen ⬜
+
+*Autoren-Beschluss 2026-12-12 (der Farbeimer): Manche Flüssigkeiten
+verweigern die Welle — Farbe bewegt sich gleichmäßig, langsam, leise,
+und zähes Öl häuft sich, statt sich dünn zu machen. Die Physik gibt
+dem Nutzer recht: Innere Reibung (Viskosität) wandelt jede Welligkeit
+in Millisekunden in Wärme — vom Schwung bleibt nichts als Kriechen.
+Wasser ist der Grenzfall fast ohne Reibung, Farbe sein Gegenstück —
+deshalb bekommt Farbe keinen Wellen-Löser mit Zäh-Regler, sondern ein
+eigenes Regime: Kriechstrom als Dünnfilm, dazu eine Substanz-Tafel,
+die auch Farbe, Trocknung und Anhaften an Material vorgibt. Hinter
+M27 eingeplant, solange der Autor nicht anders entscheidet.*
+
+- [ ] Substanz-Tafel als Quelle: Wasser, Öl, Farbe, Honig, Schlamm —
+      je Viskosität, Dichte, Oberflächenspannung, Anhaften,
+      Trocknungszeit, Farbe; eine Tür liest das Set, eine Tür setzt es
+      — Maus, Agentin und Shader trinken aus derselben Quelle
+- [ ] Dünnfilm-Löser (Kriechstrom): Schichtdicke als Feld auf Wand
+      und Boden, Ausbreitung mit h³ / Viskosität — Farbe läuft langsam
+      und gleichmäßig, Honig spürbar langsamer, Wasser rinnt sofort
+      ab; monotoner Zerfall ist Test-Versprechen: kein Überschießen,
+      kein Schwingen, von Lauf zu Lauf beweisbar
+- [ ] Tropfen, Runzeln, Anhaften: Tropfen laufen an Wänden herab,
+      ziehen Bahnen, sammeln sich in Ecken; Spritzer färben Material
+      (M17), die Haut trocknet mit der Zeit und wird still — was
+      trocken ist, fließt nicht mehr und hält, was man anfasst
+- [ ] Ehrliche Zwei-Regime-Grenze: der See macht Wellen (M14s Löser),
+      die Schicht nicht (dieser Löser); ein Eimer in den See ist ein
+      Aufschlag mit Welle (M14s 5c), ein Eimer auf den Boden ist ein
+      Film mit Rand; wo beide sich treffen (Farbe in die Lache),
+      tauschen sie über Quell- und Senken-Türen, nicht über einen
+      gemeinsamen Wellen-Fundus
+- [ ] Beweis-Szene: der Farbe-Test — headless und deterministisch:
+      gegossene Farbe breitet sich ohne einzige Welligkeit gleichmäßig
+      aus (Energie-Zerfall monoton), ein Kontroll-Tropfen Wasser
+      runzelt auf derselben Fläche, Farbe aus Höhe häuft Falten —
+      Stempel-Kette aus Schicht-Feld und Dekal-Liste, von Lauf zu
+      Lauf vergleichbar
+- *Depot-Gedanken, nicht eingeplant:* Seilwinden-Effekt (Honig häuft
+      sich in Schlingen), Oobleck (unter Schlag fest, in Ruhe flüssig),
+      Farb-Mischen auf dem Boden, Schleim-Spuren mit Kleben, glimmende
+      Lava, die zu Stein kühlt, Farbe, die im Alter abblättert — jeder
+      wird ein Kasten, wenn der Boden darunter steht.
+
 ## Riesen und geparkte Gedanken — nicht terminiert ⬜
 
 *Ideen aus den Notizen mit Machbarkeits-Urteil vom 2026-12-10,

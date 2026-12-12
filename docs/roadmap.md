@@ -1206,6 +1206,161 @@ delivery loop that moves only what truly changed.*
       scheduled once file-level granularity measurably hurts on
       real data
 
+## M26 — Water world: everything beneath the surface ⬜
+
+*Author's verdict 2026-12-12 (the pot on the stove, and a swim below):
+a kitchen observation became a milestone — moving water bends the
+light, so the pot's floor seems to swim; the sun throws crawling
+pattern networks (caustics) onto sandy floors; and deep down it grows
+dark, save for the bright skin overhead, while turbid water fights
+every ray. M14 gave water its surface and its flow; this milestone is
+the other half — everything seen, lit and carried *through* it. It
+builds on M14's shallow-water solver and breaker boxes and lands
+behind the security phase unless the author decides otherwise.*
+
+- [ ] Refraction pass (real-time): render the scene without water
+      surfaces into an offscreen picture, sample it through the sea's
+      and rivers' surface normals (screen-space offset), Fresnel-blend
+      with the existing reflection, depth-fade toward the visible
+      floor; opt-in doors only, the idle picture and both proof stamps
+      stay bit-identical
+- [ ] Caustics on the floor: animated light patterns driven by the
+      same spectral sheet that already knows where crests gather,
+      projected onto sand and rock, strength scaled by water depth and
+      fading with turbidity; documented honestly as a real-time
+      approximation, not traced light
+- [ ] Extinction and the depth gradient: Beer–Lambert attenuation
+      along the under-water view ray — red leaves first, deep water
+      turns blue-green and darker the deeper one swims, looking up
+      shows the bright surface skin; turbidity scales the same
+      coefficient, so a handful of sediment visibly darkens the world
+- [ ] Turbidity and wetting as authoring doors: clear to milky water,
+      wet sand darkening — one registry door each, mouse and agent
+      through the same one (feeds M17's material era)
+- [ ] Drifters: small objects carried along by the flow (M8's
+      particle path) — a leaf skims the surface, a heavy grain sinks
+      slowly, density decides; released, advected and retrieved
+      through the same doors that report the flow
+- [ ] Beach sediment: the surge pushes sand and shells back and forth
+      (bed load), breakers near a sandy floor kick plumes up
+      (resuspension), and the plume settles slowly wherever the water
+      calms, building the floor back up (coarse deposition, honestly
+      marked as a coarse stage); the concentration field *is* the
+      turbidity — one truth, not two knobs
+- [ ] Physically traced caustics (the M7 track): a dielectric material
+      in the path tracer core and its WGSL mirror — Snell, total
+      internal reflection, Fresnel; the bake then shows the true burn
+      lines the real-time pass only approximates, parity tap for tap
+      as always
+- [ ] Proof scenes: the **pot test** — pot, sloshing water (M14's
+      solver), striped floor — where the surface movement must visibly
+      swim the floor picture through the water, headless-comparable
+      stamp pairs in both states; and the **beach test** — one breaker
+      over a sandy shallow raises a sediment plume, the turbidity
+      climbs, the water clears again as the plume settles, a
+      run-to-run comparable stamp chain
+- *Parked thoughts, not scheduled:* bubbles and fizz, rain dimples on
+      still water, waving water plants, ice and freeze-over — each
+      becomes a box once the ground under it exists.
+
+## M27 — Destruction of all kinds: things that fall apart well ⬜
+
+*Author's verdict 2026-12-12 (the user's demolition list): fell a tree
+and it should fall the way wood falls, blow it up and it should burst
+into splinters and branches; dent a car and it should stay dented,
+then let the tank go; blast a wall out of a house or bring the whole
+house down over its own load path; stone breaks to stone, glass to
+splinters. Every fracture is deterministic (a seed picks the fracture
+lines — same seed, same ruin), every door is a registry door — mouse
+and agent destroy through the very same one. Builds on M23's joints
+(hinges, tear-off; where M23 hasn't landed yet, tearing runs without
+hinges) and on M14's water coupling (an impact is displacement, not
+decoration). Scheduled behind M26 unless the author decides
+otherwise.*
+
+- [ ] Damage as a state, not a flag: material-tiered response at
+      thresholds — wood splinters, stone spalls, metal dents and
+      tears, glass shatters; damage accumulates visibly (the dent
+      comes before the wreck) and is readable and repairable through
+      doors
+- [ ] Deterministic fracturing: chunked, seeded break — same object,
+      same blow, same seed ⇒ same pieces; chunks are convex physics
+      bodies carrying their material identity, culled through a
+      debris-LOD so ruins cost less the longer they lie
+- [ ] Trees: one saw cut sets hinge and felling direction; the trunk
+      falls, cracks at the hinge, tears its roots out of the ground;
+      explosives don't fell a tree — they shred it (trunk to
+      splinters, crown to branch debris)
+- [ ] Vehicles: damage walks from dent to total loss — doors rip off,
+      axles break (M23's joints), a burning tank smokes and time-
+      caps, and its burst is the next explosion in the chain
+- [ ] Buildings: load paths are the model — every wall and beam
+      knows what it carries; blast one wall out and only the span
+      above falls, remove the stand and the progressive collapse
+      walks the whole house down, floor over floor, into a rubble
+      heap
+- [ ] One explosion door: impulse with falloff, damage radii with
+      material falloff, chain reaction into nearby tanks and
+      stocks; the crater digs itself into M12's terrain through the
+      very carving door the rivers already use
+- [ ] Rubble knows its material: stones stack and settle (coarse
+      stage, honestly marked), splinters rot on a timer, metal
+      parts stay where they lay; what falls into water becomes
+      M26's problem — the splash, the wave and the wet are already
+      M14's and M26's doors
+- [ ] Proof scenes: the demolition test — headless, deterministic —
+      a tree falls toward the saw, the house walks down floor over
+      floor, a tank chain goes off, a stone plunks into water and
+      the surface answers with a rolling wave; run-to-run
+      comparable stamp chains in every state
+- *Parked thoughts, not scheduled:* burning wrecks that stay
+      burning, spreading fire, mud that sticks, deformation under
+      tracks, re-usable structural frames for authored buildings —
+      each becomes a box once the ground under it exists.
+
+## M28 — Slow and sticky: fluids that refuse to splash ⬜
+
+*Author's verdict 2026-12-12 (the paint bucket): some fluids refuse the
+wave — paint moves even, slow and quiet, and thick oil piles up rather
+than spreading thin. Physics sides with the observation: internal
+friction (viscosity) turns every ripple into heat within milliseconds,
+nothing survives the swing but the creep. Water is the borderline case
+with hardly any friction, paint its opposite — so paint gets no
+wave solver with a thickness knob but its own regime: creep flow as a
+thin film, plus a substance table that also feeds colour, drying and
+stickiness to materials. Scheduled behind M27 unless the author
+decides otherwise.*
+
+- [ ] Substance table as the source: water, oil, paint, honey, sludge —
+      each with viscosity, density, surface tension, stickiness,
+      drying time, colour; one door reads the set, one door applies
+      it — mouse, agent and shader drink from the same source
+- [ ] Thin-film solver (creep flow): layer depth as a field over wall
+      and floor, spreading by h³ / viscosity — paint runs even and
+      slow, honey noticeably slower, water sheers off at once;
+      monotone decay is the test promise: no overshoot, no ringing,
+      provable run to run
+- [ ] Drops, runs, sticking: droplets crawl down walls, draw trails,
+      gather in corners; splashes tint materials (M17), the skin
+      dries over time and falls silent — what is dry stops flowing
+      and holds what you touch
+- [ ] The honest two-regime border: the lake makes waves (M14's
+      solver), the film does not (this one); a bucket into the lake
+      is an impact with a wave (M14's box 5c), a bucket onto the
+      floor is a film with a rim; where they meet (paint into the
+      puddle) they trade through source and sink doors, never a
+      shared wave stock
+- [ ] Proof scene: the paint test — headless, deterministic — poured
+      paint spreads without a single ripple (energy decay monotone),
+      a control drop of water rings on the same floor, paint from a
+      height folds as it lands; stamp chain of film field and decal
+      list, comparable run to run
+- *Parked thoughts, not scheduled:* the rope-coiling effect (honey
+      braids as it piles), oobleck (solid under a blow, liquid at
+      rest), colour mixing on the floor, slime trails that grip,
+      glowing lava cooling to stone, paint flaking with age — each
+      becomes a box once the ground under it exists.
+
 ## Giants and parked thoughts — not scheduled ⬜
 
 *Ideas from the notes with a feasibility verdict of 2026-12-10
