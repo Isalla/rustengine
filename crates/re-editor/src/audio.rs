@@ -1777,7 +1777,11 @@ mod tests {
                     assert_eq!(zu["offen"], json!(false));
                 }
                 Err(e) => assert!(
-                    e.starts_with("device:") || e.contains("sound"),
+                    // Die Registry umhüllt die Absage („Werkzeug '…'
+                    // fehlgeschlagen: device: …") — die Tür liefert den
+                    // Grund, nicht das Anfang des Wortlauts. containment
+                    // ist die ehrliche Prüfung (BUG-012).
+                    e.contains("device:") || e.contains("sound"),
                     "Absage ohne Grund: {e}"
                 ),
             }
