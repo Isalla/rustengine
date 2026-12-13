@@ -3183,7 +3183,7 @@ pub fn draw_settings_window(
         let akt_welt = info["welt"].as_str().unwrap_or("").to_string();
         let titel = if geladen {
             format!(
-                "Vorlage — Ziel {akt_ziel} · Welt {akt_welt} (was das Ziel nicht trägt, zeigt der Registry-Audit)"
+                "Vorlage — Ziel {akt_ziel} · Welt {akt_welt} (was das Ziel nicht trägt, sagt ab — die Tafel zeigt der Registry-Audit)"
             )
         } else {
             "Vorlage — Zielplattform: erst ein Projekt öffnen".to_string()

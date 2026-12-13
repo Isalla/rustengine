@@ -48,6 +48,10 @@ pub enum CapabilityError {
 
 type Runner = Arc<dyn Fn(Json) -> Result<Json, String> + Send + Sync>;
 
+/// Gastgeber-Filter (M16): nennt eine Tür den Grund, wird sie abgelehnt,
+/// bevor sie läuft — siehe [`CapabilityRegistry::set_veto`].
+type Veto = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// Kasten für die Lauf-API der Naht (`re-plugin`): ein Gastgeber, der
 /// die Registry nur über die Naht füttert, liefert den Runner bereits
 /// verpackt an [`CapabilityRegistry::register_boxed`] an.
@@ -73,11 +77,27 @@ pub struct CapabilityRegistry {
     /// Laufbuchhaltung (Box AF): jeder Aufruf durch diese Registry
     /// wird gezählt, gemessen und gegen den Deckel geprueft.
     usage: CallLedger,
+    /// Gastgeber-Filter (M16): eine Antwort vor der Tuere — siehe
+    /// [`set_veto`](Self::set_veto). Der Klon teilt denselben Filter.
+    veto: Arc<Mutex<Option<Veto>>>,
 }
 
 impl CapabilityRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Gastgeber-Filter (M16): der Gastgeber legt sich vor seine Tafel —
+    /// jede Tuere durch diese Registry (und jeden Klon derselben Tafel)
+    /// geht zuerst durch den Filter. Meldet er einen Grund, wird die
+    /// Tuere abgelehnt, bevor sie laeuft; der Schlag zahlt nicht, wie bei
+    /// einem unbekannten Namen. So halten Fenster, Agentin und
+    /// Waite-Gast dieselbe Absage — niemand laeuft an ihr vorbei.
+    pub fn set_veto<F>(&mut self, f: F)
+    where
+        F: Fn(&str) -> Option<String> + Send + Sync + 'static,
+    {
+        *self.veto.lock().expect("Filter-Sperre vergiftet") = Some(Arc::new(f));
     }
 
     pub fn register<F>(&mut self, spec: ToolSpec, f: F)
@@ -155,6 +175,21 @@ impl CapabilityRegistry {
             .get(name)
             .cloned()
             .ok_or_else(|| CapabilityError::Unknown(name.to_string()))?;
+        // M16 Gastgeber-Filter: die existiert, darf aber nicht laufen —
+        // Absage mit Grund, vor der Stechuhr (ein Schlag, der nie lief,
+        // zahlt nicht, wie beim unbekannten Namen).
+        let absage = self
+            .veto
+            .lock()
+            .expect("Filter-Sperre vergiftet")
+            .as_ref()
+            .and_then(|v| v(name));
+        if let Some(reason) = absage {
+            return Err(CapabilityError::Run {
+                name: name.to_string(),
+                reason,
+            });
+        }
         // Box AF: Stechuhr vor der Tuere. Ueberschreitet der Aufruf
         // den Deckel, laeuft er nie — die Ablehnung ist das Ergebnis.
         let slot = self
@@ -218,5 +253,44 @@ mod tests {
         ));
         assert!(reg.call("add", json!({})).is_err());
         assert!(reg.prompt_block().contains("add"));
+    }
+
+    #[test]
+    fn gastgeber_filter_sagt_ab_bevor_die_tuer_laeuft() {
+        let mut reg = CapabilityRegistry::new();
+        let gelaufen = Arc::new(Mutex::new(0u32));
+        for name in ["offen", "fremd"] {
+            let zahl = gelaufen.clone();
+            reg.register(ToolSpec::new(name, "zaehlt mit", json!({})), move |_| {
+                *zahl.lock().unwrap() += 1;
+                Ok(json!("ja"))
+            });
+        }
+        // Ohne Filter laeuft alles.
+        reg.call("fremd", json!({})).unwrap();
+        assert_eq!(*gelaufen.lock().unwrap(), 1);
+        // Mit Filter: 'fremd' sagt ab, bevor der Laeufer ran darf —
+        // Grund im Fehler, Zahl unveraendert, 'offen' bleibt offen.
+        reg.set_veto(|name| {
+            (name == "fremd").then(|| "Ziel traegt 'fremd' nicht — Grund".to_string())
+        });
+        let e = reg.call("fremd", json!({})).unwrap_err();
+        assert!(matches!(&e, CapabilityError::Run { name, .. } if name == "fremd"));
+        assert!(e.to_string().contains("Grund"), "{e}");
+        assert_eq!(*gelaufen.lock().unwrap(), 1, "die Absage-Tuer lief nie");
+        reg.call("offen", json!({})).unwrap();
+        assert_eq!(*gelaufen.lock().unwrap(), 2);
+        // Unbekannt bleibt unbekannt — der Filter haengt hinter der Existenz.
+        assert!(matches!(
+            reg.call("nirgends", json!({})),
+            Err(CapabilityError::Unknown(_))
+        ));
+        // Der Klon teilt denselben Filter: niemand laeuft an der Absage vorbei.
+        let klon = reg.clone();
+        assert!(klon
+            .call("fremd", json!({}))
+            .unwrap_err()
+            .to_string()
+            .contains("Grund"));
     }
 }

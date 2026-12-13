@@ -220,6 +220,39 @@ impl Ziel {
     pub fn ist_standard(&self) -> bool {
         matches!(self, Ziel::Desktop)
     }
+
+    /// Hardware-Realität, die kein Sperren ist: eingebaute oder als
+    /// Zubehör gangbare Geräte, die die Tür ohnehin ehrlich aufzählt.
+    /// Ein Hinweis ist ein Versprechen textur, keine Gate-Tabelle.
+    pub fn hinweise(&self) -> &'static [&'static str] {
+        match self {
+            Ziel::Desktop => &[],
+            Ziel::Web => &[
+                "Browser-Grenzen (WebGPU-Spec): 4 Bind-Gruppen, 256 MB Buffer, 8192² Textur",
+                "Gerätekette fehlt in diesem Bau — WebAudio wäre ein eigener Schritt",
+            ],
+            Ziel::Steamdeck => &["Mikrofone eingebaut (Dual); VR über SteamVR möglich"],
+            Ziel::Switch1 => {
+                &["Mikrofon: nur Headset-Zubehör an der 3,5-mm-Klinke — je nach Spiel"]
+            }
+            Ziel::Switch2 => {
+                &["Mikrofon eingebaut (GameChat), zusätzlich Klinke am Pro-Controller"]
+            }
+            Ziel::Ps4 => {
+                &["Mikrofon: Headset-Klinke am DS4 oder PS-Kamera — Zubehör, je nach Spiel"]
+            }
+            Ziel::Ps5 => &[
+                "Mikrofon im DualSense-Array eingebaut, zusätzlich Klinke",
+                "VR: PSVR2",
+            ],
+            Ziel::XboxOne => {
+                &["Mikrofon: Headset-Klinke am Controller — gängiger Weg, aber Zubehör"]
+            }
+            Ziel::XboxSeries => {
+                &["Mikrofon: Headset-Klinke am Controller — gängiger Weg, aber Zubehör"]
+            }
+        }
+    }
 }
 
 /// Füllung der Vorlage — was das Projekt beim Start zeigen soll.

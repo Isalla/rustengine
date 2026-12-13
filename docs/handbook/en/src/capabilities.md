@@ -158,9 +158,17 @@ The audit grew a `profile` section: per target it lists the doors
 that target does not carry — no loaders, no cpal device doors and no
 microphone for `web`, no loaders for the consoles (the promises
 written in `docs/web.md` and `docs/console-porting.md`) — plus the
-open project's choice. Doors never vanish (parity doctrine): an
-off-target door will answer with an honest refusal naming the target.
-This is a capability promise, not a quality tier; the withdrawn M13
+target's hardware hints (`hinweise`: devices built in or reachable as
+accessories, such as the headset jack on a controller) and the open
+project's choice. Doors never vanish (parity doctrine): a host filter
+on the tool board itself refuses any door before it runs when the
+open project targets a platform that does not carry it — window,
+agent and wasm guest hear the same refusal, naming the target and the
+reason. Only doors this build never registered stay unknown. No
+console target locks the microphone: the controller jack is the
+common accessory path, and the door honestly lists whatever is
+plugged in. This is
+a capability promise, not a quality tier; the withdrawn M13
 downgrade ladder stays withdrawn.
 
 ## The shelf since the media era

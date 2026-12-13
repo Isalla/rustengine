@@ -274,6 +274,19 @@ impl EditorContext {
         let registry: SharedRegistry = Arc::new(reg);
 
         let mut capabilities = CapabilityRegistry::new();
+        // M16 1b: Gastgeber-Filter — zielt das offene Projekt auf eine
+        // Plattform, die eine Tuer nicht traegt, antwortet diese ab, bevor
+        // sie laeuft (Grund und Ziel im Text). Ohne geladenes Projekt gilt
+        // die volle Auslage des Wirts. Der Filter haengt an der Tafel
+        // selbst, damit Fenster, Agentin und Waite-Gast dieselbe Absage
+        // hoeren — Paritaet: Tueren verschwinden nie, sie sagen ab.
+        {
+            let blatt = project.clone();
+            capabilities.set_veto(move |name| {
+                let ok = blatt.lock().ok()?;
+                crate::vorlage::absage(ok.project.as_ref(), name)
+            });
+        }
         // Das Audit-Werkzeug meldet sich zuerst an — es rechnet live,
         // nicht als Boot-Snapshot: was später dynamisch angemeldet
         // wird (Stufe 2, Feature `dynamic`), bleibt darin sichtbar.
@@ -1079,7 +1092,8 @@ impl EditorContext {
     }
 
     /// Eine Fähigkeit ausführen — derselbe Weg wie im Fenster und für die
-    /// Agentin.
+    /// Agentin. Die Vorlagen-Absage (M16) hängt an der Tafel selbst
+    /// (`set_veto` im Aufbau), damit auch die Agentin sie hoert.
     pub fn call(&self, name: &str, args: Value) -> Result<Value, String> {
         self.capabilities
             .call(name, args)

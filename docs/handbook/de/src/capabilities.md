@@ -173,10 +173,18 @@ weil „Desktop und leer" implizit gilt.
 Das Audit hat einen `profile`-Teil bekommen: pro Ziel listet es die
 Türen, die das Ziel nicht trägt — kein Lader, kein cpal-Gerät und
 kein Mikro für `web`, keine Lader für die Konsolen (die Versprechen
-aus `docs/web.md` und `docs/console-porting.md`) — plus die Wahl des
-offenen Projekts. Türen verschwinden nie (Paritäts-Doktrin): eine Tür
-außerhalb ihres Ziels antwortet ablehnend mit dem Zielnamen. Das ist
-ein Fähigkeits-Versprechen, keine Qualitätsstufe; M13s verworfene
+aus `docs/web.md` und `docs/console-porting.md`) —, dazu die
+Hardware-Hinweise des Ziels (`hinweise`: eingebaute oder als Zubehör
+gangbare Geräte wie die Headset-Klinke am Controller) und die Wahl des
+offenen Projekts. Türen verschwinden nie (Paritäts-Doktrin): ein
+Gastgeber-Filter an der Werkzeugtafel selbst sagt jede Tür ab, bevor
+sie läuft, wenn das offene Projekt auf ein Ziel zielt, das sie nicht
+trägt — Fenster, Agentin und wasm-Gast hören dieselbe Absage mit
+Grund und Zielnamen. Nur Türen, die dieser Bau gar nicht kennt,
+bleiben unbekannt. Ein Mikrofon ist auf keinem Konsolen-Ziel gesperrt
+— die Klinke am Controller ist der gängige Zubehörweg, die Tür zählt
+ehrlich auf, was angeschlossen ist. Das ist ein
+Fähigkeits-Versprechen, keine Qualitätsstufe; M13s verworfene
 Downgrade-Leiter bleibt verworfen.
 
 ## Das Regal seit der Medien-Ära
