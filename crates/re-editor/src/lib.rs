@@ -48,6 +48,7 @@ pub mod vfx;
 pub mod voice;
 pub mod wasmplug;
 pub mod wasser;
+pub mod wetter;
 pub mod workspace;
 
 pub use anim::{

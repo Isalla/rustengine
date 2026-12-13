@@ -1356,6 +1356,7 @@ impl EnginePlugin for MeerPlugin {
         let mut seam = Seam::new(*capabilities, self.desc.clone());
         register_meer_tools(&mut seam);
         crate::flachwasser::register_flachwasser_tools(&mut seam);
+        crate::wetter::register_wetter_tools(&mut seam);
         Ok(())
     }
 }

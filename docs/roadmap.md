@@ -869,7 +869,28 @@ stack once the media basics are through. Plan details:
 - [ ] Weather integration and registry tools: M12 weather maps drive
       the storm parameter set; authoring a curve, carving a bank,
       setting a storm are registry tools for humans and agents (M11
-      double addressability)
+      double addressability) (the bridge landed 2026-12-13 as the
+      `meer.wetter*` doors: a deterministic synthetic weather map —
+      two-octave value-noise pressure, seeded, drifting in −x — whose
+      geostrophic short-form wind drives the existing storm solver in
+      closed form; `meer.wetterkarte` reports pressure, wind, target
+      `Hs` and the storm set at one world spot, `meer.wetter_koppel`
+      runs the parameter history with a strictly monotone strength law
+      (calibrated at the reference wind, like `meer.sturm`), and
+      `meer.wetter_sturm` authors a Gaussian low whose amplitude
+      solves the gradient chain against the ambient wind in closed
+      form (quadratic root, no iteration); the box stays open because
+      no M12 weather map exists yet — the two follow-up boxes below
+      carry what the bridge deliberately did not fake)
+- [ ] Weather map as world description (M12 extension): regional
+      weather atlases derived from the world-gen feature rules feed
+      the `meer.wetter*` bridge, so climate and storms read from the
+      generated world instead of a seeded synth (registered 2026-12-13
+      at the 5d landing, DAUER duty)
+- [ ] Map→ship drift chain: `see_schwimmen` with time-varying wind —
+      the weather history steers the read tier per interval, which
+      needs per-interval tile re-baking (registered 2026-12-13 at the
+      5d landing)
 
 ## M15 — Cutscenes & Intros ✅
 

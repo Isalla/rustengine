@@ -946,7 +946,30 @@ sobald die Medien-Grundlagen durch sind. Plan details:
 - [ ] Wetterintegration und Registry-Werkzeuge: M12-Wetterkarten
       treiben den Sturm-Parametersatz; Kurve authorn, Ufer ziehn,
       Sturm setzen sind Registry-Werkzeuge für Menschen und Agenten
-      (M11-doppelte Adressierbarkeit)
+      (M11-doppelte Adressierbarkeit) (die Brücke landed 2026-12-13
+      als `meer.wetter*`-Türen: eine deterministische synthetische
+      Wetterkarte — zweioktaviges Wert-Rauschen als Luftdruckfeld,
+      gesät, in −x driftend — deren geostrophische Kurzfassung den
+      bestehenden Sturm-Kern in geschlossener Form treibt;
+      `meer.wetterkarte` meldet Druck, Wind, Ziel-`Hs` und den
+      Sturm-Satz an einer Weltstelle, `meer.wetter_koppel` backt die
+      Parametersatz-Historie mit streng monotonem Stärkegesetz
+      (Eichung am Standardwind wie bei `meer.sturm`), und
+      `meer.wetter_sturm` setzt eine Gauß-Tiefdruckzelle, deren
+      Amplitude die Gradienten-Kette gegen den Hintergrundwind in
+      geschlossener Form löst (Quadratwurzel, keine Iteration); die
+      Box bleibt offen, weil es noch keine M12-Wetterkarte gibt —
+      die beiden Folge-Boxen unten tragen, was die Brücke bewusst
+      nicht vorgetäuscht hat)
+- [ ] Wetterkarte als Weltbeschreibung (M12-Erweiterung): regionale
+      Wetteratlas aus den Feature-Regeln der Weltenzeugung speist die
+      `meer.wetter*`-Brücke, damit Klima und Stürme aus der erzeugten
+      Welt gelesen werden statt aus einer gesäten Synthetik
+      (registriert 2026-12-13 bei der 5d-Landung, DAUER-Auftrag)
+- [ ] Karte→Schiff-Driftkette: `see_schwimmen` mit zeitveränderlichem
+      Wind — die Wettergeschichte steuert die Lesestufe je Intervall,
+      das braucht Blatt-Neuverbereitung je Intervall (registriert
+      2026-12-13 bei der 5d-Landung)
 
 ## M15 — Zwischensequenzen & Intros ✅
 
