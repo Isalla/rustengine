@@ -224,3 +224,142 @@ fn footer_luege_wird_abgewehrt() {
     fs::remove_dir_all(&root).unwrap();
     fs::remove_file(&a).unwrap();
 }
+
+// ── Bösartige Archive (Sicherheitsphase 2026-12-13) ───────────────────
+//
+// Der Leser muss dieselbe Güte fordern wie der Schreiber — sonst
+// präparieren Dritte Pfade (ZIP-Slip), Größen (Allokations-Lüge) und
+// Blöcke (Stored-Widerspruch, Zstd-Bombe), die Ausbruch, Abbruch oder
+// Panik kosten. Diese Rohe sind bytegenau nach der Format-Spezifikation
+// aus `create` gebaut.
+
+fn leg(u: &mut Vec<u8>, v: u16) {
+    u.extend_from_slice(&v.to_le_bytes());
+}
+fn leg32(u: &mut Vec<u8>, v: u32) {
+    u.extend_from_slice(&v.to_le_bytes());
+}
+fn leg64(u: &mut Vec<u8>, v: u64) {
+    u.extend_from_slice(&v.to_le_bytes());
+}
+
+/// Archiv-Rohling: Datenregion + rohe Seek-Tabelle + Footer nach Wahl.
+fn roharchiv(daten: &[u8], index: &[u8], count: u64) -> Vec<u8> {
+    let mut f = Vec::new();
+    f.extend_from_slice(daten);
+    f.extend_from_slice(index);
+    let mut foot: Vec<u8> = Vec::new();
+    foot.extend_from_slice(re_pack::MAGIC);
+    leg32(&mut foot, re_pack::VERSION);
+    leg32(&mut foot, 0);
+    leg64(&mut foot, count);
+    leg64(&mut foot, daten.len() as u64); // index_offset
+    leg64(&mut foot, index.len() as u64); // index_len
+    leg64(&mut foot, daten.len() as u64); // data_end == index_offset
+    leg64(&mut foot, 0);
+    foot.resize(64, 0);
+    f.extend_from_slice(&foot);
+    f
+}
+
+/// Einen Eintrag tabellieren, wie `create` es tut.
+fn tabelle(pfad: &str, meth: u8, blocke: &[(u64, u32)], sha: [u8; 32]) -> Vec<u8> {
+    let mut i = Vec::new();
+    leg(&mut i, pfad.len() as u16);
+    i.extend_from_slice(pfad.as_bytes());
+    i.push(meth);
+    i.push(0);
+    leg(&mut i, 0);
+    leg64(&mut i, blocke.iter().map(|b| b.1 as u64).sum());
+    leg32(&mut i, blocke.len() as u32);
+    for (c, p) in blocke {
+        leg64(&mut i, *c);
+        leg32(&mut i, *p);
+    }
+    i.extend_from_slice(&sha);
+    i
+}
+
+/// Öffnen muss fehlschlagen; liefert die Fehlermelung.
+fn abgewiesen(a: &std::path::Path) -> String {
+    match Archive::open(a) {
+        Ok(_) => panic!("Archiv hätte abgewiesen werden müssen"),
+        Err(e) => e.to_string(),
+    }
+}
+
+#[test]
+fn ausbrech_pfade_werden_beim_oeffnen_abgewiesen() {
+    for pfad in [
+        "../ausbruch.txt",
+        "/absolut.txt",
+        "C:dat.txt",
+        "ordner//doppelt.txt",
+        "ordner/../hoch.txt",
+        "./heute.txt",
+    ] {
+        let index = tabelle(pfad, 0, &[(2, 2)], re_pack::sha_of(b"hi"));
+        let datei = roharchiv(b"hi", &index, 1);
+        let a = out("slip.rpak");
+        fs::write(&a, &datei).unwrap();
+        let e = abgewiesen(&a);
+        assert!(e.to_string().contains("unerlaubter Pfad"), "{pfad}: {e}");
+        fs::remove_file(&a).unwrap();
+    }
+}
+
+#[test]
+fn count_luege_stoppt_vor_der_allokation() {
+    let index = tabelle("a", 0, &[(2, 2)], re_pack::sha_of(b"hi"));
+    let datei = roharchiv(b"hi", &index, 1 << 40);
+    let a = out("count.rpak");
+    fs::write(&a, &datei).unwrap();
+    let e = abgewiesen(&a);
+    assert!(e.to_string().contains("zu klein"), "{e}");
+    fs::remove_file(&a).unwrap();
+}
+
+#[test]
+fn stored_widerspruch_wird_abgewiesen() {
+    // comp != plain war der Zufallslese-Panikfall.
+    let index = tabelle("a", 0, &[(2, 16)], re_pack::sha_of(b"hi"));
+    let datei = roharchiv(b"hi", &index, 1);
+    let a = out("stored.rpak");
+    fs::write(&a, &datei).unwrap();
+    let e = abgewiesen(&a);
+    assert!(e.to_string().contains("Stored-Block"), "{e}");
+    fs::remove_file(&a).unwrap();
+}
+
+#[test]
+fn zstd_bremse_wird_abgewiesen() {
+    // 16 GiB Klartext aus 2 Bytes — Bomben-Muster.
+    let index = tabelle("b", 1, &[(2, 1 << 30)], re_pack::sha_of(b"hi"));
+    let datei = roharchiv(b"hi", &index, 1);
+    let a = out("bombe.rpak");
+    fs::write(&a, &datei).unwrap();
+    let e = abgewiesen(&a);
+    assert!(e.to_string().contains("unverhältnismäßig"), "{e}");
+    fs::remove_file(&a).unwrap();
+}
+
+#[test]
+fn sauberes_roharchiv_offnet_und_liefert() {
+    let sha = re_pack::sha_of(b"hi");
+    let index = tabelle("ordner/datei.txt", 0, &[(2, 2)], sha);
+    let datei = roharchiv(b"hi", &index, 1);
+    let a = out("rein.rpak");
+    fs::write(&a, &datei).unwrap();
+    let mut arch = Archive::open(&a).unwrap();
+    assert_eq!(arch.read("ordner/datei.txt").unwrap(), b"hi");
+    assert_eq!(arch.read_range("ordner/datei.txt", 1, 5).unwrap(), b"i");
+    fs::remove_file(&a).unwrap();
+}
+
+#[test]
+fn unpackbare_namen_erreichen_die_tabelle_nicht() {
+    let root = tree(&[("heiss:namlich.txt", b"x")]);
+    let a = out("namensrecht.rpak");
+    assert!(re_pack::create(&a, &root, STORED).is_err());
+    fs::remove_dir_all(&root).unwrap();
+}

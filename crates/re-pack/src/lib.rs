@@ -188,6 +188,18 @@ fn sha256(data: &[u8]) -> [u8; 32] {
     h.finalize().into()
 }
 
+/// Pfadgüte für Seek-Tabellen (Spiegel der Schreiber-Regel aus
+/// `release.rs`): relative Slash-Pfade, keine leeren oder `.`/`..`-
+/// Komponenten, keine RÜCKSTRICHE und keine Doppelpunkte — sonst
+/// verlässt `Mount::extract` sein Zielverzeichnis (ZIP-Slip).
+fn pfad_zulaessig(p: &str) -> bool {
+    !p.is_empty()
+        && !p.starts_with('/')
+        && !p.contains('\\')
+        && !p.contains(':')
+        && p.split('/').all(|k| !k.is_empty() && k != "." && k != "..")
+}
+
 /// SHA-256 eines Bytespeichers — derselbe Hash, den der Seek-Table führt.
 pub fn sha_of(data: &[u8]) -> [u8; 32] {
     sha256(data)
@@ -204,6 +216,11 @@ pub fn create(out: &Path, root: &Path, opts: CreateOpts) -> Result<usize> {
     for (rel, abs) in &files {
         if rel.len() > u16::MAX as usize {
             bail!("Pfad zu lang ({}): {rel}", rel.len());
+        }
+        // Spiegelgurte zur Leser-Regel: was hier durchfällt, wäre sonst
+        // ein Archiv, das man selbst nicht mehr öffnen kann.
+        if !pfad_zulaessig(rel) {
+            bail!("Pfad nicht packbar (relative Slash-Pfade, ohne .. : \"): {rel}");
         }
         let mut plain = Vec::new();
         File::open(abs)
@@ -331,12 +348,25 @@ impl Archive {
         file.seek(SeekFrom::Start(index_offset))?;
         let mut index = vec![0u8; index_len as usize];
         file.read_exact(&mut index)?;
+        // Guete gegen böse Tabellen (Sicherheitsphase 2026-12-13): jeder
+        // Eintrag kostet im Seek-Table mindestens 51 Bytes — ein Footer,
+        // der mehr verspricht, ist gelogen und würde hier blind allozieren.
+        if count > index_len / 51 {
+            bail!("Seek-Table zu klein für {count} Einträge");
+        }
         let mut entries = Vec::with_capacity(count as usize);
         let mut ir = Reader::new(&index);
         for _ in 0..count {
             let plen = ir.u16()? as usize;
             let path = String::from_utf8(ir.take(plen)?.to_vec())
                 .with_context(|| "Seek-Table: Pfad kein UTF-8")?;
+            // Pfadgüte (ZIP-Slip-Gatter): der Schreiber lässt nur relative
+            // Slash-Pfade ohne ..- und leere Komponenten zu — der Leser
+            // muss dieselbe Regel fordern, sonst schreibt extract() jedes
+            // präparierte Archiv quer über die Festplatte.
+            if !pfad_zulaessig(&path) {
+                bail!("{path:?}: unerlaubter Pfad im Seek-Table");
+            }
             let method = Method::from_u8(ir.u8()?)?;
             let _flags = ir.u8()?;
             let _reserved = ir.u16()?;
@@ -344,10 +374,26 @@ impl Archive {
             let nblocks = ir.u32()?;
             let mut blocks = Vec::with_capacity(nblocks.min(1 << 16) as usize);
             for _ in 0..nblocks {
-                blocks.push(Block {
-                    comp: ir.u64()?,
-                    plain: ir.u32()?,
-                });
+                let comp = ir.u64()?;
+                let plain = ir.u32()?;
+                match method {
+                    // Stored-Blöcke sind bytegleich — wer comp != plain
+                    // tabelliert, bringt jede Zufallslesung aus dem Rand.
+                    Method::Stored => {
+                        if comp != plain as u64 {
+                            bail!("{path}: Stored-Block widerspricht sich ({comp} != {plain})");
+                        }
+                    }
+                    // Zstd-Bremsklotz: echtes Material bleibt weit unter
+                    // 1024× Dehnung; dahinter sitzt der Bomben-Typ, der
+                    // hier sonst den RAM auffrisst.
+                    Method::Zstd => {
+                        if plain as u64 > 1_048_576 + comp.saturating_mul(1024) {
+                            bail!("{path}: Zstd-Block unverhältnismäßig ({comp} → {plain})");
+                        }
+                    }
+                }
+                blocks.push(Block { comp, plain });
             }
             let sum: u64 = blocks.iter().map(|b| b.plain as u64).sum();
             if sum != size {
@@ -405,7 +451,9 @@ impl Archive {
             bail!("kein Eintrag {path:?} im Archiv");
         };
         let e = self.entries[idx].clone();
-        let mut out = Vec::with_capacity(e.size() as usize);
+        // Reservierung gedeckelt: die Tabelle darf Größen lügen lassen,
+        // die echte Datei endet längst — die Endprüfung unten zählt mit.
+        let mut out = Vec::with_capacity(e.size().min(32 << 20) as usize);
         let mut off = e.data_start;
         for b in &e.blocks {
             let mut blob = vec![0u8; b.comp as usize];
@@ -417,7 +465,7 @@ impl Archive {
                 Method::Zstd => {
                     // ruzstd (reines Rust, wie im Kern) versteht die
                     // Frames von zstd; Obergrenze gegen böse Tabellen.
-                    let mut buf = Vec::with_capacity(b.plain as usize + 64);
+                    let mut buf = Vec::with_capacity((b.plain as u64 + 64).min(8 << 20) as usize);
                     let mut d = ruzstd::decoding::StreamingDecoder::new(&blob[..])
                         .with_context(|| format!("ruzstd {path:?}"))?;
                     d.read_to_end(&mut buf)?;
@@ -461,7 +509,8 @@ impl Archive {
                 let plain = match e.method {
                     Method::Stored => blob,
                     Method::Zstd => {
-                        let mut buf = Vec::with_capacity(b.plain as usize + 64);
+                        let mut buf =
+                            Vec::with_capacity((b.plain as u64 + 64).min(8 << 20) as usize);
                         let mut d = ruzstd::decoding::StreamingDecoder::new(&blob[..])
                             .with_context(|| format!("ruzstd {path:?}"))?;
                         d.read_to_end(&mut buf)?;
@@ -471,8 +520,13 @@ impl Archive {
                         buf
                     }
                 };
-                let from = off.max(file_off) - file_off;
-                let to = (off + want as u64).min(block_end) - file_off;
+                // Ränder zusätzlich an die echte Blocklänge binden — nach
+                // der Öffnungs-Guete (Stored: comp == plain) nur doppelte
+                // Sicherung, aber die Zufallslesung soll nie anfassen,
+                // was der Tisch nicht deckt.
+                let n = plain.len() as u64;
+                let from = (off.max(file_off) - file_off).min(n);
+                let to = ((off + want as u64).min(block_end) - file_off).clamp(from, n);
                 out.extend_from_slice(&plain[from as usize..to as usize]);
             }
             file_off = block_end;
