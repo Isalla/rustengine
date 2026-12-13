@@ -107,4 +107,12 @@ Shift speeds up ×10, Ctrl refines ×10; the cell keeps its old value and
 the live number rides in a box under the row; every write still goes
 through `ecs.entity.set`).
 
+Since M4 the shelf grew around the same root: panels for level,
+terrain, sequencer, audio, behavior, navigation, material, VFX,
+profiler, voice and the assistant — every button a door, every door
+auditable (`editor.registry.audit`: 252 tools / 17 panels / zero
+problems, December 2026). The editor even boots its own intro: when
+the project's sequence library names a sequence, the cutscene player
+drives the first frames — and stays silent when none is set.
+
 Rustdoc: [`re_editor`](../../rustdoc/re_editor/index.html).

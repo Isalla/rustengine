@@ -64,8 +64,15 @@ Systeme ebenfalls so.
 
 ## Feature-Flags
 
-- `re-wgpu` / `re-platform`: `window` (Default) zieht winit; für
-  Headless-CI und Einplatinenrechner `--no-default-features` bauen.
+- `re-wgpu` / `re-platform` / `re-editor`: `window` (Default) zieht
+  winit; für Headless-CI `--no-default-features` bauen.
+- `re-editor`: `sound` legt den Mischer auf ein echtes Gerät (cpal);
+  `dynamic` und `wasm` docken die Lader-Stufen an (ADR-0007) — alle
+  aus, ausgepflanzt enthält das Produkt keinen Lader.
+- `re-audio`: `device` öffnet einen cpal-Ausgabestrom; ohne ihn
+  rendert und prüft der Mischer, fasst aber nie ein Gerät an.
+- `re-wgpu`: `web` baut das Browser-Ziel (WebGPU mit ehrlichem
+  WebGL2-Fallback).
 
 Vollständige Signaturen zu jedem Punkt:
 [Rustdoc-Index](../../rustdoc/).

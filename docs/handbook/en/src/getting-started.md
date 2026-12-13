@@ -59,6 +59,18 @@ cargo run -p re-wgpu --bin re-demo -- scene.wbproj out.png
 cargo run -p re-wgpu --bin re-demo -- scene.wbproj --live
 ```
 
+## The door shelf
+
+```sh
+cargo run -p re-editor --bin re-editor -- --registry-audit
+```
+
+prints the live capability shelf as JSON — every tool, every panel,
+and the problems list the audit found (empty, December 2026:
+252 tools / 17 panels) — the same report CI gates on. The editor
+also paints real frames without any display:
+`--headless 60 out.png`.
+
 ## What to read next
 
 [Architecture Tour](./architecture.md) explains what each summary line

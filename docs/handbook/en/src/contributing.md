@@ -4,6 +4,12 @@
 
 - `cargo test --workspace` must stay green; every feature ships with
   tests, and `cargo doc` stays warning-free (CI enforces both).
+- A finding gets an id in `docs/bugs.md` (and its `.de.md` twin) and
+  its fix a regression test **in the same commit**. The standing
+  hunting grounds: the audit checklists in `docs/security.md` and
+  the door fuzz battery (`tueren_fuzz`) — it hammers every registry
+  door with hostile arguments on each run, so a new door joins
+  automatically; doors answer or refuse, never panic.
 - Small commits. A feature commit flips its roadmap checklist box —
   in **both** `docs/roadmap.md` and `docs/roadmap.de.md`.
 - User-facing docs are bilingual: English is the plain name, German

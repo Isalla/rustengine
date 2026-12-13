@@ -61,6 +61,18 @@ cargo run -p re-wgpu --bin re-demo -- scene.wbproj out.png
 cargo run -p re-wgpu --bin re-demo -- scene.wbproj --live
 ```
 
+## Die Tür-Auslage
+
+```sh
+cargo run -p re-editor --bin re-editor -- --registry-audit
+```
+
+druckt die lebende Capability-Auslage als JSON — jedes Tool, jedes
+Panel und die Problemen-Liste des Audits (leer, Dezember 2026:
+252 Tools / 17 Panels) — derselbe Bericht, den die CI als Tor nimmt.
+Ohne irgendwo ein Fenster malt der Editor echte Frames:
+`--headless 60 out.png`.
+
 ## Nächster Schritt
 
 Der [Rundgang durch die Architektur](./architecture.md) erklärt, was

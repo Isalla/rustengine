@@ -8,11 +8,22 @@
 | `re-io` | Szenen-Datei-I/O: glTF 2.0/GLB, OBJ+MTL, binäres FBX (ab 7.4) und die USD-ASCII-Teilmenge; Textur-Laden mit Mip-Ketten, inkl. natives DDS (BC1–BC5, BC7), KTX2-Container (unkomprimiert + BC, ETC2/EAC, ASTC, Basis-UASTC und ETC1S) und OpenEXR |
 | `re-ecs` | Entity-Component-System: Welt, Sparse-Set-Speicher, Schedule |
 | `re-world` | World-Partition: Raster, Clipmap, Tiers, Streaming, HLOD, Telemetrie, Ego-Übergabe |
-| `re-render` | Backend-neutrale Render-Schicht: `GfxBackend`-Trait, Kamera, Draw-Batches |
-| `re-wgpu` | Das wgpu-Backend (Vulkan/Metal/WebGPU), offscreen und im Fenster |
+| `re-render` | Backend-neutrale Render-Schicht: `GfxBackend`-Trait, Kamera, Draw-Batches — dazu die CPU-Referenz-Pipeline, die GI-Kerne und der deterministische Ozean-Kern |
+| `re-wgpu` | Das wgpu-Backend (Vulkan/Metal/WebGPU), offscreen und im Fenster; liefert `re-demo`, `stream-demo`, `web-demo` |
+| `re-native` | Natives Vulkan-Backend (ash): Hardware-Raytracing als optionaler Qualitätsschalter |
 | `re-platform` | Fenster, Eingabe, Event-Loop (`App`-Trait), Zeit |
+| `re-audio` | Dependency-freier Mischer: Busse, Effekte, räumliche Layouts, Stimmen-Schiene; Geräteausgabe hinter einem Feature |
+| `re-physics` | Starre Körper: Zwei-Pass-Löser, Schlaf — bitgenaues Replay |
+| `re-vfx` | Deterministische Teilchen und Effekt-Graphen — CPU-Kern mit pixelgenauem GPU-Spiegel |
+| `re-script` | Lua-Naht (ADR-0008): eine Tür, vendored Interpreter |
+| `re-plugin` | Plug-in-Naht (ADR-0007): Stufen statisch / dynamisch / Wasm, alle opt-in |
 | `re-agent` | Capability-Registry, KI-Provider, Welt-Werkzeuge für Agenten |
-| `re-editor` | Editor-Frontend: Dokument-Zustand, Undo-Stack, Outliner, Projekt-/Import-Capabilities |
+| `re-editor` | Editor-Frontend: alle Panels, die Wasser-/Kino-/Terrain-/PCG-Türen, die Assistentin — geprüft 252 Tools / 17 Panels |
+| `re-net` | Netcode-Spiegel des Go-`netd`, byte-identisch; kopfloser dedizierter Server |
+| `re-pack` | Paket-Dateisystem `RPAK1`, gesiegelte Releases, Zertifizierungs-Helfer |
+
+Die ganze Karte mit ehrlichem Zustand je Crate:
+[`docs/crates.de.md`](https://github.com/Isalla/rustengine/blob/main/docs/crates.de.md).
 
 Die Abhängigkeiten zeigen in eine Richtung: `re-world` kennt kein
 Rendering, `re-render` keine Fenster, und `re-core` kennt von alledem
@@ -44,8 +55,10 @@ kopflos testbar, lange bevor Grafik existiert.
 **Schnittstellen statt Spaghetti.** Jede Naht ist ein Trait:
 `CellSource` (woher Zellen kommen), `GpuUpload` (wie sie die GPU
 erreichen), `GfxBackend` (was rendert), `App` (wer die Schleife treibt).
-Backends und Konsolen-SDKs klinken an diesen Traits an; intern wird
-nichts gegabelt.
+Backends und Konsolen-SDKs klinken an diesen Traits an — das komplette
+Naht-Inventar steht im
+[Port-Vertrag](https://github.com/Isalla/rustengine/blob/main/docs/console-porting.de.md)
+— intern wird nichts gegabelt.
 
 **Eine Capability-Ebene.** Editor-Werkzeuge und KI-Werkzeuge lesen
 dieselbe `CapabilityRegistry` — siehe [Capabilities &

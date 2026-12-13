@@ -156,6 +156,48 @@ Farben zu erfinden.
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
---registry-audit` macht denselben Bericht zum CI-Tor.
+--registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
+Stand, Dezember 2026: **252 Tools / 17 Panels / null Probleme**.
+
+## Das Regal seit der Medien-Ära
+
+Vier Ären sind nach den Grundlagen oben dazugekommen:
+
+- **Prozedurale Welten (`pcg.*`)** — Generierung mit der Beschreibung
+  zuerst: Biom-Karten mit Dichte-Rezepten und maschinell bewiesenem
+  Inpainting-Versprechen, Laufzeit-Chunk-Generierung durch genau
+  dieselbe `CellSource`-Naht wie Datei-Zellen, PCG-Graphen, die zu
+  ECS-Schedules compilieren, Hand-Edits als mergebare Deltas und
+  Kapitel-Backen (`pcg.backe`), je Zelle bewiesen: gebacken ==
+  gestreamt.
+- **Wasser (`wasser.*`, `meer.*`, `schwimmen.*`)** — authorte
+  Fluss-Mittellinien, die das live Relief carven; ein deterministisches
+  FFT-Meer (Sturm-Parametersätze, das scrollende Spektralblatt samt
+  Geräte-Spiegel, Hauben aus der Kamm-Faltung, ein Flachwasser-Löser
+  mit Küstenmaske und Brandungs-Buch) und zwei Physik-Kopplungs-Stufen:
+  Körper schwimmen auf der Kachel oder verdrängen das Flachwasser-Blatt
+  — mit ehrlicher Absage, wo kein Löser dahintersteht. `meer.wetter*`
+  treibt den Sturm aus einer gesäten synthetischen Druckkarte.
+- **Kino (`seq.*`, `cutscene.*`, `signal.*`)** — eine
+  Sequenz-Bibliothek, ein Laufzeit-Spieler, der die Projekt-Intro
+  bootet, Text→Zwischensequenz durch die Assistenten-Tür
+  (`seq.ai.direct`), Signal-Spuren, die Kapitelwechsel ans Gameplay
+  übergeben (`signal.poll` verzehrt jedes Ereignis genau einmal), und
+  ein deterministischer Rahmen-Back (`seq.bake` — dieselbe Tür wie der
+  CLI-Zweig `re-offline frames`).
+- **Stimmen und Hören (`voice.convert`, `mikro.*`)** — KI-Stimmen auf
+  der Mischer-Schiene; Mikrofon-Aufnahme, WAV-Export und Transkript,
+  alles hinter Türen.
+- **Skripte und Plug-ins (`script.*`, `plugin.*`)** — Lua durch eine
+  einzige Naht-Tür; die ADR-0007-Stufen: statisch immer, dynamische
+  `.so`/`.dll` hinter Feature `dynamic`, eine wasmtime-Sandkiste hinter
+  `wasm`, in der Gäste rechnen, aber nie sprechen.
+
+Und seit der Sicherheitsphase (geschlossen 2026-12-13) eine
+Dauerwache: die feindliche Türen-Fuzz-Batterie (`tueren_fuzz`) bearbeitet
+jede registrierte Tür mit feindlichen Argumenten — tausende Anrufe pro
+Lauf. Eine Tür antwortet oder lehnt ab, sie panikt nie; Funde stehen
+mitsamt ihrem festnagelnden Regressionstest in
+[`docs/bugs.de.md`](https://github.com/Isalla/rustengine/blob/main/docs/bugs.de.md).
 
 Rustdoc: [`re_agent`](../../rustdoc/re_agent/index.html).

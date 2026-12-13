@@ -6,6 +6,19 @@ Go. Eine Codebasis zielt auf PC und Web, Konsolen-Backends lassen sich
 privat anbinden. Das Rendering läuft auf [wgpu](https://wgpu.rs) aus
 einer einzigen WGSL-Shader-Quelle.
 
+## Stand der Engine
+
+**Phase 1 — die Engine-Ära (M1–M15) — schloss im Dezember 2026:**
+Datenmodell, Streaming, Render-Pipeline V2, GI und Path-Tracing, der
+Medien-Stack, die Online-Seite, der KI-native Editor, prozedurale
+Welten, Wasser (Flüsse, FFT-Meer, Brandung, schwimmende Körper) und
+Kino. Eine vollständige Sicherheits- und Bug-Phase beschloss die Ära
+— 14 geführte Funde, 13 mit Regressionstests gefixt, 1 außerhalb der
+Trägermatrix — und der Wasser-Stack samt Härtung ging als Tag
+**v0.3.0** raus. **Phase 2 — die Inhalts-Ära (M16–M30)** beginnt mit
+der Demo-Tour; die lebende Checkliste ist die
+[Roadmap](https://github.com/Isalla/rustengine/blob/main/docs/roadmap.de.md).
+
 ## Das Leitfeature
 
 Alles an dieser Engine baut auf einem Ziel: **Die Kamera fällt aus der
@@ -24,7 +37,7 @@ die Steuerungs-Übergabe ist eine numerische Blende, kein Levelwechsel.
 |---|---|---|
 | **Dieses Handbuch** | die Engine am Stück lernen | hier |
 | **Rustdoc** | exakte API jedes Crates | [`/rustdoc/`](../../rustdoc/) auf dieser Seite |
-| **API-Browser im Editor** | stöbern während der Arbeit | kommt mit M4 |
+| **API-Browser im Editor** | stöbern während der Arbeit | noch offen — der letzte gelbe Punkt am Wiki-Meilenstein |
 
 Quelle beider generierter Ebenen ist die Crate-Dokumentation selbst —
 jedes öffentliche Element trägt Rustdoc, und die Handbuch-Kapitel

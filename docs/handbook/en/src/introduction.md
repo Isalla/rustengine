@@ -6,6 +6,19 @@ codebase targets PC and web, with console backends that can be attached
 privately. Rendering runs on [wgpu](https://wgpu.rs) from a single WGSL
 shader source.
 
+## State of the engine
+
+**Phase 1 — the engine era (M1–M15) — closed in December 2026:**
+data model, streaming, render pipeline V2, GI and path tracing, the
+media stack, the online side, the AI-native editor, procedural
+worlds, water (rivers, FFT sea, breaking waves, floating bodies) and
+cinema. A full security & bug sweep closed the era — 14 logged
+findings, 13 fixed with regression tests, 1 outside the supported
+matrix — and the water stack with the hardening shipped as tag
+**v0.3.0**. **Phase 2 — the content era (M16–M30)** opens with the
+demo tour; the living checklist is the
+[roadmap](https://github.com/Isalla/rustengine/blob/main/docs/roadmap.md).
+
 ## The signature feature
 
 Everything in this engine is built around one demo: **the camera drops
@@ -24,7 +37,7 @@ a numeric blend, not a level transition.
 |---|---|---|
 | **This handbook** | learning the engine end to end | here |
 | **rustdoc** | exact API of every crate | [`/rustdoc/`](../../rustdoc/) on this site |
-| **API browser in the editor** | browsing while working | ships with M4 |
+| **API browser in the editor** | browsing while working | still open — the Wiki milestone's last yellow dot |
 
 The source of truth for both generated layers is the crate
 documentation itself — every public item carries rustdoc, and the

@@ -141,6 +141,47 @@ evaluate a texture node without a sample template.
 The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
-the same report into a CI gate.
+the same report into a CI gate. Its live state, December 2026:
+**252 tools / 17 panels / zero problems**.
+
+## The shelf since the media era
+
+Four eras joined the registry after the basics above:
+
+- **Procedural worlds (`pcg.*`)** — description-first generation:
+  biome maps with density recipes and a machine-proven inpainting
+  guarantee, runtime chunk generation behind the very same
+  `CellSource` seam as file-backed cells, PCG graphs compiling into
+  ECS schedules, hand edits as mergeable deltas, and chapter baking
+  (`pcg.backe`) proven per cell: baked == streamed.
+- **Water (`wasser.*`, `meer.*`, `schwimmen.*`)** — authored river
+  centrelines that carve the live terrain, a deterministic FFT sea
+  (storm parameter sets, the scrolling spectral patch with its
+  on-device mirror, whitecaps folded from the crest trace, a
+  shallow-water solver with coast mask and breaking ledger) and two
+  tiers of physics coupling: bodies float on the tile, or displace
+  the shallow-water sheet — with honest refusal where no solver
+  stands behind. `meer.wetter*` drives the storm from a seeded
+  synthetic pressure map.
+- **Cinema (`seq.*`, `cutscene.*`, `signal.*`)** — a sequence
+  library, a runtime player that boots the project's intro,
+  text→cutscene through the assistant door (`seq.ai.direct`),
+  signal tracks handing chapter changes to gameplay (`signal.poll`
+  consumes each event exactly once), and a deterministic frame bake
+  (`seq.bake` — the same door the `re-offline frames` CLI uses).
+- **Voice and hearing (`voice.convert`, `mikro.*`)** — AI voices on
+  the mixer rail; microphone capture, WAV export and transcript,
+  all behind doors.
+- **Scripting and plugins (`script.*`, `plugin.*`)** — Lua through
+  one seam door; the ADR-0007 tiers: static always, dynamic
+  `.so`/`.dll` behind feature `dynamic`, a wasmtime sandbox behind
+  `wasm` where guests compute but never speak.
+
+And a standing watch since the security phase (closed 2026-12-13):
+the adversarial door fuzz battery (`tueren_fuzz`) hammers every
+registered door with hostile arguments — thousands of calls on every
+run. A door answers or refuses, never panics; findings live, with
+their pinning regression tests, in
+[`docs/bugs.md`](https://github.com/Isalla/rustengine/blob/main/docs/bugs.md).
 
 Rustdoc: [`re_agent`](../../rustdoc/re_agent/index.html).

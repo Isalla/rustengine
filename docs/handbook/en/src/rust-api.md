@@ -62,8 +62,15 @@ that way in your systems if you want replays and headless tests.
 
 ## Feature flags
 
-- `re-wgpu` / `re-platform`: `window` (default) pulls in winit; build
-  `--no-default-features` for headless CI and single-board machines.
+- `re-wgpu` / `re-platform` / `re-editor`: `window` (default) pulls
+  in winit; build `--no-default-features` for headless CI.
+- `re-editor`: `sound` routes the mixer to a real device (cpal);
+  `dynamic` and `wasm` attach the loader tiers (ADR-0007) — all off
+  by default, so a planted build ships no loader.
+- `re-audio`: `device` opens a cpal output stream; without it the
+  mixer renders and validates but never touches hardware.
+- `re-wgpu`: `web` builds the browser target (WebGPU with an honest
+  WebGL2 fallback).
 
 Full signatures for every item above:
 [rustdoc index](../../rustdoc/).
