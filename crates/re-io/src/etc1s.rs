@@ -964,15 +964,24 @@ impl Etc1s {
         h: u32,
     ) -> Result<Vec<u8>> {
         let (bx, by) = ((w as usize).div_ceil(4), (h as usize).div_ceil(4));
-        let mut blocks = vec![0u8; bx * by * 16];
-
+        // Die Scheiben zuerst prüfen, dann allozieren: bei Lügen-Maßen
+        // und winziger Stufe würde die Blöcke-Widmung sonst unnötige
+        // zweihundertsechs MiB anfordern, ehe die Scheibenprüfung bailed
+        // (Sicherheitsphase 2026-12-13).
         let rgb = level_data
             .get(desc.rgb_off..desc.rgb_off + desc.rgb_len)
             .ok_or_else(|| anyhow!("etc1s: Farb-Scheibe außerhalb der Stufe"))?;
-        if self.has_alpha {
-            let alpha = level_data
-                .get(desc.alpha_off..desc.alpha_off + desc.alpha_len)
-                .ok_or_else(|| anyhow!("etc1s: Alpha-Scheibe außerhalb der Stufe"))?;
+        let alpha = if self.has_alpha {
+            Some(
+                level_data
+                    .get(desc.alpha_off..desc.alpha_off + desc.alpha_len)
+                    .ok_or_else(|| anyhow!("etc1s: Alpha-Scheibe außerhalb der Stufe"))?,
+            )
+        } else {
+            None
+        };
+        let mut blocks = vec![0u8; bx * by * 16];
+        if let Some(alpha) = alpha {
             transcode_slice(alpha, &mut blocks, bx, by, true, self)?;
         } else {
             for blk in blocks.chunks_exact_mut(16) {

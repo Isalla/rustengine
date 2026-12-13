@@ -207,3 +207,42 @@ fn phase0_spike_sonden_strahlen() {
         h2.prim
     );
 }
+
+#[test]
+fn phasengroessen_unmoeglicher_formate() {
+    // Sicherheitsphase 2026-12-13 (BUG-014): `render` maß den
+    // Ziel-Puffer in u32 — 65536·65536 wrappte auf 0 bzw. winzige
+    // Größen, der Dispatch schrieb dann über die Geräte-Allokation
+    // hinaus. Jetzt: usize-Rechnung plus Kappe, Nullformat ist Ruhe.
+    if !re_native::rt::available() {
+        eprintln!("SKIP rt_spike: kein RT-faehiger Adapter");
+        return;
+    }
+    let ctx = match RtCtx::new() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("SKIP rt_spike: Kontext nicht erreichbar: {e}");
+            return;
+        }
+    };
+    let mut tris = floor_quads();
+    tris.extend(red_cube());
+    let scene = ctx.build_scene(&tris).expect("BLAS/TLAS-Bau");
+    let cam = Camera {
+        eye: [0.0, 1.0, 3.0],
+        fwd: [0.0, 0.0, -1.0],
+        right: [1.0, 0.0, 0.0],
+        up: [0.0, 1.0, 0.0],
+        tan_h: 0.5,
+        aspect: 1.0,
+        mirror: 1.0,
+    };
+    // Null-Kante: Ruhe ohne Vulkan-Allokation.
+    assert!(scene
+        .render(&ctx, &cam, 0, 64)
+        .expect("Nullformat")
+        .is_empty());
+    // Riesenformat: klare Absage VOR jeder Geräte-Allokation.
+    let e = scene.render(&ctx, &cam, 65536, 65536).unwrap_err();
+    assert!(e.to_string().contains("zu groß"), "{e}");
+}

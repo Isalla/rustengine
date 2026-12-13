@@ -160,7 +160,19 @@ impl Scene {
     /// (Zeile 0 oben). Breite/Höhe müssen kein Vielfaches von 16 sein.
     pub fn render(&self, ctx: &super::RtCtx, cam: &Camera, width: u32, height: u32) -> R<Vec<f32>> {
         let (tlas, tri_buf) = self.parts()?;
-        let px = (width * height) as usize;
+        // Pixel in usize-Weite rechnen: u32·u32 wrappt bei Riesenformaten
+        // (Sicherheitsphase 2026-12-13) — ein gewrapptes px gäbe einen
+        // zu kleinen Ziel-Puffer, den der Dispatch über schreibt.
+        let px = width as usize * height as usize;
+        if px == 0 {
+            return Ok(Vec::new());
+        }
+        // Obergrenze 268 MP (1<<28): schützt auch vor versehentlich
+        // absurden Operator-Angaben, die sonst erst in der
+        // Geräte-Allokation scheitern würden.
+        if px > 1 << 28 {
+            return Err(super::msg("Bild zu groß (Breite·Höhe > 2^28)"));
+        }
         let ib = ctx.alloc((px * 16) as u64, vk::BufferUsageFlags::STORAGE_BUFFER, true)?;
         let ur = ctx.alloc(80, vk::BufferUsageFlags::UNIFORM_BUFFER, true)?;
         unsafe {

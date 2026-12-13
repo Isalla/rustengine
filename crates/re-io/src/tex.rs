@@ -556,6 +556,13 @@ mod dds {
         let (mut lw, mut lh) = (width, height);
         for i in 0..mip_count {
             let need = level_bytes(&sel, lw, lh);
+            // Stufe 0 muss voll da sein, ehe decodiert (und alloziert)
+            // wird — sonst erzwingt ein briefmarkengroßer Kopf mit
+            // Lügen-Maßen eine Gigabyte-Allokation vor dem Bail
+            // (Sicherheitsphase 2026-12-13).
+            if i == 0 && off.checked_add(need).is_none_or(|e| e > b.len()) {
+                bail!("dds: Datendatei kürzer als Stufe 0 ({need} Bytes nötig)");
+            }
             if i > 0 && off + need > b.len() {
                 // Abgeschnittene Kette: was vollständig da ist, gilt —
                 // Stufe 0 bleibt trotzdem lesbar.
@@ -910,6 +917,12 @@ mod ktx2 {
             } else {
                 vk_bytes(vk, lw, lh)
             };
+            // Stufe 0 muss im Kopf der Datei wurzeln, ehe decodiert
+            // (und alloziert) wird — dieselbe Gatterregel wie bei DDS
+            // (Sicherheitsphase 2026-12-13).
+            if i == 0 && off.checked_add(packed).is_none_or(|e| e > b.len()) {
+                bail!("ktx2: Datendatei kürzer als Stufe 0 ({packed} Byte nötig)");
+            }
             if i > 0 && off + packed > b.len() {
                 break; // abgeschnittene Kette: Rest weglassen, Stufe 0 gilt
             }

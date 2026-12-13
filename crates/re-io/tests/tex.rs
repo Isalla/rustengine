@@ -773,3 +773,32 @@ fn exr_kopf_abgeschnitten_ist_fehler() {
     b.extend_from_slice(b"restlos");
     assert!(tex::decode_bytes(&b).is_err());
 }
+
+// ── Lügen-Header (Sicherheitsphase 2026-12-13) ──────────────────────
+//
+// Ein Dekoder darf Maße erst behaupten als die Datei trägt, wenn er
+// sie prüft — sonst kostet ein briefmarkengroßer Kopf eine
+// Gigabyte-Allokation, ehe die Datenprüfung bailed (alloc-DoS über
+// beliebige Import-Dateien).
+
+#[test]
+fn dds_stufe0_luege_bailed_vor_der_allokation() {
+    // 128-Byte-Kopf, der 16384×16384 BC1 behauptet — null Dat bytes.
+    let b = dds_header(16384, 16384, PF_FOURCC, *b"DXT1", 0, [0; 4]);
+    let e = tex::decode_bytes(&b).unwrap_err();
+    assert!(e.to_string().contains("Stufe 0"), "{e}");
+}
+
+#[test]
+fn ktx2_stufe0_luege_bailed_vor_der_allokation() {
+    // 80-Byte-Kopf ohne Level-Index: 16384×16384 RGBA8 aus nichts.
+    let mut b = vec![0u8; 80];
+    b[0..12].copy_from_slice(&[
+        0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A,
+    ]);
+    for (o, v) in [(12u32, 37u32), (20, 16384), (24, 16384), (36, 1)] {
+        put32_at(&mut b, o as usize, v); // vkFormat, W, H, faces
+    }
+    let e = tex::decode_bytes(&b).unwrap_err();
+    assert!(e.to_string().contains("Stufe 0"), "{e}");
+}
