@@ -14,14 +14,14 @@
 //!
 //! Bewusste, dokumentierte Vereinfachungen dieser Kiste:
 //! * lineares Hubgesetz `v_anteil = s / (2·tragmaß)` statt exakter
-//!   Archimedes-Geometrie (Kugelausschnitt ist M26-Vorsatz);
+//!   Archimedes-Geometrie (Kugelausschnitt ist M25-Vorsatz);
 //! * Drift = `wind · STROM_FAKTOR` (Windgetriebene Oberflächen-
-//!   strömung grober Art; Stokes-Drift vollen Grades bleibt M26);
+//!   strömung grober Art; Stokes-Drift vollen Grades bleibt M25);
 //! * Widerstand als saturierter Mitreißer `Δv = rel · min(K·|rel|·dt, 1)`
 //!   — quadratisch in der Stärke, aber nie über das Ziel hinausschießend
 //!   (expliziter Euler-Schutz, reine Rechenarten);
 //! * Seegrund-Kontakt als Positionsboden (Körperboden sinkt nie unter
-//!   die gemittelte Betttiefe) — echter Sedimentkontakt ist M26;
+//!   die gemittelte Betttiefe) — echter Sedimentkontakt ist M25;
 //! * das Aufschlag-Spritzwasser ist eine TeilchenZAHL aus der
 //!   Energiebilanz (die Fütterung des M8-Partikelpfads holt sich M8).
 //!
@@ -47,7 +47,7 @@ use crate::pcg::hex16;
 /// Dichte des Süßwassers (Hauswert, kg/m³).
 pub const RHO_WASSER: f64 = 1000.0;
 /// Wind zu Oberflächenströmung: `strom = wind * STROM_FAKTOR`
-/// (dokumentierte Vereinfachung — Stokes-Drift vollen Grades ist M26).
+/// (dokumentierte Vereinfachung — Stokes-Drift vollen Grades ist M25).
 pub const STROM_FAKTOR: f64 = 0.02;
 /// Mitreiß-Gewicht horizontal (pro Sekunde·m/s — geht in `K·|rel|·dt`).
 pub const ZIEH_KOEFF: f64 = 10.0;

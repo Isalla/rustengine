@@ -25,15 +25,15 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Durchfliegbare Volumenwolken | ✅ | `re-render::clouds` |
 | GI-Stufen: SDFGI, Radiance-Kaskaden, gebackene Bestrahlung | ✅ | `gi`, `rr`, `bake` |
 | Pfadverfolger + Ray-Reconstruction | ✅ | M7 |
-| Screen-Space-Reflexionen, SSAO-Stufe, Virtual Shadow Maps | 🔜 | M19-Posten |
-| **Bloom** | 🔜 | M19 Film-Kästchen — Nachrüst-Beschluss 2026-12-10 |
-| **Schärfe-Tiefe (DOF)** | 🔜 | M19 Film-Kästchen |
-| **Bewegungsunschärfe** | 🔜 | M19 Film-Kästchen |
-| **Randabdunklung / Korn / Farbsäume** | 🔜 | M19 Film-Kästchen |
-| Billige Web-AA-Stufe (FXAA-Art) | 🔜 | M19, der Web-Boden der Glättungs-Stufe |
+| Screen-Space-Reflexionen, SSAO-Stufe, Virtual Shadow Maps | 🔜 | M18-Posten |
+| **Bloom** | 🔜 | M18 Film-Kästchen — Nachrüst-Beschluss 2026-12-10 |
+| **Schärfe-Tiefe (DOF)** | 🔜 | M18 Film-Kästchen |
+| **Bewegungsunschärfe** | 🔜 | M18 Film-Kästchen |
+| **Randabdunklung / Korn / Farbsäume** | 🔜 | M18 Film-Kästchen |
+| Billige Web-AA-Stufe (FXAA-Art) | 🔜 | M18, der Web-Boden der Glättungs-Stufe |
 | Beläge/Decals (Bild-/Weltraumfest) | ⬜ | die Blut-/Ruß-/Graffiti-Klasse |
 | Textur-Streaming / virtuelle Texturierung | ⬜ | Zellen streamen ja; Textur-Virtualisierung nein |
-| Meshlet-/Sichtpuffer-Pfad | 🔜 | M20 (Desktop-Stufe) |
+| Meshlet-/Sichtpuffer-Pfad | 🔜 | M19 (Desktop-Stufe) |
 
 ## B. Welt und Umwelt
 
@@ -44,9 +44,9 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Linien: Kurven, Bänder, Carven, PCG-Abzug | ✅ | M14 Kästen 1–3 |
 | FFT-Meer, Brandung, Wasser-Physik, Wetter | 🔜 | M14 Kästen 4–5 |
 | Determinische PCG-Welten, Autorkorrekturen | ✅ | M12 |
-| Tag/Nacht + Jahreszeiten (Weltuhr) | 🔜 | M19 |
-| Vegetations-Wind (Feld) | 🔜 | M18 |
-| Anfangsinhalte (Requisiten, Gras, Bäume, Materialien) | 🔜 | M17 |
+| Tag/Nacht + Jahreszeiten (Weltuhr) | 🔜 | M18 |
+| Vegetations-Wind (Feld) | 🔜 | M17 |
+| Anfangsinhalte (Requisiten, Gras, Bäume, Materialien) | 🔜 | M16 |
 | Nahtloser Flug Oberfläche↔Orbit | 🅿️ | Riesen-Liste (Anchoring-Umbau) |
 
 ## C. Bewegung und Physik
@@ -55,9 +55,9 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 |---|---|---|
 | Deterministische starre Körper (Kugeln, Quader, Ebenen) | ✅ | `re-physics` Kasten A, Zwillingslauf-Beweis |
 | Auftrieb, Strömungskraft, Schwimmer/Boote | 🔜 | M14 Posten 4 |
-| **Gelenk-Fügung (Ragdoll, Türen, Scharniere)** | 🔜 | M23 Stufe II |
-| **Figuren-Stepper (Kapsel, Hänge, Stufen)** | 🔜 | M23 Stufe II |
-| **Fahrzeuge (Räder, Strahl-Wagen)** | 🔜 | M23 Stufe II; Boote koppeln ans M14 |
+| **Gelenk-Fügung (Ragdoll, Türen, Scharniere)** | 🔜 | M22 Stufe II |
+| **Figuren-Stepper (Kapsel, Hänge, Stufen)** | 🔜 | M22 Stufe II |
+| **Fahrzeuge (Räder, Strahl-Wagen)** | 🔜 | M22 Stufe II; Boote koppeln ans M14 |
 | Stoff / weiche Körper | ⬜ | fehlt |
 | Zerstörung / Bruch | 🅿️ | Riesen-Liste |
 
@@ -99,13 +99,13 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Fähigkeit | Marke | Wo / Anmerkung |
 |---|---|---|
 | Tastatur-Eingabe, layout-unabhängig | ✅ | `re-platform::input` |
-| **Gamepad, Touch, Tasten-Belegung, Haptik** | 🔜 | M22 Spiel-Kreislauf-Kasten |
-| **Spielstände: Plätze, Auto-Rettung, Versionierung** | 🔜 | M22 Spiel-Kreislauf-Kasten |
-| Pause / Zeitlupe | 🔜 | M22; die Fester-Schritt-Naht da |
-| Optionen-Menü im Spiel | 🔜 | M22 |
+| **Gamepad, Touch, Tasten-Belegung, Haptik** | 🔜 | M21 Spiel-Kreislauf-Kasten |
+| **Spielstände: Plätze, Auto-Rettung, Versionierung** | 🔜 | M21 Spiel-Kreislauf-Kasten |
+| Pause / Zeitlupe | 🔜 | M21; die Fester-Schritt-Naht da |
+| Optionen-Menü im Spiel | 🔜 | M21 |
 | geteilte Fläche (Split-Screen) | ⬜ | fehlt |
-| Bild-Aufnahme / Foto-Modus | 🔜 | M22 |
-| Erfolge, Statistiken | 🔜 | M22-Nähte |
+| Bild-Aufnahme / Foto-Modus | 🔜 | M21 |
+| Erfolge, Statistiken | 🔜 | M21-Nähte |
 | Lade-Bilder | 🟡 | async-Streaming mindert die Not; keins da |
 
 ## H. Online
@@ -134,7 +134,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Fähigkeit | Marke | Wo / Anmerkung |
 |---|---|---|
 | Render-Graph, Profiler-Panel, Bild-Budget | ✅ | M4/M5 |
-| GPU-Zeitstempel je Pass | 🔜 | M20 |
+| GPU-Zeitstempel je Pass | 🔜 | M19 |
 | Absturz-Meldung / Minidumps | ⬜ | fehlt |
 | Fernmessung / Mitwirkungsauswertung | ⬜ | fehlt — und erst die Datenschutz-Doktrin klären |
 | Beglaubigungs-Helfer, Pack-Straße | ✅ | `re-pack` |
@@ -147,8 +147,8 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Linux x86 erstklassig; WebGPU-Browser-Bau | ✅ | CI-bewiesen |
 | Windows-Desktop | 🟡 | winit-Weg da; noch kein CI-Tor |
 | Konsolen (NDA-SDKs) | 🟡 | private Zweige, angehängte Merkmale |
-| Mobile (Android/iOS): Touch-Eingabe, Akku-Stufe | ⬜ | Touch-Naht kommt mit M22; die Backends fehlen weiter |
-| VR / XR (OpenXR) | 🔜 | M24 — der LETZTE Meilenstein (Autoren-Urteil 2026-12-10) |
+| Mobile (Android/iOS): Touch-Eingabe, Akku-Stufe | ⬜ | Touch-Naht kommt mit M21; die Backends fehlen weiter |
+| VR / XR (OpenXR) | 🔜 | M23 — der LETZTE Meilenstein (Autoren-Urteil 2026-12-10) |
 
 ## Nachrüst-Vorschläge — Urteil des Autoren vom 2026-12-10
 
@@ -157,10 +157,10 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
    runder eigener Meilenstein macht die Engine nachweisbar *spielbar*;
    stärkster Kandidat.
 2. **Nach-Kette** (zuerst Bloom, dann Schärfe-Tiefe + Bewegungs-
-   unschärfe + Film-Kästchen, Web-Boden FXAA-Art) — passt zu M19s
+   unschärfe + Film-Kästchen, Web-Boden FXAA-Art) — passt zu M18s
    Licht-Arbeit.
 3. **Sprache und HUD** (Übersetzungs-Tabellen, Widget-Kasten) — passt
-   in die M17-Ära, denn Anfangsinhalte wollen sprechbar ausgeliefert
+   in die M16-Ära, denn Anfangsinhalte wollen sprechbar ausgeliefert
    werden.
 4. **Physik-Stufe II** (Gelenke → Figuren-Stepper → Fahrzeuge; Stoff
    später) — nach dem M14-Wasserphysik-Kasten, der die Löser-Naht
@@ -170,9 +170,9 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 6. **VR/XR** — Meilenstein mit Termin oder auf die Riesen-Liste;
    braucht ein ausdrückliches Urteil.
 
-*Urteil 2026-12-10: 1 → **M22** (Spiel-Kreislauf-Kasten, läuft nach
-M17); 2 → **M19** (Film-Kästchen-Posten in der Licht-Ära); 4 →
-**M23** (Physik-Stufe II, nach M22); 6 → **M24** (VR/XR, wird als
+*Urteil 2026-12-10: 1 → **M21** (Spiel-Kreislauf-Kasten, läuft nach
+M16); 2 → **M18** (Film-Kästchen-Posten in der Licht-Ära); 4 →
+**M22** (Physik-Stufe II, nach M21); 6 → **M23** (VR/XR, wird als
 letzter angepackt). Noch OHNE Platz: 3 (Sprache und HUD), 5
 (Netz-Folge-Kasten), Split-Screen und angepasste Musik — der Rundgang
 hält sie sichtbar, bis der Kurs des Autoren sie setzt.*

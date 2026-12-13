@@ -11,13 +11,13 @@
 //! die Kuestenlinie bleibt, wo das Bett sie hat.
 //!
 //! Bewusste, dokumentierte Vereinfachungen dieser Kiste:
-//! * linearisiert (keine Advektion) — nichtlineare Terms sind M26-
+//! * linearisiert (keine Advektion) — nichtlineare Terms sind M25-
 //!   Vorsatz;
 //! * das Branden ist ein Lese-Kriterium (Wassertiefe unter
 //!   `BRECH_INDEX` mal Kammhoehe), kein Rueckkopplungs-Strudel;
 //! * das Becken ist an allen Raendern Mauer — Wellen werden innen
 //!   erzeugt; offene See-Raender kommen mit dem Gelaende-Anschluss
-//!   (M26), nicht durch nachtraegliche Goldlaeufer.
+//!   (M25), nicht durch nachtraegliche Goldlaeufer.
 //!
 //! Determinismus wie im ganzen Haus: reines f64, feste
 //! Schleifenreihenfolge, nur `+ - * / sqrt`; die Quellpuls-Herrichtung
@@ -490,7 +490,7 @@ pub fn register_flachwasser_tools(seam: &mut Seam) {
     seam.register(
         ToolSpec::new(
             "meer.kueste",
-            "Die Kuestenlinie des Spuelrinnen-Betts im Ruhezustand (Kiste 5b): 'kanten'/'masche'/'tiefe_see'/'anlauf' wie bei `meer.flachwasser`; meldet nasse und trockene Zellen, die Kuestenreihe (kleinste nasse Zeile — Zeile 0 ist Land, Zeile kanten-1 offene See) und Stempel ueber dem Ruhtiefen-Feld — die Kuestenmaske als Datentuer, aus der Bild keine folgt (ehrlich: das Strand-Bild traegt M26)",
+            "Die Kuestenlinie des Spuelrinnen-Betts im Ruhezustand (Kiste 5b): 'kanten'/'masche'/'tiefe_see'/'anlauf' wie bei `meer.flachwasser`; meldet nasse und trockene Zellen, die Kuestenreihe (kleinste nasse Zeile — Zeile 0 ist Land, Zeile kanten-1 offene See) und Stempel ueber dem Ruhtiefen-Feld — die Kuestenmaske als Datentuer, aus der Bild keine folgt (ehrlich: das Strand-Bild traegt M25)",
             json!({ "typ": "object", "felder": {
                 "kanten": { "typ": "number" },
                 "masche": { "typ": "number" },

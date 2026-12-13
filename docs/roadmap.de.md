@@ -1002,7 +1002,7 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       (`meer.kueste`) und die Brandungs-Bilanz — Lesekriterium Tiefe <
       0,78·Kammhöhe, erster Brecher erfüllt sie nachweislich
       (`meer.brandung`) — ohne Rückkopplung und ohne Bild (die
-      Gelände-Anbindung der Küstenlinie reist mit M26); die Speise-
+      Gelände-Anbindung der Küstenlinie reist mit M25); die Speise-
       Hälften — Gischt/Schaum in den M8-Partikelpfad und Nässe in
       die Materialien — sind als Folge-Box am Ende dieses
       Abschnitts ausgegliedert)
@@ -1029,7 +1029,7 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       reitet die FFT-Kachel — der analytische Gerstner-Downgrade ist
       noch nicht entworfen — und dass die Schiffswelle am Ufer bricht,
       ist als Amplitude an den Uferreihen bewiesen, ihr Brecher-Ereignis
-      im Brandungs-Buch reist mit der M26-Küste)
+      im Brandungs-Buch reist mit der M25-Küste)
 - [ ] Wetterintegration und Registry-Werkzeuge: M12-Wetterkarten
       treiben den Sturm-Parametersatz; Kurve authorn, Ufer ziehn,
       Sturm setzen sind Registry-Werkzeuge für Menschen und Agenten
@@ -1223,47 +1223,22 @@ als volle lokale Kette auf dem Pi.*
 
 *Die Ära des spielbaren Inhalts: was ein Entwickler anfasst und ein
 Spieler spürt. Die Startseite trägt diese Ausliste als die laufende;
-die Karten unten behalten jeden Unterpunkt. Arbeitsreihenfolge nach
-Beschluss des Autoren vom 2026-12-13: zuerst M16 (die Schau), dann
-M27 → M26 → M28, der Rest in Kartenreihenfolge. M29+ bleibt den
-Riesen am Ende dieser Roadmap vorbehalten.*
+die Karten unten behalten jeden Unterpunkt. Die Nummern rückten am
+2026-12-13 eine hoch: aus dem früheren M17–M28 wurde M16–M27, und
+die frühere M16-Schau beschließt die Ära als M28 — die Tour ist
+Arbeit am fertigen Haus, keine Rohbau-Arbeit. Arbeitsreihenfolge
+nach Beschluss des Autoren vom 2026-12-13: zuerst M16 (der
+Startkasten), dann M26 → M25 → M27, der Rest in Kartenreihenfolge,
+und M28 — das Finale — zuletzt, wenn die Engine durch ist. M29+
+bleibt den Riesen am Ende dieser Roadmap vorbehalten.*
 
-## M16 — Demo-Tour: die Fähigkeiten-Schau der Engine ⬜
-
-*Ehrenkasten, bestellt Dezember 2026 (Nutzerwunsch): Wenn die
-Inhalts-Meilensteine durch sind, entsteht eine interaktive Schau —
-„ein Tag im Hafen" — die fast jedes System einmal von vorn bis
-hinten durchgeht und die Paritäts-Doktrin mit denselben Inhalten
-beweist: Was die Maus zeigt, muss ein Agent Tür für Tür nachbauen
-können.*
-
-- [ ] Der Auftakt: die Projekt-Intro folgt schreibt `seq.ai.direct`
-      aus einem Satz; überquerte Signal-Keys geben Kapitelwechsel an
-      das Gameplay (`signal.poll`)
-- [ ] Die Welt: ein M12-Terrain-Seed plus Landschaftsbemalung und
-      M14-Wasser — jeder Rechner zeigt denselben Hafen
-- [ ] Die Leute: Nav-Patrouillen und Verhaltensgraphen; Audio-Cues
-      der Cutscene wecken die Wache
-- [ ] Der Look: VFX-Graph (Funken, Nebel) und Material-Knotengraph
-      (lackter Rumpf) live in den Panels nacheditiert, Kamera läuft
-- [ ] Die Übergabe: Cutscene mitten in der Szene, Esc überspringt,
-      Gameplay läuft durch dieselben Türen weiter; das
-      Profiler-Panel bleibt eingeblendet
-- [ ] Der Film: dieselbe Folge über `re-offline` Frame für Frame
-      gebacken und zum Video geschnitten — deterministisch, bei
-      jedem Lauf zeichengleich
-- [ ] Der Beweis: ein Agent baut die ganze Tour allein über die
-      Registry nach, ohne Maus — und die Tour exportiert sich als
-      Projektblatt in den Workspace
-
-
-## M17 — Der Startkasten: Inhalt, den ein Entwickler spürt ⬜
+## M16 — Der Startkasten: Inhalt, den ein Entwickler spürt ⬜
 
 *Das Werkzeugregal ist voll — 17 Panels, Knotengraphen, PCG,
 Wasser, VFX, Sequenzer — doch ein frischer Boot zeigt eine leere
 Welt. Dieser Meilenstein ist das Erste, das ein Besucher anfasst:
 fertiger Inhalt, durch dieselben Türen, die Maus und Agentin
-teilen. Geplant nach der Sicherheits-Phase; die M16-Tour läuft
+teilen. Geplant nach der Sicherheits-Phase; die M28-Tour läuft
 dann auf diesem Kasten statt ihn nachzuspielen.*
 
 - [ ] Das Vorlagen-Projekt: Boot mit Relief + Fluss + Streuung +
@@ -1308,13 +1283,13 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
 - [ ] Der Quickstart-Pfad: „eine bespielbare Szene in fünf
       Minuten", zweisprachig, gemessen am üblichen Beweismaßstab
 
-## M22 — Der Spiel-Kreislauf-Kasten: Spiele, die man in der Hand hält ⬜
+## M21 — Der Spiel-Kreislauf-Kasten: Spiele, die man in der Hand hält ⬜
 
 *Beschluss des Rundgangs vom 2026-12-10
 ([capability-matrix.de.md](capability-matrix.de.md)): Die Engine muss
 nachweisbar SPIELBAR sein — Kurs des Autoren: nach dem Startkasten,
-„wir bauen sie für andere, die damit arbeiten". Läuft nach M17, vor
-M18.*
+„wir bauen sie für andere, die damit arbeiten". Läuft nach M16, vor
+M17.*
 
 - [ ] Eingabegeräte: Gamepad, Touch und Tasten-Belegung über eine
       geräte-freie Aktions-Naht — dieselben Türen wie die Maus
@@ -1331,11 +1306,11 @@ M18.*
 - [ ] Bild-Aufnahme und Foto-Modus; Erfolgs- und Statistik-Nähte für
       die Beglaubigungs-Nachbarn (M10)
 
-## M23 — Physik-Stufe II: Gelenke, Stepper, Räder ⬜
+## M22 — Physik-Stufe II: Gelenke, Stepper, Räder ⬜
 
 *Beschluss 2026-12-10: ein eigener Meilenstein, der auf der
 Löser-Naht reitet, die M14 Posten 4 (Wasser-Physik) bewiesen haben
-wird. Läuft nach M22.*
+wird. Läuft nach M21.*
 
 - [ ] Gelenk-Fügung: Scharniere, Kugelgelenke, Federn — Türen und
       Ragdolls; eine deterministische Zwangs-Kette im
@@ -1347,7 +1322,7 @@ wird. Läuft nach M22.*
 - [ ] Stoff und weiche Körper als späterer Kasten, wenn die
       Nachfrage ihn nennt
 
-## M18 — Simulationsfelder: Wind, der Wirbel zieht, Licht, das weicht ⬜
+## M17 — Simulationsfelder: Wind, der Wirbel zieht, Licht, das weicht ⬜
 
 *Signaturn-Features aus den Notizen des Autoren
 ([gedanke.txt](gedanke.txt)): ein deterministisches Strömungsfeld
@@ -1370,11 +1345,11 @@ Sicherheits-Phase; die Reihenfolge im Meilenstein fällt damals.*
       Meilenstein verdient seinen Platz in der bestehenden Welt,
       nicht als Demo-Insel
 
-## M19 — Licht und Atmosphäre: die Welt hält Zeit ⬜
+## M18 — Licht und Atmosphäre: die Welt hält Zeit ⬜
 
 *Ertrag des Machbarkeits-Urteils über die Notizen des Autoren
 ([gedanke.txt](gedanke.txt)) vom 2026-12-10: Alles hier rechnet
-auf reinem WebGPU — browserfreundlich, über die M17-Baukästen in
+auf reinem WebGPU — browserfreundlich, über die M16-Baukästen in
 Stufen, nichts ans Desktop-Pflichtige gebunden. Die Reihenfolge
 fällt nach der Sicherheits-Phase; jeder Posten trägt eigene Türen
 und Beweise.*
@@ -1400,7 +1375,7 @@ und Beweise.*
       Kantenglättungs-Stufe (Rundgang-Beschluss 2026-12-10: der
       LOOK moderner Spiele gehört in diese Ära)
 
-## M20 — Der schwere Geometrie-Pfad: Meshlets, GPU-gezeichnet ⬜
+## M19 — Der schwere Geometrie-Pfad: Meshlets, GPU-gezeichnet ⬜
 
 *Nur Desktop-Profil, redlicher Browser-Fallback Pflicht (wgpu
 kennt keine Mesh-Shader — die Nanite-Idee rettet sich als
@@ -1409,7 +1384,7 @@ eigener Meilenstein, kein Nachrüstsatz.*
 
 - [ ] Meshlet-Pipeline: Meshes clustern, Culling auf der GPU
       (Frustum plus Hi-Z-Verdeckung), Zeichnen über Indirect-Rufe
-      — die Desktop-Stufe des M17-Baukastens
+      — die Desktop-Stufe des M16-Baukastens
 - [ ] Visibility Buffer plus Bindless-artige Texturarrays;
       Material-Abfragen durch den bestehenden Knotengraph-
       Compiler
@@ -1419,7 +1394,7 @@ eigener Meilenstein, kein Nachrüstsatz.*
 - [ ] GPU-Zeitstempel im Profiler-Panel — Millisekunden je Pass,
       echte Zahlen, der Profiler der Doktrin
 
-## M21 — Deterministische Fäden ⬜
+## M20 — Deterministische Fäden ⬜
 
 *Der schwerste der Notizen ist keine Code-, sondern eine
 Doktrin-Frage: Parallelität muss jede Maschine bytegleich halten.
@@ -1431,25 +1406,25 @@ Inhalts-Ära läuft.*
       in derselben Reihenfolge, keine Fließkomma-Umgruppierung —
       Beweis: Zwillingsläufe, Bytevergleich
 - [ ] Erste Abnehmer-Kandidaten: eine Bake-Farm im Editor, die
-      M18-Feldlöser, Streaming-Dekompression
+      M17-Feldlöser, Streaming-Dekompression
 
-## M24 — Wirklichkeiten: VR und XR ⬜
+## M23 — Wirklichkeiten: VR und XR ⬜
 
 *Urteil des Autoren 2026-12-10, gehalten 2026-12-11: der letzte
 Meilenstein des ursprünglichen Kurses — die Engine packt ihn erst
 an, wenn Kerne und Inhalte stehen; nichts davor wird dadurch
 aufgehalten. Hinter ihm steht inzwischen nur noch die Patch- und
-Update-Kette (M25). OpenXR-Weg, Stereo-Pipeline,
+Update-Kette (M24). OpenXR-Weg, Stereo-Pipeline,
 Bewegungs-Paritätsbeweise.*
 
 - [ ] OpenXR-Sitzung plus Stereo-Render-Pfad durch den
       Render-Graphen
 - [ ] Fortbewegungs-Kasten (Teleport, weich) mit Komfort-Stufen
-- [ ] Steuerungs- und Hand-Eingaben durch die M22-Aktions-Naht
+- [ ] Steuerungs- und Hand-Eingaben durch die M21-Aktions-Naht
 - [ ] Redliche Web-Absage: die Baukästen verbergen die VR-Türen,
       die kein Browser öffnen kann
 
-## M25 — Patch- und Update-Kette: Spiele aktuell halten, ohne die Welt neu zu laden ⬜
+## M24 — Patch- und Update-Kette: Spiele aktuell halten, ohne die Welt neu zu laden ⬜
 
 *Beschluss des Autoren 2026-12-11: eigener Meilenstein, hinter alle
 bestehenden Karten gehängt — die bisherige Reihenfolge bleibt
@@ -1473,7 +1448,7 @@ bewegt, was sich wirklich geändert hat.*
       terminiert, wenn die Datei-Körnung auf echten Daten messend
       zu grob ist
 
-## M26 — Wasserwelt: alles unter der Oberfläche ⬜
+## M25 — Wasserwelt: alles unter der Oberfläche ⬜
 
 *Autoren-Beschluss 2026-12-12 (der Kochtopf auf dem Herd, und ein
 Tauchgang darunter): Eine Küchen-Beobachtung wird Meilenstein —
@@ -1506,7 +1481,7 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       sichtbar verdüstert
 - [ ] Trübung und Befeuchtung als Autor-Türen: klares bis milchiges
       Wasser, dunkler werdender Sand — je eine Registry-Tür, Maus und
-      Agentin durch dieselbe (füttert M17s Material-Zeit)
+      Agentin durch dieselbe (füttert M16s Material-Zeit)
 - [ ] Treiber: kleine Objekte, die die Strömung mitnimmt (M8s
       Partikel-Pfad) — ein Blatt schommelt oben, ein schweres Körnchen
       sinkt langsam, die Dichte entscheidet; aussetzen, treiben und
@@ -1536,7 +1511,7 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       und Zufrieren — jeder wird ein Kasten, wenn der Boden darunter
       existiert.
 
-## M27 — Zerstörung aller Art: Dinge, die gut zerfallen ⬜
+## M26 — Zerstörung aller Art: Dinge, die gut zerfallen ⬜
 
 *Autoren-Beschluss 2026-12-12 (die Abriss-Liste des Nutzers): wird ein
 Baum gefällt, soll er fallen wie Holz fällt; wird er gesprengt, soll
@@ -1546,10 +1521,10 @@ ganze Haus geht über seine eigenen Lastpfade zu Stein; Bruch bleibt
 Bruch — Stein zu Stein, Glas zu Splittern. Jeder Bruch ist
 deterministisch (der Same wählt die Bruchlinien — gleicher Same,
 gleiche Ruine), jede Tür ist eine Registry-Tür — Maus und Agentin
-zerstören durch genau dieselbe. Baut auf M23s Gelenke (Scharniere,
-Ausreißen; wo M23 noch nicht steht, reißt es ohne Scharnier) und auf
+zerstören durch genau dieselbe. Baut auf M22s Gelenke (Scharniere,
+Ausreißen; wo M22 noch nicht steht, reißt es ohne Scharnier) und auf
 M14s Wasser-Kopplung (ein Aufschlag ist Verdrängung, keine Deko).
-Hinter M26 eingeplant, solange der Autor nicht anders entscheidet.*
+Hinter M25 eingeplant, solange der Autor nicht anders entscheidet.*
 
 - [ ] Schaden als Zustand, nicht als Flag: materialgerechte Antwort
       nach Schwellen — Holz splittert, Stein platzt ab, Metall
@@ -1566,7 +1541,7 @@ Hinter M26 eingeplant, solange der Autor nicht anders entscheidet.*
       Sprengung fällt den Baum nicht — sie zerlegt ihn (Stamm zu
       Splittern, Krone zu Astwerk)
 - [ ] Fahrzeuge: Schaden wandert von der Delle bis zum Totalschaden —
-      Türen reißen ab, Achsen brechen (M23s Gelenke), ein brennender
+      Türen reißen ab, Achsen brechen (M22s Gelenke), ein brennender
       Tank raucht und zählt seine Zeit herunter, sein Bersten ist der
       nächste Knall in der Kette
 - [ ] Gebäude: Lastpfade sind das Modell — jede Wand und jeder Balken
@@ -1580,8 +1555,8 @@ Hinter M26 eingeplant, solange der Autor nicht anders entscheidet.*
 - [ ] Trümmer kennen ihr Material: Steine stapeln und setzen sich
       (grobe Stufe, ehrlich so gekennzeichnet), Splitter verrotten auf
       Zeit, Metallteile bleiben liegen, wo sie zum Liegen kamen; was
-      ins Wasser fällt, ist M26s Sache — Spritzer, Welle und Nasse
-      sind längst Türen von M14 und M26
+      ins Wasser fällt, ist M25s Sache — Spritzer, Welle und Nasse
+      sind längst Türen von M14 und M25
 - [ ] Beweis-Szenen: der Abriss-Test — headless und deterministisch —
       der Baum fällt zur Säge, das Haus geht Geschoss für Geschoss,
       eine Tank-Kette zündet durch, ein Stein plumpst ins Wasser und
@@ -1592,7 +1567,7 @@ Hinter M26 eingeplant, solange der Autor nicht anders entscheidet.*
       Ketten, wiederverwendbare Trag-Skelette für gebaute Häuser —
       jeder wird ein Kasten, wenn der Boden darunter steht.
 
-## M28 — Langsam und zäh: Flüssigkeiten, die nicht platschen ⬜
+## M27 — Langsam und zäh: Flüssigkeiten, die nicht platschen ⬜
 
 *Autoren-Beschluss 2026-12-12 (der Farbeimer): Manche Flüssigkeiten
 verweigern die Welle — Farbe bewegt sich gleichmäßig, langsam, leise,
@@ -1603,7 +1578,7 @@ Wasser ist der Grenzfall fast ohne Reibung, Farbe sein Gegenstück —
 deshalb bekommt Farbe keinen Wellen-Löser mit Zäh-Regler, sondern ein
 eigenes Regime: Kriechstrom als Dünnfilm, dazu eine Substanz-Tafel,
 die auch Farbe, Trocknung und Anhaften an Material vorgibt. Hinter
-M27 eingeplant, solange der Autor nicht anders entscheidet.*
+M26 eingeplant, solange der Autor nicht anders entscheidet.*
 
 - [ ] Substanz-Tafel als Quelle: Wasser, Öl, Farbe, Honig, Schlamm —
       je Viskosität, Dichte, Oberflächenspannung, Anhaften,
@@ -1616,7 +1591,7 @@ M27 eingeplant, solange der Autor nicht anders entscheidet.*
       kein Schwingen, von Lauf zu Lauf beweisbar
 - [ ] Tropfen, Runzeln, Anhaften: Tropfen laufen an Wänden herab,
       ziehen Bahnen, sammeln sich in Ecken; Spritzer färben Material
-      (M17), die Haut trocknet mit der Zeit und wird still — was
+      (M16), die Haut trocknet mit der Zeit und wird still — was
       trocken ist, fließt nicht mehr und hält, was man anfasst
 - [ ] Ehrliche Zwei-Regime-Grenze: der See macht Wellen (M14s Löser),
       die Schicht nicht (dieser Löser); ein Eimer in den See ist ein
@@ -1636,6 +1611,37 @@ M27 eingeplant, solange der Autor nicht anders entscheidet.*
       Lava, die zu Stein kühlt, Farbe, die im Alter abblättert — jeder
       wird ein Kasten, wenn der Boden darunter steht.
 
+## M28 — Finale: die Demo-Tour — ein Tag im Hafen ⬜
+
+*Ehrenkasten und Schlusskarte dieser Ära, bestellt Dezember 2026
+(Nutzerwunsch) und vom Autoren am 2026-12-13 ans Ende gesetzt: die
+Schau ist keine Rohbau-Arbeit. Sie beginnt erst, wenn Engine und
+Inhalts-Meilensteine durch sind, zeigt also ein fertiges Haus statt
+Gerüst. Die Tour ist eine interaktive Schau — „ein Tag im Hafen" —
+die fast jedes System einmal von vorn bis hinten durchgeht und die
+Paritäts-Doktrin mit denselben Inhalten beweist: Was die Maus zeigt,
+muss ein Agent Tür für Tür nachbauen können.*
+
+- [ ] Der Auftakt: die Projekt-Intro folgt schreibt `seq.ai.direct`
+      aus einem Satz; überquerte Signal-Keys geben Kapitelwechsel an
+      das Gameplay (`signal.poll`)
+- [ ] Die Welt: ein M12-Terrain-Seed plus Landschaftsbemalung und
+      M14-Wasser — jeder Rechner zeigt denselben Hafen
+- [ ] Die Leute: Nav-Patrouillen und Verhaltensgraphen; Audio-Cues
+      der Cutscene wecken die Wache
+- [ ] Der Look: VFX-Graph (Funken, Nebel) und Material-Knotengraph
+      (lackter Rumpf) live in den Panels nacheditiert, Kamera läuft
+- [ ] Die Übergabe: Cutscene mitten in der Szene, Esc überspringt,
+      Gameplay läuft durch dieselben Türen weiter; das
+      Profiler-Panel bleibt eingeblendet
+- [ ] Der Film: dieselbe Folge über `re-offline` Frame für Frame
+      gebacken und zum Video geschnitten — deterministisch, bei
+      jedem Lauf zeichengleich
+- [ ] Der Beweis: ein Agent baut die ganze Tour allein über die
+      Registry nach, ohne Maus — und die Tour exportiert sich als
+      Projektblatt in den Workspace
+
+
 ## Riesen und geparkte Gedanken — nicht terminiert ⬜
 
 *Ideen aus den Notizen mit Machbarkeits-Urteil vom 2026-12-10,
@@ -1648,7 +1654,7 @@ Grund sie trägt.*
 - [ ] Zerstörung und Bruch auf der bestehenden Physik — teuer,
       wartet auf Inhaltsnachfrage
 - [ ] Lippenbewegungen: Visem-Spuren im Sequenzer, gespeist von
-      den Stimm-Türen — Autorschaftsarbeit, passt in die M17-Ära
+      den Stimm-Türen — Autorschaftsarbeit, passt in die M16-Ära
 - [ ] Genre-Gastgeber (von RTS bis MMO, Weltraum-Handelsimperien):
       die Engine bleibt genre-neutral — das lebt im Skriptwesen
       und Netcode, wenn der Mehrspielerteil öffnet, nicht in
@@ -1670,7 +1676,8 @@ man wirklich arbeiten kann.*
       Änderungsprotokoll verschwinden
 - [ ] v0.4.0 bis v0.8.0: die Meilensteine der Inhalts-Ära
       dazwischen taggen mit ihrer Landung, in Karten-Reihenfolge
-      (M16, M17, M22, M23, M18, M19, M20, M21)
+      (M16, M21, M22, M17, M18, M19, M20 …), M28 — das Finale — als
+      letzter Tag der Ära
 - [ ] v0.9.0 — der erste echte Release: der Editor öffnet mit
       Grundformen, Materialien und Oberflächen mit ECHTEN
       Grundtexturen für alle Oberflächen — authored assets

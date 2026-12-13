@@ -41,7 +41,8 @@ withdrawn together with the Pi target (2026-12-09,
 [ADR-0005](docs/adr/0005-primary-target-desktop.md)); the NDA-bound
 console SDK backends stay in private repos, docking per
 [port contract](docs/console-porting.md) (see Consoles). **Phase 2 —
-the content era (M16–M30)** begins with the demo-tour showcase.
+the content era (M16–M30)** opens with the starter kit and closes
+with the demo tour, booked as the Final (M28).
 
 **Privacy:** no telemetry, no phone-home, no update checks. Engine
 binaries only ever contact endpoints a human explicitly supplied, and
@@ -112,25 +113,28 @@ every milestone lives in the [roadmap](docs/roadmap.md) under
 *Phase 1*.
 
 **Phase 2 — the content era (M16–M30) — starts now** (⬜ not
-started; current working order: M16, then M27 → M26 → M28, the rest
-in card order):
+started; working order per the author's decision of 2026-12-13: M16
+first, then M26 → M25 → M27, the rest in card order, and M28 — the
+Final — last, once the engine is through):
 
-- **M16** — demo tour ⬜ *next* — "a day in the port": one interactive
-      showcase walking nearly every system end to end; what the mouse
-      shows, an agent rebuilds door by door
-- **M17** — starter kit ⬜ — content a developer can feel
-- **M22** — play-loop kit ⬜ — games you can hold
-- **M23** — physics stage II ⬜ — joints, movers, wheels
-- **M18** — simulation fields ⬜ — wind that eddies, light that bleeds
-- **M19** — light & atmosphere ⬜ — the world keeps time
-- **M20** — heavy geometry ⬜ — meshlets, GPU-drawn
-- **M21** — deterministic threads ⬜
-- **M24** — realities ⬜ — VR and XR
-- **M25** — patch & update chain ⬜ — keep games current without
+- **M16** — starter kit ⬜ *next* — content a developer can feel
+- **M21** — play-loop kit ⬜ — games you can hold
+- **M22** — physics stage II ⬜ — joints, movers, wheels
+- **M17** — simulation fields ⬜ — wind that eddies, light that bleeds
+- **M18** — light & atmosphere ⬜ — the world keeps time
+- **M19** — heavy geometry ⬜ — meshlets, GPU-drawn
+- **M20** — deterministic threads ⬜
+- **M23** — realities ⬜ — VR and XR
+- **M24** — patch & update chain ⬜ — keep games current without
       re-downloading the world
-- **M26** — water world ⬜ — everything beneath the surface
-- **M27** — destruction of all kinds ⬜ — things that fall apart well
-- **M28** — slow and sticky ⬜ — fluids that refuse to splash
+- **M25** — water world ⬜ — everything beneath the surface
+- **M26** — destruction of all kinds ⬜ — things that fall apart well
+- **M27** — slow and sticky ⬜ — fluids that refuse to splash
+- **M28** — final: the demo tour ⬜ — "a day in the port": one
+      interactive showcase walking nearly every system end to end;
+      what the mouse shows, an agent rebuilds door by door. Built
+      once the engine is through — the era's closing show, not
+      raw-build work
 - **M29+** — reserved for the giants — parked ideas waiting for
       their number ([roadmap](docs/roadmap.md))
 

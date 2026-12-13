@@ -521,7 +521,7 @@ that piles up swell when the weather turns bad.*
   `meer.brandung` the breaking ledger; breaking is a read criterion
   (depth < 0.78·crest) without feedback, and the gold stamps are
   pinned from the first real run. The M8 spray feed, the wetness
-  materials and the terrain-linked coastline (M26) stay open.*
+  materials and the terrain-linked coastline (M25) stay open.*
 * **Physics couples in two tiers — a ship displaces, a wader does
   not:** on the open-ocean FFT water, bodies only ever read
   (buoyancy from submersion, drift from the flow field) — the
@@ -548,7 +548,7 @@ that piles up swell when the weather turns bad.*
   energy-conserving eta crater under a 2 kJ cap, the remainder
   counted as spray particles; no solver means refusal, the sea stays
   rigid. The Gerstner-without-FFT downgrade, the breaker-ledger event
-  of ship waves at the bank (M26 coastline) and the M8 spray and
+  of ship waves at the bank (M25 coastline) and the M8 spray and
   wetness feeds stay open.*
 * **Weather integration:** the M12 feature rules ("river from the
   mountains to the southern sea") and weather maps drive the storm

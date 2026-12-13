@@ -22,7 +22,7 @@ bekommt.
 |---|---|---|
 | `re-ecs` | Entity-Component-System: Welt, Sparse-Set-Speicher, Schedule | fertig |
 | `re-world` | World-Partition: Rasterzellen, Clipmap-Streaming, Quality-Tiers, HLOD, Ego-Übergabe | fertig |
-| `re-physics` | Starre Körper: Zwei-Pass-Löser, Schlaf — bitgenaues Replay; Gelenke und Stepper landen mit M23 | in Arbeit |
+| `re-physics` | Starre Körper: Zwei-Pass-Löser, Schlaf — bitgenaues Replay; Gelenke und Stepper landen mit M22 | in Arbeit |
 | `re-audio` | Dependency-freier Runtime-Mischer: Busse, Sidechain, Hall, 3D-Pan, WAV/FLAC, räumliche Layouts (Stereo → 5.1/FOA), KI-Stimmen-Streaming-Schiene; cpal-Geräteausgabe hinter Feature `device` | in Arbeit |
 | `re-vfx` | Deterministische Teilchen-Simulation & Effekt-Graph-Dokumente — CPU-Kern + pixelgenauer GPU-Spiegel | fertig (Kern) |
 | `re-script` | Lua-Skript-Ebene (ADR-0008): vendored Lua 5.4 hinter einer Naht-Tür | fertig |

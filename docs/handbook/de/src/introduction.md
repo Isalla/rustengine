@@ -16,7 +16,8 @@ Kino. Eine vollständige Sicherheits- und Bug-Phase beschloss die Ära
 — 14 geführte Funde, 13 mit Regressionstests gefixt, 1 außerhalb der
 Trägermatrix — und der Wasser-Stack samt Härtung ging als Tag
 **v0.3.0** raus. **Phase 2 — die Inhalts-Ära (M16–M30)** beginnt mit
-der Demo-Tour; die lebende Checkliste ist die
+dem Startkasten und schließt mit der Demo-Tour als Finale (M28); die
+lebende Checkliste ist die
 [Roadmap](https://github.com/Isalla/rustengine/blob/main/docs/roadmap.de.md).
 
 ## Das Leitfeature

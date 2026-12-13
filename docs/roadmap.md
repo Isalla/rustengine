@@ -917,7 +917,7 @@ stack once the media basics are through. Plan details:
       resting coast mask (`meer.kueste`) and the breaking ledger —
       read criterion depth < 0.78·crest, first breaker provably
       satisfying it (`meer.brandung`) — no feedback, no picture (the
-      terrain-linked coastline rides with M26); the feed halves —
+      terrain-linked coastline rides with M25); the feed halves —
       spray + foam into the M8 particle path, wetness into materials
       — are split out as the follow-up box at the end of this
       section)
@@ -942,7 +942,7 @@ stack once the media basics are through. Plan details:
       tier rides the FFT tile — the analytic Gerstner-without-FFT
       downgrade is not yet drafted, and breaking a ship wave at the
       bank is proven as amplitude at the shore rows, its breaker-ledger
-      event rides with M26's terrain-linked coastline)
+      event rides with M25's terrain-linked coastline)
 - [ ] Weather integration and registry tools: M12 weather maps drive
       the storm parameter set; authoring a curve, carving a bank,
       setting a storm are registry tools for humans and agents (M11
@@ -1125,45 +1125,22 @@ day: the same gates run 0.4-2.5 min per job on the x86 CI runners,
 
 *The era of playable content: what a developer touches and a player
 feels. The front page carries this set as the now-running list; the
-cards below keep every sub-item. Working order per the author's
-decision of 2026-12-13: M16 (the showcase) first, then M27 → M26 →
-M28, the rest in card order. M29+ stays reserved for the giants at
-the end of this roadmap.*
+cards below keep every sub-item. The numbers shifted by one on
+2026-12-13: the former M17–M28 are now M16–M27, and the former M16
+showcase closes the era as M28 — the tour is finished-house work, not
+raw-build work. Working order per the author's decision of
+2026-12-13: M16 (the starter kit) first, then M26 → M25 → M27, the
+rest in card order, and M28 — the Final — last, once the engine is
+through. M29+ stays reserved for the giants at the end of this
+roadmap.*
 
-## M16 — Demo-Tour: engine capability showcase ⬜
-
-*Honour box, booked December 2026 (user's wish): once the content
-milestones are through, ship an interactive showcase — "a day in the
-port" — that walks nearly every system end to end and proves the
-parity doctrine with the same content: what the mouse shows, an
-agent can rebuild door by door.*
-
-- [ ] The opening: the project's intro sequence is written by
-      `seq.ai.direct` from one sentence; crossed signal keys hand
-      chapter changes to gameplay (`signal.poll`)
-- [ ] The world: one M12 terrain seed plus landscape paint and M14
-      water — the same port on every machine
-- [ ] The locals: nav patrols and behavior graphs; audio cues from
-      the cutscene wake the watch
-- [ ] The look: VFX graph (sparks, fog) and the material node graph
-      (varnished hull) edited live in the panels, on camera
-- [ ] The handoff: a mid-scene cutscene, Esc skips, gameplay resumes
-      through the same doors; the profiler panel stays on screen
-- [ ] The film: the very same sequence frame-baked through
-      `re-offline` and cut to video — deterministic, byte-identical
-      on rerun
-- [ ] The proof: an agent rebuilds the whole tour over the registry
-      alone, no mouse — and the tour exports itself as a project
-      sheet from the workspace
-
-
-## M17 — The starter kit: content a developer can feel ⬜
+## M16 — The starter kit: content a developer can feel ⬜
 
 *The tool shelf is full — 17 panels, node graphs, PCG, water, VFX,
 the sequencer — but a fresh boot shows an empty world. This
 milestone is the first thing a visitor touches: ready content,
 through the same doors the mouse and the agent share. Planned
-after the security-and-bug phase; the M16 tour will run on top of
+after the security-and-bug phase; the M28 tour will run on top of
 this kit instead of simulating it.*
 
 - [ ] The template project: boot into terrain + river + scatter +
@@ -1204,12 +1181,12 @@ this kit instead of simulating it.*
 - [ ] The quickstart path: "a playable scene in five minutes",
       bilingual, measured with the usual proof bar
 
-## M22 — The play-loop kit: games you can hold ⬜
+## M21 — The play-loop kit: games you can hold ⬜
 
 *Decision of the capability survey 2026-12-10
 ([capability-matrix.md](capability-matrix.md)): the engine must be
 demonstrably PLAYABLE — author's course: after the starter kit,
-"we build it for others to work with". Runs after M17, before M18.*
+"we build it for others to work with". Runs after M16, before M17.*
 
 - [ ] Input devices: gamepad, touch and key remapping through one
       device-free action seam — the same doors as the mouse
@@ -1224,10 +1201,10 @@ demonstrably PLAYABLE — author's course: after the starter kit,
 - [ ] Screenshot and photo mode; achievements and statistics seams
       for the certification neighbours (M10)
 
-## M23 — Physics stage II: joints, movers, wheels ⬜
+## M22 — Physics stage II: joints, movers, wheels ⬜
 
 *Decision 2026-12-10: its own milestone, riding the solver seam that
-M14 post 4 (water physics) will have proven. Runs after M22.*
+M14 post 4 (water physics) will have proven. Runs after M21.*
 
 - [ ] Joint articulation: hinges, ball sockets, springs — doors and
       ragdolls; a deterministic constraint chain in twin-run proofs
@@ -1237,7 +1214,7 @@ M14 post 4 (water physics) will have proven. Runs after M22.*
       the M14 sea
 - [ ] Cloth and soft bodies as a later box, once demand names it
 
-## M18 — Simulation fields: wind that eddies, light that bleeds ⬜
+## M17 — Simulation fields: wind that eddies, light that bleeds ⬜
 
 *Signature features, born from the author's notes
 ([gedanke.txt](gedanke.txt)): a deterministic flow field is the one
@@ -1258,11 +1235,11 @@ the security-and-bug phase; order within the milestone is set then.*
       and rain advection on M14 weather — the milestone earns its
       keep inside the existing world, not as a demo island
 
-## M19 — Light and atmosphere: the world keeps time ⬜
+## M18 — Light and atmosphere: the world keeps time ⬜
 
 *Harvest of the feasibility audit of the author's notes
 ([gedanke.txt](gedanke.txt)), 2026-12-10: everything here computes
-on plain WebGPU — browser-friendly, tiered through the M17
+on plain WebGPU — browser-friendly, tiered through the M16
 profiles, none desktop-bound. Order falls after the security
 phase; every posten carries its own doors and proofs.*
 
@@ -1287,7 +1264,7 @@ phase; every posten carries its own doors and proofs.*
       FXAA-class web floor for the smoothing tier (survey decision
       2026-12-10: the LOOK of modern games belongs to this era)
 
-## M20 — The heavy geometry path: meshlets, GPU-drawn ⬜
+## M19 — The heavy geometry path: meshlets, GPU-drawn ⬜
 
 *Desktop profile only, honest browser fallback required (wgpu
 ships no mesh shaders — the Nanite idea survives as compute
@@ -1296,7 +1273,7 @@ of its own, not a bolt-on.*
 
 - [ ] Meshlet pipeline: cluster the meshes, cull on the GPU
       (frustum plus Hi-Z occlusion), draw through indirect calls
-      — the desktop tier of the M17 Baukasten
+      — the desktop tier of the M16 Baukasten
 - [ ] Visibility buffer plus bindless-style texture arrays;
       material lookups through the existing node-graph compiler
 - [ ] Two-path parity: the streamed world byte-identical between
@@ -1305,7 +1282,7 @@ of its own, not a bolt-on.*
 - [ ] GPU timestamps in the profiler panel — milliseconds per
       pass, real numbers, the doctrine's own profiler
 
-## M21 — Deterministic threads ⬜
+## M20 — Deterministic threads ⬜
 
 *The hardest of the notes is not code but doctrine: parallelism
 must keep every machine byte-identical. Planned as its own
@@ -1315,23 +1292,23 @@ careful milestone once the content era runs.*
       cores, results merge in the same sequence on every machine,
       no float regrouping — proof: twin runs, byte compare
 - [ ] First consumer candidates: a bake farm inside the editor,
-      the M18 field solvers, streaming decompression
+      the M17 field solvers, streaming decompression
 
-## M24 — Realities: VR and XR ⬜
+## M23 — Realities: VR and XR ⬜
 
 *The author's verdict 2026-12-10, held 2026-12-11: the last
 milestone of the original course — the engine bakes it once cores
 and contents stand; nothing before it is held back. Only the patch
-& update chain (M25) stands behind it now. OpenXR path, stereo
+& update chain (M24) stands behind it now. OpenXR path, stereo
 pipeline, motion parity proofs.*
 
 - [ ] OpenXR session plus stereo render path through the render graph
 - [ ] Locomotion kit (teleport, smooth) with comfort tiers
-- [ ] Controller and hand input through the M22 action seam
+- [ ] Controller and hand input through the M21 action seam
 - [ ] Honest web refusal: the profiles hide the VR doors no browser
       can open
 
-## M25 — Patch & update chain: keep games current without re-downloading the world ⬜
+## M24 — Patch & update chain: keep games current without re-downloading the world ⬜
 
 *Author's verdict 2026-12-11: its own milestone, appended behind
 every existing card — the earlier order stays untouched. The
@@ -1352,7 +1329,7 @@ delivery loop that moves only what truly changed.*
       scheduled once file-level granularity measurably hurts on
       real data
 
-## M26 — Water world: everything beneath the surface ⬜
+## M25 — Water world: everything beneath the surface ⬜
 
 *Author's verdict 2026-12-12 (the pot on the stove, and a swim below):
 a kitchen observation became a milestone — moving water bends the
@@ -1382,7 +1359,7 @@ behind the security phase unless the author decides otherwise.*
       coefficient, so a handful of sediment visibly darkens the world
 - [ ] Turbidity and wetting as authoring doors: clear to milky water,
       wet sand darkening — one registry door each, mouse and agent
-      through the same one (feeds M17's material era)
+      through the same one (feeds M16's material era)
 - [ ] Drifters: small objects carried along by the flow (M8's
       particle path) — a leaf skims the surface, a heavy grain sinks
       slowly, density decides; released, advected and retrieved
@@ -1409,7 +1386,7 @@ behind the security phase unless the author decides otherwise.*
       still water, waving water plants, ice and freeze-over — each
       becomes a box once the ground under it exists.
 
-## M27 — Destruction of all kinds: things that fall apart well ⬜
+## M26 — Destruction of all kinds: things that fall apart well ⬜
 
 *Author's verdict 2026-12-12 (the user's demolition list): fell a tree
 and it should fall the way wood falls, blow it up and it should burst
@@ -1418,10 +1395,10 @@ then let the tank go; blast a wall out of a house or bring the whole
 house down over its own load path; stone breaks to stone, glass to
 splinters. Every fracture is deterministic (a seed picks the fracture
 lines — same seed, same ruin), every door is a registry door — mouse
-and agent destroy through the very same one. Builds on M23's joints
-(hinges, tear-off; where M23 hasn't landed yet, tearing runs without
+and agent destroy through the very same one. Builds on M22's joints
+(hinges, tear-off; where M22 hasn't landed yet, tearing runs without
 hinges) and on M14's water coupling (an impact is displacement, not
-decoration). Scheduled behind M26 unless the author decides
+decoration). Scheduled behind M25 unless the author decides
 otherwise.*
 
 - [ ] Damage as a state, not a flag: material-tiered response at
@@ -1438,7 +1415,7 @@ otherwise.*
       explosives don't fell a tree — they shred it (trunk to
       splinters, crown to branch debris)
 - [ ] Vehicles: damage walks from dent to total loss — doors rip off,
-      axles break (M23's joints), a burning tank smokes and time-
+      axles break (M22's joints), a burning tank smokes and time-
       caps, and its burst is the next explosion in the chain
 - [ ] Buildings: load paths are the model — every wall and beam
       knows what it carries; blast one wall out and only the span
@@ -1452,8 +1429,8 @@ otherwise.*
 - [ ] Rubble knows its material: stones stack and settle (coarse
       stage, honestly marked), splinters rot on a timer, metal
       parts stay where they lay; what falls into water becomes
-      M26's problem — the splash, the wave and the wet are already
-      M14's and M26's doors
+      M25's problem — the splash, the wave and the wet are already
+      M14's and M25's doors
 - [ ] Proof scenes: the demolition test — headless, deterministic —
       a tree falls toward the saw, the house walks down floor over
       floor, a tank chain goes off, a stone plunks into water and
@@ -1464,7 +1441,7 @@ otherwise.*
       tracks, re-usable structural frames for authored buildings —
       each becomes a box once the ground under it exists.
 
-## M28 — Slow and sticky: fluids that refuse to splash ⬜
+## M27 — Slow and sticky: fluids that refuse to splash ⬜
 
 *Author's verdict 2026-12-12 (the paint bucket): some fluids refuse the
 wave — paint moves even, slow and quiet, and thick oil piles up rather
@@ -1474,7 +1451,7 @@ nothing survives the swing but the creep. Water is the borderline case
 with hardly any friction, paint its opposite — so paint gets no
 wave solver with a thickness knob but its own regime: creep flow as a
 thin film, plus a substance table that also feeds colour, drying and
-stickiness to materials. Scheduled behind M27 unless the author
+stickiness to materials. Scheduled behind M26 unless the author
 decides otherwise.*
 
 - [ ] Substance table as the source: water, oil, paint, honey, sludge —
@@ -1487,7 +1464,7 @@ decides otherwise.*
       monotone decay is the test promise: no overshoot, no ringing,
       provable run to run
 - [ ] Drops, runs, sticking: droplets crawl down walls, draw trails,
-      gather in corners; splashes tint materials (M17), the skin
+      gather in corners; splashes tint materials (M16), the skin
       dries over time and falls silent — what is dry stops flowing
       and holds what you touch
 - [ ] The honest two-regime border: the lake makes waves (M14's
@@ -1507,6 +1484,36 @@ decides otherwise.*
       glowing lava cooling to stone, paint flaking with age — each
       becomes a box once the ground under it exists.
 
+## M28 — Final: the demo tour — a day in the port ⬜
+
+*Honour box and the closing card of this era, booked December 2026
+(user's wish) and moved to the close by the author on 2026-12-13: the
+showcase is not raw-build work. It starts once the engine and the
+content milestones are through, so it shows a finished house rather
+than scaffolding. The tour is an interactive showcase — "a day in the
+port" — that walks nearly every system end to end and proves the
+parity doctrine with the same content: what the mouse shows, an
+agent can rebuild door by door.*
+
+- [ ] The opening: the project's intro sequence is written by
+      `seq.ai.direct` from one sentence; crossed signal keys hand
+      chapter changes to gameplay (`signal.poll`)
+- [ ] The world: one M12 terrain seed plus landscape paint and M14
+      water — the same port on every machine
+- [ ] The locals: nav patrols and behavior graphs; audio cues from
+      the cutscene wake the watch
+- [ ] The look: VFX graph (sparks, fog) and the material node graph
+      (varnished hull) edited live in the panels, on camera
+- [ ] The handoff: a mid-scene cutscene, Esc skips, gameplay resumes
+      through the same doors; the profiler panel stays on screen
+- [ ] The film: the very same sequence frame-baked through
+      `re-offline` and cut to video — deterministic, byte-identical
+      on rerun
+- [ ] The proof: an agent rebuilds the whole tour over the registry
+      alone, no mouse — and the tour exports itself as a project
+      sheet from the workspace
+
+
 ## Giants and parked thoughts — not scheduled ⬜
 
 *Ideas from the notes with a feasibility verdict of 2026-12-10
@@ -1518,7 +1525,7 @@ carries it.*
 - [ ] Destruction and fracture on top of the existing physics —
       expensive, waits for content demand
 - [ ] Lip sync: viseme tracks in the sequencer fed by the voice
-      doors — authoring work, pairs with the M17 era
+      doors — authoring work, pairs with the M16 era
 - [ ] Genre hosting (RTS to MMO, space trade empires): the
       engine stays genre-neutral — this lives in scripting and
       netcode when multiplayer opens, not in engine features
@@ -1537,8 +1544,8 @@ can genuinely work with.*
       itself on the front page (see its own section) — stability
       work deserves to be seen, not hidden in changelogs
 - [ ] v0.4.0 through v0.8.0: the content-era milestones in between
-      tag as they land, in card order (M16, M17, M22, M23, M18,
-      M19, M20, M21)
+      tag as they land, in card order (M16, M21, M22, M17, M18, M19,
+      M20 …), with M28 — the Final — as the era's own closing tag
 - [ ] v0.9.0 — the first real release: the editor opens with base
       shapes, materials and surfaces carrying REAL base textures
       for every surface — authored assets (ComfyUI generates them

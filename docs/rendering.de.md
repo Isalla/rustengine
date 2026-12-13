@@ -558,7 +558,7 @@ brechen.*
   Lesekriterium (Tiefe < 0,78·Kammhöhe) ohne Rückkopplung, die
   Goldstempel sind aus dem ersten echten Lauf genagelt.
   M8-Gischt-Fütterung, Nässe-Materialien und die geländeangebundene
-  Küstenlinie (M26) stehen noch aus.*
+  Küstenlinie (M25) stehen noch aus.*
 * **Physik koppelt in zwei Stufen — ein Schiff verdrängt, ein
   Watender nicht:** auf dem Offensee-FFT-Wasser lesen Körper nur
   (Auftrieb aus Überflutungstiefe, Drift aus dem Strömungsfeld) —
@@ -588,7 +588,7 @@ brechen.*
   einer 2-kJ-Kappe, der Rest zählt als Spritzteilchen; ohne Löser gilt
   die Absage, die See bleibt starr. Offen bleiben der
   Gerstner-Downgrade ohne FFT, das Brecher-Ereignis der Schiffswelle
-  am Ufer (M26-Küste) sowie die M8-Zuflüsse für Gischt und Nässe.*
+  am Ufer (M25-Küste) sowie die M8-Zuflüsse für Gischt und Nässe.*
 * **Wetterintegration:** die M12-Feature-Regeln („Fluss vom Gebirge
   zum südlichen Meer“) und Wetters Karten treiben den
   Sturm-Parametersatz; See und Fluss sind Weltbeschreibung, nicht

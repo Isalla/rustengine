@@ -16,7 +16,8 @@ cinema. A full security & bug sweep closed the era — 14 logged
 findings, 13 fixed with regression tests, 1 outside the supported
 matrix — and the water stack with the hardening shipped as tag
 **v0.3.0**. **Phase 2 — the content era (M16–M30)** opens with the
-demo tour; the living checklist is the
+starter kit and closes with the demo tour, booked as the Final (M28);
+the living checklist is the
 [roadmap](https://github.com/Isalla/rustengine/blob/main/docs/roadmap.md).
 
 ## The signature feature

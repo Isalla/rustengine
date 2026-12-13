@@ -25,15 +25,15 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Traversable volumetric clouds | ✅ | `re-render::clouds` |
 | GI tiers: SDFGI, radiance cascades, baked irradiance | ✅ | `gi`, `rr`, `bake` |
 | Path tracer + ray reconstruction | ✅ | M7 |
-| Screen-space reflections, SSAO tier, virtual shadow maps | 🔜 | M19 posts |
-| **Bloom** | 🔜 | M19 film kit — retrofit decision 2026-12-10 |
-| **Depth of field** | 🔜 | M19 film kit |
-| **Motion blur** | 🔜 | M19 film kit |
-| **Vignette / grain / chromatic aberration** | 🔜 | M19 film kit |
-| Cheap web-tier AA (FXAA-class) | 🔜 | M19, the web floor of the smoothing tier |
+| Screen-space reflections, SSAO tier, virtual shadow maps | 🔜 | M18 posts |
+| **Bloom** | 🔜 | M18 film kit — retrofit decision 2026-12-10 |
+| **Depth of field** | 🔜 | M18 film kit |
+| **Motion blur** | 🔜 | M18 film kit |
+| **Vignette / grain / chromatic aberration** | 🔜 | M18 film kit |
+| Cheap web-tier AA (FXAA-class) | 🔜 | M18, the web floor of the smoothing tier |
 | Decals (screen/world space) | ⬜ | blood, scorch, graffiti class of features |
 | Texture streaming / virtual texturing | ⬜ | cell streaming exists; texture virtualisation not |
-| Meshlet / visibility-buffer path | 🔜 | M20 (desktop tier) |
+| Meshlet / visibility-buffer path | 🔜 | M19 (desktop tier) |
 
 ## B. World and environment
 
@@ -44,9 +44,9 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Contours: curves, ribbons, carving, PCG drains | ✅ | M14 boxes 1–3 |
 | FFT ocean, surf, water physics, weather | 🔜 | M14 boxes 4–5 |
 | Deterministic PCG worlds, author deltas | ✅ | M12 |
-| Day/night cycle + seasons (world clock) | 🔜 | M19 |
-| Vegetation wind (field) | 🔜 | M18 |
-| Starter content (props, grass, trees, materials) | 🔜 | M17 |
+| Day/night cycle + seasons (world clock) | 🔜 | M18 |
+| Vegetation wind (field) | 🔜 | M17 |
+| Starter content (props, grass, trees, materials) | 🔜 | M16 |
 | Seamless surface↔orbit flight | 🅿️ | giants list (anchoring rework) |
 
 ## C. Motion and physics
@@ -55,9 +55,9 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 |---|---|---|
 | Deterministic rigid bodies (spheres, cuboids, planes) | ✅ | `re-physics` box A, twin-run proof |
 | Buoyancy, flow forces, swimmers/boats | 🔜 | M14 post 4 |
-| **Joint articulation (ragdolls, doors, hinges)** | 🔜 | M23 stage II |
-| **Character controller (capsule, slopes, steps)** | 🔜 | M23 stage II |
-| **Vehicles (wheels, raycast car)** | 🔜 | M23 stage II; boats couple to M14 |
+| **Joint articulation (ragdolls, doors, hinges)** | 🔜 | M22 stage II |
+| **Character controller (capsule, slopes, steps)** | 🔜 | M22 stage II |
+| **Vehicles (wheels, raycast car)** | 🔜 | M22 stage II; boats couple to M14 |
 | Cloth / soft bodies | ⬜ | absent |
 | Destruction / fracture | 🅿️ | giants list |
 
@@ -99,13 +99,13 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Capability | Status | Where / note |
 |---|---|---|
 | Keyboard input, layout-independent | ✅ | `re-platform::input` |
-| **Gamepad, touch, key remapping, haptics** | 🔜 | M22 play-loop kit |
-| **Save games: slots, autosave, versioning** | 🔜 | M22 play-loop kit |
-| Pause / time scaling | 🔜 | M22; the fixed-step core seam exists |
-| In-game options menu | 🔜 | M22 |
+| **Gamepad, touch, key remapping, haptics** | 🔜 | M21 play-loop kit |
+| **Save games: slots, autosave, versioning** | 🔜 | M21 play-loop kit |
+| Pause / time scaling | 🔜 | M21; the fixed-step core seam exists |
+| In-game options menu | 🔜 | M21 |
 | Split-screen | ⬜ | absent |
-| Screenshot / photo mode | 🔜 | M22 |
-| Achievements, statistics | 🔜 | M22 seams |
+| Screenshot / photo mode | 🔜 | M21 |
+| Achievements, statistics | 🔜 | M21 seams |
 | Loading screens | 🟡 | async streaming shrinks the need; none exists |
 
 ## H. Online
@@ -134,7 +134,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Capability | Status | Where / note |
 |---|---|---|
 | Render graph, profiler panel, frame budget | ✅ | M4/M5 |
-| GPU timestamps per pass | 🔜 | M20 |
+| GPU timestamps per pass | 🔜 | M19 |
 | Crash reporting / minidumps | ⬜ | absent |
 | Telemetry / analytics | ⬜ | absent — and privacy doctrine must be settled first |
 | Cert helpers, packaging pipeline | ✅ | `re-pack` |
@@ -147,8 +147,8 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Linux x86 first-class; WebGPU browser build | ✅ | CI proven |
 | Windows desktop | 🟡 | winit path exists; not CI-gated yet |
 | Consoles (NDA SDKs) | 🟡 | private repos, docked traits |
-| Mobile (Android/iOS): touch input, battery tier | ⬜ | touch seam arrives with M22; the backends remain absent |
-| VR / XR (OpenXR) | 🔜 | M24 — the LAST milestone (author 2026-12-10) |
+| Mobile (Android/iOS): touch input, battery tier | ⬜ | touch seam arrives with M21; the backends remain absent |
+| VR / XR (OpenXR) | 🔜 | M23 — the LAST milestone (author 2026-12-10) |
 
 ## Retrofit candidates — the author's verdict of 2026-12-10
 
@@ -156,9 +156,9 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
    seam, options menu, screenshot) — one coherent milestone makes the
    engine demonstrably *playable*; strongest candidate.
 2. **Post chain** (bloom first, then DOF + motion blur + film kit,
-   FXAA-class web floor) — pairs naturally with M19's light work.
+   FXAA-class web floor) — pairs naturally with M18's light work.
 3. **Language and HUD** (localisation tables, widget kit) — fits the
-   M17 era, since starter content wants to ship talkable.
+   M16 era, since starter content wants to ship talkable.
 4. **Physics tier II** (joints → character controller → vehicles;
    cloth later) — after M14 water physics proves the solver seam.
 5. **Netcode follow-up** (prediction/rollback, lobbies, VoIP, replays)
@@ -166,9 +166,9 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 6. **VR/XR** — milestone with a date, or onto the giants list; needs
    an explicit verdict.
 
-*Verdict 2026-12-10: 1 → **M22** (play-loop kit, runs after M17);
-2 → **M19** (film-kit posten in the light era); 4 → **M23** (physics
-stage II, after M22); 6 → **M24** (VR/XR, packed last, after all
+*Verdict 2026-12-10: 1 → **M21** (play-loop kit, runs after M16);
+2 → **M18** (film-kit posten in the light era); 4 → **M22** (physics
+stage II, after M21); 6 → **M23** (VR/XR, packed last, after all
 others). Still WITHOUT a slot: 3 (language and HUD), 5 (netcode
 follow-up), split-screen and adaptive music — the survey keeps them
 visible until the author's course sets them.*

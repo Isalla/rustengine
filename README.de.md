@@ -42,8 +42,8 @@ M13 (Geräte-Profile) ist mit dem Pi-Ziel zurückgezogen (2026-12-09,
 [ADR-0005](docs/adr/0005-primary-target-desktop.de.md)); die
 NDA-pflichtigen Konsolen-SDK-Backends bleiben in privaten Repos und
 docken nach [Port-Vertrag](docs/console-porting.de.md) an (siehe
-Konsolen). **Phase 2 — die Inhalts-Ära (M16–M30)** beginnt mit der
-Demo-Tour-Schau.
+Konsolen). **Phase 2 — die Inhalts-Ära (M16–M30)** beginnt mit dem
+Startkasten und schließt mit der Demo-Tour als Finale (M28).
 
 **Privatsphäre:** keine Telemetrie, kein Phone-Home, keine
 Update-Checks. Engine-Binaries kontaktieren ausschließlich Endpunkte,
@@ -115,25 +115,29 @@ ausgeliefert. Die volle Geschichte jedes Meilensteins steht in der
 [Roadmap](docs/roadmap.de.md) unter *Phase 1*.
 
 **Phase 2 — die Inhalts-Ära (M16–M30) — beginnt jetzt** (⬜ nicht
-beginnen; aktuelle Arbeitsreihenfolge: M16, dann M27 → M26 → M28,
-der Rest in Kartenreihenfolge):
+beginnen; Arbeitsreihenfolge nach Beschluss des Autoren vom
+2026-12-13: zuerst M16, dann M26 → M25 → M27, der Rest in
+Kartenreihenfolge, und M28 — das Finale — zuletzt, wenn die Engine
+durch ist):
 
-- **M16** — Demo-Tour ⬜ *als nächstes* — „Ein Tag im Hafen": eine
-      interaktive Schau, die fast jedes System am Stück durchgeht;
-      was die Maus sieht, baut die Agentin Tür für Tür nach
-- **M17** — Startkasten ⬜ — Inhalt, den ein Entwickler spürt
-- **M22** — Spiel-Kreislauf-Kasten ⬜ — Spiele, die man in der Hand hält
-- **M23** — Physik-Stufe II ⬜ — Gelenke, Stepper, Räder
-- **M18** — Simulationsfelder ⬜ — Wind, der Wirbel zieht, Licht, das weicht
-- **M19** — Licht und Atmosphäre ⬜ — die Welt hält Zeit
-- **M20** — schwere Geometrie ⬜ — Meshlets, GPU-gezeichnet
-- **M21** — deterministische Fäden ⬜
-- **M24** — Wirklichkeiten ⬜ — VR und XR
-- **M25** — Patch- und Update-Kette ⬜ — Spiele aktuell halten, ohne
+- **M16** — Startkasten ⬜ *als nächstes* — Inhalt, den ein Entwickler spürt
+- **M21** — Spiel-Kreislauf-Kasten ⬜ — Spiele, die man in der Hand hält
+- **M22** — Physik-Stufe II ⬜ — Gelenke, Stepper, Räder
+- **M17** — Simulationsfelder ⬜ — Wind, der Wirbel zieht, Licht, das weicht
+- **M18** — Licht und Atmosphäre ⬜ — die Welt hält Zeit
+- **M19** — schwere Geometrie ⬜ — Meshlets, GPU-gezeichnet
+- **M20** — deterministische Fäden ⬜
+- **M23** — Wirklichkeiten ⬜ — VR und XR
+- **M24** — Patch- und Update-Kette ⬜ — Spiele aktuell halten, ohne
       die Welt neu zu laden
-- **M26** — Wasserwelt ⬜ — alles unter der Oberfläche
-- **M27** — Zerstörung aller Art ⬜ — Dinge, die gut zerfallen
-- **M28** — Langsam und zäh ⬜ — Flüssigkeiten, die nicht platschen
+- **M25** — Wasserwelt ⬜ — alles unter der Oberfläche
+- **M26** — Zerstörung aller Art ⬜ — Dinge, die gut zerfallen
+- **M27** — Langsam und zäh ⬜ — Flüssigkeiten, die nicht platschen
+- **M28** — Finale: die Demo-Tour ⬜ — „Ein Tag im Hafen": eine
+      interaktive Schau, die fast jedes System am Stück durchgeht;
+      was die Maus sieht, baut die Agentin Tür für Tür nach. Entsteht
+      erst, wenn die Engine durch ist — die Schau zum Schluss der
+      Ära, keine Rohbau-Arbeit
 - **M29+** — reserviert für die Riesen — geparkte Gedanken, die auf
       ihre Nummer warten ([Roadmap](docs/roadmap.de.md))
 
