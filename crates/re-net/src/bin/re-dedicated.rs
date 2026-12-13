@@ -319,6 +319,12 @@ fn run_via_netd(path: &str, args: &Args) {
     );
 }
 
+/// Startt den Go-Dienst. Sicherheit (Sicherheitsphase 2026-12-13):
+/// `path` kommt ausschließlich aus dem Operator-Argument `--netd`
+/// (Zeile 82), nie aus Netzeingaben; `Command::new` führt direkt aus
+/// — keine Shell, kein Splitten, kein Interpretieren von Meta-Zeichen.
+/// Das ist die bewusste Operatorschnittstelle dieses Binaries; Türen
+/// oder Pakete erreichen diese Funktion nicht.
 fn spawn_netd(path: &str, args: &Args) -> Child {
     let mut cmd = Command::new(path);
     cmd.arg("-listen")
