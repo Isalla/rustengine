@@ -1218,11 +1218,6 @@ als volle lokale Kette auf dem Pi.*
       x86-bewiesen. Die lokale Kette schrumpft aufs Pi-Eigene:
       ARM-Paritäts-Zwillingsläufe, der Idle-md5-Beweis, GPU-Türen
       am echten Treiber
-- [ ] Nacht-Fenster (22:00-08:00, Beschluss des Autoren am
-      2026-12-10): volle lokale Ketten laufen nachts; leichte
-      Schritte (fmt, clippy, Einzel-Crate-Tests, Doku) bleiben
-      taghell erlaubt. Kasten-Ende-Pushs folgen der Nacht-Kette,
-      die Wache meldet bis zum Morgen
 
 ## Phase 2 — die Inhalts-Ära: M16–M30 ⬜
 

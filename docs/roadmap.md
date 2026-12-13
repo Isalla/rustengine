@@ -1120,11 +1120,6 @@ day: the same gates run 0.4-2.5 min per job on the x86 CI runners,
       The local chain shrinks to what truly needs the Pi: ARM
       parity twin-runs, the idle-md5 proof, GPU doors on the real
       driver
-- [ ] Night-window policy (22:00-08:00, author's decision
-      2026-12-10): full local chains run at night; light steps
-      (fmt, clippy, single-crate tests, docs) stay daytime-allowed.
-      Box-end pushes follow the night chain, the watcher reports
-      by morning
 
 ## Phase 2 — the content era: M16–M30 ⬜
 
