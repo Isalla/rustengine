@@ -1676,7 +1676,10 @@ fn hiz_src(a : i32, b : i32) -> f32 {
 }
 
 fn hiz_level_dim(d0 : u32, l : u32) -> u32 {
-    return max(1u, (d0 + (1u << l) - 1u) >> l);
+    // wgpu-Mip-Treue (BUG-001): Level l ist max(1, d0 >> l) — Floor,
+    // nicht ceil. Die Dispatch- und Schreibgrenzen halten sich sonst
+    // an eine Pyramidenform, die es auf dem Device nicht gibt.
+    return max(1u, d0 >> l);
 }
 
 @compute @workgroup_size(8, 8)

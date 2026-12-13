@@ -359,3 +359,61 @@ fn gpu_gbuffer_und_lighting_matchen_cpu_referenz() {
         eprintln!("PNG nach {path}");
     }
 }
+
+#[test]
+fn hiz_kette_laeuft_in_nicht_potenz_formaten() {
+    // BUG-001 (Sicherheitsphase 2026-12-13): die Hi-Z-Kette halbierte
+    // per ceil und behauptete damit mehr Mip-Level, als wgpu bei dieser
+    // Größe baut — 640×360 brach mit „mip level count 11 is invalid"
+    // weg, bei 512×288 schob die ceil-Sentinel-Kopie eine Zeile über
+    // die Mip-Kante. Der Test ist das Überlebens-Golden: Init und ein
+    // voller Frame in beiden Nicht-Potenz-Formaten, Readback-Größe als
+    // Beweis, dass die Kette mit den echten Levelmaßen lebt.
+    let mut be = WgpuBackend::new();
+    if be.init().is_err() {
+        eprintln!("kein Adapter — Test uebersprungen");
+        return;
+    }
+    let cam = Camera::perspective(
+        glam::Vec3::new(0.0, 0.0, 2.0),
+        glam::Vec3::ZERO,
+        glam::Vec3::Y,
+        std::f32::consts::FRAC_PI_3,
+        1.0,
+    );
+    let bg = quad([0.0, 0.0, 1.0], 30.0);
+    let batches = [DeferredBatch {
+        mesh: &bg,
+        world: glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.0, -20.0)),
+        albedo: [0.2, 0.6, 0.4],
+        metallic: 0.0,
+        roughness: 0.7,
+        material_id: 9,
+        bones: None,
+    }];
+    let lights = [DeferredLight {
+        position: [0.0, 0.0, 1.0],
+        range: 60.0,
+        color: [1.0, 1.0, 1.0],
+        intensity: 4.0,
+        cast_shadow: false,
+    }];
+    let hdr = DeferredHdr {
+        exposure: 1.0,
+        light_intensity: 5.0,
+        curve: ToneCurve::Aces,
+    };
+    for (w, h) in [(640, 360), (512, 288)] {
+        be.resize(w, h);
+        be.render_deferred(
+            &cam, &batches, hdr, &lights, None, None, None, None, None, None, None,
+        )
+        .expect("render_deferred");
+        let (fw, fh, rgba) = be.read_deferred_rgba().expect("readback final");
+        assert_eq!((fw, fh), (w, h), "Readback nach {w}×{h}");
+        assert!(
+            rgba.iter().any(|&v| v != 0),
+            "{w}×{h}: Frame darf nicht schwarz bleiben"
+        );
+    }
+}

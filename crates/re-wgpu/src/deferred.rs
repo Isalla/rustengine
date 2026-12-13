@@ -2709,13 +2709,21 @@ impl Deferred {
             compilation_options: Default::default(),
             cache: None,
         });
-        // Hi-Z-Pyramide: Kette wie `HiZPyramid::new` (div_ceil), Level 0
-        // nur Träger der Lesbarkeit; Beschrieben werden 1..=hiz_max_mip.
+        // Hi-Z-Pyramide: Kette nach wgpu-Mip-Treue — Level l ist dort
+        // `max(1, basis >> l)` (FLOOR-Halbierung, höchstens
+        // floor(log2(max(w,h)))+1 Stufen). Die ceil-Kette ließ 640×360
+        // mit „mip level count 11 is invalid" abbrechen und schob bei
+        // 512×288 die Sentinel-Kopie über eine Mip-Kante (BUG-001).
+        // Level 0 nur Träger der Lesbarkeit; Beschrieben werden
+        // 1..=hiz_max_mip. Der CPU-Spiegel `HiZPyramid` halbiert ceil —
+        // bei Potenzen fallen beide Regeln zusammen; bei Nicht-Potenzen
+        // verliert die GPU-Stufe höchstens eine Randzeile, was das
+        // Cull konservativ hält (unerreichbare Texel ⇒ sichtbar).
         let (mut hw, mut hh) = (iw.max(1), ih.max(1));
         let mut hz_levels = 1u32;
         while !(hw == 1 && hh == 1) && hz_levels < 14 {
-            hw = hw.div_ceil(2).max(1);
-            hh = hh.div_ceil(2).max(1);
+            hw = (hw >> 1).max(1);
+            hh = (hh >> 1).max(1);
             hz_levels += 1;
         }
         let hiz_max_mip = (hz_levels - 1).min(13);
@@ -2738,10 +2746,8 @@ impl Deferred {
         // Initial 1.0 (= fern): die erste Frame-Occlusion prüft gegen
         // eine durchlässige Pyramide — konservativ nichts verdeckt.
         for l in 0..hz_levels {
-            let lw = (iw.max(1) + (1u32 << l) - 1) >> l;
-            let lh = (ih.max(1) + (1u32 << l) - 1) >> l;
-            let lw = lw.max(1);
-            let lh = lh.max(1);
+            let lw = (iw.max(1) >> l).max(1);
+            let lh = (ih.max(1) >> l).max(1);
             let ones = vec![1.0f32; (lw * lh) as usize];
             inner.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
@@ -4388,8 +4394,8 @@ impl Deferred {
                 let (iw, ih) = self.size;
                 for (li, bind) in self.hiz_binds.iter().enumerate() {
                     let l = li as u32;
-                    let lw = ((iw.max(1) + (1u32 << l) - 1) >> l).max(1);
-                    let lh = ((ih.max(1) + (1u32 << l) - 1) >> l).max(1);
+                    let lw = (iw.max(1) >> l).max(1);
+                    let lh = (ih.max(1) >> l).max(1);
                     let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                         label: Some("d-hiz"),
                         timestamp_writes: None,
