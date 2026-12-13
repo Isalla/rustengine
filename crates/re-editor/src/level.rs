@@ -812,6 +812,9 @@ pub fn register_level_tools(
                 } }),
             ),
             move |args| {
+                if !args.is_object() {
+                    return Err("level.array: Argument muss ein Objekt sein".into());
+                }
                 let yaw = args
                     .get("yaw_schritt_deg")
                     .and_then(|v| v.as_f64())
@@ -1463,6 +1466,18 @@ mod tests {
         ctx.call("ecs.entities", json!({})).unwrap()["anzahl"]
             .as_u64()
             .unwrap()
+    }
+
+    #[test]
+    fn array_verweigert_nicht_objekte() {
+        // Die Tür darf bei Müll-Argumenten ablehnen, aber nie paniken
+        // (Sicherheitsphase 2026-12-13, Türen-Fund): der Index-Schreib-
+        // fall `args["anzahl"]` auf Nicht-Objekten war ein Panic.
+        let (ctx, _id) = welt_mit_kiste();
+        for muell in [json!([]), json!("x"), json!(42), json!(true), json!(null)] {
+            let e = ctx.call("level.array", muell.clone()).unwrap_err();
+            assert!(e.contains("Objekt"), "{muell}: {e}");
+        }
     }
 
     #[test]

@@ -43,6 +43,8 @@ pub mod script;
 pub mod seq;
 pub mod settings;
 pub mod terrain;
+#[cfg(test)]
+mod tueren_fuzz;
 pub mod undo;
 pub mod vfx;
 pub mod voice;

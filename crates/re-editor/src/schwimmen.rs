@@ -209,11 +209,18 @@ pub fn see_schwimmen(
     } else {
         (0.0, 0.0)
     };
-    let end = [
-        spur[spur.len().saturating_sub(3)],
-        spur[spur.len().saturating_sub(2)],
-        spur[spur.len().saturating_sub(1)],
-    ];
+    let end = if spur.is_empty() {
+        // 0 Schritte ist dokumentiertes Ruhen (0..=4096) — dann ist die
+        // Endlage die Anfangslage; in eine leere Spur greifen wir nie.
+        let b = welt.body(koerper);
+        [b.pos.x as f64, b.pos.y as f64, b.pos.z as f64]
+    } else {
+        [
+            spur[spur.len() - 3],
+            spur[spur.len() - 2],
+            spur[spur.len() - 1],
+        ]
+    };
     Ok(DriftErgebnis {
         spur_stempel: stempel(&spur),
         spur,
@@ -1601,5 +1608,22 @@ mod tests {
             None,
             std::sync::Arc::new(crate::workspace::Workspace::new(&ordner)),
         )
+    }
+
+    #[test]
+    fn auftrieb_null_schritte_ist_ruhe() {
+        // 0 Schritte ist dokumentiertes Ruhen — keine Panik, Endlage ist
+        // Anfangslage, leere Spur (Sicherheitsphase 2026-12-13).
+        let ctx = welt("null-takt");
+        let r = ctx
+            .call(
+                "schwimmen.auftrieb",
+                json!({ "schritte": 0, "start_x": 12.0, "start_y": 0.5, "start_z": -30.0 }),
+            )
+            .unwrap();
+        assert_eq!(r["spur_punkte"], json!(0));
+        assert_eq!(r["end"], json!([12.0, 0.5, -30.0]));
+        assert_eq!(r["gleichlage"], json!(0.0));
+        assert_eq!(r["mittlere_drift"], json!(0.0));
     }
 }
