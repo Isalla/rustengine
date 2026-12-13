@@ -42,6 +42,62 @@ Bug-Phase (2026-12-13). Die Detailgeschichte jedes Kastens bleibt in
 den Meilenstein-Abschnitten unten; M0 (Repo-Grundstein) gehört auch
 zu dieser Phase.*
 
+- **M0** — Repo, Workspace, Kern-Datenmodell, glTF-Pipeline ✅
+- **M1** — Offscreen-Rendering von glTF-Szenen (`re-render` + `re-wgpu`) ✅
+- **M2** — Plattform-Layer: Fenster, Eingabe, Delta-Time (`re-platform`) ✅
+- **M3** — ECS & Welt-Streaming ✅ — Raster, Clipmap, Tiers,
+  asynchrone IO, GPU-Handoff, HLOD, Ego-Übergabe im Flug
+- **M4** — Editor ✅ — dockbare Panels, Live-Inspector,
+  Import-Pipelines, Undo/Redo, Capability-Konsole + RPC-Brücke
+- **M5** — Render-Pipeline V2 ✅ — Deferred HDR, kaskadierte
+  Schatten, temporales Upscaling, GPU-getriebene Draws
+  ([rendering](rendering.de.md))
+- **M6** — dynamische GI & Reflexionen ✅ — Lumen-artiger
+  Software-Raytracing-Pfad, Hardware-RT als optionaler
+  Qualitätsschalter
+- **M7** — Path-Tracing & Ray-Reconstruction ✅ — progressiver
+  Tracer, Denoiser, Offline- und Bake-Modi (`re-offline`)
+- **M8** — Medien-Stack ✅ — Audio (räumliche Ausgabe,
+  KI-Stimmen-Schiene), VFX, Physik, Animation
+- **M9** — Online-Seite ✅ — Go-Netcode `netd` + Rust-Spiegel
+  `re-net` über eine echte UDP-Leitung, dedizierter Server,
+  Buildfarm, WebGPU-Web-Build mit Pixelbeweis in der CI
+  ([Netcode](netcode.de.md) · [Web](web.de.md))
+- **M10** — Konsolen & Versand ✅ — Paket-Dateisystem `RPAK1`,
+  gesiegelte Releases + Zertifizierung und der Port-Vertrag, der
+  jede Naht benennt, an die ein Konsolen-SDK andockt
+  ([Paket-Dateisystem](packagefs.de.md) ·
+  [Port-Vertrag](console-porting.de.md))
+- **M11** — KI-nativer Editor ✅ — Assistenten-Panel
+  (Passiv/Live/Chat), jede Fähigkeit eine Registry-Tür für Maus und
+  Agentin gleich, geprüft mit 252 Tools / 17 Panels; Lua-Skripte,
+  dynamische Plug-ins, KI-Stimmen, Geräte-Ton, Mikrofon-Aufnahme und
+  Hören, Wasm-Sandkiste ([KI-Integration](ki-integration.de.md))
+- **M12** — prozedurale Welten ✅ — `pcg.*`:
+  beschreibungszuerst-Generierung, Biom-Karten mit
+  Inpainting-Versprechen, Laufzeit-Chunk-Streaming durch die
+  `CellSource`-Naht, PCG-Graph-Schedules und der
+  Erzeugen→Nachbearbeiten/Backen-Fluss — je Zelle bewiesen:
+  gebacken == gestreamt
+- **M13** — Geräte-Profile & Auto-Downgrade 🚫 zurückgezogen —
+  Pi-Ziel am 2026-12-09 kassiert; die Engine liefert fürs
+  Desktop-Tier ([ADR-0005](adr/0005-primary-target-desktop.de.md))
+- **M14** — Wasser ✅ — Flusssplines mit live Carven (`wasser.*`),
+  das deterministische FFT-Meer mit Geräte-Spiegel,
+  Jacobian-Hauben, Flachwasser-Löser mit Küstenmaske und
+  Brandungs-Buch (`meer.*`), Physik-Kopplung in zwei Stufen
+  (`schwimmen.*`) und die gesäte Wetterbrücke (`meer.wetter*`);
+  Folge-Boxen stehen am Ende des M14-Abschnitts
+  ([rendering](rendering.de.md) §7)
+- **M15** — Zwischensequenzen & Intros ✅ — Sequenz-Bibliothek,
+  Laufzeit-Spieler, Boot-Intro, Text → Cutscene, Signal-Spur,
+  deterministischer Rahmen-Back ([Kino](cinema.de.md))
+- **Wiki** — Doku in drei Stufen 🟡 — Rustdoc ✅, Nutzer-Handbuch
+  EN/DE ✅, API-Browser im Editor (offen — der letzte gelbe Punkt
+  der Phase)
+- **Leitfeature** — Strategie↔Ego 🟡 — die Übergabe selbst
+  funktioniert schon im Flug ([Kino](cinema.de.md))
+
 ## M0 — Repo & Kern-Datenmodell ✅
 
 - [x] MIT-lizenziertes Workspace, Crate-Aufbau, zweisprachige Doku
@@ -1167,6 +1223,15 @@ als volle lokale Kette auf dem Pi.*
       Schritte (fmt, clippy, Einzel-Crate-Tests, Doku) bleiben
       taghell erlaubt. Kasten-Ende-Pushs folgen der Nacht-Kette,
       die Wache meldet bis zum Morgen
+
+## Phase 2 — die Inhalts-Ära: M16–M30 ⬜
+
+*Die Ära des spielbaren Inhalts: was ein Entwickler anfasst und ein
+Spieler spürt. Die Startseite trägt diese Ausliste als die laufende;
+die Karten unten behalten jeden Unterpunkt. Arbeitsreihenfolge nach
+Beschluss des Autoren vom 2026-12-13: zuerst M16 (die Schau), dann
+M27 → M26 → M28, der Rest in Kartenreihenfolge. M29+ bleibt den
+Riesen am Ende dieser Roadmap vorbehalten.*
 
 ## M16 — Demo-Tour: die Fähigkeiten-Schau der Engine ⬜
 

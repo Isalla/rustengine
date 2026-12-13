@@ -39,6 +39,55 @@ and cinema — closed by the security & bug phase (2026-12-13). The
 detailed history of every box stays in the milestone sections below;
 M0 (repo bootstrap) belongs to this phase as well.*
 
+- **M0** — repo, workspace, core data model, glTF pipeline ✅
+- **M1** — offscreen glTF scene rendering (`re-render` + `re-wgpu`) ✅
+- **M2** — platform layer: window, input, delta time (`re-platform`) ✅
+- **M3** — ECS & world streaming ✅ — grid, clipmap, tiers, async IO,
+  GPU handoff, HLOD, ego handoff mid-flight
+- **M4** — editor ✅ — dockable panels, live inspector, import
+  pipelines, undo/redo, capability console + RPC bridge
+- **M5** — render pipeline V2 ✅ — deferred HDR, cascaded shadows,
+  temporal upscaling, GPU-driven draws ([rendering](rendering.md))
+- **M6** — dynamic GI & reflections ✅ — Lumen-style software ray
+  tracing, hardware RT as an optional quality switch
+- **M7** — path tracing & ray reconstruction ✅ — progressive tracer,
+  denoiser, offline and bake modes (`re-offline`)
+- **M8** — media stack ✅ — audio (spatial output, AI-voice rail),
+  VFX, physics, animation
+- **M9** — online side ✅ — Go netcode `netd` + Rust mirror `re-net`
+  over a live UDP line, dedicated server, build farm, WebGPU web build
+  with CI pixel proof ([netcode](netcode.md) · [web](web.md))
+- **M10** — consoles & shipping ✅ — package filesystem `RPAK1`,
+  sealed releases + certification, and the port contract that names
+  every seam a console SDK docks to
+  ([packagefs](packagefs.md) · [console-porting](console-porting.md))
+- **M11** — AI-native editor ✅ — assistant panel (passive/live/chat),
+  every capability one registry tool for mouse and agent alike,
+  audited at 252 tools / 17 panels; Lua scripting, dynamic plugins,
+  AI voices, device sound, microphone capture & hearing, Wasm sandbox
+  ([ki-integration](ki-integration.md))
+- **M12** — procedural worlds ✅ — `pcg.*`: description-first
+  generation, biome maps with inpainting guarantees, runtime chunk
+  streaming through the `CellSource` seam, PCG graph schedules, and
+  the generate→author/bake flow — proven per cell: baked == streamed
+- **M13** — device profiles & auto-downgrade 🚫 withdrawn — Pi target
+  retired 2026-12-09; the engine ships for the desktop tier
+  ([ADR-0005](adr/0005-primary-target-desktop.md))
+- **M14** — water ✅ — spline rivers with live carving (`wasser.*`),
+  the deterministic FFT sea with its on-device mirror, Jacobian
+  whitecaps, shallow-water solver with coast mask and breaking ledger
+  (`meer.*`), two-tier physics coupling (`schwimmen.*`) and the
+  seeded weather bridge (`meer.wetter*`); follow-up boxes registered
+  at the end of the M14 section ([rendering](rendering.md) §7)
+- **M15** — cutscenes & intros ✅ — sequence library, runtime player,
+  boot intro, text → cutscene, signal track, deterministic frame bake
+  ([cinema](cinema.md))
+- **Wiki** — docs in three layers 🟡 — rustdoc ✅, user handbook
+  EN/DE ✅, API browser in the editor (open — the phase's last
+  yellow dot)
+- **Signature feature** — strategy ↔ first-person 🟡 — the handoff
+  itself already works mid-flight ([cinema](cinema.md))
+
 ## M0 — Repo & core data model ✅
 
 - [x] MIT-licensed workspace, crate layout, bilingual docs
@@ -1076,6 +1125,15 @@ day: the same gates run 0.4-2.5 min per job on the x86 CI runners,
       (fmt, clippy, single-crate tests, docs) stay daytime-allowed.
       Box-end pushes follow the night chain, the watcher reports
       by morning
+
+## Phase 2 — the content era: M16–M30 ⬜
+
+*The era of playable content: what a developer touches and a player
+feels. The front page carries this set as the now-running list; the
+cards below keep every sub-item. Working order per the author's
+decision of 2026-12-13: M16 (the showcase) first, then M27 → M26 →
+M28, the rest in card order. M29+ stays reserved for the giants at
+the end of this roadmap.*
 
 ## M16 — Demo-Tour: engine capability showcase ⬜
 
