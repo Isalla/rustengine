@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use re_agent::capability::{CapabilityRegistry, ToolSpec};
-use re_core::project::Project;
+use re_core::project::{Project, Welt, Ziel};
 use serde_json::json;
 
 use crate::workspace::Workspace;
@@ -131,8 +131,12 @@ pub fn register_project_tools(
         reg.register(
             ToolSpec::new(
                 "project.new",
-                "Neues leeres Projekt anlegen",
-                json!({ "typ": "object", "felder": { "name": { "typ": "string" } } }),
+                "Neues Projekt anlegen — optional mit Zielplattform (ziel) und Füllung (welt) der Vorlage",
+                json!({ "typ": "object", "felder": {
+                    "name": { "typ": "string" },
+                    "ziel": { "typ": "string", "enum": Ziel::ALLE.iter().map(|z| z.schluessel()).collect::<Vec<_>>() },
+                    "welt": { "typ": "string", "enum": Welt::ALLE.iter().map(|w| w.schluessel()).collect::<Vec<_>>() },
+                } }),
             ),
             move |args| {
                 let mut doc = lock(&d)?;
@@ -140,10 +144,72 @@ pub fn register_project_tools(
                     .get("name")
                     .and_then(|v| v.as_str())
                     .unwrap_or("untitled");
-                doc.project = Some(Project::new(name));
+                let ziel = match args.get("ziel") {
+                    Some(v) => {
+                        let s = v.as_str().ok_or("ziel erwartet einen Text-Schlüssel")?;
+                        Ziel::from_schluessel(s)
+                            .ok_or_else(|| format!("ziel '{s}' unbekannt — möglich: {}", Ziel::alle_schluessel()))?
+                    }
+                    None => Ziel::default(),
+                };
+                let welt = match args.get("welt") {
+                    Some(v) => {
+                        let s = v.as_str().ok_or("welt erwartet einen Text-Schlüssel")?;
+                        Welt::from_schluessel(s).ok_or_else(|| {
+                            format!("welt '{s}' unbekannt — möglich: {}", Welt::alle_schluessel())
+                        })?
+                    }
+                    None => Welt::default(),
+                };
+                let mut project = Project::new(name);
+                project.ziel = ziel;
+                project.welt = welt;
+                doc.project = Some(project);
                 doc.path = None;
                 doc.dirty = true;
-                Ok(json!({ "ok": true, "name": name }))
+                Ok(json!({ "ok": true, "name": name, "ziel": ziel.schluessel(), "welt": welt.schluessel() }))
+            },
+        );
+    }
+    {
+        let d = doc.clone();
+        reg.register(
+            ToolSpec::new(
+                "project.vorlage.set",
+                "Zielplattform und/oder Füllung des offenen Projekts ändern — derselbe Schalter wie im Einstell-Fenster (M16-Vorlage)",
+                json!({ "typ": "object", "felder": {
+                    "ziel": { "typ": "string", "enum": Ziel::ALLE.iter().map(|z| z.schluessel()).collect::<Vec<_>>() },
+                    "welt": { "typ": "string", "enum": Welt::ALLE.iter().map(|w| w.schluessel()).collect::<Vec<_>>() },
+                } }),
+            ),
+            move |args| {
+                let mut doc = lock(&d)?;
+                if args.get("ziel").is_none() && args.get("welt").is_none() {
+                    return Err(
+                        "mindestens ein Feld gesetzt sein — ziel und/oder welt".to_string(),
+                    );
+                }
+                let (z, w) = {
+                    let p = doc
+                        .project
+                        .as_mut()
+                        .ok_or("kein Projekt geladen — erst project.new oder project.load")?;
+                    if let Some(v) = args.get("ziel") {
+                        let s = v.as_str().ok_or("ziel erwartet einen Text-Schlüssel")?;
+                        p.ziel = Ziel::from_schluessel(s).ok_or_else(|| {
+                            format!("ziel '{s}' unbekannt — möglich: {}", Ziel::alle_schluessel())
+                        })?;
+                    }
+                    if let Some(v) = args.get("welt") {
+                        let s = v.as_str().ok_or("welt erwartet einen Text-Schlüssel")?;
+                        p.welt = Welt::from_schluessel(s).ok_or_else(|| {
+                            format!("welt '{s}' unbekannt — möglich: {}", Welt::alle_schluessel())
+                        })?;
+                    }
+                    (p.ziel.schluessel(), p.welt.schluessel())
+                };
+                doc.dirty = true;
+                Ok(json!({ "ok": true, "ziel": z, "welt": w }))
             },
         );
     }
@@ -206,7 +272,7 @@ pub fn register_project_tools(
         reg.register(
             ToolSpec::simple(
                 "project.info",
-                "Projekt-Überblick: Name, Pfad, Dirty, Zähler",
+                "Projekt-Überblick: Name, Pfad, Dirty, Zähler — dazu Ziel und Füllung der Vorlage",
             ),
             move |_| {
                 let doc = lock(&d)?;
@@ -215,6 +281,9 @@ pub fn register_project_tools(
                     "name": doc.name(),
                     "pfad": doc.path,
                     "dirty": doc.is_dirty(),
+                    "ziel": doc.project.as_ref().map(|p| p.ziel.schluessel()),
+                    "ziel_label": doc.project.as_ref().map(|p| p.ziel.label()),
+                    "welt": doc.project.as_ref().map(|p| p.welt.schluessel()),
                     "meshes": doc.mesh_count(),
                     "materialien": doc.material_count(),
                     "knoten": doc.node_count(),
@@ -248,6 +317,84 @@ mod tests {
         assert!(info["geladen"].as_bool().unwrap());
         assert_eq!(info["name"], json!("Demo"));
         assert!(info["dirty"].as_bool().unwrap());
+        // Ohne Felder gilt der Standard der Vorlage.
+        assert_eq!(info["ziel"], json!("desktop"));
+        assert_eq!(info["welt"], json!("leer"));
+    }
+
+    #[test]
+    fn neu_mit_vorlage_und_ehrliche_abweis() {
+        let doc = SharedProjectDoc::new(Mutex::new(ProjectDoc::new_empty()));
+        let mut reg = CapabilityRegistry::new();
+        register_project_tools(
+            &mut reg,
+            doc.clone(),
+            Arc::new(Workspace::from_env_or_cwd()),
+        );
+        let r = reg
+            .call(
+                "project.new",
+                json!({ "name": "Insel", "ziel": "steamdeck", "welt": "bestueckt" }),
+            )
+            .unwrap();
+        assert_eq!(r["ziel"], json!("steamdeck"));
+        assert_eq!(r["welt"], json!("bestueckt"));
+        let info = reg.call("project.info", json!({})).unwrap();
+        assert_eq!(info["ziel"], json!("steamdeck"));
+        assert_eq!(info["welt"], json!("bestueckt"));
+        assert_eq!(
+            info["ziel_label"],
+            json!("Steam Deck · SteamOS (x86_64, Vulkan)")
+        );
+        // Unbekanntes Ziel → Absage mit Möglichkeitliste, Blatt bleibt unangetastet.
+        let e = reg
+            .call("project.new", json!({ "name": "x", "ziel": "dreamcast" }))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("dreamcast") && e.contains("switch-1"), "{e}");
+        let info = reg.call("project.info", json!({})).unwrap();
+        assert_eq!(info["name"], json!("Insel"));
+        // Unbekannte Füllung → ebenso.
+        let e = reg
+            .call("project.new", json!({ "welt": "voll" }))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("bestueckt"), "{e}");
+    }
+
+    #[test]
+    fn vorlage_set_aendert_blatt_und_macht_dreckig() {
+        let doc = SharedProjectDoc::new(Mutex::new(ProjectDoc::new_empty()));
+        let mut reg = CapabilityRegistry::new();
+        register_project_tools(
+            &mut reg,
+            doc.clone(),
+            Arc::new(Workspace::from_env_or_cwd()),
+        );
+        // Ohne Projekt: ehrliche Absage.
+        assert!(reg
+            .call("project.vorlage.set", json!({ "ziel": "web" }))
+            .is_err());
+        reg.call("project.new", json!({ "name": "Konsole" }))
+            .unwrap();
+        doc.lock().unwrap().dirty = false;
+        let r = reg
+            .call(
+                "project.vorlage.set",
+                json!({ "ziel": "ps5", "welt": "bestueckt" }),
+            )
+            .unwrap();
+        assert_eq!(r["ziel"], json!("ps5"));
+        assert_eq!(r["welt"], json!("bestueckt"));
+        assert!(doc.lock().unwrap().is_dirty(), "Setzen macht dreckig");
+        // Kein Feld gesetzt → Absage statt No-op (Tipplerei bleibt sichtbar).
+        assert!(reg.call("project.vorlage.set", json!({})).is_err());
+        // Unbekanntes Ziel → Absage, Blatt bleibt bei ps5.
+        assert!(reg
+            .call("project.vorlage.set", json!({ "ziel": "wii" }))
+            .is_err());
+        let info = reg.call("project.info", json!({})).unwrap();
+        assert_eq!(info["ziel"], json!("ps5"));
     }
 
     #[test]
@@ -261,7 +408,7 @@ mod tests {
         let doc = SharedProjectDoc::new(Mutex::new(ProjectDoc::new_empty()));
         let mut reg = CapabilityRegistry::new();
         register_project_tools(&mut reg, doc.clone(), ws.clone());
-        reg.call("project.new", json!({ "name": "Roundtrip" }))
+        reg.call("project.new", json!({ "name": "Roundtrip", "ziel": "ps4" }))
             .unwrap();
         reg.call("project.save", json!({ "path": "demo.wbproj" }))
             .unwrap();
@@ -281,6 +428,7 @@ mod tests {
         reg2.call("project.load", json!({ "path": path })).unwrap();
         let info = reg2.call("project.info", json!({})).unwrap();
         assert_eq!(info["name"], json!("Roundtrip"));
+        assert_eq!(info["ziel"], json!("ps4"), "Ziel wandert durch die Datei");
         assert!(!info["dirty"].as_bool().unwrap());
         assert!(info["pfad"].as_str().unwrap().ends_with("demo.wbproj"));
 

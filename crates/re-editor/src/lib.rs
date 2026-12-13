@@ -48,6 +48,7 @@ mod tueren_fuzz;
 pub mod undo;
 pub mod vfx;
 pub mod voice;
+pub mod vorlage;
 pub mod wasmplug;
 pub mod wasser;
 pub mod wetter;

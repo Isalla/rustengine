@@ -157,7 +157,27 @@ Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **252 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **253 Tools / 17 Panels / null Probleme**.
+
+## Vorlagen-Ziele (M16)
+
+Ein Projekt erklärt, wohin es shippen will: `project.new` nimmt
+`ziel` (`desktop` · `web` · `steamdeck` · `switch-1` · `switch-2` ·
+`ps4` · `ps5` · `xbox-one` · `xbox-series`) und `welt` (`leer` oder
+`bestueckt`) entgegen, und `project.vorlage.set` schiebt ein offenes
+Projekt zwischen Zielen — dieselbe Tür, die das Einstell-Fenster
+klickt, also teilen sich Maus und Agentin den einen Schalter. Die
+Wahl steht im `.wbproj`-Blatt; alte Dateien bleiben byte-identisch,
+weil „Desktop und leer" implizit gilt.
+
+Das Audit hat einen `profile`-Teil bekommen: pro Ziel listet es die
+Türen, die das Ziel nicht trägt — kein Lader, kein cpal-Gerät und
+kein Mikro für `web`, keine Lader für die Konsolen (die Versprechen
+aus `docs/web.md` und `docs/console-porting.md`) — plus die Wahl des
+offenen Projekts. Türen verschwinden nie (Paritäts-Doktrin): eine Tür
+außerhalb ihres Ziels antwortet ablehnend mit dem Zielnamen. Das ist
+ein Fähigkeits-Versprechen, keine Qualitätsstufe; M13s verworfene
+Downgrade-Leiter bleibt verworfen.
 
 ## Das Regal seit der Medien-Ära
 

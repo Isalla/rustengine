@@ -119,11 +119,159 @@ impl Library {
     }
 }
 
+/// M16-Vorlage: die Zielplattform, auf der das Projekt später laufen soll.
+/// Die Wahl steht im Projektblatt; Türen, die ein Ziel nicht trägt, sagen
+/// ehrlich ab (Paritäts-Doktrin: sie bleiben sichtbar, sie verschwinden
+/// nicht). Das ist **kein** Qualitäts-Downgrade — das war M13 und bleibt
+/// verworfen (ADR-0005): hier geht es darum, welche Türen gelten, nicht
+/// wie viele Pixel sie malen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Ziel {
+    #[default]
+    Desktop,
+    Web,
+    Steamdeck,
+    #[serde(rename = "switch-1")]
+    Switch1,
+    #[serde(rename = "switch-2")]
+    Switch2,
+    Ps4,
+    Ps5,
+    XboxOne,
+    XboxSeries,
+}
+
+impl Ziel {
+    /// Alle Ziele in Vorlagenreihenfolge — erst was diese Maschine baut,
+    /// dann die deklarierten, zuletzt die hinter NDA.
+    pub const ALLE: &'static [Ziel] = &[
+        Ziel::Desktop,
+        Ziel::Web,
+        Ziel::Steamdeck,
+        Ziel::Switch1,
+        Ziel::Switch2,
+        Ziel::Ps4,
+        Ziel::Ps5,
+        Ziel::XboxOne,
+        Ziel::XboxSeries,
+    ];
+
+    /// Blatt-Schlüssel — der String in `.wbproj` und in Tür-Argumenten.
+    pub fn schluessel(&self) -> &'static str {
+        match self {
+            Ziel::Desktop => "desktop",
+            Ziel::Web => "web",
+            Ziel::Steamdeck => "steamdeck",
+            Ziel::Switch1 => "switch-1",
+            Ziel::Switch2 => "switch-2",
+            Ziel::Ps4 => "ps4",
+            Ziel::Ps5 => "ps5",
+            Ziel::XboxOne => "xbox-one",
+            Ziel::XboxSeries => "xbox-series",
+        }
+    }
+
+    pub fn from_schluessel(s: &str) -> Option<Ziel> {
+        Ziel::ALLE.iter().copied().find(|z| z.schluessel() == s)
+    }
+
+    /// Mögliche Werte als Liste — gehört in jede Absage.
+    pub fn alle_schluessel() -> String {
+        Ziel::ALLE
+            .iter()
+            .map(|z| z.schluessel())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+
+    /// Wie das Ziel heißt.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Ziel::Desktop => "Desktop-PC · Linux, Windows, macOS",
+            Ziel::Web => "Web · wasm32 + WebGPU",
+            Ziel::Steamdeck => "Steam Deck · SteamOS (x86_64, Vulkan)",
+            Ziel::Switch1 => "Nintendo Switch 1 · Homebrew & SDK",
+            Ziel::Switch2 => "Nintendo Switch 2 · SDK",
+            Ziel::Ps4 => "PlayStation 4 · Devkit",
+            Ziel::Ps5 => "PlayStation 5 · Devkit",
+            Ziel::XboxOne => "Xbox One · ID@Xbox",
+            Ziel::XboxSeries => "Xbox Series X|S · ID@Xbox",
+        }
+    }
+
+    /// Was diese Maschine über das Ziel aussagt — gebaut, deklariert oder
+    /// hinter NDA. Nichts hier behauptet mehr, als `docs/web.md` und
+    /// `docs/console-porting.md` hergeben.
+    pub fn status(&self) -> &'static str {
+        match self {
+            Ziel::Desktop => "gebaut und hier bewiesen",
+            Ziel::Web => "Deklaration — der Browser-Bau kennt bisher nur das web-demo",
+            Ziel::Steamdeck => "Tür-Auslage wie Desktop (x86_64 Linux); das Hardware-Budget gilt der Qualität, nicht den Türen",
+            Ziel::Switch1 => "Homebrew öffentlich verfolgt — wartet auf Hardware, nicht auf Vertrag",
+            Ziel::Switch2 => "Devkit hinter NDA — Backend im privaten Repository",
+            Ziel::Ps4 | Ziel::Ps5 => "Devkit hinter NDA — Backend im privaten Repository",
+            Ziel::XboxOne | Ziel::XboxSeries => "Devkit hinter NDA — Backend im privaten Repository",
+        }
+    }
+
+    /// Standardwahl? (`skip_serializing_if`: alte `.wbproj`-Dateien bleiben
+    /// byte-identisch, solange das Projekt auf Desktop zielt.)
+    pub fn ist_standard(&self) -> bool {
+        matches!(self, Ziel::Desktop)
+    }
+}
+
+/// Füllung der Vorlage — was das Projekt beim Start zeigen soll.
+/// Die *gewählte* Absicht beim Anlegen; was wirklich in der Szene steht,
+/// melden die Zähler in `project.info`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Welt {
+    #[default]
+    Leer,
+    Bestueckt,
+}
+
+impl Welt {
+    pub const ALLE: &'static [Welt] = &[Welt::Leer, Welt::Bestueckt];
+
+    pub fn schluessel(&self) -> &'static str {
+        match self {
+            Welt::Leer => "leer",
+            Welt::Bestueckt => "bestueckt",
+        }
+    }
+
+    pub fn from_schluessel(s: &str) -> Option<Welt> {
+        Welt::ALLE.iter().copied().find(|w| w.schluessel() == s)
+    }
+
+    pub fn alle_schluessel() -> String {
+        Welt::ALLE
+            .iter()
+            .map(|w| w.schluessel())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+
+    pub fn ist_standard(&self) -> bool {
+        matches!(self, Welt::Leer)
+    }
+}
+
 /// The document: scene graph plus asset library. Saved as pretty JSON
 /// (`.wbproj`) so projects stay diff-able and hand-editable.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub name: String,
+    /// M16: Zielplattform der Vorlage. `serde(default)` + skip: ältere
+    /// Dateien laden und speichern unverändert, solange Desktop gilt.
+    #[serde(default, skip_serializing_if = "Ziel::ist_standard")]
+    pub ziel: Ziel,
+    /// M16: Füllung der Vorlage (`leer` | `bestueckt`).
+    #[serde(default, skip_serializing_if = "Welt::ist_standard")]
+    pub welt: Welt,
     pub scene: Scene,
     pub library: Library,
     /// Box AH: die Projektebene der zentralen Einstellungen — flache
@@ -138,6 +286,8 @@ impl Project {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
+            ziel: Ziel::default(),
+            welt: Welt::default(),
             scene: Scene::new(),
             library: Library::default(),
             einstellungen: BTreeMap::new(),
@@ -344,5 +494,43 @@ mod tests {
         let json = serde_json::to_string(&p).unwrap();
         let back: Project = serde_json::from_str(&json).unwrap();
         assert_eq!(p, back);
+    }
+
+    #[test]
+    fn vorlage_wandert_mit_und_bleibt_standard_stumm() {
+        // Standard (Desktop · leer) schreibt kein Feld — alte Dateien bleiben
+        // byte-identisch.
+        let p = Project::new("stumm");
+        let json = serde_json::to_string(&p).unwrap();
+        assert!(
+            !json.contains("\"ziel\""),
+            "Desktop schreibt nichts: {json}"
+        );
+        assert!(!json.contains("\"welt\""), "leer schreibt nichts: {json}");
+        // Aus der Wahl raus → beide Felder wandern durch die Datei.
+        let mut p = Project::new("konsole");
+        p.ziel = Ziel::Switch1;
+        p.welt = Welt::Bestueckt;
+        let json = serde_json::to_string(&p).unwrap();
+        assert!(json.contains("\"switch-1\""), "{json}");
+        assert!(json.contains("\"bestueckt\""), "{json}");
+        let back: Project = serde_json::from_str(&json).unwrap();
+        assert_eq!(p, back);
+        // Blatt ohne die Felder (alte Datei) → Standard.
+        let alt: Project =
+            serde_json::from_str(&serde_json::to_string(&Project::new("alt")).unwrap()).unwrap();
+        assert_eq!(alt.ziel, Ziel::Desktop);
+        assert_eq!(alt.welt, Welt::Leer);
+        // Jeder Schlüssel ist rundgängig und der serde-Name.
+        for z in Ziel::ALLE {
+            assert_eq!(Ziel::from_schluessel(z.schluessel()), Some(*z));
+            let v = serde_json::to_value(*z).unwrap();
+            assert_eq!(v.as_str(), Some(z.schluessel()), "serde-Key {z:?}");
+        }
+        for w in Welt::ALLE {
+            assert_eq!(Welt::from_schluessel(w.schluessel()), Some(*w));
+        }
+        // Unbekannter Key lädt nicht (Tippererei in .wbproj fliegt auf).
+        assert!(serde_json::from_value::<Ziel>(serde_json::json!("dreamcast")).is_err());
     }
 }

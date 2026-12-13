@@ -282,10 +282,11 @@ impl EditorContext {
         let panels: SharedPanelCatalog = Arc::new(Mutex::new(Vec::new()));
         {
             let zelle = Arc::clone(&panels);
+            let vorlage = Arc::clone(&project);
             capabilities.register(
                 ToolSpec::simple(
                     "editor.registry.audit",
-                    "Audit der doppelten Adressierbarkeit: Panel-Türen und Preset-Bindungen (ADR-0007)",
+                    "Audit der doppelten Adressierbarkeit: Panel-Türen, Preset-Bindungen (ADR-0007) und Vorlagen-Profile (M16)",
                 ),
                 move |_| {
                     let presets: Vec<LayoutManifest> = ["default", "ue5", "vfx", "anim"]
@@ -295,7 +296,17 @@ impl EditorContext {
                     let pan = zelle
                         .lock()
                         .map_err(|_| "Audit-Zelle defekt".to_string())?;
-                    Ok(registry_audit(&caps_fuer_audit, &pan, &presets).to_value())
+                    let mut bericht = registry_audit(&caps_fuer_audit, &pan, &presets).to_value();
+                    drop(pan);
+                    // M16: derselbe live-Charakter für die Ziel-Tafel — welche
+                    // Türen ein Ziel trägt, und was das offene Projekt wählt.
+                    let blatt = vorlage
+                        .lock()
+                        .map_err(|_| "Projekt-Sperre vergiftet".to_string())?;
+                    bericht["profile"] =
+                        crate::vorlage::profil_bericht(&caps_fuer_audit, blatt.project.as_ref());
+                    drop(blatt);
+                    Ok(bericht)
                 },
             );
         }
@@ -1750,6 +1761,7 @@ mod tests {
             "project.load",
             "project.save",
             "project.info",
+            "project.vorlage.set",
             "import.gltf",
             "import.obj",
             "import.preview",

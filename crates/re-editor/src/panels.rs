@@ -3174,6 +3174,72 @@ pub fn draw_settings_window(
         y += row * 2.0 + pad * 1.5;
     }
 
+    // M16-Vorlage: Zielplattform und Füllung — jeder Klick geht durch die
+    // Tür `project.vorlage.set`, dieselbe Tür wie für die Agentin.
+    if !engine {
+        let info = ctx.call("project.info", json!({})).unwrap_or(Value::Null);
+        let geladen = info["geladen"].as_bool().unwrap_or(false);
+        let akt_ziel = info["ziel"].as_str().unwrap_or("").to_string();
+        let akt_welt = info["welt"].as_str().unwrap_or("").to_string();
+        let titel = if geladen {
+            format!(
+                "Vorlage — Ziel {akt_ziel} · Welt {akt_welt} (was das Ziel nicht trägt, zeigt der Registry-Audit)"
+            )
+        } else {
+            "Vorlage — Zielplattform: erst ein Projekt öffnen".to_string()
+        };
+        ui.draw.text(
+            atlas,
+            0,
+            &titel,
+            win.x + pad,
+            y,
+            line_h,
+            theme.colors.text_dim,
+        );
+        y += line_h + 2.0;
+        let spalten = 3usize;
+        let b_w = ((win.w - pad * (spalten as f32 + 1.0)) / spalten as f32).max(60.0);
+        {
+            let puffer = &mut st.settings_projekt;
+            for (i, z) in re_core::project::Ziel::ALLE.iter().enumerate() {
+                let r = Rect::new(
+                    win.x + pad + (i % spalten) as f32 * (b_w + pad),
+                    y + (i / spalten) as f32 * (row + pad * 0.5),
+                    b_w,
+                    row,
+                );
+                if ui.selectable(
+                    &format!("settings.vorlage.ziel/{}", z.schluessel()),
+                    r,
+                    z.schluessel(),
+                    geladen && z.schluessel() == akt_ziel,
+                ) {
+                    match ctx.call("project.vorlage.set", json!({ "ziel": z.schluessel() })) {
+                        Ok(r) => puffer.meldung = format!("vorlage → {}", summarize(&r)),
+                        Err(e) => puffer.meldung = format!("vorlage FEHLER: {e}"),
+                    }
+                }
+            }
+            y += re_core::project::Ziel::ALLE.len().div_ceil(spalten) as f32 * (row + pad * 0.5);
+            for (i, w) in re_core::project::Welt::ALLE.iter().enumerate() {
+                let r = Rect::new(win.x + pad + i as f32 * (b_w + pad), y, b_w, row);
+                if ui.selectable(
+                    &format!("settings.vorlage.welt/{}", w.schluessel()),
+                    r,
+                    &format!("Welt: {}", w.schluessel()),
+                    geladen && w.schluessel() == akt_welt,
+                ) {
+                    match ctx.call("project.vorlage.set", json!({ "welt": w.schluessel() })) {
+                        Ok(r) => puffer.meldung = format!("vorlage → {}", summarize(&r)),
+                        Err(e) => puffer.meldung = format!("vorlage FEHLER: {e}"),
+                    }
+                }
+            }
+            y += row + pad;
+        }
+    }
+
     let puffer = if engine {
         &mut st.settings_engine
     } else {

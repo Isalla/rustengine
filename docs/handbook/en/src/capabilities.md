@@ -142,7 +142,26 @@ The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**252 tools / 17 panels / zero problems**.
+**253 tools / 17 panels / zero problems**.
+
+## Template targets (M16)
+
+A project declares where it wants to ship: `project.new` takes
+`ziel` (`desktop` · `web` · `steamdeck` · `switch-1` · `switch-2` ·
+`ps4` · `ps5` · `xbox-one` · `xbox-series`) plus `welt` (`leer` or
+`bestueckt`), and `project.vorlage.set` moves an open project between
+targets — the same door the settings window clicks, so mouse and
+agent share one switch. The choice is stored in the `.wbproj` sheet;
+old files stay byte-identical because desktop-and-empty is implied.
+
+The audit grew a `profile` section: per target it lists the doors
+that target does not carry — no loaders, no cpal device doors and no
+microphone for `web`, no loaders for the consoles (the promises
+written in `docs/web.md` and `docs/console-porting.md`) — plus the
+open project's choice. Doors never vanish (parity doctrine): an
+off-target door will answer with an honest refusal naming the target.
+This is a capability promise, not a quality tier; the withdrawn M13
+downgrade ladder stays withdrawn.
 
 ## The shelf since the media era
 
