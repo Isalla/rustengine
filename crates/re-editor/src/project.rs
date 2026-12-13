@@ -205,6 +205,10 @@ pub fn register_project_tools(
                         p.welt = Welt::from_schluessel(s).ok_or_else(|| {
                             format!("welt '{s}' unbekannt — möglich: {}", Welt::alle_schluessel())
                         })?;
+                        // M16 1c: eine leere Welt behält kein Welt-Rezept.
+                        if p.welt == Welt::Leer {
+                            p.set_rezept(None);
+                        }
                     }
                     (p.ziel.schluessel(), p.welt.schluessel())
                 };
@@ -284,6 +288,11 @@ pub fn register_project_tools(
                     "ziel": doc.project.as_ref().map(|p| p.ziel.schluessel()),
                     "ziel_label": doc.project.as_ref().map(|p| p.ziel.label()),
                     "welt": doc.project.as_ref().map(|p| p.welt.schluessel()),
+                    "rezept": doc
+                        .project
+                        .as_ref()
+                        .and_then(|p| p.rezept())
+                        .and_then(|r| serde_json::to_value(r).ok()),
                     "meshes": doc.mesh_count(),
                     "materialien": doc.material_count(),
                     "knoten": doc.node_count(),

@@ -1143,8 +1143,23 @@ through the same doors the mouse and the agent share. Planned
 after the security-and-bug phase; the M28 tour will run on top of
 this kit instead of simulating it.*
 
-- [ ] The template project: boot into terrain + river + scatter +
-      plant life — the idle screen finally shows a world
+- [x] The template kit (the Baukasten): a project names the platform
+      it ships to and the world it starts with — `project.new` and
+      `project.vorlage.set` record target and filling in the sheet,
+      the settings window clicks the very doors the agent calls; a
+      host filter on the tool board refuses off-target doors before
+      they run — doors never vanish, and the audit's `profile`
+      section lists each target's promise (no loaders or device
+      doors on web, no loaders on consoles, microphone open
+      everywhere); `vorlage.bauen` writes the target's world recipe
+      (seed, world budget, sea) into the sheet, booting such a sheet
+      renders exactly that world, proven twice byte-identical per
+      budget while the four era stamps hold unmoved
+- [ ] Boot into a world: the idle screen finally shows the template's
+      terrain, river and scatter — held back on purpose: the default
+      boot stays the proven empty world until import doors, scene
+      inputs and the material library give that first world content
+      worth showing
 - [ ] Import doors for mesh, material, audio and heightmaps (raw
       16-bit and greyscale in, engine JSON out and back) — parity
       proof per door, mouse == agent, like everything else here
@@ -1163,13 +1178,6 @@ this kit instead of simulating it.*
       its own proof run, never quietly
 - [ ] The prop kit: primitives and composition, no modelling
       externals needed
-- [ ] The profiles (the Baukasten): starting a project picks its
-      kit — the desktop build opens every door, the web build
-      honestly hides the doors no browser can walk through; the
-      project sheet records the choice and the registry audit per
-      profile proves the shelf matches the promise, mouse == agent
-      (the compile-time feature spine already ships: default,
-      sound, dynamic, wasm — this post makes it a visible choice)
 - [ ] The fresh front page: fires only once the security phase is
       through — then the README keeps just what lives: the
       in-progress and upcoming milestones AND the stability work,

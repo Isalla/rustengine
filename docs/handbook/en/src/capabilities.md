@@ -142,7 +142,7 @@ The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**253 tools / 17 panels / zero problems**.
+**254 tools / 17 panels / zero problems**.
 
 ## Template targets (M16)
 
@@ -170,6 +170,34 @@ common accessory path, and the door honestly lists whatever is
 plugged in. This is
 a capability promise, not a quality tier; the withdrawn M13
 downgrade ladder stays withdrawn.
+
+## Populated world (M16 1c)
+
+`vorlage.bauen {samen?}` is the build door of the populated world —
+one click in the settings window, one call for the agent. It writes
+the open project's target recipe into the sheet (`einstellungen`, key
+`vorlage.rezept`): the seed, the target's world budget as half
+flight distance, and the sea line, and sets `welt` to `bestueckt`.
+Setting the world back to `leer` removes the recipe — an empty world
+keeps no commission. The budget is a template choice (what a new
+project honestly shows, sized by display and memory of the target),
+not an engine limit: desktop keeps the proven 2 · 3600 m flight,
+steam deck and switch 2 fly 2 · 1760 m, ps5 and xbox series 2 · 2560 m,
+ps4 and xbox one 2 · 1280 m, switch 1 2 · 960 m, web 2 · 640 m.
+
+A boot that loads such a sheet (`--scene file.wbproj`, window or
+headless) follows the commission: the seed shifts the terrain field
+deterministically, the budget sets the seeding range, the recipe's
+sea appears when no `--meer` flag was given, and the camera stands at
+the west end looking over the world the target shows. Hand-set flags
+outrank the recipe; without a recipe every pixel stays as proven —
+all four gold stamps (idle, baseline, sea, foam) hold byte-identical.
+`re-editor --vorlage <ziel> <out.wbproj> [samen]` writes a template
+file through the very doors the agent uses (`project.new`,
+`vorlage.bauen`, `project.save`). Proof: all nine targets, two
+headless runs each at 120 frames — every pair byte-identical, the six
+distinct budgets render six distinct worlds, and seed 0 versus seed
+1337 on one target renders two.
 
 ## The shelf since the media era
 

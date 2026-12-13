@@ -3237,6 +3237,24 @@ pub fn draw_settings_window(
                 }
             }
             y += row + pad;
+            // M16 1c: dieselbe Bautür wie für die Agentin — ein Knopf,
+            // ein Klick, das Ziel-Rezept im Blatt.
+            if geladen {
+                let bauteil = info["rezept"].is_null();
+                let bauen_label = if bauteil {
+                    "Welt bestücken (vorlage.bauen)".to_string()
+                } else {
+                    "Welt neu bauen (vorlage.bauen)".to_string()
+                };
+                let r = Rect::new(win.x + pad, y, win.w - pad * 2.0, row);
+                if ui.button("settings.vorlage.bauen", r, &bauen_label) {
+                    match ctx.call("vorlage.bauen", json!({})) {
+                        Ok(v) => puffer.meldung = format!("bauen → {}", summarize(&v)),
+                        Err(e) => puffer.meldung = format!("bauen FEHLER: {e}"),
+                    }
+                }
+                y += row + pad;
+            }
         }
     }
 

@@ -46,7 +46,25 @@ const BLOCK_BYTES: usize = SIDE * SIDE * 4;
 const SEED_HALF_Z: f64 = 700.0;
 const SEED_AHEAD: f64 = 3_600.0;
 
+/// Welt-Gleichklang (M16 1c): der Same des Vorlagen-Rezepts, von `main`
+/// einmal gesetzt, bevor gerendert wird. 0 = das unbearbeitete Feld
+/// seit M14 — die bewiesenen Bilder (Baseline, Meer, Schaum) kennen
+/// keinen Same, darum schaltet dieser Pfad bei 0 komplett aus und
+/// ruft exakt dieselbe Rechnung wie zuvor.
+static WELTGLEICH: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
 fn height_at(x: f64, z: f64) -> f64 {
+    let g = WELTGLEICH.load(std::sync::atomic::Ordering::Relaxed);
+    if g == 0 {
+        height_at_kern(x, z)
+    } else {
+        // Deterministische Verschiebung im Feld: gleicher Same, gleiche
+        // Welt — anderer Same, andere Welt. Kein Zufallszug, keine Uhr.
+        height_at_kern(x + g as f64 * 137.0, z - g as f64 * 61.0)
+    }
+}
+
+fn height_at_kern(x: f64, z: f64) -> f64 {
     let h =
         (x * 0.007).sin() * 28.0 + (z * 0.011).cos() * 22.0 + (x * 0.003 + z * 0.005).sin() * 40.0;
     h + 60.0
@@ -930,6 +948,20 @@ mod live {
         }
     }
 
+    /// Boot-Optionen fuer Fenster- und Headless-Ansicht (M16 1c):
+    /// Start und Ende der Streustrecke, Vorlagen-Blick (mit
+    /// Gelaende-Fahne), Szenen-Blatt, Zeit und Opt-in-Meer. Vor M16 war
+    /// jeder davon ein eigener Argument-Knopf; das Struct haelt die
+    /// Rufe kurz.
+    pub struct Start {
+        pub seed_x: Range<f64>,
+        pub kamera: Option<(Vec3, f32, f32)>,
+        pub gelaende: bool,
+        pub scene: Option<PathBuf>,
+        pub scene_time: f32,
+        pub meer: Option<(f64, f64, Option<f64>)>,
+    }
+
     pub struct EditorApp {
         window_src: Option<WindowHandleSource>,
         size: (u32, u32),
@@ -989,14 +1021,15 @@ mod live {
     }
 
     impl EditorApp {
-        pub fn new(
-            cells_dir: PathBuf,
-            preset: &str,
-            seed_x: Range<f64>,
-            scene: Option<PathBuf>,
-            scene_time: f32,
-            meer: Option<(f64, f64, Option<f64>)>,
-        ) -> Result<Self> {
+        pub fn new(cells_dir: PathBuf, preset: &str, start: Start) -> Result<Self> {
+            let Start {
+                seed_x,
+                kamera,
+                gelaende: _,
+                scene,
+                scene_time,
+                meer,
+            } = start;
             let (seed_x0, seed_x1) = (seed_x.start, seed_x.end);
             let clip_cfg = ClipmapConfig {
                 base_cell: BASE_CELL,
@@ -1059,7 +1092,14 @@ mod live {
                 handoff,
                 exec: ExecState::new(WgpuBackend::new()),
                 seeded: Box::new(seeded),
-                camera: EditorCamera::new(Vec3::new(0.0, 80.0, 0.0)),
+                camera: kamera.map_or_else(
+                    || EditorCamera::new(Vec3::new(0.0, 80.0, 0.0)),
+                    |(ort, dreh, neigung)| EditorCamera {
+                        position: ort,
+                        yaw: dreh,
+                        pitch: neigung,
+                    },
+                ),
                 input: Default::default(),
                 keys: Vec::new(),
                 dragging: false,
@@ -2031,16 +2071,8 @@ mod live {
         }
     }
 
-    pub fn run_windowed(
-        cells_dir: PathBuf,
-        preset: &str,
-        seed_x: Range<f64>,
-        scene: Option<PathBuf>,
-        scene_time: f32,
-        ton: bool,
-        meer: Option<(f64, f64, Option<f64>)>,
-    ) -> Result<()> {
-        let (seed_x0, seed_x1) = (seed_x.start, seed_x.end);
+    pub fn run_windowed(cells_dir: PathBuf, preset: &str, start: Start, ton: bool) -> Result<()> {
+        let (seed_x0, seed_x1) = (start.seed_x.start, start.seed_x.end);
         // Welt backen.
         std::fs::remove_dir_all(&cells_dir).ok();
         std::fs::create_dir_all(&cells_dir).context("Zellen-Ordner")?;
@@ -2056,7 +2088,7 @@ mod live {
             cells_dir.display(),
             (seed_x1 - seed_x0)
         );
-        let mut app = EditorApp::new(cells_dir, preset, seed_x, scene, scene_time, meer)?;
+        let mut app = EditorApp::new(cells_dir, preset, start)?;
         // Kasten "Ton": `--sound` oeffnet beim Boot das Ausgabegeraet —
         // ohne Feature `sound`, ohne Geraet oder bei Satzraten-Streit
         // bleibt alles stumm und wird auf stderr gemeldet (der Ton-
@@ -2079,11 +2111,16 @@ mod live {
         cells_dir: PathBuf,
         frames: u32,
         out_path: PathBuf,
-        seed_x: Range<f64>,
-        scene: Option<PathBuf>,
-        scene_time: f32,
-        meer: Option<(f64, f64, Option<f64>)>,
+        start: Start,
     ) -> Result<()> {
+        let Start {
+            seed_x,
+            kamera,
+            gelaende,
+            scene,
+            scene_time,
+            meer,
+        } = start;
         let (seed_x0, seed_x1) = (seed_x.start, seed_x.end);
         std::fs::remove_dir_all(&cells_dir).ok();
         std::fs::create_dir_all(&cells_dir).context("Zellen-Ordner")?;
@@ -2134,6 +2171,15 @@ mod live {
         backend.init().context("Backend-Init")?;
         let (w, h) = (960u32, 540u32);
         backend.resize(w, h);
+        // M16 1c: Vorlagen-Beweisbilder sollen das Gelande zeigen. Die
+        // Zellen-Hochladung braucht ein Geraet, das dasselbe Geraet wie
+        // der Renderrueckruf zeigt (wie im Fensterpfad); ohne Rezept
+        // bleibt alles beim bewiesenen Stand — Himmel und Meer wie seit
+        // M14, kein einziger Byte anders.
+        if gelaende {
+            exec.backend.init().context("Gelaende-Backend-Init")?;
+            exec.backend.resize(w, h);
+        }
 
         // Szenen-Viewport (M8 Editor-Häutung): Kontext mit optionalem
         // Modell (`--scene`); ohne geladenes Projekt bleibt alles beim
@@ -2144,7 +2190,14 @@ mod live {
         }
 
         let mut now = 0.0f64;
-        let camera = EditorCamera::new(Vec3::new(0.0, 80.0, 0.0));
+        let camera = match kamera {
+            Some((ort, yaw, neigung)) => EditorCamera {
+                position: ort,
+                yaw,
+                pitch: neigung,
+            },
+            None => EditorCamera::new(Vec3::new(0.0, 80.0, 0.0)),
+        };
         for _ in 0..frames {
             now += 1.0 / 60.0;
             let cam2 = Vec2::new(camera.position.x, camera.position.z);
@@ -2261,8 +2314,13 @@ mod live {
                 bones: None,
             });
         }
-        backend.render(&cam, &batches).context("render")?;
-        let (rw, rh, rgba) = backend.readback_rgba().context("readback")?;
+        let zeiger = if gelaende {
+            &mut exec.backend
+        } else {
+            &mut backend
+        };
+        zeiger.render(&cam, &batches).context("render")?;
+        let (rw, rh, rgba) = zeiger.readback_rgba().context("readback")?;
         if let Some(p) = out_path.parent() {
             std::fs::create_dir_all(p).ok();
         }
@@ -2451,7 +2509,88 @@ fn main() -> Result<()> {
         };
         meer_schaum = Some(schwelle);
     }
-    let meer = meer.map(|staerke| (staerke, meer_hoehe, meer_schaum));
+    let mut meer = meer.map(|staerke| (staerke, meer_hoehe, meer_schaum));
+    // M16 1c: Vorlagen-Rezept. Zeigt das `--scene`-Blatt ein Rezept von
+    // `vorlage.bauen`, folgen Weltmaß, Gleichklang und Meer dem Auftrag
+    // des Ziels — von Hand gesetzte Schalter (Operateur) gewinnen.
+    // Ohne Rezept bleibt jede Zeile beim bewiesenen Stand.
+    let mut strecke = SEED_AHEAD;
+    let mut kamera: Option<(Vec3, f32, f32)> = None;
+    if let Some(pfad) = scene.as_deref() {
+        if pfad.extension().and_then(|e| e.to_str()) == Some("wbproj") {
+            if let Ok(p) = re_core::project::Project::load(pfad) {
+                if let Some(r) = p.rezept() {
+                    strecke = r.halbe_strecke.max(BASE_CELL);
+                    WELTGLEICH.store(r.samen, std::sync::atomic::Ordering::Relaxed);
+                    eprintln!(
+                        "Vorlagen-Rezept: same {} · halbe Strecke {:.0} m · Meer {}",
+                        r.samen,
+                        strecke,
+                        r.meer_hoehe
+                            .map(|h| format!("{h:.0} m"))
+                            .unwrap_or_else(|| "nein".into())
+                    );
+                    if meer.is_none() {
+                        if let Some(h) = r.meer_hoehe {
+                            // Staerke 8 = bewiesene Kette; Same und Budget
+                            // kommen aus dem Rezept, nicht aus dem Feld.
+                            meer = Some((8.0, h, None));
+                        }
+                    }
+                    // Blick vom Westrand die Welt hinauf: was das Ziel
+                    // an Welt zeigt, liegt dann im Bild — kleine Ziele
+                    // zeigen ihre Kante, große ihre Strecke.
+                    kamera = Some((
+                        Vec3::new(-(strecke - BASE_CELL) as f32, 140.0, 0.0),
+                        std::f32::consts::FRAC_PI_2,
+                        -0.18,
+                    ));
+                }
+            }
+        }
+    }
+    // `--vorlage <ziel> <out.wbproj> [samen]` (M16 1c): die Schablone
+    // als Datei — dieselben Tueren wie fuer die Agentin (project.new,
+    // vorlage.bauen, project.save), nur ohne jedes Fenster. Die Datei
+    // entsteht relativ zum Workspace (Vorgabe: aktuelles Verzeichnis).
+    if argv.first().map(|s| s.as_str()) == Some("--vorlage") {
+        let ziel = argv.get(1).cloned().context(
+            "--vorlage braucht ein Ziel (desktop | web | steamdeck | switch-1 | switch-2 | ps4 | ps5 | xbox-one | xbox-series)",
+        )?;
+        let aus = argv
+            .get(2)
+            .cloned()
+            .context("--vorlage braucht eine Ausgabedatei (.wbproj)")?;
+        let samen: i64 = argv
+            .get(3)
+            .map(|s| {
+                s.parse::<i64>()
+                    .with_context(|| "samen braucht eine ganze Zahl")
+            })
+            .transpose()?
+            .unwrap_or(0);
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let neu = ctx
+            .call(
+                "project.new",
+                serde_json::json!({ "name": format!("Vorlage {ziel}"), "ziel": ziel }),
+            )
+            .map_err(|e| anyhow::anyhow!("project.new: {e}"))?;
+        let bau = ctx
+            .call("vorlage.bauen", serde_json::json!({ "samen": samen }))
+            .map_err(|e| anyhow::anyhow!("vorlage.bauen: {e}"))?;
+        let weg = ctx
+            .call("project.save", serde_json::json!({ "path": aus }))
+            .map_err(|e| anyhow::anyhow!("project.save: {e}"))?;
+        println!(
+            "{}",
+            serde_json::to_string_pretty(
+                &serde_json::json!({ "neu": neu, "bau": bau, "save": weg })
+            )
+            .context("vorlage-JSON")?
+        );
+        return Ok(());
+    }
     // `--registry-audit` (M11 Box K, ADR-0007): Boot den Kompositions-
     // wurzel, frage das Audit der doppelten Adressierbarkeit ab und
     // melde Probleme als Exit-Fehler — der CI-Kanal für das Naht-Tor.
@@ -2509,14 +2648,19 @@ fn main() -> Result<()> {
         );
         #[cfg(feature = "window")]
         {
+            let gelaende = kamera.is_some();
             return live::run_headless(
                 cells,
                 frames,
                 out,
-                -SEED_AHEAD..SEED_AHEAD,
-                scene,
-                scene_time,
-                meer,
+                live::Start {
+                    seed_x: -strecke..strecke,
+                    kamera,
+                    gelaende,
+                    scene,
+                    scene_time,
+                    meer,
+                },
             );
         }
         #[cfg(not(feature = "window"))]
@@ -2535,11 +2679,15 @@ fn main() -> Result<()> {
         live::run_windowed(
             cells,
             &preset,
-            -SEED_AHEAD..SEED_AHEAD,
-            scene,
-            scene_time,
+            live::Start {
+                seed_x: -strecke..strecke,
+                kamera,
+                gelaende: false,
+                scene,
+                scene_time,
+                meer,
+            },
             ton,
-            meer,
         )
     }
     #[cfg(not(feature = "window"))]
@@ -2547,6 +2695,8 @@ fn main() -> Result<()> {
         let _ = cells;
         let _ = ton;
         let _ = meer;
+        let _ = strecke;
+        let _ = kamera;
         anyhow::bail!("window feature deaktiviert");
     }
 }

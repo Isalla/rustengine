@@ -1242,8 +1242,24 @@ fertiger Inhalt, durch dieselben Türen, die Maus und Agentin
 teilen. Geplant nach der Sicherheits-Phase; die M28-Tour läuft
 dann auf diesem Kasten statt ihn nachzuspielen.*
 
-- [ ] Das Vorlagen-Projekt: Boot mit Relief + Fluss + Streuung +
-      Pflanzenpracht — der Idle-Bildschirm zeigt endlich eine Welt
+- [x] Der Startkasten (die Baukästen): ein Projekt nennt sein Ziel
+      und die Welt, in der es startet — `project.new` und
+      `project.vorlage.set` tragen Ziel und Füllung ins Blatt, das
+      Einstell-Fenster klickt genau die Türen, die auch die Agentin
+      ruft; ein Gastgeber-Filter an der Werkzeugtafel sagt Türen
+      fremder Ziele ab, bevor sie laufen — Türen verschwinden nie,
+      und der `profile`-Teil des Audits listet jedes Ziel-Versprechen
+      (auf web kein Lader und keine Geräte-Türen, auf Konsolen keine
+      Lader, Mikrofon überall offen); `vorlage.bauen` schreibt das
+      Welt-Rezept des Ziels (Samen, Welt-Budget, Meer) ins Blatt, ein
+      Boot mit solchem Blatt rendert genau diese Welt — je Budget
+      zweimal bytegleich bewiesen, während die vier Ära-Stempel
+      unangetastet halten
+- [ ] Boot in eine Welt: der Idle-Bildschirm zeigt endlich Relief,
+      Fluss und Streuung der Vorlage — bewusst zurückgestellt: der
+      Standard-Boot bleibt die bewiesene leere Welt, bis
+      Import-Türen, Szenen-Eingänge und die Material-Bibliothek
+      dieser ersten Welt zeigenswerten Inhalt geben
 - [ ] Import-Türen für Mesh, Material, Ton und Heightmaps (Raw
       16-Bit und Graustufen rein, Engine-JSON raus und zurück) —
       Paritätsbeweis je Tür, Maus == Agentin, wie überall hier
@@ -1263,14 +1279,6 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       dann offen mit eigenem Beweislauf umgenagelt, nicht still
 - [ ] Das Prop-Kit: Grundformen und Komposition, ohne
       Modellier-Externals
-- [ ] Die Baukästen: bei der Projektgründung wählt man sein Paket —
-      das Desktop-Profil öffnet jede Tür, das Web-Profil verbirgt
-      ehrlich die Türen, durch die kein Browser geht; das
-      Projektblatt trägt die Wahl, der Registry-Audit je Profil
-      beweist: das Regal hält, was das Paket verspricht, Maus ==
-      Agentin (die Kompilier-Rückgrat-Seite liefert das schon:
-      default, sound, dynamic, wasm — dieser Posten macht daraus
-      eine sichtbare Wahl)
 - [ ] Die frische Startseite: kommt erst, wenn die Sicherheits-
       Phase durch ist — dann zeigt die README nur, was lebt: die
       laufenden und kommenden Meilensteine UND die Stabilitäts-

@@ -157,7 +157,7 @@ Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **253 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **254 Tools / 17 Panels / null Probleme**.
 
 ## Vorlagen-Ziele (M16)
 
@@ -186,6 +186,36 @@ bleiben unbekannt. Ein Mikrofon ist auf keinem Konsolen-Ziel gesperrt
 ehrlich auf, was angeschlossen ist. Das ist ein
 Fähigkeits-Versprechen, keine Qualitätsstufe; M13s verworfene
 Downgrade-Leiter bleibt verworfen.
+
+## Bestückte Welt (M16 1c)
+
+`vorlage.bauen {samen?}` ist die Bautür der bestückten Welt — ein
+Knopf im Einstell-Fenster, ein Ruf für die Agentin. Sie schreibt das
+Ziel-Rezept des offenen Projekts ins Blatt (`einstellungen`, Schlüssel
+`vorlage.rezept`): den Samen, das Welt-Budget des Ziels als halbe
+Flugstrecke und die Wasserlinie, und setzt `welt` auf `bestueckt`.
+Wer die Welt zurück auf `leer` setzt, räumt das Rezept — eine leere
+Welt behält keinen Auftrag. Das Budget ist eine Vorlagenwahl (was ein
+neues Projekt ehrlich zeigt, gemessen an Display und Speicher des
+Ziels), kein Engine-Limit: desktop fliegt die bewiesene 2·3600-m-
+Strecke, steam deck und switch 2 fliegen 2·1760 m, ps5 und xbox
+series 2·2560 m, ps4 und xbox one 2·1280 m, switch 1 2·960 m, web
+2·640 m.
+
+Ein Boot, das ein solches Blatt lädt (`--scene datei.wbproj`, im
+Fenster wie headless), folgt dem Auftrag: der Same verschiebt das
+Geländerelief deterministisch, das Budget setzt die Streu-Strecke, das
+Meer des Rezepts erscheint, wo kein `--meer`-Schalter gegeben war,
+und die Kamera tritt ans Westende, blickt über die Welt, die das Ziel
+zeigt. Von Hand gesetzte Schalter gewinnen; ohne Rezept bleibt jeder
+Pixel wie bewiesen — alle vier Goldstempel (Idle, Baseline, Meer,
+Schaum) halten bytegleich. `re-editor --vorlage <ziel> <out.wbproj>
+[samen]` schreibt eine Vorlagendatei durch genau die Türen, die auch
+die Agentin benutzt (`project.new`, `vorlage.bauen`, `project.save`).
+Beweis: alle neun Ziele, je zwei Headless-Läufe mit 120 Rahmen — jedes
+Paar bytegleich, die sechs verschiedenen Budgets rendern sechs
+verschiedene Welten, und Same 0 gegen Same 1337 rendern auf einem
+Ziel zwei.
 
 ## Das Regal seit der Medien-Ära
 

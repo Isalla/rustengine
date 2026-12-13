@@ -221,6 +221,23 @@ impl Ziel {
         matches!(self, Ziel::Desktop)
     }
 
+    /// Welt-Halbstrecke der bestückten Vorlage (Meter, in beide
+    /// X-Richtungen). Das ist die **Vorlagenwahl** — wie viel Welt ein
+    /// neues Projekt ehrlich zeigt, gemerkt an Display und Speicher des
+    /// Ziels — kein Engine-Limit und keine Qualitätsstufe (M13 bleibt
+    /// verworfen); desktop nutzt die seit M14 bewiesene
+    /// Flugstrecke 2 · 3600 m.
+    pub fn welt_budget(&self) -> f64 {
+        match self {
+            Ziel::Desktop => 3_600.0,
+            Ziel::Steamdeck | Ziel::Switch2 => 1_760.0,
+            Ziel::Ps5 | Ziel::XboxSeries => 2_560.0,
+            Ziel::Ps4 | Ziel::XboxOne => 1_280.0,
+            Ziel::Switch1 => 960.0,
+            Ziel::Web => 640.0,
+        }
+    }
+
     /// Hardware-Realität, die kein Sperren ist: eingebaute oder als
     /// Zubehör gangbare Geräte, die die Tür ohnehin ehrlich aufzählt.
     /// Ein Hinweis ist ein Versprechen textur, keine Gate-Tabelle.
@@ -293,6 +310,22 @@ impl Welt {
     }
 }
 
+/// M16 1c: das Welt-Rezept der bestückten Vorlage — was `vorlage.bauen`
+/// ins Blatt schreibt und was Rendering und Spiel aus den vorhandenen
+/// Türen bauen. Deterministisch: gleiches Rezept, gleiche Welt.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct VorlageRezept {
+    /// Samenkorn der Welt (0 = unbearbeitetes Feld wie seit M14).
+    pub samen: i64,
+    /// Halbe Weltstrecke in Metern (in beide X-Richtungen).
+    pub halbe_strecke: f64,
+    /// Wasserlinie des Meeres in Metern; `None` = ohne Meer.
+    pub meer_hoehe: Option<f64>,
+}
+
+/// Der Blatt-Schlüssel, unter dem das Rezept in `einstellungen` wohnt.
+pub const VORLAGE_SCHLUESSEL: &str = "vorlage.rezept";
+
 /// The document: scene graph plus asset library. Saved as pretty JSON
 /// (`.wbproj`) so projects stay diff-able and hand-editable.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -331,6 +364,28 @@ impl Project {
     /// last saved state to detect unsaved changes (close dialog).
     pub fn fingerprint(&self) -> String {
         serde_json::to_string_pretty(self).unwrap_or_default()
+    }
+
+    /// Das Welt-Rezept, wenn das Blatt eines trägt (`vorlage.bauen`).
+    pub fn rezept(&self) -> Option<VorlageRezept> {
+        self.einstellungen
+            .get(VORLAGE_SCHLUESSEL)
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+    }
+
+    /// Rezept ins Blatt schreiben (`None` entfernt es sauber).
+    pub fn set_rezept(&mut self, rezept: Option<VorlageRezept>) {
+        match rezept {
+            Some(r) => {
+                self.einstellungen.insert(
+                    VORLAGE_SCHLUESSEL.to_string(),
+                    serde_json::to_value(r).unwrap_or(serde_json::Value::Null),
+                );
+            }
+            None => {
+                self.einstellungen.remove(VORLAGE_SCHLUESSEL);
+            }
+        }
     }
 
     pub fn save(&self, path: impl AsRef<Path>) -> Result<()> {
@@ -565,5 +620,46 @@ mod tests {
         }
         // Unbekannter Key lädt nicht (Tippererei in .wbproj fliegt auf).
         assert!(serde_json::from_value::<Ziel>(serde_json::json!("dreamcast")).is_err());
+    }
+
+    #[test]
+    fn welt_budget_und_rezept_bleiben_stumm_bis_man_baut() {
+        // Budget: desktop = bewiesene Flugstrecke, schwache Ziele kleiner,
+        // jede Zahl strikt positiv und hochstens die bewiesene Strecke.
+        for z in Ziel::ALLE {
+            let b = z.welt_budget();
+            assert!(b > 0.0 && b <= 3_600.0, "{z:?} Budget {b}");
+        }
+        assert!(Ziel::Desktop.welt_budget() > Ziel::Ps5.welt_budget());
+        assert!(Ziel::Ps5.welt_budget() > Ziel::Ps4.welt_budget());
+        assert!(Ziel::Ps4.welt_budget() > Ziel::Switch1.welt_budget());
+        assert!(Ziel::Switch1.welt_budget() > Ziel::Web.welt_budget());
+        // Rezept: ohne Bau kein Feld — alte Blätter bleiben byteidentisch.
+        let mut p = Project::new("still");
+        assert!(p.rezept().is_none());
+        assert!(!p.fingerprint().contains("vorlage.rezept"));
+        let vor = p.fingerprint();
+        p.set_rezept(None);
+        assert_eq!(p.fingerprint(), vor, "None-loeschen ist spaeter");
+        p.set_rezept(Some(VorlageRezept {
+            samen: -7,
+            halbe_strecke: 1_280.0,
+            meer_hoehe: Some(64.0),
+        }));
+        let json = p.fingerprint();
+        assert!(json.contains("vorlage.rezept"), "{json}");
+        let back: Project = serde_json::from_str(&json).unwrap();
+        assert_eq!(p, back);
+        let r = back.rezept().unwrap();
+        assert_eq!((r.samen, r.halbe_strecke), (-7, 1280.0));
+        assert_eq!(r.meer_hoehe, Some(64.0));
+        // Meerlos geht auch.
+        let r2 = VorlageRezept {
+            samen: 3,
+            halbe_strecke: 640.0,
+            meer_hoehe: None,
+        };
+        p.set_rezept(Some(r2.clone()));
+        assert_eq!(p.rezept().unwrap(), r2);
     }
 }

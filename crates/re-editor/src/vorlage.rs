@@ -3,9 +3,15 @@
 //! Ein Projekt erklärt beim Anlegen sein Ziel (`re_core::project::Ziel`) und
 //! seine Füllung (`Welt`). Diese Tafel ordnet jedem Ziel die Türen zu, die es
 //! **nicht** trägt — als Versprechen, das der Registry-Audit sichtbar macht
-//! und das `EditorContext::call` ehrlich einlöst (Absage mit Grund, bevor
-//! die Tür läuft). Die Tafel ist Daten, kein Schrank: Türen verschwinden
-//! nie (Paritäts-Doktrin), sie antworten ablehnend statt unsichtbar.
+//! und das der Gastgeber-Filter an der Tafel selbst ehrlich einlöst:
+//! Absage mit Grund, bevor die Tür läuft — Fenster, Agentin und
+//! wasm-Gast hoeren dieselbe. Die Tafel ist Daten, kein Schrank: Türen
+//! verschwinden nie (Paritäts-Doktrin), sie antworten ablehnend statt
+//! unsichtbar.
+//!
+//! Seit 1c steht in diesem Modul auch die Bautür `vorlage.bauen`: sie
+//! schreibt das Welt-Rezept des Ziels ins Blatt — deterministisch, bei
+//! gleichem Samen bytegleich.
 //!
 //! Sperren heißt: **der Bau oder das Gerät kennt diesen Weg nicht** — nicht
 //! „die Hardware wäre schwach". Zubehör-Geräte (Headset-Klinke am
@@ -22,9 +28,17 @@
 //!   3,5-mm-Klinke (gängiger Headset-Weg, je nach Spiel) — nirgends
 //!   ziel-gesperrt; nur der Browser-Bau sperrt die Gerätekette.
 
-use re_agent::capability::CapabilityRegistry;
-use re_core::project::{Project, Ziel};
+use re_agent::capability::{CapabilityRegistry, ToolSpec};
+use re_core::project::{Project, VorlageRezept, Ziel};
 use serde_json::{json, Value};
+use std::sync::MutexGuard;
+
+use crate::project::SharedProjectDoc;
+
+fn klemme(doc: &SharedProjectDoc) -> Result<MutexGuard<'_, crate::project::ProjectDoc>, String> {
+    doc.lock()
+        .map_err(|_| "Projekt-Sperre vergiftet".to_string())
+}
 
 /// Türfamilien, die das Ziel **nicht** trägt, mit Grund. Eintrag ohne Punkt
 /// = exakter Türname, mit Punkt = Präfix (ganze Familie). Leere Liste =
@@ -102,6 +116,61 @@ pub fn absage(projekt: Option<&Project>, name: &str) -> Option<String> {
             p.ziel.schluessel()
         )
     })
+}
+
+/// Regstriert die Bautür `vorlage.bauen` (M16 1c): die bestückte Welt
+/// des Ziels als Rezept ins offene Blatt. Die Tür steht auf **jedem**
+/// Ziel offen — sie baut kein Gelände, sie zeichnet den Auftrag auf
+/// (Same, Strecken-Hälfte des Ziel-Budgets, Meer), und derselbe Auftrag
+/// rendering wie spiel füttert. Ohne Rezept im Spielboot bleibt die
+/// Welt leer — die Vorlage ist eine Wahl, nie ein Zwang.
+pub fn register_vorlage_tools(reg: &mut CapabilityRegistry, doc: SharedProjectDoc) {
+    let d = doc.clone();
+    reg.register(
+        ToolSpec::new(
+            "vorlage.bauen",
+            "Bestückte Welt für das Ziel des offenen Projekts anlegen: Welt-Rezept (samen, halbe Strecke aus dem Ziel-Budget, Meer) ins Blatt schreiben und welt auf bestueckt setzen; samenkorn optional (Default 0)",
+            json!({ "typ": "object", "felder": {
+                "samen": { "typ": "integer" }
+            } }),
+        ),
+        move |args| {
+            // Unbekannte Schlüssel ablehnen, bevor das Blatt angefasst
+            // wird — dieselbe Regel wie bei project.new.
+            if let Some(fremd) = args
+                .as_object()
+                .and_then(|m| m.keys().find(|k| k.as_str() != "samen"))
+            {
+                return Err(format!(
+                    "unbekannter schlüssel '{fremd}' — möglich: samen"
+                ));
+            }
+            let samen = match args.get("samen") {
+                Some(v) => v.as_i64().ok_or("samen erwartet eine ganze Zahl")?,
+                None => 0,
+            };
+            let mut doc = klemme(&d)?;
+            let rezept = {
+                let p = doc
+                    .project
+                    .as_mut()
+                    .ok_or("kein Projekt geladen — erst project.new oder project.load")?;
+                let r = VorlageRezept {
+                    samen,
+                    halbe_strecke: p.ziel.welt_budget(),
+                    meer_hoehe: Some(64.0),
+                };
+                p.set_rezept(Some(r.clone()));
+                p.welt = re_core::project::Welt::Bestueckt;
+                r
+            };
+            doc.dirty = true;
+            Ok(json!({
+                "ok": true,
+                "rezept": serde_json::to_value(&rezept).unwrap_or(Value::Null),
+            }))
+        },
+    );
 }
 
 /// Ein Profil-Eintrag: Ziel, Versprechen, Hinweise, offene und gesperrte
@@ -242,6 +311,66 @@ mod tests {
                 .contains("Ziel '"),
             "steamdeck trägt die Gerätekette wie desktop"
         );
+    }
+
+    #[test]
+    fn bautuer_schreibt_das_ziel_rezept_ins_blatt() {
+        use crate::context::EditorContext;
+        use serde_json::json;
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        // Ohne Projekt: ehrliche Absage, nichts wird geschrieben.
+        let e = ctx.call("vorlage.bauen", json!({})).unwrap_err();
+        assert!(e.contains("kein Projekt"), "{e}");
+        // Desktop · Same 0: bewiesene Flugstrecke, Meer auf 64 m.
+        ctx.call("project.new", json!({ "name": "Heim" })).unwrap();
+        let r = ctx.call("vorlage.bauen", json!({})).unwrap();
+        assert_eq!(r["rezept"]["halbe_strecke"], json!(3600.0));
+        assert_eq!(r["rezept"]["meer_hoehe"], json!(64.0));
+        let info = ctx.call("project.info", json!({})).unwrap();
+        assert_eq!(info["welt"], json!("bestueckt"));
+        assert_eq!(info["rezept"]["samen"], json!(0));
+        // Gleiches Rezept zweimal gebaut: das Blatt bleibt bytegleich —
+        // Determinismus fängt beim Papier an.
+        let blatt1 = {
+            let d = ctx.project.lock().unwrap();
+            d.project.as_ref().unwrap().fingerprint()
+        };
+        ctx.call("vorlage.bauen", json!({ "samen": 0 })).unwrap();
+        let blatt2 = {
+            let d = ctx.project.lock().unwrap();
+            d.project.as_ref().unwrap().fingerprint()
+        };
+        assert_eq!(blatt1, blatt2, "Same 0 zweimal = dasselbe Blatt");
+        // Anderer Same, anderes Rezept — der Same ist keine Zierde.
+        ctx.call("vorlage.bauen", json!({ "samen": 1337 })).unwrap();
+        assert_eq!(
+            ctx.call("project.info", json!({})).unwrap()["rezept"]["samen"],
+            json!(1337)
+        );
+        // Zielwechsel + Neubau: das Budget folgt dem jetzigen Ziel.
+        ctx.call("project.vorlage.set", json!({ "ziel": "switch-1" }))
+            .unwrap();
+        ctx.call("vorlage.bauen", json!({})).unwrap();
+        assert_eq!(
+            ctx.call("project.info", json!({})).unwrap()["rezept"]["halbe_strecke"],
+            json!(960.0)
+        );
+        // Welt leer setzen räumt das Rezept weg — leere Welt, kein Auftrag.
+        ctx.call("project.vorlage.set", json!({ "welt": "leer" }))
+            .unwrap();
+        assert!(ctx.call("project.info", json!({})).unwrap()["rezept"].is_null());
+        // Fremde Schlüssel werden abgewiesen, bevor das Blatt bebt.
+        let vor = ctx.call("project.info", json!({})).unwrap();
+        let e = ctx
+            .call("vorlage.bauen", json!({ "samen": 1, "ziel": "ps5" }))
+            .unwrap_err();
+        assert!(e.contains("unbekannter schlüssel"), "{e}");
+        assert_eq!(ctx.call("project.info", json!({})).unwrap(), vor);
+        // Die Bautür steht auf jedem Ziel — auch auf web, wo sie deklariert.
+        ctx.call("project.vorlage.set", json!({ "ziel": "web" }))
+            .unwrap();
+        let r = ctx.call("vorlage.bauen", json!({})).unwrap();
+        assert_eq!(r["rezept"]["halbe_strecke"], json!(640.0));
     }
 
     #[test]
