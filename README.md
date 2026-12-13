@@ -113,17 +113,16 @@ every milestone lives in the [roadmap](docs/roadmap.md) under
 *Phase 1*.
 
 **Phase 2 — the content era (M16–M30) — starts now** (⬜ not
-started; working order per the author's decision of 2026-12-13: M16
-first, then M26 → M25 → M27, the rest in card order, and M28 — the
-Final — last, once the engine is through):
+started; working order per the author's decision of 2026-12-13: one
+card after the other in number order, M16 → M28, no jumps):
 
 - **M16** — starter kit ⬜ *next* — content a developer can feel
-- **M21** — play-loop kit ⬜ — games you can hold
-- **M22** — physics stage II ⬜ — joints, movers, wheels
 - **M17** — simulation fields ⬜ — wind that eddies, light that bleeds
 - **M18** — light & atmosphere ⬜ — the world keeps time
 - **M19** — heavy geometry ⬜ — meshlets, GPU-drawn
 - **M20** — deterministic threads ⬜
+- **M21** — play-loop kit ⬜ — games you can hold
+- **M22** — physics stage II ⬜ — joints, movers, wheels
 - **M23** — realities ⬜ — VR and XR
 - **M24** — patch & update chain ⬜ — keep games current without
       re-downloading the world

@@ -1129,10 +1129,10 @@ cards below keep every sub-item. The numbers shifted by one on
 2026-12-13: the former M17–M28 are now M16–M27, and the former M16
 showcase closes the era as M28 — the tour is finished-house work, not
 raw-build work. Working order per the author's decision of
-2026-12-13: M16 (the starter kit) first, then M26 → M25 → M27, the
-rest in card order, and M28 — the Final — last, once the engine is
-through. M29+ stays reserved for the giants at the end of this
-roadmap.*
+2026-12-13: one card after the other in number order, M16 → M28, no
+jumps — the earlier priority list (M26 → M25 → M27) is retired the
+same day, and the cards below already stand in that order. M29+ stays
+reserved for the giants at the end of this roadmap.*
 
 ## M16 — The starter kit: content a developer can feel ⬜
 
@@ -1180,39 +1180,6 @@ this kit instead of simulating it.*
       counting), so a stranger sees the current work at a glance
 - [ ] The quickstart path: "a playable scene in five minutes",
       bilingual, measured with the usual proof bar
-
-## M21 — The play-loop kit: games you can hold ⬜
-
-*Decision of the capability survey 2026-12-10
-([capability-matrix.md](capability-matrix.md)): the engine must be
-demonstrably PLAYABLE — author's course: after the starter kit,
-"we build it for others to work with". Runs after M16, before M17.*
-
-- [ ] Input devices: gamepad, touch and key remapping through one
-      device-free action seam — the same doors as the mouse
-      (`re-platform::input` grows; layout-independent keys remain)
-- [ ] Haptics: rumble and adaptive feedback where the driver speaks
-- [ ] Save games: slots, autosave, versioned archives — deterministic
-      serialization, proven by twin save/load runs, byte-equal
-- [ ] Pause seam and time scaling for players (the fixed-step core
-      stays untouched)
-- [ ] In-game options menu: graphics/audio/controls reading the very
-      settings document the editor edits
-- [ ] Screenshot and photo mode; achievements and statistics seams
-      for the certification neighbours (M10)
-
-## M22 — Physics stage II: joints, movers, wheels ⬜
-
-*Decision 2026-12-10: its own milestone, riding the solver seam that
-M14 post 4 (water physics) will have proven. Runs after M21.*
-
-- [ ] Joint articulation: hinges, ball sockets, springs — doors and
-      ragdolls; a deterministic constraint chain in twin-run proofs
-- [ ] Character controller: capsule against relief and water; slopes,
-      steps, jumps — parity with the water boxes
-- [ ] Vehicles: wheeled motion on the same solver; boats coupling to
-      the M14 sea
-- [ ] Cloth and soft bodies as a later box, once demand names it
 
 ## M17 — Simulation fields: wind that eddies, light that bleeds ⬜
 
@@ -1293,6 +1260,39 @@ careful milestone once the content era runs.*
       no float regrouping — proof: twin runs, byte compare
 - [ ] First consumer candidates: a bake farm inside the editor,
       the M17 field solvers, streaming decompression
+
+## M21 — The play-loop kit: games you can hold ⬜
+
+*Decision of the capability survey 2026-12-10
+([capability-matrix.md](capability-matrix.md)): the engine must be
+demonstrably PLAYABLE — author's course: after the starter kit,
+"we build it for others to work with". Runs after M16, before M17.*
+
+- [ ] Input devices: gamepad, touch and key remapping through one
+      device-free action seam — the same doors as the mouse
+      (`re-platform::input` grows; layout-independent keys remain)
+- [ ] Haptics: rumble and adaptive feedback where the driver speaks
+- [ ] Save games: slots, autosave, versioned archives — deterministic
+      serialization, proven by twin save/load runs, byte-equal
+- [ ] Pause seam and time scaling for players (the fixed-step core
+      stays untouched)
+- [ ] In-game options menu: graphics/audio/controls reading the very
+      settings document the editor edits
+- [ ] Screenshot and photo mode; achievements and statistics seams
+      for the certification neighbours (M10)
+
+## M22 — Physics stage II: joints, movers, wheels ⬜
+
+*Decision 2026-12-10: its own milestone, riding the solver seam that
+M14 post 4 (water physics) will have proven. Runs after M21.*
+
+- [ ] Joint articulation: hinges, ball sockets, springs — doors and
+      ragdolls; a deterministic constraint chain in twin-run proofs
+- [ ] Character controller: capsule against relief and water; slopes,
+      steps, jumps — parity with the water boxes
+- [ ] Vehicles: wheeled motion on the same solver; boats coupling to
+      the M14 sea
+- [ ] Cloth and soft bodies as a later box, once demand names it
 
 ## M23 — Realities: VR and XR ⬜
 
@@ -1544,8 +1544,8 @@ can genuinely work with.*
       itself on the front page (see its own section) — stability
       work deserves to be seen, not hidden in changelogs
 - [ ] v0.4.0 through v0.8.0: the content-era milestones in between
-      tag as they land, in card order (M16, M21, M22, M17, M18, M19,
-      M20 …), with M28 — the Final — as the era's own closing tag
+      tag as they land, in number order (M16, M17, M18, M19, M20,
+      M21 …), with M28 — the Final — as the era's own closing tag
 - [ ] v0.9.0 — the first real release: the editor opens with base
       shapes, materials and surfaces carrying REAL base textures
       for every surface — authored assets (ComfyUI generates them

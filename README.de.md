@@ -116,17 +116,16 @@ ausgeliefert. Die volle Geschichte jedes Meilensteins steht in der
 
 **Phase 2 — die Inhalts-Ära (M16–M30) — beginnt jetzt** (⬜ nicht
 beginnen; Arbeitsreihenfolge nach Beschluss des Autoren vom
-2026-12-13: zuerst M16, dann M26 → M25 → M27, der Rest in
-Kartenreihenfolge, und M28 — das Finale — zuletzt, wenn die Engine
-durch ist):
+2026-12-13: eine Karte nach der anderen in Zahlenreihenfolge,
+M16 → M28, keine Sprünge):
 
 - **M16** — Startkasten ⬜ *als nächstes* — Inhalt, den ein Entwickler spürt
-- **M21** — Spiel-Kreislauf-Kasten ⬜ — Spiele, die man in der Hand hält
-- **M22** — Physik-Stufe II ⬜ — Gelenke, Stepper, Räder
 - **M17** — Simulationsfelder ⬜ — Wind, der Wirbel zieht, Licht, das weicht
 - **M18** — Licht und Atmosphäre ⬜ — die Welt hält Zeit
 - **M19** — schwere Geometrie ⬜ — Meshlets, GPU-gezeichnet
 - **M20** — deterministische Fäden ⬜
+- **M21** — Spiel-Kreislauf-Kasten ⬜ — Spiele, die man in der Hand hält
+- **M22** — Physik-Stufe II ⬜ — Gelenke, Stepper, Räder
 - **M23** — Wirklichkeiten ⬜ — VR und XR
 - **M24** — Patch- und Update-Kette ⬜ — Spiele aktuell halten, ohne
       die Welt neu zu laden

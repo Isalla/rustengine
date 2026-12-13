@@ -1227,10 +1227,11 @@ die Karten unten behalten jeden Unterpunkt. Die Nummern rückten am
 2026-12-13 eine hoch: aus dem früheren M17–M28 wurde M16–M27, und
 die frühere M16-Schau beschließt die Ära als M28 — die Tour ist
 Arbeit am fertigen Haus, keine Rohbau-Arbeit. Arbeitsreihenfolge
-nach Beschluss des Autoren vom 2026-12-13: zuerst M16 (der
-Startkasten), dann M26 → M25 → M27, der Rest in Kartenreihenfolge,
-und M28 — das Finale — zuletzt, wenn die Engine durch ist. M29+
-bleibt den Riesen am Ende dieser Roadmap vorbehalten.*
+nach Beschluss des Autoren vom 2026-12-13: eine Karte nach der
+anderen in Zahlenreihenfolge, M16 → M28, keine Sprünge — die frühere
+Vorrangliste (M26 → M25 → M27) ist am selben Tag erledigt, und die
+Karten unten stehen schon in dieser Ordnung. M29+ bleibt den Riesen
+am Ende dieser Roadmap vorbehalten.*
 
 ## M16 — Der Startkasten: Inhalt, den ein Entwickler spürt ⬜
 
@@ -1282,45 +1283,6 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       den ersten Blick sieht
 - [ ] Der Quickstart-Pfad: „eine bespielbare Szene in fünf
       Minuten", zweisprachig, gemessen am üblichen Beweismaßstab
-
-## M21 — Der Spiel-Kreislauf-Kasten: Spiele, die man in der Hand hält ⬜
-
-*Beschluss des Rundgangs vom 2026-12-10
-([capability-matrix.de.md](capability-matrix.de.md)): Die Engine muss
-nachweisbar SPIELBAR sein — Kurs des Autoren: nach dem Startkasten,
-„wir bauen sie für andere, die damit arbeiten". Läuft nach M16, vor
-M17.*
-
-- [ ] Eingabegeräte: Gamepad, Touch und Tasten-Belegung über eine
-      geräte-freie Aktions-Naht — dieselben Türen wie die Maus
-      (`re-platform::input` wächst; layout-freie Tasten bleiben)
-- [ ] Haptik: Ruckeln und adaptive Rückmeldung, wo der Treiber
-      mitredet
-- [ ] Spielstände: Plätze, Auto-Rettung, versionierte Hüllen —
-      dichte Serialisierung, bewiesen durch Zwillings-Speichern und
-      -Laden auf Byte-Gleichheit
-- [ ] Pausen-Naht und Zeitlupe für Spielende (der schritt-feste
-      Kern bleibt unangetastet)
-- [ ] Optionen-Menü im Spiel: Grafik/Ton/Steuerung lesen genau das
-      Einstellungs-Dokument, das der Editor editiert
-- [ ] Bild-Aufnahme und Foto-Modus; Erfolgs- und Statistik-Nähte für
-      die Beglaubigungs-Nachbarn (M10)
-
-## M22 — Physik-Stufe II: Gelenke, Stepper, Räder ⬜
-
-*Beschluss 2026-12-10: ein eigener Meilenstein, der auf der
-Löser-Naht reitet, die M14 Posten 4 (Wasser-Physik) bewiesen haben
-wird. Läuft nach M21.*
-
-- [ ] Gelenk-Fügung: Scharniere, Kugelgelenke, Federn — Türen und
-      Ragdolls; eine deterministische Zwangs-Kette im
-      Zwillingslauf-Beweis
-- [ ] Figuren-Stepper: Kapsel gegen Relief und Wasser; Hänge,
-      Stufen, Sprünge — Parität mit den Wasser-Kästen
-- [ ] Fahrzeuge: Rad-Bewegung auf demselben Löser; Boote koppeln
-      ans M14-Meer
-- [ ] Stoff und weiche Körper als späterer Kasten, wenn die
-      Nachfrage ihn nennt
 
 ## M17 — Simulationsfelder: Wind, der Wirbel zieht, Licht, das weicht ⬜
 
@@ -1407,6 +1369,45 @@ Inhalts-Ära läuft.*
       Beweis: Zwillingsläufe, Bytevergleich
 - [ ] Erste Abnehmer-Kandidaten: eine Bake-Farm im Editor, die
       M17-Feldlöser, Streaming-Dekompression
+
+## M21 — Der Spiel-Kreislauf-Kasten: Spiele, die man in der Hand hält ⬜
+
+*Beschluss des Rundgangs vom 2026-12-10
+([capability-matrix.de.md](capability-matrix.de.md)): Die Engine muss
+nachweisbar SPIELBAR sein — Kurs des Autoren: nach dem Startkasten,
+„wir bauen sie für andere, die damit arbeiten". Läuft nach M16, vor
+M17.*
+
+- [ ] Eingabegeräte: Gamepad, Touch und Tasten-Belegung über eine
+      geräte-freie Aktions-Naht — dieselben Türen wie die Maus
+      (`re-platform::input` wächst; layout-freie Tasten bleiben)
+- [ ] Haptik: Ruckeln und adaptive Rückmeldung, wo der Treiber
+      mitredet
+- [ ] Spielstände: Plätze, Auto-Rettung, versionierte Hüllen —
+      dichte Serialisierung, bewiesen durch Zwillings-Speichern und
+      -Laden auf Byte-Gleichheit
+- [ ] Pausen-Naht und Zeitlupe für Spielende (der schritt-feste
+      Kern bleibt unangetastet)
+- [ ] Optionen-Menü im Spiel: Grafik/Ton/Steuerung lesen genau das
+      Einstellungs-Dokument, das der Editor editiert
+- [ ] Bild-Aufnahme und Foto-Modus; Erfolgs- und Statistik-Nähte für
+      die Beglaubigungs-Nachbarn (M10)
+
+## M22 — Physik-Stufe II: Gelenke, Stepper, Räder ⬜
+
+*Beschluss 2026-12-10: ein eigener Meilenstein, der auf der
+Löser-Naht reitet, die M14 Posten 4 (Wasser-Physik) bewiesen haben
+wird. Läuft nach M21.*
+
+- [ ] Gelenk-Fügung: Scharniere, Kugelgelenke, Federn — Türen und
+      Ragdolls; eine deterministische Zwangs-Kette im
+      Zwillingslauf-Beweis
+- [ ] Figuren-Stepper: Kapsel gegen Relief und Wasser; Hänge,
+      Stufen, Sprünge — Parität mit den Wasser-Kästen
+- [ ] Fahrzeuge: Rad-Bewegung auf demselben Löser; Boote koppeln
+      ans M14-Meer
+- [ ] Stoff und weiche Körper als späterer Kasten, wenn die
+      Nachfrage ihn nennt
 
 ## M23 — Wirklichkeiten: VR und XR ⬜
 
@@ -1675,8 +1676,8 @@ man wirklich arbeiten kann.*
       Stabilitätsarbeit will gesehen werden, nicht im
       Änderungsprotokoll verschwinden
 - [ ] v0.4.0 bis v0.8.0: die Meilensteine der Inhalts-Ära
-      dazwischen taggen mit ihrer Landung, in Karten-Reihenfolge
-      (M16, M21, M22, M17, M18, M19, M20 …), M28 — das Finale — als
+      dazwischen taggen mit ihrer Landung, in Zahlenreihenfolge
+      (M16, M17, M18, M19, M20, M21 …), M28 — das Finale — als
       letzter Tag der Ära
 - [ ] v0.9.0 — der erste echte Release: der Editor öffnet mit
       Grundformen, Materialien und Oberflächen mit ECHTEN
