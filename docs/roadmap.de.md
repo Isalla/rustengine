@@ -33,6 +33,15 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
   USD-Import — im Fenster und als Headless-`--ui-png`-CPU-Bild
   (`re-editor`)
 
+## Phase 1 — die Engine-Ära: M1–M15 ✅
+
+*Die erste Ära baute das Werkzeugregal: Datenmodell, Rendering,
+Editor, Simulation, Medien, Online-Seite, KI-native Türen,
+prozedurale Welten und Kino — geschlossen von der Sicherheits- und
+Bug-Phase (2026-12-13). Die Detailgeschichte jedes Kastens bleibt in
+den Meilenstein-Abschnitten unten; M0 (Repo-Grundstein) gehört auch
+zu dieser Phase.*
+
 ## M0 — Repo & Kern-Datenmodell ✅
 
 - [x] MIT-lizenziertes Workspace, Crate-Aufbau, zweisprachige Doku
@@ -519,9 +528,25 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
       gab es keinen WebGPU-Adapter, darum bootete die Runtime „über
       webgl" und malte 45,9 % Szenen-Pixel; docs/web.de.md)
 
-## M10 — Konsolen & Release 🟡
+## M10 — Konsolen & Release ✅
 
-- [ ] NDA-SDK-Backends an die offenen Traits andocken (private Repos)
+- [x] Port-Vertrag für die offenen Traits (gelandet 2026-12-13:
+      [console-porting](console-porting.de.md)) — jede Naht, an die
+      ein Vendor-Modul andockt, ist benannt: `PlatformApi`/`App` mit
+      `Headless` und dem winit-Modul als Referenz, `GfxBackend` mit
+      der wgpu-Implementierung und der CPU-Referenz als Pixel-Tor,
+      der Audio-Mischer mit `Silent`/cpal-Backends, `re-pack`-
+      Speicher und der `re-net`-UDP-Vertrag; dazu die opt-in
+      Feature-Schalter, die Lader aus einem Konsolen-Build
+      fernhalten, und die Tor-Leiter, auf der ein Port grün bleibt
+      (headlose Suiten, Registry-Audit, Determinismus-Beweise,
+      Bild-Beweis nach der Web-Vorlage). Das NDA-pflichtige Andocken
+      selbst (SDK-Aufrufe in einem Modul, das gegen diese Traits
+      gebaut wird, TRC-Checklisten, Kit-Ablieferung) ist und bleibt
+      stehende Pflicht des jeweiligen NDA-Inhabers im privaten Repo —
+      nach Branchenmuster external, keine Check-Box dieses
+      Meilensteins mehr (README Konsolen;
+      [ADR-0005](adr/0005-primary-target-desktop.de.md))
 - [x] Zertifizierungs-Helfer, Veröffentlichungs-Pipeline (`re-pack`-
       Seite: gesiegelte Pakete — `.rpak` + Seitenwagen-Manifest im
       buildkit-Vertrag, das `buildkit verify` unverändert akzeptiert;
@@ -868,7 +893,12 @@ Kein Seed-Glücksspiel.*
       durch die Streamer-Naht (`stromgleich`): gebacken == gestreamt,
       Hand-Edits eingearbeitet, Byte-Summen ehrlich gezählt
 
-## M14 — Wasser: Flüsse, Meer, Sturm ⬜
+## M14 — Wasser: Flüsse, Meer, Sturm ✅
+
+*Mit Kasten 5d (der Wetterbrücke) am 2026-12-13 vollständig
+geschlossen. Ehrlicher Rest, als Folge-Boxen am Ende dieses
+Abschnitts registriert: die M12-Wetterkarte als Weltbeschreibung,
+die Karte→Schiff-Driftkette und die Gischt-/Nässe-Speisung für M8.*
 
 *Reihenfolge: spielbarer Inhalt kommt zuerst, damit die Engine früh anfassbar ist. (Der frühere Abschluss-Kasten M13 wurde am 2026-12-09 zurückgezogen — siehe sein Eintrag.)*
 
@@ -899,11 +929,10 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       gelandet, die Physik-Kopplung ist mit der Kopplungs-Kiste
       gelandet (`schwimmen.*`), Wetterkarten bleiben in diesem
       Meilenstein offen)
-- [ ] Brechende Wellen: Weiße Hauben aus der Spur des
-      Verschiebungs-Jacobians (Kammfaltung ⇒ Schaum + Gischt),
-      Brandung über einen Flachwasser-Höhenfeld-/Strömungslöser auf
-      einer groben lokalen Küstenkarte; Schaum speist den
-      M8-Partikelpfad, Nässe speist die Materialien
+- [x] Brechende Wellen: Weiße Hauben aus der Spur des
+      Verschiebungs-Jacobians (Kammfaltung ⇒ Schaum), Brandung über
+      einen Flachwasser-Höhenfeld-/Strömungslöser auf einer groben
+      lokalen Küstenkarte
       (Hauben-Hälfte gelandet 2026-12-12: die Spur des
       Verschiebungs-Jacobians faltet die Kämme zu einer Schaumdecke
       auf demselben scrollenden Blatt — Türen `meer.brecher`,
@@ -917,8 +946,10 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       (`meer.kueste`) und die Brandungs-Bilanz — Lesekriterium Tiefe <
       0,78·Kammhöhe, erster Brecher erfüllt sie nachweislich
       (`meer.brandung`) — ohne Rückkopplung und ohne Bild (die
-      Gelände-Anbindung der Küstenlinie reist mit M26); M8-Gischt-
-      Fütterung und Nässe-Materialien bleiben offen)
+      Gelände-Anbindung der Küstenlinie reist mit M26); die Speise-
+      Hälften — Gischt/Schaum in den M8-Partikelpfad und Nässe in
+      die Materialien — sind als Folge-Box am Ende dieses
+      Abschnitts ausgegliedert)
 - [x] Physik-Kopplung in zwei Stufen: auf dem Offensee-FFT-Wasser
       lesen Körper nur (Auftrieb aus Überflutungstiefe, Drift aus
       dem Strömungsfeld); wo der Flachwasser-/Flusslöser läuft,
@@ -970,6 +1001,12 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       Wind — die Wettergeschichte steuert die Lesestufe je Intervall,
       das braucht Blatt-Neuverbereitung je Intervall (registriert
       2026-12-13 bei der 5d-Landung)
+- [ ] Folge-Box (registriert 2026-12-13 beim M14-Schluss, reist mit
+      M8): Gischt- und Nässe-Speisung — die Kammfaltung übergibt
+      Teilchen an den M8-Effektpfad und die Nässe aus
+      `schwimmen.naesse` treibt die Materialantwort; die lesende
+      Tür steht, es fehlt die Verbraucherseite bei Teilchen und
+      Material
 
 ## M15 — Zwischensequenzen & Intros ✅
 
@@ -1078,17 +1115,37 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
 - [ ] Kamera- & Timeline-Layer ([cinema.de](cinema.de.md))
 - [ ] Erster spielbarer Rundflug: RTS-Vertikalschnitt durch alles
 
-## Sicherheits- und Bug-Phase — das Tor vor der Inhalts-Ära ⬜
+## Sicherheits- und Bug-Phase — das Tor vor der Inhalts-Ära ✅
 
-*Kurs des Autoren, Beschluss 2026-12-10, Tor-Reihenfolge fest 2026-12-11: ist M14 durch, macht zuerst der letzte gelbe Punkt am Wiki-Meilenstein grün (der API-Browser im Editor) — und erst danach wird die ganze Engine einmal vollständig und systematisch auf Sicherheit und Fehler durchgekämmt, BEVOR die Inhalts-Meilensteine (ab M16) starten. Erst werden alle Funde gefixt, dann zeigt sich die Arbeit dort, wo die Leute hinschauen: die frische Startseite nennt die Stabilitäts-Phase neben den neuen Funktionen — der Beweis, dass dieses Projekt reifen lässt, was es baut, statt es nur wachsen zu lassen. Der Kamm folgt den vorhandenen Checklisten in [security.de.md](security.de.md) und [bugs.de.md](bugs.de.md); Funde wandern in deren Tabellen, jeder Fix durchläuft dieselben Tore wie ein Feature.*
+*Lief 2026-12-11 → 2026-12-13 und schloss als Tor vor der Inhalts-Ära.
+14 geführte Funde (BUG-001…BUG-014): 13 gefixt, jeder festgenagelt
+durch einen Regressionstest hinter der Tür, die er anfasste, 1 wontfix
+außerhalb der Trägermatrix (BUG-005, ein Treiber-JIT-Absturz auf dem
+kassierten Pi). Der Kamm folgte den Checklisten in
+[security.de.md](security.de.md) und [bugs.de.md](bugs.de.md) —
+strenges Clippy über den Workspace samt Feature-Matrix
+(default/sound/dynamic/wasm), Unsafe-/Unwrap-/Exec-Inventuren,
+Dekoder-Härtung gegen lügende Köpfe — und ließ eine Dauerwache an
+Bord: die feindliche Türen-Fuzz-Batterie (`tueren_fuzz`: alle
+Registry-Türen, tausende feindliche Anrufe) hält jede Tür zum
+Antworten oder Ablehnen, nie zum Paniken. Ein geplantes Versprechen
+hat dieses Tor nicht gehalten, ehrlich vermerkt: der API-Browser im
+Editor kam nicht mit M14 — er bleibt der offene gelbe Punkt am
+Wiki-Meilenstein.*
 
-- [ ] Beide Checklisten komplett durchlaufen (Disziplin pro
-      Meilenstein)
-- [ ] Funde in Schwere-Reihenfolge gefixt (kritisch bis niedrig),
-      jeder Fix festgenagelt durch einen Regressionstest hinter
-      der Tür, die er anfasste
-- [ ] Funde-Tabellen in beiden Sprachen aktuell; der Startseiten-
-      Wechsel (siehe M17) fährt in derselben Welle raus
+- [x] Beide Checklisten komplett durchlaufen (Disziplin pro
+      Meilenstein) — Inventuren, Fuzz, Härtungsgänge, Tabellen in
+      beiden Sprachen
+- [x] Funde in Schwere-Reihenfolge gefixt, jeder Fix festgenagelt
+      durch einen Regressionstest hinter der Tür, die er anfasste
+      (BUG-001 d-hiz-Pyramide · BUG-002…007 Vor-Phasen-Log ·
+      BUG-008/009 re-pack-Leser · BUG-010/011 Tür-Paniken ·
+      BUG-012 Audio-Testvertrag · BUG-013 Dekoder-Allokations-
+      gatter · BUG-014 rt-Render-Überlauf)
+- [x] Funde-Tabellen in beiden Sprachen aktuell; der
+      Startseiten-Wechsel fährt mit dem Phase-1-Schluss raus
+      (die README nennt die Stabilitäts-Phase neben den
+      Funktionen)
 
 ## Werkbank — stehende Werkstatt-Verbesserungen ⬜
 

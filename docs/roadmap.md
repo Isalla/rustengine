@@ -31,6 +31,14 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
   scrubbing over the ECS, project load/save, glTF/OBJ/USD import —
   windowed and as a headless `--ui-png` CPU frame (`re-editor`)
 
+## Phase 1 — the engine era: M1–M15 ✅
+
+*The first era built the tool shelf: data model, rendering, editor,
+simulation, media, online side, AI-native doors, procedural worlds
+and cinema — closed by the security & bug phase (2026-12-13). The
+detailed history of every box stays in the milestone sections below;
+M0 (repo bootstrap) belongs to this phase as well.*
+
 ## M0 — Repo & core data model ✅
 
 - [x] MIT-licensed workspace, crate layout, bilingual docs
@@ -482,9 +490,23 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
       fallback: no WebGPU adapter headless, so the runtime booted
       "über webgl" and painted 45.9% scene pixels; docs/web.md)
 
-## M10 — Consoles & shipping 🟡
+## M10 — Consoles & shipping ✅
 
-- [ ] NDA SDK backends docked to the public traits (private repos)
+- [x] Port contract for the public traits (landed 2026-12-13:
+      [console-porting](console-porting.md)) — every seam a vendor
+      module docks to is named: `PlatformApi`/`App` with `Headless`
+      and the winit module as reference, `GfxBackend` with the wgpu
+      implementation and the CPU reference as the pixel gate, the
+      audio mixer with `Silent`/cpal backends, `re-pack` storage and
+      the `re-net` UDP contract; plus the opt-in feature switches
+      that keep loaders out of a console build and the gate ladder a
+      port stays green on (headless suites, registry audit,
+      determinism proofs, paint proof on the web template). The
+      NDA-bound docking itself (SDK calls inside a module built
+      against these traits, TRC checklists, kit delivery) is and
+      stays each NDA holder's private-repo standing duty — external
+      by industry pattern, no longer a checkbox of this milestone
+      (README Consoles; [ADR-0005](adr/0005-primary-target-desktop.md))
 - [x] Certification helpers, publishing pipeline (`re-pack` side:
       sealed packages — `.rpak` + buildkit-conform sidecar manifest
       that `buildkit verify` accepts; `release.toml` staging with
@@ -797,7 +819,12 @@ way around. No seed lottery.*
       (`stromgleich`): baked == streamed, hand edits included, byte
       totals honestly counted
 
-## M14 — Water: rivers, ocean, storms ⬜
+## M14 — Water: rivers, ocean, storms ✅
+
+*Completed 2026-12-13 with box 5d (the weather bridge). Honest
+remainder, registered as follow-up boxes at the end of this section:
+the M12 weather map as world description, the map→ship drift chain,
+and the M8 spray/wetness feeds.*
 
 *Work order: playable content comes first, so the engine can be explored early. (The former closer M13 was withdrawn 2026-12-09 — see its entry.)*
 
@@ -826,10 +853,9 @@ stack once the media basics are through. Plan details:
       and its shore-break half as a data box, solver coupling landed
       with the physics tier (`schwimmen.*`), weather maps stay open
       in this milestone)
-- [ ] Breaking waves: whitecaps from the displacement-Jacobian trace
-      (crest fold ⇒ foam + spray), shore break via a shallow-water
-      heightfield/flow solver on a coarse local coastal map; foam
-      feeds the M8 particle path, wetness feeds materials
+- [x] Breaking waves: whitecaps from the displacement-Jacobian trace
+      (crest fold ⇒ foam), shore break via a shallow-water
+      heightfield/flow solver on a coarse local coastal map
       (whitecap half landed 2026-12-12: the Jacobian trace of the
       Tessendorf displacement fields folds crests into a foam sheet
       on the same scrolling tile — doors `meer.brecher`, `meer.schaum`
@@ -842,8 +868,10 @@ stack once the media basics are through. Plan details:
       resting coast mask (`meer.kueste`) and the breaking ledger —
       read criterion depth < 0.78·crest, first breaker provably
       satisfying it (`meer.brandung`) — no feedback, no picture (the
-      terrain-linked coastline rides with M26); the M8 spray feed and
-      the wetness materials stay open)
+      terrain-linked coastline rides with M26); the feed halves —
+      spray + foam into the M8 particle path, wetness into materials
+      — are split out as the follow-up box at the end of this
+      section)
 - [x] Two-tier physics coupling: on open-ocean FFT water bodies only
       read (buoyancy from submersion, drift from the flow field);
       where the shallow-water/river solver runs, displacement-capable
@@ -891,6 +919,11 @@ stack once the media basics are through. Plan details:
       the weather history steers the read tier per interval, which
       needs per-interval tile re-baking (registered 2026-12-13 at the
       5d landing)
+- [ ] Follow-up (registered 2026-12-13 when M14 closed, rides with
+      M8): spray & wetness feeds — the crest fold hands particles to
+      the M8 effect path and `schwimmen.naesse` wetness drives
+      material response; the reading door stands, the consumer side
+      in particles and materials is what remains
 
 ## M15 — Cutscenes & Intros ✅
 
@@ -995,25 +1028,34 @@ MMO. The RTS is the first test project; shooter and MMO follow.*
 - [ ] Camera & timeline layer ([cinema](cinema.md))
 - [ ] First playable: RTS vertical slice exercising the full round trip
 
-## Security & stability phase — the gate before the content era ⬜
+## Security & stability phase — the gate before the content era ✅
 
-*Author's course, decided 2026-12-10, gate order firm 2026-12-11: as
-soon as M14 lands, the last yellow dot on the Wiki milestone goes
-green (the API browser inside the editor) — and only then does the
-whole engine get one full systematic security and bug sweep BEFORE
-the content milestones (M16 onward) start. Findings are fixed
-first — then the work shows where users look: the fresh front page
-lists the stability phase right beside the new features, proof
-that this project matures what it builds instead of only growing.
-The sweep runs the standing checklists in [security.md](security.md)
-and [bugs.md](bugs.md); findings land in their logs and every fix
-gates like a feature would.*
+*Ran 2026-12-11 → 2026-12-13 and closed as the gate before the
+content era. 14 logged findings (BUG-001…BUG-014): 13 fixed, each
+pinned by a regression test behind the door it touched, 1 wontfix
+outside the supported matrix (BUG-005, a driver JIT crash on the
+retired Pi). The sweep ran the standing checklists in
+[security.md](security.md) and [bugs.md](bugs.md) — strict clippy
+over the workspace plus its feature matrix (default/sound/dynamic/
+wasm), unsafe/unwrap/exec inventories, decoder hardening against
+lying headers — and left a standing watch aboard: the adversarial
+door fuzz battery (`tueren_fuzz`: all registry doors, thousands of
+hostile calls) keeps every door answering or refusing, never
+panicking. One planned promise this gate did not keep, honestly
+marked: the API browser inside the editor did not land with M14 —
+it stays the open yellow dot on the Wiki milestone.*
 
-- [ ] Both checklists run end-to-end (per-milestone discipline)
-- [ ] Findings fixed in severity order (critical to low), each fix
-      pinned by a regression test behind the door it touched
-- [ ] Findings logs current in both languages; front-page flip
-      (see M17) ships in the same wave
+- [x] Both checklists run end-to-end (per-milestone discipline) —
+      inventories, fuzz, hardening sweeps, logs in both languages
+- [x] Findings fixed in severity order, each fix pinned by a
+      regression test behind the door it touched (BUG-001 d-hiz
+      pyramid · BUG-002…007 pre-phase log · BUG-008/009 re-pack
+      reader · BUG-010/011 door panics · BUG-012 audio test
+      contract · BUG-013 decoder allocation gates · BUG-014 rt
+      render overflow)
+- [x] Findings logs current in both languages; the front-page flip
+      ships with the Phase 1 close (the README names the stability
+      phase beside the features)
 
 ## Werkbank — standing workshop upgrades ⬜
 
