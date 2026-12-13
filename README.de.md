@@ -31,7 +31,7 @@ Testfelder geplant. Details: [docs/architecture.de.md](docs/architecture.de.md).
 Stück — Kern-Datenmodell, Import/Export, Render-Pipeline V2,
 dynamische GI und Path-Tracing, der Medien-Stack, die Online-Seite,
 Versand-Werkzeuge samt Port-Vertrag für Konsolen-Backends, der
-KI-native Editor (254 Registry-Tools / 17 Panels, maschinell
+KI-native Editor (259 Registry-Tools / 17 Panels, maschinell
 geprüft), prozedurale Welten, Wasser (Flusssplines, deterministisches
 FFT-Meer, Brandung, schwimmende Körper, Wetterbrücke) und
 Zwischensequenzen — und eine vollständige Sicherheits- und Bug-Phase

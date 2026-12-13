@@ -30,7 +30,7 @@ follow-ups. Details: [docs/architecture.md](docs/architecture.md).
 **v0.3.0** (2026-12-13): the tool shelf runs end to end — core data
 model, import/export, render pipeline V2, dynamic GI and path tracing,
 the media stack, the online side, shipping tooling with a port
-contract for console backends, the AI-native editor (254 registry
+contract for console backends, the AI-native editor (259 registry
 tools / 17 panels, machine-audited), procedural worlds, water (spline
 rivers, deterministic FFT sea, breaking waves, floating bodies,
 weather bridge) and cutscenes — and a full security & bug phase

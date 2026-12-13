@@ -20,6 +20,32 @@ use re_core::skeleton::Skeleton;
 use re_core::transform::Transform;
 
 pub(crate) fn import_gltf(path: &Path) -> Result<Project> {
+    Ok(import_full(path)?.0)
+}
+
+/// Dateiname einer im Buffer eingebetteten Bildquelle — dasselbe
+/// Muster, das [`import_full`] als Schlüssel zurückgibt und das
+/// Material in `albedo_texture_id`/`normal_texture_id` ansetzt, solange
+/// kein URI vorliegt.
+pub(crate) fn eingebettet_name(img: &gltf::Image, mime: &str) -> String {
+    let ext = match mime {
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/webp" => "webp",
+        _ => "png",
+    };
+    format!("image_{}.{}", img.index(), ext)
+}
+
+/// Das Ergebnis von [`import_full`]: das Projekt plus jede eingebettete
+/// Textur als `(Dateiname, kodierte Bytes)`.
+pub type ImportTexturen = (Project, Vec<(String, Vec<u8>)>);
+
+/// Wie `import_gltf`, liefert aber zusätzlich jede **im Modell
+/// eingebettete** Bildtextur als `(Dateiname, kodierte Bytes)` zurück.
+/// Die Materialien verweisen schon unter diesem Dateinamen — der Gast
+/// (Editor-Import) legt die Dateien neben dem Modell ab und biegt die
+/// Verweise auf den echten Pfad um.
+pub fn import_full(path: &Path) -> Result<ImportTexturen> {
     let (document, buffers, _images) =
         gltf::import(path).with_context(|| format!("open {}", path.display()))?;
     let blob = |buffer: gltf::Buffer| buffers.get(buffer.index()).map(|b| &b.0[..]);
@@ -54,7 +80,25 @@ pub(crate) fn import_gltf(path: &Path) -> Result<Project> {
     // Pass 4: animations.
     imp.build_animations(&document, blob, &mut p)?;
 
-    Ok(p)
+    // Eingebettete Bilder: roh entnehmen — die kodierten Bytes bleiben,
+    // was sie sind (kein Umschreiben durch Dekodieren). View-Fenster
+    // wie beim `blob`-Verschluss oben.
+    let mut texturen = Vec::new();
+    for img in document.images() {
+        if let gltf::image::Source::View { view, mime_type } = img.source() {
+            let Some(start) = view.offset().checked_add(view.length()) else {
+                continue;
+            };
+            let Some(bytes) = buffers
+                .get(view.buffer().index())
+                .and_then(|b| b.0.get(view.offset()..start))
+            else {
+                continue;
+            };
+            texturen.push((eingebettet_name(&img, mime_type), bytes.to_vec()));
+        }
+    }
+    Ok((p, texturen))
 }
 
 fn node_is_root(document: &gltf::Document, idx: usize) -> bool {
@@ -94,19 +138,22 @@ impl Importer {
             }
         }
         let pbr = m.pbr_metallic_roughness();
-        // Read texture references (by URI if available).
-        let albedo_tex = pbr.base_color_texture().and_then(|t| {
+        // Read texture references (by URI if available). Eingebettete
+        // Quellen bekommen den Dateinamen, unter dem import_full die
+        // Bytes liefert — der Gast löst ihn später auf einen echten
+        // Pfad auf.
+        let albedo_tex = pbr.base_color_texture().map(|t| {
             let img = t.texture().source();
             match img.source() {
-                gltf::image::Source::Uri { uri, .. } => Some(uri.to_string()),
-                _ => None,
+                gltf::image::Source::Uri { uri, .. } => uri.to_string(),
+                gltf::image::Source::View { mime_type, .. } => eingebettet_name(&img, mime_type),
             }
         });
-        let normal_tex = m.normal_texture().and_then(|t| {
+        let normal_tex = m.normal_texture().map(|t| {
             let img = t.texture().source();
             match img.source() {
-                gltf::image::Source::Uri { uri, .. } => Some(uri.to_string()),
-                _ => None,
+                gltf::image::Source::Uri { uri, .. } => uri.to_string(),
+                gltf::image::Source::View { mime_type, .. } => eingebettet_name(&img, mime_type),
             }
         });
         let mat = re_core::material::Material {
@@ -542,5 +589,118 @@ fn collect_keys<T>(
         if let Some(&t) = times.get(ti) {
             ch.set_key((t - t0).max(0.0), wrap(v));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{ImageBuffer, Rgba};
+
+    fn png_bytes() -> Vec<u8> {
+        let img = ImageBuffer::<Rgba<u8>, _>::from_pixel(4, 4, Rgba([220u8, 180, 120, 255]));
+        let mut cur = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut cur, image::ImageFormat::Png)
+            .expect("png");
+        cur.into_inner()
+    }
+
+    /// Kleines GLB mit einem Dreieck und einer ins BIN eingebetteten PNG.
+    fn dreieck_glb(png: &[u8]) -> Vec<u8> {
+        let p = png.len();
+        let off_v = p.div_ceil(4) * 4;
+        let verts: [f32; 9] = [0., 0., 0., 1., 0., 0., 0., 1., 0.];
+        let mut bin = vec![0u8; off_v + 36];
+        bin[..p].copy_from_slice(png);
+        for (i, v) in verts.iter().enumerate() {
+            bin[off_v + i * 4..off_v + i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        let json = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],
+            "nodes":[{{"mesh":0}}],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"material":0}}]}}],
+            "materials":[{{"name":"Wand","pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}},"metallicFactor":0.0,"roughnessFactor":1.0}}}}],
+            "textures":[{{"source":0}}],"images":[{{"bufferView":0,"mimeType":"image/png"}}],
+            "accessors":[{{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3","min":[0.0,0.0,0.0],"max":[1.0,1.0,0.0]}}],
+            "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":{p}}},
+                           {{"buffer":0,"byteOffset":{off_v},"byteLength":36}}],
+            "buffers":[{{"byteLength":{}}}]}}"#,
+            off_v + 36
+        );
+        let mut jsonb = json.into_bytes();
+        jsonb.resize(jsonb.len().div_ceil(4) * 4, b' ');
+        bin.resize(bin.len().div_ceil(4) * 4, 0);
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&0x46546C67u32.to_le_bytes()); // glTF
+        out.extend_from_slice(&2u32.to_le_bytes());
+        out.extend_from_slice(&((12 + 8 + jsonb.len() + 8 + bin.len()) as u32).to_le_bytes());
+        out.extend_from_slice(&(jsonb.len() as u32).to_le_bytes());
+        out.extend_from_slice(&0x4E4F534Au32.to_le_bytes()); // JSON
+        out.extend_from_slice(&jsonb);
+        out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        out.extend_from_slice(&0x004E4942u32.to_le_bytes()); // BIN
+        out.extend_from_slice(&bin);
+        out
+    }
+
+    #[test]
+    fn import_full_liefert_eingebettete_textur() {
+        let dir = std::env::temp_dir().join(format!("re_imp_tex_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = png_bytes();
+        let pfad = dir.join("texturiert.glb");
+        std::fs::write(&pfad, dreieck_glb(&png)).unwrap();
+
+        let (p, texturen) = import_full(&pfad).unwrap();
+        assert_eq!(p.library.meshes.len(), 1);
+        assert_eq!(texturen.len(), 1, "eine eingebettete Bildquelle");
+        assert_eq!(texturen[0].0, "image_0.png");
+        assert_eq!(texturen[0].1, png, "die Bytes bleiben, wie sie sind");
+        let mat = p
+            .library
+            .materials
+            .values()
+            .next()
+            .expect("Material am Primitive");
+        assert_eq!(mat.albedo_texture_id.as_deref(), Some("image_0.png"));
+        // Der alte Weg funktioniert unverändert — nur ohne Beilage.
+        let plain = import_gltf(&pfad).unwrap();
+        assert_eq!(plain.library.meshes.len(), 1);
+        assert!(import_full(&dir.join("unbekannt.obj")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gewoehnlicher_import_bleibt_bei_uri_texturen() {
+        // .gltf mit externer PNG-Nebenstelle: Die URI bleibt als
+        // Material-Verweis stehen, import_full liefert keine Beilage dazu.
+        let dir = std::env::temp_dir().join(format!("re_imp_uri_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = png_bytes();
+        std::fs::write(dir.join("blatt.png"), &png).unwrap();
+        std::fs::write(
+            dir.join("flach.gltf"),
+            r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+            "nodes":[{"mesh":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}],
+            "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0.0,"roughnessFactor":1.0}}],
+            "textures":[{"source":0}],"images":[{"uri":"blatt.png","mimeType":"image/png"}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0.0,0.0,0.0],"max":[1.0,1.0,0.0]}],
+            "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],
+            "buffers":[{"uri":"daten.bin","byteLength":36}]}"#,
+        )
+        .unwrap();
+        let verts: Vec<u8> = [0f32, 0., 0., 1., 0., 0., 0., 1., 0.]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        std::fs::write(dir.join("daten.bin"), &verts).unwrap();
+        let (p, texturen) = import_full(&dir.join("flach.gltf")).unwrap();
+        assert_eq!(p.library.meshes.len(), 1);
+        assert!(texturen.is_empty(), "externe Bilder sind keine Beilage");
+        let mat = p.library.materials.values().next().unwrap();
+        assert_eq!(mat.albedo_texture_id.as_deref(), Some("blatt.png"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

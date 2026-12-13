@@ -2563,12 +2563,18 @@ fn main() -> Result<()> {
             .context("--vorlage braucht eine Ausgabedatei (.wbproj)")?;
         let samen: i64 = argv
             .get(3)
+            .filter(|s| !s.starts_with("--"))
             .map(|s| {
                 s.parse::<i64>()
                     .with_context(|| "samen braucht eine ganze Zahl")
             })
             .transpose()?
             .unwrap_or(0);
+        let kur = argv
+            .iter()
+            .position(|s| s == "--kur")
+            .and_then(|i| argv.get(i + 1))
+            .cloned();
         let ctx = EditorContext::new(Vec3::ZERO);
         let neu = ctx
             .call(
@@ -2579,13 +2585,20 @@ fn main() -> Result<()> {
         let bau = ctx
             .call("vorlage.bauen", serde_json::json!({ "samen": samen }))
             .map_err(|e| anyhow::anyhow!("vorlage.bauen: {e}"))?;
+        let kurbericht = match &kur {
+            Some(p) => Some(
+                ctx.call("vorlage.kur", serde_json::json!({ "pfad": p }))
+                    .map_err(|e| anyhow::anyhow!("vorlage.kur: {e}"))?,
+            ),
+            None => None,
+        };
         let weg = ctx
             .call("project.save", serde_json::json!({ "path": aus }))
             .map_err(|e| anyhow::anyhow!("project.save: {e}"))?;
         println!(
             "{}",
             serde_json::to_string_pretty(
-                &serde_json::json!({ "neu": neu, "bau": bau, "save": weg })
+                &serde_json::json!({ "neu": neu, "bau": bau, "kur": kurbericht, "save": weg })
             )
             .context("vorlage-JSON")?
         );

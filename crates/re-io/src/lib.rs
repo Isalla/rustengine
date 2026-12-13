@@ -59,6 +59,20 @@ pub fn import(path: &std::path::Path) -> anyhow::Result<re_core::project::Projec
     }
 }
 
+pub use import::ImportTexturen;
+
+/// glTF/glB mit eingebetteten Bildtexturen importieren: liefert das
+/// Projekt plus jede eingebettete Textur als `(Dateiname, kodierte
+/// Bytes)`. Die Materialien des Projekts verweisen bereits unter
+/// genau diesem Dateinamen (Form `image_<n>.png`); der Gast legt die
+/// Dateien ab und biegt den Verweis auf einen echten Pfad um.
+pub fn import_full(path: &std::path::Path) -> anyhow::Result<ImportTexturen> {
+    match ext_of(path).as_str() {
+        "gltf" | "glb" => import::import_full(path),
+        other => anyhow::bail!("import_full kennt nur glTF/glB, erhalten: .{other}"),
+    }
+}
+
 /// Szene exportieren; ohne Endung gilt das frühere Standardziel glTF.
 pub fn export(p: &re_core::project::Project, path: &std::path::Path) -> anyhow::Result<()> {
     match ext_of(path).as_str() {

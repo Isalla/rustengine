@@ -157,7 +157,7 @@ Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **254 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **259 Tools / 17 Panels / null Probleme**.
 
 ## Vorlagen-Ziele (M16)
 
@@ -216,6 +216,31 @@ Beweis: alle neun Ziele, je zwei Headless-Läufe mit 120 Rahmen — jedes
 Paar bytegleich, die sechs verschiedenen Budgets rendern sechs
 verschiedene Welten, und Same 0 gegen Same 1337 rendern auf einem
 Ziel zwei.
+
+## Assets und kurierte Szenen (M16 Kiste 2)
+
+Vorlagen booten in Welten, und eine Welt will echte Dinge darin. Vier
+additive Türen legen sie hin — Maus und Agentin gehen durch dieselben:
+`asset.lade {pfad}` importiert ein `.glb`/`.gltf` additiv in die
+Bibliothek, ohne etwas zu ersetzen, und dedupliziert über den
+Dateistempel (dasselbe Modell zweimal laden ergibt eine Kopie); die
+im Modell eingebetteten Bildtexturen werden neben die Datei geschrieben
+und auf ihren Pfad gebogen — eine von Hand nachgearbeitete Datei, die
+schon dort liegt, gewinnt. `scene.spawn` setzt eine Maschen-Instanz
+mit Ort, Drehung, Skala und optionaler Bewegung (`schaukel`, `welle`,
+`schwimm` — zur Zeichenzeit gelesen, darum wehen Wind und Wasser auch
+headless), `scene.bewege` verändert einen Knoten, `scene.despawn`
+nimmt ihn weg.
+
+`vorlage.kur {pfad}` fügt diese Türen zu einem Schnitt: ein Manifest
+(JSON mit `modelle` und `instanzen`) beschreibt, welches Asset wo in
+welcher Skala steht, und Instanzen mit `ab_ziel` erscheinen nur auf
+Zielen, deren Welt-Budget mindestens so groß ist — die web-Vorlage
+bekommt die kurierte Auslese, der desktop die volle Szene. In so einer
+Szene steckt nur kuratierte Datei: die Maschen kommen über die
+Bild-zu-Modell-Kette und einen Glättungspass, nie prozedural.
+`re-editor --vorlage <ziel> <out.wbproj> [samen] [--kur <manifest>]`
+baut ein Vorlagenblatt — Rezept und Kur durch die Türen oben.
 
 ## Das Regal seit der Medien-Ära
 

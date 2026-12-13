@@ -42,6 +42,7 @@ pub mod schwimmen;
 pub mod script;
 pub mod seq;
 pub mod settings;
+pub mod szene;
 pub mod terrain;
 #[cfg(test)]
 mod tueren_fuzz;

@@ -142,7 +142,7 @@ The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**254 tools / 17 panels / zero problems**.
+**259 tools / 17 panels / zero problems**.
 
 ## Template targets (M16)
 
@@ -198,6 +198,30 @@ file through the very doors the agent uses (`project.new`,
 headless runs each at 120 frames — every pair byte-identical, the six
 distinct budgets render six distinct worlds, and seed 0 versus seed
 1337 on one target renders two.
+
+## Assets and curated scenes (M16 Box 2)
+
+Templates boot into worlds, and a world wants real things in it. Four
+additive doors put them there — the mouse and the agent walk through
+the same ones: `asset.lade {pfad}` imports one `.glb`/`.gltf` into the
+library without replacing anything, deduplicating by file stamp (load
+the same model twice, get one copy); image textures embedded in the
+model are written next to it and pointed at — a hand-painted file
+already sitting there wins. `scene.spawn` places a mesh instance with
+position, rotation, scale and an optional motion (`schaukel`, `welle`,
+`schwimm` — read at draw time, so wind and water move headless too),
+`scene.bewege` changes a node, `scene.despawn` removes it.
+
+`vorlage.kur {pfad}` stitches those doors into one cut: a manifest
+(a JSON file with `modelle` and `instanzen`) describes where which
+asset stands at which scale, and instances tagged `ab_ziel` appear
+only on targets whose world budget reaches that mark — the web
+template gets the curated selection, the desktop gets the full scene.
+Everything in such a scene is a curated file: meshes arrive through
+the image-to-model pipeline and a decimation pass, never through
+procedural generation. `re-editor --vorlage <ziel> <out.wbproj>
+[samen] [--kur <manifest>]` builds a template sheet, recipe and
+curation both, through the doors above.
 
 ## The shelf since the media era
 

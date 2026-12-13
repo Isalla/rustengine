@@ -854,6 +854,7 @@ impl EditorContext {
         register_undo_tools(&mut capabilities, state.clone(), undo.clone());
         register_project_tools(&mut capabilities, project.clone(), workspace.clone());
         crate::vorlage::register_vorlage_tools(&mut capabilities, project.clone());
+        crate::szene::register_szene_tools(&mut capabilities, project.clone(), workspace.clone());
         register_import_tools(&mut capabilities, project.clone(), workspace.clone());
         register_outliner_tools(&mut capabilities, world.clone(), registry.clone());
         // Stufen-1-Plugins (ADR-0007): VFX, Animation und der neue
