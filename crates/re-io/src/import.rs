@@ -36,7 +36,7 @@ pub(crate) fn eingebettet_name(img: &gltf::Image, mime: &str) -> String {
     format!("image_{}.{}", img.index(), ext)
 }
 
-/// Das Ergebnis von [`import_full`]: das Projekt plus jede eingebettete
+/// Das Ergebnis von [`crate::import_full`]: das Projekt plus jede eingebettete
 /// Textur als `(Dateiname, kodierte Bytes)`.
 pub type ImportTexturen = (Project, Vec<(String, Vec<u8>)>);
 
