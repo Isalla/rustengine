@@ -89,9 +89,9 @@ pub fn gesperrt_grund(z: Ziel, name: &str) -> Option<&'static str> {
 /// Die Vorlagen-Absage (M16 1b): ehrliche Ablehnung, bevor die Tür läuft,
 /// wenn das **offene Projekt** auf ein Ziel zielt, das diese Tür nicht
 /// trägt. Sie hängt als Gastgeber-Filter an der
-/// [`CapabilityRegistry`](re_agent::capability::CapabilityRegistry)
-/// (`set_veto` im Aufbau von `EditorContext`) und gilt dort für jeden
-/// Weg — Fenster, Agentin, wasm-Gast. Ohne geladenes Projekt gilt die
+/// [`CapabilityRegistry`] (`set_veto` im Aufbau von `EditorContext`)
+/// und gilt dort für jeden Weg — Fenster, Agentin, wasm-Gast. Ohne
+/// geladenes Projekt gilt die
 /// volle Auslage des Wirts — der Editor läuft, wo er läuft; die Vorlage
 /// regelt das Spiel, nicht den Host.
 pub fn absage(projekt: Option<&Project>, name: &str) -> Option<String> {
