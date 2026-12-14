@@ -142,7 +142,7 @@ The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**259 tools / 17 panels / zero problems**.
+**264 tools / 17 panels / zero problems**.
 
 ## Template targets (M16)
 
@@ -227,6 +227,36 @@ silhouette, hand-set colours where the shipped atlas is broken),
 never through procedural generation. `re-editor --vorlage <ziel>
 <out.wbproj> [samen] [--kur <manifest>]` builds a template sheet,
 recipe and curation both, through the doors above.
+
+## Import doors (M16 Box 3)
+
+Everything the editor shows should be enterable through a door, so
+box 3 opened the four media kinds to raw files — and the mouse walks
+through the very same ones (each panel row below calls the door by
+name, the console reaches all of them anyway):
+
+- **Heightmaps**: `terrain.raw.lade {path, breite?, hoehe?, seiten?,
+  skala?}` reads a raw u16 little-endian grid or any decoded image
+  (greyscale luminance folded onto the 0..=65535 range) and stamps it
+  into the terrain document, nearest-neighbour decimating oversized
+  grids down to `seiten` (1..=128) with pure integer steps; rejected
+  calls leave the document untouched. `terrain.raw.schreibe {path}`
+  writes the support points back as raw u16-LE — raw → document →
+  raw is byte-identical. The terrain panel gained a path field with
+  both buttons.
+- **Audio samples**: `audio.sample.lade {path, spielen?}` decodes a
+  WAV file (16-bit PCM or 32-bit float, mono or stereo — the same
+  codec the mix export writes) and hands the mixer a sample cell;
+  `spielen` starts it as a 2D voice on the master bus. The sheet
+  stays untouched — the sample lives in the live engine. The audio
+  panel row loads and starts one file per click.
+- **Materials**: `material.export {material, pfad}` writes one
+  library material as engine JSON, `material.import {pfad}` adds a
+  JSON back to the library with file-stamp dedup like `asset.lade` —
+  importing the same file twice yields one copy, field for field.
+  Meshes needed no new door: `asset.lade` from box 2 is the mesh
+  import, and the settings window now exposes all three through one
+  path field (load model / material in / material out).
 
 ## The shelf since the media era
 

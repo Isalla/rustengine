@@ -1260,9 +1260,21 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       Standard-Boot bleibt die bewiesene leere Welt, bis
       Import-Türen, Szenen-Eingänge und die Material-Bibliothek
       dieser ersten Welt zeigenswerten Inhalt geben
-- [ ] Import-Türen für Mesh, Material, Ton und Heightmaps (Raw
+- [x] Import-Türen für Mesh, Material, Ton und Heightmaps (Raw
       16-Bit und Graustufen rein, Engine-JSON raus und zurück) —
-      Paritätsbeweis je Tür, Maus == Agentin, wie überall hier
+      `terrain.raw.lade` stanzt u16-LE-Rohe-Raster und Graustufen-Bilder
+      ins Terrain-Dokument (nächster-Nachbar-decimiert, lauter
+      Ganzzahl-Schritte; abgelehnte Rufe lassen das Dokument
+      unberührt) und `terrain.raw.schreibe` schreibt sie zurück —
+      Rohe → Dokument → Rohe bytegleich; `audio.sample.lade` dekodiert
+      WAV (16-Bit-Pcm oder 32-Bit-Float) in eine Live-Mixer-Zelle;
+      `material.export` und `material.import` roundtrippen ein
+      Bibliotheksmaterial als Engine-JSON mit Datei-Stempel-Dedup;
+      Masken reiten die Kiste-2-Tür `asset.lade` — Paritätsbeweis je
+      Tür, Maus == Agentin: Terrain-, Audio- und Einstell-Fenster-Zeile
+      rufen genau diese Türen, wie überall hier; geprüft 264 Türen /
+      17 Panels / null Probleme, während die vier Ära-Stempel und die
+      9-Ziel-Matrix unangetastet halten
 - [ ] Szenen-Eingänge für den Knotengraph: Positions-, Höhen-,
       Steigungs- und UV-Knoten plus weicher Band-/Schwellen-Knoten —
       die Voraussetzung für Höhenzonen (Gras, Fels, Schnee nach

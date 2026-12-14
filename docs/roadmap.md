@@ -1160,9 +1160,20 @@ this kit instead of simulating it.*
       boot stays the proven empty world until import doors, scene
       inputs and the material library give that first world content
       worth showing
-- [ ] Import doors for mesh, material, audio and heightmaps (raw
-      16-bit and greyscale in, engine JSON out and back) — parity
-      proof per door, mouse == agent, like everything else here
+- [x] Import doors for mesh, material, audio and heightmaps (raw
+      16-bit and greyscale in, engine JSON out and back) —
+      `terrain.raw.lade` stamps u16-LE raw grids and greyscale images
+      into the terrain document (nearest-neighbour decimation, pure
+      integer steps; rejected calls leave the document untouched) and
+      `terrain.raw.schreibe` writes them back, raw → document → raw
+      byte-identical; `audio.sample.lade` decodes WAV (16-bit PCM or
+      32-bit float) into a live mixer cell; `material.export` and
+      `material.import` round-trip one library material as engine
+      JSON with file-stamp dedup; meshes ride the box-2 `asset.lade`
+      door — parity proof per door, mouse == agent: terrain, audio
+      and settings window rows call these same doors, like everything
+      else here; audited 264 tools / 17 panels / zero problems while
+      the four era stamps and the 9-target matrix hold unmoved
 - [ ] Scene inputs for the node graph: position, height, slope and
       uv input nodes plus a soft band/step node — the precondition
       for height zones (grass, rock, snow by altitude), wet stone

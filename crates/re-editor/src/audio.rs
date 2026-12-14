@@ -384,6 +384,36 @@ impl AudioEngine {
         h.0
     }
 
+    /// Kiste 3: WAV-Datei als Sample-Zelle in den Mixer legen.
+    /// `spielen` wirft sie gleich an (2D, Master-Bus, keine Schleife).
+    /// Meldet (Zelle, Rahmen, Rate, Stimme).
+    pub fn sample_import(
+        &mut self,
+        name: &str,
+        bytes: &[u8],
+        spielen: bool,
+    ) -> Result<(usize, usize, u32, Option<u32>), String> {
+        let (s, rate) = re_audio::wav::decode(bytes)?;
+        let ramen = s.frames();
+        let mut mischer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        let zelle = mischer.add_sample(s);
+        let mut griff = None;
+        if spielen {
+            if let Some(h) = mischer.play_at(zelle, VoiceCmd::default()) {
+                let ende = self
+                    .takt
+                    .saturating_add((ramen as f64 / rate.max(1) as f64).ceil() as u64);
+                self.stimmen.push(LebendeStimme {
+                    ereignis: format!("sample:{name}"),
+                    griff: h,
+                    ende,
+                });
+                griff = Some(h.0);
+            }
+        }
+        Ok((zelle, ramen, rate, griff))
+    }
+
     /// Stimmen stoppen (alle oder nach Name); liefert die Zahl.
     pub fn stoppen(&mut self, name: Option<&str>) -> usize {
         let mut mischer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
@@ -1654,6 +1684,59 @@ pub fn register_audio_tools(
             },
         );
     }
+    {
+        // ── Kiste 3: Sample-Tür — WAV-Datei in den Mixer ──────────────
+        let e = engine.clone();
+        let ws = Arc::clone(&workspace);
+        seam.register(
+            ToolSpec::new(
+                "audio.sample.lade",
+                "WAV-Datei (16-Bit oder 32-Bit-Float, mono/stereo) als Sample-Zelle in den Mixer \
+                 laden: 'path', optional 'spielen' (true = gleich anwerfen, 2D auf dem Master) — \
+                 meldet Zelle, Rahmen, Rate und Stimme; das Blatt ändert sich nicht",
+                json!({ "typ": "object", "felder": {
+                    "path": { "typ": "string" },
+                    "spielen": { "typ": "boolean" }
+                } }),
+            ),
+            move |args| {
+                let raw = args
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .ok_or("'path' fehlt")?;
+                let pfad = ws.resolve(raw)?;
+                let endung = pfad
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if endung != "wav" {
+                    return Err(format!(
+                        "unbekannte endung '.{endung}' — die Sample-Tür liest .wav \
+                         (16-Bit-Pcm und 32-Bit-Float, mono/stereo)"
+                    ));
+                }
+                let bytes = std::fs::read(&pfad).map_err(|err| format!("lesen: {err}"))?;
+                let name = pfad
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "sample".to_string());
+                let spielen = args
+                    .get("spielen")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let (zelle, ramen, rate, griff) =
+                    lock_engine(&e)?.sample_import(&name, &bytes, spielen)?;
+                Ok(json!({
+                    "zelle": zelle,
+                    "rahmen": ramen,
+                    "rate": rate,
+                    "stimme": griff,
+                    "pfad": raw,
+                }))
+            },
+        );
+    }
 }
 
 #[cfg(test)]
@@ -1714,6 +1797,57 @@ mod tests {
         EditorContext::new(glam::Vec3::ZERO)
     }
 
+    #[test]
+    fn sample_tuer_liest_wav_und_mixed_die_zelle() {
+        let ctx = ctx();
+        // Bekanntes Signal bauen und als Float-WAV auf die Platte legen.
+        let wellen: Vec<f32> = (0..441).map(|i| (i as f32 * 0.05).sin()).collect();
+        let sample = re_audio::Sample::mono(wellen.clone()).at(44100);
+        let mut bytes = Vec::new();
+        re_audio::wav::encode(&sample, &mut bytes).unwrap();
+        let name = format!("sample-test-{}.wav", std::process::id());
+        std::fs::write(ctx.workspace.resolve(&name).unwrap(), &bytes).unwrap();
+        let report = ctx
+            .call("audio.sample.lade", json!({ "path": &name }))
+            .unwrap();
+        assert_eq!(report["rahmen"], json!(441));
+        assert_eq!(report["rate"], json!(44100));
+        assert_eq!(report["zelle"], json!(0));
+        assert_eq!(
+            report["stimme"],
+            Value::Null,
+            "ohne Flag wird nicht angefasst"
+        );
+        // Mit spielen: eine Stimme, und audio.stop(stimmname) greift nicht ins Leere.
+        let report2 = ctx
+            .call(
+                "audio.sample.lade",
+                json!({ "path": &name, "spielen": true }),
+            )
+            .unwrap();
+        assert_eq!(report2["zelle"], json!(1));
+        assert!(report2["stimme"].is_number(), "Griff gemeldet: {report2}");
+        // Abgelehnt: falsche Endung, und die Sample-Zellen überleben den Ruf.
+        let fremd = format!("sample-test-{}.ogg", std::process::id());
+        std::fs::write(ctx.workspace.resolve(&fremd).unwrap(), b"oggs").unwrap();
+        assert!(ctx
+            .call("audio.sample.lade", json!({ "path": &fremd }))
+            .unwrap_err()
+            .to_string()
+            .contains("wav"));
+        // Undatiert: das Blatt wurde durch keinen der Rufe dirty.
+        let kaputt = format!("sample-test-{}.wav", std::process::id() + 1);
+        std::fs::write(ctx.workspace.resolve(&kaputt).unwrap(), b"keine wav").unwrap();
+        assert!(ctx
+            .call("audio.sample.lade", json!({ "path": &kaputt }))
+            .unwrap_err()
+            .to_string()
+            .contains("wav"));
+        for n in [&name, &fremd, &kaputt] {
+            let _ = std::fs::remove_file(ctx.workspace.resolve(n).unwrap());
+        }
+    }
+
     fn anzahl(ctx: &EditorContext) -> usize {
         ctx.call("audio.get", json!({})).unwrap()["ereignisse"]
             .as_array()
@@ -1741,6 +1875,7 @@ mod tests {
             "audio.demo",
             "audio.save",
             "audio.load",
+            "audio.sample.lade",
         ] {
             assert!(ctx.has(name), "fehlt: {name}");
         }

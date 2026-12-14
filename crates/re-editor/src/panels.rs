@@ -29,6 +29,10 @@ pub struct SettingsPuffer {
     pub provider_basis: String,
     pub provider_modell: String,
     pub provider_schluessel: String,
+    /// Box 3: Pfadfeld der Import-Zeile im Projekt-Fenster
+    /// (Modell laden / Material rein) und Material-Nummer für den Export.
+    pub import_pfad: String,
+    pub material_nr: String,
 }
 
 /// Panel-übergreifender UI-Zustand über Frames.
@@ -71,6 +75,10 @@ pub struct PanelState {
     pub settings_projekt: SettingsPuffer,
     /// Box AI: Prompt-Feld der KI-Zeile im Audio-Panel.
     pub ki_prompt: String,
+    /// Box 3: Pfad-Feld der Rohe-Zeile im Terrain-Panel.
+    pub terrain_roh_pfad: String,
+    /// Box 3: Pfad-Feld der Sample-Zeile im Audio-Panel.
+    pub audio_sample_pfad: String,
     /// M15-1: Namensfeld der Bibliotheks-Zeile im Sequenzer.
     pub seq_lib_name: String,
     /// M15-6: Satz-Feld der Regie-Zeile im Sequenzer.
@@ -1793,6 +1801,40 @@ pub fn draw_terrain(
         ax += w + pad * 0.5;
     }
 
+    // Box 3: Rohe-Zeile — Pfadfeld + dieselben zwei Türen wie für die
+    // Agentin (terrain.raw.lade / terrain.raw.schreibe).
+    let roh_y = ay + row + pad * 0.5;
+    let roh: [(&str, &str); 2] = [
+        ("Höhenbild laden", "terrain.raw.lade"),
+        ("Rohe schreiben", "terrain.raw.schreibe"),
+    ];
+    let roh_breiten: Vec<f32> = roh
+        .iter()
+        .map(|(k, _)| atlas.measure(0, k, 0.0)[0] + pad * 2.0)
+        .collect();
+    let feld_w = (body.w - roh_breiten.iter().sum::<f32>() - pad * 3.0).max(60.0);
+    {
+        let feld = Rect::new(body.x + pad, roh_y, feld_w, row);
+        let mut puffer = st.terrain_roh_pfad.clone();
+        ui.text_field("terrain.roh.pfad", feld, &mut puffer);
+        st.terrain_roh_pfad = puffer;
+    }
+    let mut rx = body.x + pad + feld_w + pad * 0.5;
+    for ((k, tuer), bw) in roh.iter().zip(&roh_breiten) {
+        if ui.button(k, Rect::new(rx, roh_y, *bw, row), k) {
+            let pfad = st.terrain_roh_pfad.trim().to_string();
+            if pfad.is_empty() {
+                st.log(format!("{tuer} FEHLER: leerer Pfad"));
+            } else {
+                match ctx.call(tuer, json!({ "path": pfad })) {
+                    Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+                    Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+                }
+            }
+        }
+        rx += bw + pad * 0.5;
+    }
+
     // Statuszeile: Raster, Masche, Seed, Höhenspanne, Layer und Streuung.
     let seiten = data["seiten"].as_u64().unwrap_or(0);
     let masche = data["masche"].as_f64().unwrap_or(0.0);
@@ -1803,7 +1845,7 @@ pub fn draw_terrain(
         "Relief {seiten}² · Masche {masche:.1} · Seed {seed} · Höhe {min:.1} … {max:.1} \
          · Schichten {schichten} · Punkte {streu}"
     );
-    let stats_y = ay + row + pad * 0.5;
+    let stats_y = roh_y + row + pad * 0.5;
     ui.draw.text(
         atlas,
         0,
@@ -2169,9 +2211,40 @@ pub fn draw_audio(
         kx += bw + pad * 0.5;
     }
 
+    // Box 3: Sample-Zeile — Pfad-Feld und ein Knopf durch die Tür
+    // audio.sample.lade (Parität: dieselbe Tür wie für die Agentin).
+    let sample_y = ki_y + row + pad * 0.5;
+    {
+        let label = "Sample laden";
+        let bw = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+        let feld_w = (body.w - bw - pad * 3.0).max(60.0);
+        let feld = Rect::new(body.x + pad, sample_y, feld_w, row);
+        let mut puffer = st.audio_sample_pfad.clone();
+        ui.text_field("audio.sample.pfad", feld, &mut puffer);
+        st.audio_sample_pfad = puffer;
+        if ui.button(
+            "audio.action.sample",
+            Rect::new(body.x + pad + feld_w + pad, sample_y, bw, row),
+            label,
+        ) {
+            let pfad = st.audio_sample_pfad.trim().to_string();
+            if pfad.is_empty() {
+                st.log("audio.sample.lade FEHLER: leerer Pfad".to_string());
+            } else {
+                match ctx.call(
+                    "audio.sample.lade",
+                    json!({ "path": pfad, "spielen": true }),
+                ) {
+                    Ok(v) => st.log(format!("audio.sample.lade → {}", summarize(&v))),
+                    Err(e) => st.log(format!("audio.sample.lade FEHLER: {e}")),
+                }
+            }
+        }
+    }
+
     // Ereignis-Zeilen: ein Klick wirft das Ereignis live an
     // (audio.play — dieselbe Tür wie für die Agentin).
-    let liste_y = ki_y + row + pad * 0.5;
+    let liste_y = sample_y + row + pad * 0.5;
     if ereignisse == 0 {
         ui.draw.text(
             atlas,
@@ -3251,6 +3324,79 @@ pub fn draw_settings_window(
                     match ctx.call("vorlage.bauen", json!({})) {
                         Ok(v) => puffer.meldung = format!("bauen → {}", summarize(&v)),
                         Err(e) => puffer.meldung = format!("bauen FEHLER: {e}"),
+                    }
+                }
+                y += row + pad;
+                // Box 3: Import-Zeile — Pfad-Feld, Material-Nummer und
+                // drei Knöpfe, jeder durch dieselbe Tür wie die Agentin
+                // (asset.lade / material.import / material.export).
+                let feld_w = (win.w - pad * 4.0) * 0.5;
+                {
+                    let feld = Rect::new(win.x + pad, y, feld_w, row);
+                    ui.text_field("settings.import.pfad", feld, &mut puffer.import_pfad);
+                    let nr_x = win.x + pad + feld_w + pad;
+                    let nr_w = (win.w - pad * 4.0 - feld_w).min(64.0);
+                    let nr_feld = Rect::new(nr_x, y, nr_w, row);
+                    ui.text_field(
+                        "settings.import.material_nr",
+                        nr_feld,
+                        &mut puffer.material_nr,
+                    );
+                }
+                {
+                    let laden = atlas.measure(0, "Modell laden", 0.0)[0] + pad * 2.0;
+                    let ein = atlas.measure(0, "Material rein", 0.0)[0] + pad * 2.0;
+                    let aus = atlas.measure(0, "Material raus", 0.0)[0] + pad * 2.0;
+                    let x0 =
+                        win.x + pad + feld_w + pad + (win.w - pad * 4.0 - feld_w).min(64.0) + pad;
+                    let btns: [(f32, &str, &str); 3] = [
+                        (laden, "settings.import.modell", "Modell laden"),
+                        (ein, "settings.import.material", "Material rein"),
+                        (aus, "settings.export.material", "Material raus"),
+                    ];
+                    let mut bx = x0;
+                    for (bw, key, label) in btns {
+                        if bx + bw > win.right() - pad {
+                            break;
+                        }
+                        if ui.button(key, Rect::new(bx, y, bw, row), label) {
+                            let pfad = puffer.import_pfad.trim().to_string();
+                            if pfad.is_empty() {
+                                puffer.meldung = format!("{key} FEHLER: leerer Pfad");
+                            } else if key == "settings.export.material" {
+                                let nr = puffer.material_nr.trim().parse::<u64>();
+                                match nr {
+                                    Ok(material) => {
+                                        match ctx.call(
+                                            "material.export",
+                                            json!({ "material": material, "pfad": pfad }),
+                                        ) {
+                                            Ok(v) => {
+                                                puffer.meldung =
+                                                    format!("export → {}", summarize(&v))
+                                            }
+                                            Err(e) => {
+                                                puffer.meldung = format!("export FEHLER: {e}")
+                                            }
+                                        }
+                                    }
+                                    Err(_) => {
+                                        puffer.meldung = "export FEHLER: Nummer fehlt".to_string()
+                                    }
+                                }
+                            } else {
+                                let tuer = if key == "settings.import.modell" {
+                                    "asset.lade"
+                                } else {
+                                    "material.import"
+                                };
+                                match ctx.call(tuer, json!({ "pfad": pfad })) {
+                                    Ok(v) => puffer.meldung = format!("{tuer} → {}", summarize(&v)),
+                                    Err(e) => puffer.meldung = format!("{tuer} FEHLER: {e}"),
+                                }
+                            }
+                        }
+                        bx += bw + pad * 0.5;
                     }
                 }
                 y += row + pad;

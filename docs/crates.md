@@ -41,7 +41,7 @@ that it never receives another feature.
 | `re-platform` | Windows, input, event loop, time (winit; headless for tests) | done |
 | `re-agent` | Capability registry + AI provider bindings over std-only HTTP (Ollama, llama.cpp, OpenAI-compatible) + assistant loop + budget | active |
 | `re-plugin` | Plugin seam (ADR-0007): tier-1 static plugins; dynamic `.so`/`.dll` loading behind feature `dynamic` (example: `re-plugin-hello`); third-party Wasm sandbox behind feature `wasm` | done (all three tiers) |
-| `re-editor` | The editor: all panels (level, sequencer, audio, behavior, nav, terrain, profiler, material, voice …), the water doors (`wasser.*`, `meer.*`, `schwimmen.*`), the cutscene & signal doors, deterministic frame bake — audited 259 tools / 17 panels (`re-editor --registry-audit`); the adversarial door fuzz battery (`tueren_fuzz`) keeps every door answering or refusing, never panicking | done (M4); breadth grows |
+| `re-editor` | The editor: all panels (level, sequencer, audio, behavior, nav, terrain, profiler, material, voice …), the water doors (`wasser.*`, `meer.*`, `schwimmen.*`), the cutscene & signal doors, deterministic frame bake — audited 264 tools / 17 panels (`re-editor --registry-audit`); the adversarial door fuzz battery (`tueren_fuzz`) keeps every door answering or refusing, never panicking | done (M4); breadth grows |
 
 ## Online & shipping
 

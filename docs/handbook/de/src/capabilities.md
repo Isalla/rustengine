@@ -157,7 +157,7 @@ Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **259 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **264 Tools / 17 Panels / null Probleme**.
 
 ## Vorlagen-Ziele (M16)
 
@@ -246,6 +246,38 @@ von Hand gesetzte Farben, wo der gelieferte Atlas verschlissen ist),
 nie prozedural. `re-editor --vorlage <ziel> <out.wbproj> [samen]
 [--kur <manifest>]` baut ein Vorlagenblatt — Rezept und Kur durch die
 Türen oben.
+
+## Import-Türen (M16 Kiste 3)
+
+Was der Editor zeigt, soll durch Türen hineinkommen; darum öffnete
+Kiste 3 die vier Medienarten für Rohe-Dateien — und die Maus geht
+durch genau dieselben (jede Zeile unten ruft die Tür beim Namen, die
+Konsole erreicht sie ohnehin alle):
+
+- **Höhenfelder**: `terrain.raw.lade {path, breite?, hoehe?, seiten?,
+  skala?}` liest ein Rohe-Raster u16 little-endian oder ein beliebiges
+  Bild (Graustufen-Helligkeit auf den Bereich 0..=65535 gelegt) und
+  stanzt es ins Terrain-Dokument; größere Raster decimiert die Tür
+  nächster-Nachbar auf `seiten` (1..=128) mit lauter Ganzzahl-Schritten.
+  Abgelehnte Rufe lassen das Dokument unberührt.
+  `terrain.raw.schreibe {path}` schreibt die Stützpunkte als u16-LE
+  zurück — Rohe → Dokument → Rohe ist bytegleich. Das Terrain-Panel
+  hat darum ein Pfadfeld mit beiden Knöpfen.
+- **Audio-Samples**: `audio.sample.lade {path, spielen?}` dekodiert
+  eine WAV-Datei (16-Bit-Pcm oder 32-Bit-Float, mono/stereo —
+  derselbe Codec, den der Mix-Export schreibt) und gibt dem Mixer
+  eine Sample-Zelle; `spielen` wirft sie als 2D-Stimme auf dem Master
+  an. Das Blatt bleibt unangetastet — das Sample lebt in der
+  Live-Engine. Die Zeile im Audio-Panel lädt und startet pro Klick
+  eine Datei.
+- **Materialien**: `material.export {material, pfad}` schreibt ein
+  Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
+  ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie
+  bei `asset.lade`: dieselbe Datei zweimal importieren ergibt eine
+  Kopie, Feld für Feld gleich. Masken brauchten keine neue Tür:
+  `asset.lade` aus Kiste 2 ist der Modell-Import, und das
+  Einstell-Fenster legt alle drei in ein Pfadfeld (Modell laden /
+  Material rein / Material raus).
 
 ## Das Regal seit der Medien-Ära
 

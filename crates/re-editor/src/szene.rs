@@ -22,6 +22,7 @@
 
 use re_agent::capability::{CapabilityRegistry, ToolSpec};
 use re_core::id::{MaterialId, MeshId, NodeId};
+use re_core::material::Material;
 use re_core::motion::Motion;
 use re_core::project::Project;
 use re_core::scene::{Node, NodeKind};
@@ -825,7 +826,7 @@ pub fn register_szene_tools(
     }
     {
         let d = doc.clone();
-        let w = ws;
+        let w = ws.clone();
         reg.register(
             ToolSpec::new(
                 "vorlage.kur",
@@ -837,6 +838,154 @@ pub fn register_szene_tools(
             move |args| vorlage_kur(&d, &w, &args),
         );
     }
+    {
+        // ── Kiste 3: Einzelmaterial als Engine-JSON raus und herein ───
+        let d = doc.clone();
+        let w = ws.clone();
+        reg.register(
+            ToolSpec::new(
+                "material.export",
+                "Ein Material der Bibliothek als Engine-JSON in den Workspace schreiben: \
+                 'material' (Nummer), 'pfad' — Pfade auf Texturen bleiben, wie sie im Blatt \
+                 stehen; material.import liest dieselbe Datei wieder ein",
+                json!({ "typ": "object", "felder": {
+                    "material": { "typ": "integer" },
+                    "pfad": { "typ": "string" }
+                } }),
+            ),
+            move |args| material_export(&d, &w, &args),
+        );
+    }
+    {
+        let d = doc;
+        let w = ws;
+        reg.register(
+            ToolSpec::new(
+                "material.import",
+                "Material-JSON (von material.export) additiv in die Bibliothek legen: 'pfad' — \
+                 Dedup über Datei-Stempel wie bei asset.lade: dieselbe Datei zweimal laden \
+                 ergibt eine Kopie; fremde Schlüssel im JSON werden nicht geprüft, das Blatt \
+                 bleibt bis project.save gültig",
+                json!({ "typ": "object", "felder": {
+                    "pfad": { "typ": "string" }
+                } }),
+            ),
+            move |args| material_import(&d, &w, &args),
+        );
+    }
+}
+
+/// Schlüssel im Einstellungs-Feld des Blatts: welche Material-Dateien
+/// sind bereits importiert?
+const MATERIAL_SCHLUESSEL: &str = "material.import";
+
+/// Workspace-relativer Blattschlüssel (wie bei asset.lade), damit
+/// dasselbe File auf jeder Maschine unter demselben Schlüssel liegt.
+fn blattschluessel(pfad: &Path, w: &Workspace) -> String {
+    pfad.strip_prefix(w.root())
+        .ok()
+        .and_then(|r| r.to_str())
+        .map(|r| r.to_string())
+        .unwrap_or_else(|| pfad.display().to_string())
+}
+
+/// `material.export {material, pfad}` — Bibliotheksmaterial als JSON.
+fn material_export(d: &SharedProjectDoc, w: &Workspace, args: &Value) -> Result<Value, String> {
+    nur_schluesel(args, &["material", "pfad"])?;
+    let nummer = args
+        .get("material")
+        .and_then(|v| v.as_u64())
+        .ok_or("Parameter 'material' fehlt (Nummer aus der Bibliothek)")?;
+    let raw = args
+        .get("pfad")
+        .and_then(|v| v.as_str())
+        .ok_or("Parameter 'pfad' fehlt")?;
+    let pfad = w.resolve(raw)?;
+    let doc = klemme(d)?;
+    let p = doc
+        .project
+        .as_ref()
+        .ok_or("kein Projekt geladen — erst project.new oder project.load")?;
+    let material = p
+        .library
+        .materials
+        .get(&MaterialId(nummer as u32))
+        .ok_or(format!("kein Material {nummer} in der Bibliothek"))?;
+    let text = serde_json::to_string_pretty(material).map_err(|e| format!("serialisieren: {e}"))?;
+    std::fs::write(&pfad, text).map_err(|e| format!("{}: {e}", pfad.display()))?;
+    Ok(json!({ "ok": true, "pfad": raw, "name": material.name }))
+}
+
+/// `material.import {pfad}` — Material-JSON additiv in die Bibliothek.
+fn material_import(d: &SharedProjectDoc, w: &Workspace, args: &Value) -> Result<Value, String> {
+    nur_schluesel(args, &["pfad"])?;
+    let raw = args
+        .get("pfad")
+        .and_then(|v| v.as_str())
+        .ok_or("Parameter 'pfad' fehlt")?;
+    let pfad = w.resolve(raw)?;
+    let endung = pfad
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if endung != "json" {
+        return Err(format!(
+            "unbekanntes format '.{endung}' — die Materialtür liest Engine-JSON (.json)"
+        ));
+    }
+    let stempel = datei_stempel(&pfad)?;
+    let schluessel = blattschluessel(&pfad, w);
+
+    let mut doc = klemme(d)?;
+    let p = doc
+        .project
+        .as_mut()
+        .ok_or("kein Projekt geladen — erst project.new oder project.load")?;
+
+    // Derselbe Stempel schon importiert? Alte Nummer zurückgeben.
+    if let Some(eintrag) = p
+        .einstellungen
+        .get(MATERIAL_SCHLUESSEL)
+        .and_then(|v| v.as_object())
+        .and_then(|m| m.get(&schluessel))
+    {
+        if eintrag["stempel"] == json!(stempel) {
+            if let Some(nummer) = eintrag["material"].as_u64() {
+                if let Some(material) = p.library.materials.get(&MaterialId(nummer as u32)) {
+                    return Ok(json!({
+                        "ok": true,
+                        "wiederholung": true,
+                        "material": nummer,
+                        "name": material.name,
+                        "pfad": schluessel,
+                    }));
+                }
+            }
+        }
+    }
+
+    let text = std::fs::read_to_string(&pfad).map_err(|e| format!("{}: {e}", pfad.display()))?;
+    let material: Material = serde_json::from_str(&text).map_err(|e| format!("parsen: {e}"))?;
+    let name = material.name.clone();
+    let id = p.library.add_material(material);
+    p.einstellungen
+        .entry(MATERIAL_SCHLUESSEL.to_string())
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or("Einstellung 'material.import' ist kein Objekt")?
+        .insert(
+            schluessel.clone(),
+            json!({ "stempel": stempel, "material": id.0 }),
+        );
+    doc.dirty = true;
+    Ok(json!({
+        "ok": true,
+        "wiederholung": false,
+        "material": id.0,
+        "name": name,
+        "pfad": schluessel,
+    }))
 }
 
 #[cfg(test)]
@@ -1205,6 +1354,60 @@ mod tests {
             "der Same verschiebt wirklich"
         );
         re_world::relief::setze_weltgleich(0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn material_umweg_dedup_und_feldgleichheit() {
+        let dir = tmp("material");
+        let (reg, doc) = aufbau(&dir);
+        reg.call("project.new", json!({ "name": "Stoffkammer" }))
+            .unwrap();
+        // Ein Material von Hand in die Bibliothek legen (Referenz).
+        let referenz = {
+            let mut d = doc.lock().unwrap_or_else(|e| e.into_inner());
+            let p = d.project.as_mut().unwrap();
+            let m = Material::colored("Teststoff", [0.8, 0.2, 0.1, 1.0]);
+            let id = p.library.add_material(m);
+            id.0
+        };
+        // Raus ...
+        let aus = reg
+            .call(
+                "material.export",
+                json!({ "material": referenz, "pfad": "teststoff.json" }),
+            )
+            .unwrap();
+        assert_eq!(aus["name"], json!("Teststoff"));
+        // ... und wieder herein: neue Nummer, gleiches Feld für Feld.
+        let ein = reg
+            .call("material.import", json!({ "pfad": "teststoff.json" }))
+            .unwrap();
+        assert_eq!(ein["wiederholung"], json!(false));
+        assert_ne!(ein["material"], json!(referenz));
+        assert_eq!(ein["name"], json!("Teststoff"));
+        // Drittes Mal: derselbe Stempel -> dieselbe Nummer, keine Kopie.
+        let nochmal = reg
+            .call("material.import", json!({ "pfad": "teststoff.json" }))
+            .unwrap();
+        assert_eq!(nochmal["wiederholung"], json!(true));
+        assert_eq!(nochmal["material"], ein["material"]);
+        // Abgelehnt: fremde Endung und Zahl statt Objekt.
+        fs::write(dir.join("falsch.txt"), b"{}").unwrap();
+        assert!(
+            abweis(reg.call("material.import", json!({ "pfad": "falsch.txt" })))
+                .contains("Engine-JSON")
+        );
+        fs::write(dir.join("keins.json"), b"42").unwrap();
+        assert!(
+            abweis(reg.call("material.import", json!({ "pfad": "keins.json" }))).contains("parsen")
+        );
+        // Export eines nicht vorhandenen Materials hebt nichts auf.
+        assert!(abweis(reg.call(
+            "material.export",
+            json!({ "material": 99, "pfad": "x.json" })
+        ))
+        .contains("kein Material"));
         let _ = fs::remove_dir_all(&dir);
     }
 

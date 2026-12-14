@@ -1316,6 +1316,216 @@ pub fn register_terrain_tools(
             },
         );
     }
+    // ── Kiste 3: Höhenfeld roh rein, rohe raus (u16-LE, Graustufen-Bild) ──
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        let ws = Arc::clone(&workspace);
+        seam.register(
+            ToolSpec::new(
+                "terrain.raw.lade",
+                "Höhenfeld ins Dokument laden: 'path' als .raw/.r16 (u16 little-endian, zeilenweise) \
+                 oder als Bild (.png/.jpg/.jpeg/.bmp/.tga/.qoi — Helligkeit zählt); 'breite' (Rohe \
+                 Pflicht), 'hoehe' (Rohe, Vorgabe: breite), 'seiten' (1..=128, Vorgabe 128; größere \
+                 Felder nächster-Nachbar-decimiert), 'skala' (Vorgabe 1.0) — Wert mal skala wird \
+                 Höhe; Layer, die nicht mehr zum Raster passen, entfallen und werden gemeldet",
+                json!({ "typ": "object", "felder": {
+                    "path": { "typ": "string" },
+                    "breite": { "typ": "integer" },
+                    "hoehe": { "typ": "integer" },
+                    "seiten": { "typ": "integer" },
+                    "skala": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                let raw = args
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .ok_or("'path' fehlt")?;
+                let pfad = ws.resolve(raw)?;
+                let seiten = match args.get("seiten") {
+                    Some(v) => v.as_u64().ok_or("'seiten' erwartet eine ganze Zahl")? as u32,
+                    None => 128,
+                };
+                if !(1..=128).contains(&seiten) {
+                    return Err(format!("'seiten' muss 1..=128 sein, ist {seiten}"));
+                }
+                let skala = match args.get("skala") {
+                    Some(v) => {
+                        let s = v.as_f64().ok_or("'skala' erwartet eine Zahl")?;
+                        if !s.is_finite() {
+                            return Err("'skala' muss endlich sein".to_string());
+                        }
+                        s
+                    }
+                    None => 1.0,
+                };
+                let endung = pfad
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let bytes = std::fs::read(&pfad).map_err(|err| format!("lesen: {err}"))?;
+                // Rastermaß und Werte (0..=65535 als f64) — alles vor dem
+                // ersten Blattgriff; ein abgelehnter Ruf hebt nichts auf.
+                let (qb, qh, werte): (u32, u32, Vec<f64>) = match endung.as_str() {
+                    "raw" | "r16" => {
+                        let breite = args
+                            .get("breite")
+                            .and_then(|v| v.as_u64())
+                            .ok_or("'breite' fehlt (Rohe: Zeilenlänge in Abtastpunkten)")?
+                            as u32;
+                        let hoehe = args
+                            .get("hoehe")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(breite as u64) as u32;
+                        if breite == 0 || hoehe == 0 {
+                            return Err("'breite'/'hoehe' müssen positiv sein".to_string());
+                        }
+                        let erwartet = breite as usize * hoehe as usize * 2;
+                        if bytes.len() != erwartet {
+                            return Err(format!(
+                                "Rohe-Datei: {erwartet} Byte erwartet ({breite}×{hoehe}×2), Datei hat {}",
+                                bytes.len()
+                            ));
+                        }
+                        let werte = bytes
+                            .chunks_exact(2)
+                            .map(|c| u16::from_le_bytes([c[0], c[1]]) as f64)
+                            .collect();
+                        (breite, hoehe, werte)
+                    }
+                    "png" | "jpg" | "jpeg" | "bmp" | "tga" | "qoi" => {
+                        let bild =
+                            re_io::decode_texture(&bytes).map_err(|err| format!("bild: {err}"))?;
+                        let (breite, hoehe) = (bild.width, bild.height);
+                        if breite == 0 || hoehe == 0 {
+                            return Err("bild hat keine Pixel".to_string());
+                        }
+                        // Helligkeit (BT.601-Gewichte, ganzzahlig gerundet)
+                        // auf den Rohe-Bereich 0..=65535 gebogen.
+                        let werte = bild
+                            .rgba
+                            .chunks_exact(4)
+                            .map(|p| {
+                                (p[0] as u32 * 299 + p[1] as u32 * 587 + p[2] as u32 * 114 + 500)
+                                    / 1000
+                            })
+                            .map(|g| (g * 257) as f64)
+                            .collect();
+                        (breite, hoehe, werte)
+                    }
+                    other => {
+                        return Err(format!(
+                            "unbekannte endung '.{other}' — möglich: .raw/.r16 (u16-LE), \
+                             .png/.jpg/.jpeg/.bmp/.tga/.qoi"
+                        ))
+                    }
+                };
+                // Nächster Nachbar auf seiten × seiten — reine
+                // Ganzzahlrechnung, auf jeder Maschine gleich.
+                let mut punkte: Vec<f32> = Vec::with_capacity((seiten * seiten) as usize);
+                let (min, max) = werte
+                    .iter()
+                    .fold((f64::MAX, f64::MIN), |acc, v| (acc.0.min(*v), acc.1.max(*v)));
+                for cz in 0..seiten {
+                    for cx in 0..seiten {
+                        let sx = if seiten == 1 {
+                            0
+                        } else {
+                            cx as usize * (qb as usize - 1) / (seiten as usize - 1)
+                        };
+                        let sz = if seiten == 1 {
+                            0
+                        } else {
+                            cz as usize * (qh as usize - 1) / (seiten as usize - 1)
+                        };
+                        punkte.push((werte[sz * qb as usize + sx] * skala) as f32);
+                    }
+                }
+                let n = punkte.len();
+                // Layer-Dichten hängen an der alten Punktzahl; passt sie
+                // nicht mehr, entfallen die Layer — die Tür meldet es ehrlich.
+                let verworfen = {
+                    let dok = lock_doc(&d)?;
+                    if dok.stoetzpunkte.len() == n {
+                        0
+                    } else {
+                        dok.farblayer.len()
+                    }
+                };
+                edit(&d, &st, &k, "Höhenfeld laden", move |dok| {
+                    dok.seiten = seiten;
+                    if dok.masche.is_nan() || dok.masche <= 0.0 {
+                        dok.masche = 1.0;
+                    }
+                    if dok.stoetzpunkte.len() != n {
+                        dok.farblayer.clear();
+                    }
+                    dok.stoetzpunkte = punkte;
+                    Ok(json!({ "akzeptiert": true }))
+                })?;
+                Ok(json!({
+                    "seiten": seiten,
+                    "punkte": n,
+                    "raster": [qb, qh],
+                    "quelle": if matches!(endung.as_str(), "raw" | "r16") { "rohe-u16-le" } else { "bild" },
+                    "min": (min * skala) as f32,
+                    "max": (max * skala) as f32,
+                    "layer_verworfen": verworfen,
+                }))
+            },
+        );
+    }
+    {
+        let d = doc.clone();
+        let ws = Arc::clone(&workspace);
+        seam.register(
+            ToolSpec::new(
+                "terrain.raw.schreibe",
+                "Stützpunkte als Rohe-Datei in den Workspace schreiben (u16 little-endian, \
+                 seiten × seiten): 'path' — Werte außerhalb von 0..=65535 (oder nicht endlich) \
+                 klemmen und werden als 'geklemmt' gemeldet; Rohe → laden → schreiben ist bytegleich",
+                json!({ "typ": "object", "felder": { "path": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let raw = args
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .ok_or("'path' fehlt")?;
+                let pfad = ws.resolve(raw)?;
+                let dok = lock_doc(&d)?;
+                let probleme = dok.pruefe();
+                if !probleme.is_empty() {
+                    return Err(format!("Dokument ungültig: {}", probleme.join(", ")));
+                }
+                let mut bytes = Vec::with_capacity(dok.stoetzpunkte.len() * 2);
+                let mut geklemmt = 0usize;
+                for h in &dok.stoetzpunkte {
+                    let q = if h.is_finite() && (0.0..=65535.0).contains(h) {
+                        (*h + 0.5) as u32
+                    } else {
+                        geklemmt += 1;
+                        if h.is_finite() && *h > 0.0 {
+                            65535
+                        } else {
+                            0
+                        }
+                    };
+                    bytes.extend_from_slice(&(q as u16).to_le_bytes());
+                }
+                let seiten = dok.seiten;
+                drop(dok);
+                std::fs::write(&pfad, &bytes).map_err(|err| format!("schreiben: {err}"))?;
+                Ok(json!({
+                    "ok": true,
+                    "pfad": raw,
+                    "seiten": seiten,
+                    "byte": bytes.len(),
+                    "geklemmt": geklemmt,
+                }))
+            },
+        );
+    }
     {
         let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
         seam.register(
@@ -1781,6 +1991,8 @@ mod tests {
             "terrain.demo",
             "terrain.save",
             "terrain.load",
+            "terrain.raw.lade",
+            "terrain.raw.schreibe",
             "terrain.layer.add",
             "terrain.layer.remove",
             "terrain.layer.show",
@@ -1938,6 +2150,116 @@ mod tests {
         assert_eq!(vor["punkte"], nach["punkte"]);
         let pfad = ctx.workspace.resolve(&name).unwrap();
         let _ = std::fs::remove_file(&pfad);
+    }
+
+    #[test]
+    fn rohe_umweg_ist_bytegleich_und_decimiert_naechster_nachbar() {
+        let ctx = ctx();
+        let name = format!("terrain-rohtest-{}.raw", std::process::id());
+        let pfad = ctx.workspace.resolve(&name).unwrap();
+        // 8×8 u16-LE mit bekanntem Muster; Wert 0 testet die Klemm-Grenze.
+        let werte: Vec<u16> = (0..64).map(|i| ((i * 7919) % 65536) as u16).collect();
+        let mut bytes = Vec::with_capacity(128);
+        for w in &werte {
+            bytes.extend_from_slice(&w.to_le_bytes());
+        }
+        std::fs::write(&pfad, &bytes).unwrap();
+        let report = ctx
+            .call(
+                "terrain.raw.lade",
+                json!({ "path": &name, "breite": 8, "hoehe": 8, "seiten": 8 }),
+            )
+            .unwrap();
+        assert_eq!(report["quelle"], json!("rohe-u16-le"));
+        assert_eq!(report["punkte"], json!(64));
+        // Zurück schreiben: bytegleich mit der Quelle — die Rundreise verlustfrei.
+        let raus = format!("terrain-rohtest-{}-out.raw", std::process::id());
+        let report2 = ctx
+            .call("terrain.raw.schreibe", json!({ "path": &raus }))
+            .unwrap();
+        assert_eq!(report2["byte"], json!(128));
+        let aus = std::fs::read(ctx.workspace.resolve(&raus).unwrap()).unwrap();
+        assert_eq!(aus, bytes, "Rohe -> Doku -> Rohe muss bytegleich sein");
+        // Decimierung auf 4×4: nächster Nachbar, reine Ganzzahl-Schritte.
+        ctx.call(
+            "terrain.raw.lade",
+            json!({ "path": &name, "breite": 8, "hoehe": 8, "seiten": 4 }),
+        )
+        .unwrap();
+        let raus2 = format!("terrain-rohtest-{}-4.raw", std::process::id());
+        ctx.call("terrain.raw.schreibe", json!({ "path": &raus2 }))
+            .unwrap();
+        let klein = std::fs::read(ctx.workspace.resolve(&raus2).unwrap()).unwrap();
+        for cz in 0..4u32 {
+            for cx in 0..4u32 {
+                let sx = cx as usize * 7 / 3;
+                let sz = cz as usize * 7 / 3;
+                let idx = (cz as usize * 4 + cx as usize) * 2;
+                let got = u16::from_le_bytes([klein[idx], klein[idx + 1]]) as usize;
+                assert_eq!(got, werte[sz * 8 + sx] as usize, "Zelle ({cx},{cz})");
+            }
+        }
+        for n in [&name, &raus, &raus2] {
+            let _ = std::fs::remove_file(ctx.workspace.resolve(n).unwrap());
+        }
+    }
+
+    #[test]
+    fn hoehenbild_aufladung_und_ablehnungen_heben_nichts_auf() {
+        let ctx = ctx();
+        // Graustufen-PNG 16×16, Helligkeit = x — bekanntes Muster.
+        let name = format!("terrain-bildtest-{}.png", std::process::id());
+        let pfad = ctx.workspace.resolve(&name).unwrap();
+        let mut rgba = Vec::with_capacity(16 * 16 * 4);
+        for y in 0..16u32 {
+            for x in 0..16u32 {
+                let _ = y;
+                rgba.extend_from_slice(&[x as u8, x as u8, x as u8, 255]);
+            }
+        }
+        re_io::write_png_rgba8(&pfad, 16, 16, &rgba).unwrap();
+        let report = ctx
+            .call("terrain.raw.lade", json!({ "path": &name, "seiten": 4 }))
+            .unwrap();
+        assert_eq!(report["quelle"], json!("bild"));
+        assert_eq!(report["raster"], json!([16, 16]));
+        // cx 0..3 greift Spalten 0,5,10,15 → Helligkeiten 0,5,10,15.
+        assert_eq!(report["min"], json!(0.0));
+        assert_eq!(report["max"], json!(15.0 * 257.0));
+        // Ablehnungen: falsche Dateigroesse, unbekannte Endung, seiten zu gross.
+        ctx.call(
+            "terrain.new",
+            json!({ "seiten": 8, "masche": 1.0, "seed": 3, "okaven": 2, "hoehe": 2.0 }),
+        )
+        .unwrap();
+        let vorher = ctx.call("terrain.get", json!({})).unwrap();
+        let kaputt = format!("terrain-kaputt-{}.raw", std::process::id());
+        std::fs::write(ctx.workspace.resolve(&kaputt).unwrap(), b"13 byte!").unwrap();
+        let err = ctx
+            .call("terrain.raw.lade", json!({ "path": &kaputt, "breite": 8 }))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("erwartet"), "{err}");
+        let fremd = format!("terrain-fremd-{}.xyz", std::process::id());
+        std::fs::write(ctx.workspace.resolve(&fremd).unwrap(), b"x").unwrap();
+        assert!(ctx
+            .call("terrain.raw.lade", json!({ "path": &fremd }))
+            .unwrap_err()
+            .to_string()
+            .contains("unbekannte endung"));
+        assert!(ctx
+            .call("terrain.raw.lade", json!({ "path": &name, "seiten": 129 }))
+            .unwrap_err()
+            .to_string()
+            .contains("seiten"));
+        let nachher = ctx.call("terrain.get", json!({})).unwrap();
+        assert_eq!(
+            vorher["min"], nachher["min"],
+            "abgelehnte Rufe lassen das Dokument unberuehrt"
+        );
+        for n in [&name, &kaputt, &fremd] {
+            let _ = std::fs::remove_file(ctx.workspace.resolve(n).unwrap());
+        }
     }
 
     #[test]
