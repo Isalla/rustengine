@@ -19,6 +19,10 @@
 //! Wasser-Karte schreibt der test je eine `kontrolle-*.png` als
 //! 2×2-Kachel — daran sieht das Auge, ob die Naht haelt.
 //!
+//! Die beständige Auslage der Karten und Entwürfe liegt unter
+//! `.share/references/materialbib` — `MATERIALBIB` darf direkt
+//! darauf zeigen.
+//!
 //! Der Test ist `#[ignore]`-markiert: er schreibt Entwuerfe (JSON +
 //! GPU-Swatch-PNG + Kachel-Kontrolle) in den Ordner, den die
 //! Umgebungsvariable `MATERIALBIB` nennt, und dient der Sichtpruefung

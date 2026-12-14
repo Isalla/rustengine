@@ -1296,13 +1296,18 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
 - [ ] Die Relief-Schattierung steigt um von gemalter Vertex-Farbe
       auf texturierte Schichtkarten, getrieben von den
       Szenen-Eingängen oben
-- [ ] Die Material-Bibliothek: fertige Knotengraphen (Holz, Metall,
-      Glas, Wasser, nasser Stein), authored durch das
-      Material-Panel selbst, auf den Szenen-Eingängen oben
+- [x] Die Material-Bibliothek: fünf kuratierte Entwürfe (Holz, Metall,
+      nasser Stein auf kachelnden Albedo-Karten, Glas als reines
+      Graph-Material, Wasser zapft seine Caustics-Karte als
+      Emissive-Glühen), geschmiedet durch dieselben Material-Türen,
+      auf den Szenen-Eingängen oben; Karten, JSON-Entwürfe, Swatches
+      und 2×2-Kachelkontrollen bewahrt `.share/references/materialbib`
 - [ ] Anisotropische Filterung auf den Samplern — Boden und Meer
       bleiben schräg aus der Ferne lesbar statt zu Milchglas zu
       verschwimmen (Autoren-Wunsch 2026-12-10: nicht sofort, mit
-      der Materialien-Ära); sie rückt den Idle-Stempel, der wird
+      der Materialien-Ära; der Material-Pfad bekam seinen
+      anisotropen Kachel-Sampler mit M16 Kiste 5, Boden und Meer
+      folgen noch); sie rückt den Idle-Stempel, der wird
       dann offen mit eigenem Beweislauf umgenagelt, nicht still
 - [ ] Das Prop-Kit: Grundformen und Komposition, ohne
       Modellier-Externals
