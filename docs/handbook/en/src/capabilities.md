@@ -132,10 +132,13 @@ formula for formula. The viewport draws those compiled graphs too:
 bind one and every lit mesh batch rides its pipeline variant — with
 an empty or invalid document the image stays bit-identical to the
 base path. Graphs can tap textures too: a texture node samples the
-batch's bound albedo at the surface uv (white when the batch carries
-no texture) and a channel node taps out one component; the CPU
-kernel mirrors that sampler rule — linear, mip 0, edge-clamped,
-sRGB-decoded — as reference samples and refuses, honestly, to
+batch's bound albedo at the surface uv with seamless tiling — repeat
+addressing, hardware mip blending and anisotropic filtering, so a
+parketted map shows no hard edge and betrays no tile size (white when
+the batch carries no texture) — and a channel node taps out one
+component; the CPU kernel mirrors the tiling rule — linear, mip 0, uv
+wrapped across the seam, sRGB-decoded — as reference samples (mip
+blend and anisotropy stay hardware) and refuses, honestly, to
 evaluate a texture node without a sample template.
 Since M16 box 4 graphs read the scene itself: position, height,
 slope and uv input nodes hand world data to the formula, and a band

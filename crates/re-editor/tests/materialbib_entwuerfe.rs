@@ -1,11 +1,24 @@
-//! Material-Bibliothek-Entwuerfe (M16 Kiste 5-Vorlauf): fuenf Graphen —
-//! Holz, Metall, Glas, Wasser, nasser Stein — gebaut durch dieselben
-//! `material.*`-Tueren, die auch die Agentin nutzt.
+//! Material-Bibliothek-Entwuerfe (M16 Kiste 5-Vorlauf): fuenf Materialien
+//! — Holz, Metall, Glas, Wasser, nasser Stein — als Musterkarten mit
+//! Graph-Modifikatoren, gebaut durch dieselben `material.*`-Tueren, die
+//! auch die Agentin nutzt.
+//!
+//! Die Muster kommen aus kuratierten Albedo-Karten (ComfyUI-Entwuerfe,
+//! nahtlos geplant), die im Unterordner `karten/` des MATERIALBIB-Ordners
+//! liegen muessen: `holz.png`, `metall.png`, `glas.png`, `wasser.png`,
+//! `nasser-stein.png`. Jede Karte tappt der echte Batch-Pfad — dieselbe
+//! `albedo_texture_id`-Bindung, die auch dem Fenster Texturen gibt —
+//! und wird von `fs_graph` ueber die Basisfarbe des Graphen multipliziert.
+//! Der Graph liefert Musterton,_scene-Kopplung (Band aus hoehe/steigung)
+//! und Rauheit; deshalb ist jeder Entwurf auch ohne Abtastvorlage
+//! CPU-auswertbar. Zusaetzlich schreibt der Test je Karte eine
+//! `kontrolle-*.png` als 2×2-Kachel — daran sieht das Auge, ob die Naht
+//! haelt.
 //!
 //! Der Test ist `#[ignore]`-markiert: er schreibt Entwuerfe (JSON +
-//! GPU-Swatch-PNG) in den Ordner, den die Umgebungsvariable
-//! `MATERIALBIB` nennt, und dient der Sichtpruefung durch den Autor —
-//! Kuratierung per Auge, nicht per Behauptung.
+//! GPU-Swatch-PNG + Kachel-Kontrolle) in den Ordner, den die
+//! Umgebungsvariable `MATERIALBIB` nennt, und dient der Sichtpruefung
+//! durch den Autor — Kuratierung per Auge, nicht per Behauptung.
 //!
 //!   MATERIALBIB=/pfad/ordner cargo test -p re-editor \
 //!       --test materialbib_entwuerfe -- --ignored
@@ -18,7 +31,7 @@ use re_render::{Camera, DrawBatch, GfxBackend};
 use re_wgpu::WgpuBackend;
 use serde_json::json;
 
-const SIZE: u32 = 128;
+const SIZE: u32 = 512;
 
 /// Plaette in der XY-Ebene, Normal +z — wie in den Paritaets-Beweisen.
 fn placette() -> Mesh {
@@ -49,15 +62,18 @@ fn cam_front() -> Camera {
     c
 }
 
-fn scenen_material() -> Material {
+/// Material mit Musterkarte: dieselbe Pfad-Bindung, die auch das Fenster
+/// einem Batch gibt (`ensure_texture` laedt und legt Mips an). Weisse
+/// Basis — die Karte soll unverfaerbt sprechen.
+fn karten_material(karte: &std::path::Path) -> Material {
     Material {
         name: String::new(),
-        base_color: [0.72, 0.72, 0.75, 1.0],
+        base_color: [1.0, 1.0, 1.0, 1.0],
         metallic: 0.0,
         roughness: 0.7,
         emissive: [0.0; 3],
         double_sided: true,
-        albedo_texture_id: None,
+        albedo_texture_id: Some(karte.display().to_string()),
         normal_texture_id: None,
     }
 }
@@ -156,8 +172,16 @@ fn dokument_json(ctx: &EditorContext, pfad: &std::path::Path) {
     std::fs::write(pfad, text).expect("json schreiben");
 }
 
-/// Ein Swatch: Plaette vorn, Graph (und Blatt) gebunden, PNG geerntet.
-fn swatch(ctx: &EditorContext, pfad: &std::path::Path, blatt: Option<&Reliefblatt>) {
+/// Ein Swatch: Plaette vorn, Graph (und Blatt) gebunden, Musterkarte am
+/// Batch — derselbe Pfad, den das Fenster geht: `albedo_texture_id`
+/// laedt `ensure_texture`, `fs_graph` multipliziert die Karte kachelnd
+/// (Repeat, Mip-Mischung, Anisotropie) ueber die Graph-Basis.
+fn swatch(
+    ctx: &EditorContext,
+    pfad: &std::path::Path,
+    blatt: Option<&Reliefblatt>,
+    karte: &std::path::Path,
+) {
     let kompilat = ctx.call("material.compile", json!({})).expect("kompiliert")["wgsl"]
         .as_str()
         .expect("wgsl")
@@ -171,7 +195,7 @@ fn swatch(ctx: &EditorContext, pfad: &std::path::Path, blatt: Option<&Reliefblat
     }
     be.bind_material_graph(Some(&kompilat));
     let mesh = placette();
-    let mat = scenen_material();
+    let mat = karten_material(karte);
     let batches = vec![DrawBatch {
         mesh: &mesh,
         material: &mat,
@@ -186,6 +210,28 @@ fn swatch(ctx: &EditorContext, pfad: &std::path::Path, blatt: Option<&Reliefblat
     bild.save(pfad).expect("png schreiben");
 }
 
+/// 2×2-Kachelkontrolle: die Karte halbiert und viermal gesetzt — eine
+/// unehrliche Naht (Versatz, Streifen, Geisterbild) springt hier zuerst
+/// ins Auge. Kein Engine-Pfad, reine Auslage fuer die Kuratierung.
+fn kachel_kontrolle(karte: &std::path::Path, ziel: &std::path::Path) {
+    let offen = image::open(karte).expect("karte lesen").to_rgba8();
+    let (w, h) = (offen.width() / 2, offen.height() / 2);
+    let halb = image::imageops::resize(&offen, w, h, image::imageops::FilterType::Triangle);
+    let mut flies = image::RgbaImage::new(w * 2, h * 2);
+    for (ix, iy) in [(0u32, 0u32), (w, 0), (0, h), (w, h)] {
+        image::imageops::overlay(&mut flies, &halb, ix as i64, iy as i64);
+    }
+    flies.save(ziel).expect("kontrolle schreiben");
+}
+
+/// Die Musterkarte eines Stoffs — fehlende Karten brechen ehrlich ab,
+/// statt blinde Farbkaesten vorzuspielen.
+fn karte(karten: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let p = karten.join(format!("{name}.png"));
+    assert!(p.exists(), "fehlende Musterkarte: {}", p.display());
+    p
+}
+
 #[test]
 #[ignore = "schreibt Entwuerfe in den MATERIALBIB-Ordner (Sichtpruefung)"]
 fn bibliothek_entwuerfe_durch_die_tueren() {
@@ -193,46 +239,46 @@ fn bibliothek_entwuerfe_durch_die_tueren() {
         std::env::var("MATERIALBIB").expect("MATERIALBIB-Zielordner setzen"),
     );
     std::fs::create_dir_all(&aus).expect("ordner");
+    let karten = aus.join("karten");
     let ctx = EditorContext::new(glam::Vec3::ZERO);
     let rampen = rampen_blatt();
 
-    // ── 1 · Holz: Brettnaht und Ader aus dem uv-Band ────────────────────
+    // Die Karte bringt das Muster, der Graph modifiziert — ueber der
+    // weissen Basis spraeche die Karte allein, jedes Band koppelt sie
+    // an die Szene (hoehe/steigung aus dem Reliefblatt).
+
+    // ── 1 · Holz: Dielenkarte, rau wie gebeiztes Eichenbrett ─────────────
     ctx.call("material.new", json!({})).unwrap();
-    let uv = eingang_knoten(&ctx, "uv");
-    let u = kanal_knoten(&ctx, uv, 0);
-    let naht = band_knoten(&ctx, u, 0.5, 0.18);
-    let ast = band_knoten(&ctx, u, 0.22, 0.05);
-    let hell = farbe_knoten(&ctx, [0.62, 0.44, 0.26, 1.0]);
-    let dunkel = farbe_knoten(&ctx, [0.30, 0.19, 0.10, 1.0]);
-    let grund = mischung_knoten(&ctx, hell, dunkel, naht);
-    let basis = mischung_knoten(&ctx, grund, dunkel, ast);
-    ausgang(&ctx, "basis", basis);
+    let weiss = farbe_knoten(&ctx, [1.0, 1.0, 1.0, 1.0]);
+    ausgang(&ctx, "basis", weiss);
     let rauh = zahl_knoten(&ctx, 0.62);
     ausgang(&ctx, "rauh", rauh);
     pruefe(&ctx, "holz");
+    let k = karte(&karten, "holz");
     dokument_json(&ctx, &aus.join("holz.json"));
-    swatch(&ctx, &aus.join("holz.png"), None);
+    swatch(&ctx, &aus.join("holz.png"), None, &k);
+    kachel_kontrolle(&k, &aus.join("kontrolle-holz.png"));
 
-    // ── 2 · Metall: poliertes Blech, an Haengen schleifend rau ──────────
+    // ── 2 · Metall: Blechkarte, an Haengen schleifend matt ───────────────
     ctx.call("material.new", json!({})).unwrap();
-    let steil = eingang_knoten(&ctx, "steigung");
-    // Auf der Rampe (Steigung ~8) laeuft das Band von 2 bis 10 — die
-    // Rauheit steigt nach rechts, das Blech verliert polierten Glanz.
-    let schleif = band_knoten(&ctx, steil, 2.0, 8.0);
     let silber = farbe_knoten(&ctx, [0.85, 0.86, 0.90, 1.0]);
     ausgang(&ctx, "basis", silber);
     let metall = zahl_knoten(&ctx, 1.0);
     ausgang(&ctx, "metallisch", metall);
+    let steil = eingang_knoten(&ctx, "steigung");
+    let schleif = band_knoten(&ctx, steil, 2.0, 8.0);
     let rauh_glatt = grau_knoten(&ctx, 0.18);
     let rauh_matt = grau_knoten(&ctx, 0.55);
     let rauh_mischung = mischung_knoten(&ctx, rauh_glatt, rauh_matt, schleif);
     let rauh = kanal_knoten(&ctx, rauh_mischung, 0);
     ausgang(&ctx, "rauh", rauh);
     pruefe(&ctx, "metall");
+    let k = karte(&karten, "metall");
     dokument_json(&ctx, &aus.join("metall.json"));
-    swatch(&ctx, &aus.join("metall.png"), Some(&rampen));
+    swatch(&ctx, &aus.join("metall.png"), Some(&rampen), &k);
+    kachel_kontrolle(&k, &aus.join("kontrolle-metall.png"));
 
-    // ── 3 · Glas: kaltes Licht, spiegelglatte Rauheit ───────────────────
+    // ── 3 · Glas: Spiegelpapier-Karte, kalt getont, spiegelglatt ─────────
     ctx.call("material.new", json!({})).unwrap();
     let glas = farbe_knoten(&ctx, [0.55, 0.75, 0.85, 1.0]);
     ausgang(&ctx, "basis", glas);
@@ -241,32 +287,36 @@ fn bibliothek_entwuerfe_durch_die_tueren() {
     let schimmer = farbe_knoten(&ctx, [0.05, 0.08, 0.10, 1.0]);
     ausgang(&ctx, "emissiv", schimmer);
     pruefe(&ctx, "glas");
+    let k = karte(&karten, "glas");
     dokument_json(&ctx, &aus.join("glas.json"));
-    swatch(&ctx, &aus.join("glas.png"), None);
+    swatch(&ctx, &aus.join("glas.png"), None, &k);
+    kachel_kontrolle(&k, &aus.join("kontrolle-glas.png"));
 
-    // ── 4 · Wasser: tiefblau, Schaum an haengen ─────────────────────────
+    // ── 4 · Wasser: Tiefblaukarte, Schaumstreifen an haengen ─────────────
     ctx.call("material.new", json!({})).unwrap();
+    let weiss = farbe_knoten(&ctx, [1.0, 1.0, 1.0, 1.0]);
     let steil = eingang_knoten(&ctx, "steigung");
     let schaumband = band_knoten(&ctx, steil, 6.0, 3.0);
-    let tief = farbe_knoten(&ctx, [0.04, 0.16, 0.30, 1.0]);
     let hell = farbe_knoten(&ctx, [0.55, 0.78, 0.82, 1.0]);
-    let basis = mischung_knoten(&ctx, tief, hell, schaumband);
+    let basis = mischung_knoten(&ctx, weiss, hell, schaumband);
     ausgang(&ctx, "basis", basis);
     let rauh = zahl_knoten(&ctx, 0.08);
     ausgang(&ctx, "rauh", rauh);
     pruefe(&ctx, "wasser");
+    let k = karte(&karten, "wasser");
     dokument_json(&ctx, &aus.join("wasser.json"));
-    swatch(&ctx, &aus.join("wasser.png"), Some(&rampen));
+    swatch(&ctx, &aus.join("wasser.png"), Some(&rampen), &k);
+    kachel_kontrolle(&k, &aus.join("kontrolle-wasser.png"));
 
-    // ── 5 · Nasser Stein: dunkel und glatt unter der Wasserlinie ────────
+    // ── 5 · Nasser Stein: Plattenkarte, unter der Wasserlinie dunkel ─────
     ctx.call("material.new", json!({})).unwrap();
     let hoehe = eingang_knoten(&ctx, "hoehe");
     // Das Band zaehlt ab Kante 8 m nach oben — unterhalb liegt die
-    // a-Seite der Mischung: unten nass-dunkel-glatt, oben trocken-matt.
+    // a-Seite der Mischung: unten nass-dunkel, oben ungedaempfte Karte.
     let nass = band_knoten(&ctx, hoehe, 8.0, 4.0);
     let stein_nass = farbe_knoten(&ctx, [0.10, 0.11, 0.13, 1.0]);
-    let stein_trocken = farbe_knoten(&ctx, [0.46, 0.46, 0.48, 1.0]);
-    let basis = mischung_knoten(&ctx, stein_nass, stein_trocken, nass);
+    let weiss = farbe_knoten(&ctx, [1.0, 1.0, 1.0, 1.0]);
+    let basis = mischung_knoten(&ctx, stein_nass, weiss, nass);
     ausgang(&ctx, "basis", basis);
     let glatt = grau_knoten(&ctx, 0.15);
     let matt = grau_knoten(&ctx, 0.85);
@@ -274,8 +324,10 @@ fn bibliothek_entwuerfe_durch_die_tueren() {
     let rauh = kanal_knoten(&ctx, rauh_mischung, 0);
     ausgang(&ctx, "rauh", rauh);
     pruefe(&ctx, "nasser stein");
+    let k = karte(&karten, "nasser-stein");
     dokument_json(&ctx, &aus.join("nasser-stein.json"));
-    swatch(&ctx, &aus.join("nasser-stein.png"), Some(&rampen));
+    swatch(&ctx, &aus.join("nasser-stein.png"), Some(&rampen), &k);
+    kachel_kontrolle(&k, &aus.join("kontrolle-nasser-stein.png"));
 
     eprintln!("entwuerfe geschrieben nach {}", aus.display());
 }

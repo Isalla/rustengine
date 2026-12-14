@@ -55,6 +55,26 @@ fn cam_front() -> Camera {
     c
 }
 
+/// Plaette mit doppeltem UV-Lauf (0..2): der Kachel-Sampler muss die
+/// zweite Haelfte exakt wie die erste tappen — Naht an Naht, ohne
+/// Klemmen. Bei 128 px Rahmen laeuft uv von 0 bis 2 ueber Pixel
+/// 32..96, also u=0.25 bei Pixel 40 und u=1.25 bei Pixel 72.
+fn placette_kachel() -> Mesh {
+    Mesh {
+        name: "plaette-kachel".into(),
+        positions: vec![
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ],
+        normals: Some(vec![[0.0, 0.0, 1.0]; 4]),
+        uvs: Some(vec![[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]]),
+        indices: Some(vec![0, 1, 2, 0, 2, 3]),
+        ..Default::default()
+    }
+}
+
 /// Szenen-Material, optional mit Albedo-Textur (Pfad auf Platte).
 fn scenen_material(albedo: Option<&std::path::Path>) -> Material {
     Material {
@@ -69,9 +89,12 @@ fn scenen_material(albedo: Option<&std::path::Path>) -> Material {
     }
 }
 
-/// Schlichthaelftige PNG: links Rot, rechts Gruen, deckend.
-fn textur_datei() -> std::path::PathBuf {
-    let pfad = std::env::temp_dir().join(format!("re-ae-{}.png", std::process::id()));
+/// Schlichthaelftige PNG: links Rot, rechts Gruen, deckend. Der
+/// Namenszusatz haelt die Paralleltests von Testbinaries auseinander —
+/// beide laufen in einem Prozess und wuerden sonst auf derselben
+/// Datei herumtippen (ein Loeschen mittendrin zerstoert die Frames).
+fn textur_datei(zusatz: &str) -> std::path::PathBuf {
+    let pfad = std::env::temp_dir().join(format!("re-ae-{zusatz}{}.png", std::process::id()));
     let mut bild = image::RgbaImage::new(KANTE, KANTE);
     for (x, _y, px) in bild.enumerate_pixels_mut() {
         let rot = x < KANTE / 2;
@@ -110,14 +133,18 @@ fn pixel(img: &[u8], x: u32, y: u32) -> (u8, u8, u8) {
 
 /// Ein Frame: graph optional gebunden, Albedo-Textur optional am Batch.
 fn malen(graph: Option<&str>, albedo: Option<&std::path::Path>) -> Vec<u8> {
+    malen_mit(&placette(), graph, albedo)
+}
+
+/// Wie `malen`, mit wahlbarer Plaette (Kachel-Test spannt uv 0..2).
+fn malen_mit(mesh: &Mesh, graph: Option<&str>, albedo: Option<&std::path::Path>) -> Vec<u8> {
     let mut be = WgpuBackend::new();
     assert!(be.init().is_ok(), "GPU da, init schlaegt fehl");
     be.resize(SIZE, SIZE);
     be.bind_material_graph(graph);
-    let mesh = placette();
     let mat = scenen_material(albedo);
     let batches = vec![DrawBatch {
-        mesh: &mesh,
+        mesh,
         material: &mat,
         world: glam::Mat4::IDENTITY,
         sprite: None,
@@ -144,7 +171,7 @@ fn textur_knoten_tappt_wie_die_cpu_referenz() {
     if !gpu_da() {
         return;
     }
-    let pfad = textur_datei();
+    let pfad = textur_datei("beleg");
     let pfadtext = pfad.to_string_lossy().into_owned();
     let doc = doc_textur(&pfadtext);
 
@@ -208,6 +235,82 @@ fn textur_knoten_tappt_wie_die_cpu_referenz() {
     // Tor 3: Zwei Frames derselben Bindung — Bit fuer Bit gleich.
     let zweiter = malen(Some(&text), Some(&pfad));
     assert_eq!(img, zweiter, "gebundene Textur-Frames sind bitidentisch");
+
+    let _ = std::fs::remove_file(&pfad);
+}
+
+/// M16 Kiste 5 — Fugendicht: dieselbe Karte, ueber uv 0..2 gespannt,
+/// muss die zweite Kachel exakt wie die erste tappe (Repeat statt
+/// Klemme). Die Links-Rechts-Schlichte ist der Gegenbeweis: klemmte
+/// der Sampler, fiele u=1.25 ans rechte Randtexel — Gruen statt Rot.
+#[test]
+fn kachel_wrapt_ohne_naht() {
+    if !gpu_da() {
+        return;
+    }
+    let pfad = textur_datei("kachel");
+    let pfadtext = pfad.to_string_lossy().into_owned();
+    let doc = doc_textur(&pfadtext);
+    let text = doc.wgsl().expect("kompiliert");
+
+    // CPU-Referenz: eingewickelte uv tappen bitgleich — u und u+1
+    // sind fuers Einwickeln dasselbe.
+    let bild = image::open(&pfad).expect("png lesen").to_rgba8();
+    let rgba = bild.as_raw().clone();
+    let tast = Taster {
+        pfad: pfadtext.clone(),
+        rgba,
+        breite: bild.width(),
+        hoehe: bild.height(),
+        uv: [0.25, 0.5],
+        ..Default::default()
+    };
+    let Wert::Farbe(erste) = doc.werten_getastet(1, &tast).expect("getastet") else {
+        unreachable!("textur liefert farbe")
+    };
+    let zweite = Taster {
+        uv: [1.25, 1.5],
+        ..tast
+    };
+    let Wert::Farbe(fort) = doc.werten_getastet(1, &zweite).expect("getastet") else {
+        unreachable!("textur liefert farbe")
+    };
+    for k in 0..4 {
+        assert!(
+            (erste[k] - fort[k]).abs() < 1e-6,
+            "CPU wickelt ein: {erste:?} vs {fort:?}"
+        );
+    }
+
+    // GPU: u=0.25 (Pixel 40) und u=1.25 (Pixel 72) liegen eine Kachel
+    // auseinander — beide muessen Rot zeigen, gleich hell. Bei Klemme
+    // waere Pixel 72 Gruen (Randtexel rechts).
+    let img = malen_mit(&placette_kachel(), Some(&text), Some(&pfad));
+    let (a_r, a_g, a_b) = pixel(&img, 40, 64);
+    let (b_r, b_g, b_b) = pixel(&img, 72, 64);
+    assert!(
+        a_r > 100 && a_g < 60,
+        "Kachel 1 bei u=0.25: rot ({a_r},{a_g},{a_b})"
+    );
+    assert!(
+        b_r > 100 && b_g < 60,
+        "Kachel 2 bei u=1.25: rot, nicht geklemmt ({b_r},{b_g},{b_b})"
+    );
+    assert!(
+        a_r.abs_diff(b_r) <= 2 && a_g.abs_diff(b_g) <= 2 && a_b.abs_diff(b_b) <= 2,
+        "Naht ist fugendicht: ({a_r},{a_g},{a_b}) vs ({b_r},{b_g},{b_b})"
+    );
+    // Und die gruenen Haelften wiederholen sich ebenso.
+    let (c_r, c_g, c_b) = pixel(&img, 56, 64);
+    let (d_r, d_g, d_b) = pixel(&img, 88, 64);
+    assert!(
+        c_g > 100 && d_g > 100,
+        "Gruen kachelt ebenfalls: {c_g} {d_g}"
+    );
+    assert!(
+        c_r.abs_diff(d_r) <= 2 && c_g.abs_diff(d_g) <= 2 && c_b.abs_diff(d_b) <= 2,
+        "zweite Gruen-Kachel bitnah: ({c_r},{c_g},{c_b}) vs ({d_r},{d_g},{d_b})"
+    );
 
     let _ = std::fs::remove_file(&pfad);
 }

@@ -421,6 +421,9 @@ struct Inner {
     depth: wgpu::Texture,
     depth_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
+    /// Kachel-Sampler (M16 Kiste 5): Repeat + Mip-Mischung + Anisotropie,
+    /// geniest nur vom Material-Pfad (`fs_graph`, `samp_kachel`).
+    sampler_kachel: wgpu::Sampler,
     white_view: wgpu::TextureView,
     /// Reliefblatt (M16 Kiste 4): Höhe-Raster als R32Float-Textur;
     /// `relief_params` = (origin.x, origin.z, step, seite-1). Default
@@ -1053,6 +1056,16 @@ impl WgpuBackend {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                // Kachel-Sampler (M16 Kiste 5): binding(4), siehe
+                // `samp_kachel` im Shader. Nur der Material-Pfad
+                // ruehrt ihn an — die Basis-Pipeline laeuft ungeroehrt
+                // weiter, obwohl jede Bindung vorhanden sein muss.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
                 // Bone-Block (Animation Box B): jeder Batch bindet
                 // einen — der Identitäts-Puffer mit n=0 haut nicht.
                 wgpu::BindGroupLayoutEntry {
@@ -1075,6 +1088,22 @@ impl WgpuBackend {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+
+        // Kachel-Sampler (M16 Kiste 5): parkettierte Materialkarten
+        // sollen keine Kante zeigen — Repeat-Adressierung wickelt uv
+        // ein, lineare Mip-Stufen plus Anisotropie verwischen den
+        // Uebergang weich. Der Adapter darf weniger als 8-fach: dann
+        // gilt sein Maximum (ehrliche Grenze, kein Treiber-Betrug).
+        let sampler_kachel = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("kachel-repeat"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 8,
             ..Default::default()
         });
 
@@ -1230,6 +1259,7 @@ impl WgpuBackend {
             depth: white,
             depth_view: white_view.clone(),
             sampler,
+            sampler_kachel,
             white_view,
             relief_tex,
             relief_view,
@@ -2305,6 +2335,7 @@ impl WgpuBackend {
                     _ => inner.bone_identity.clone(),
                 };
                 let sampler = inner.sampler.clone();
+                let sampler_kachel = inner.sampler_kachel.clone();
                 let bind = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("batch-bind"),
                     layout: &inner.g1,
@@ -2324,6 +2355,10 @@ impl WgpuBackend {
                         wgpu::BindGroupEntry {
                             binding: 3,
                             resource: bone_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: wgpu::BindingResource::Sampler(&sampler_kachel),
                         },
                     ],
                 });

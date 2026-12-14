@@ -147,10 +147,14 @@ gebunden, reitet jeder leuchtende Mesh-Batch auf seiner
 Pipeline-Variante — ohne Bindung oder bei ungültigem Graph bleibt
 das Bild bitgleich zum Basispfad. Graphen können auch Texturen
 zapfen: Ein Textur-Knoten ertastet die Batch-Albedo am
-Oberflächen-uv (weiß ohne gebundene Textur), ein Kanal-Knoten zapft
-eine Einzelkomponente ab; der CPU-Kern spiegelt diese Sampler-Regel
-— linear, Mip 0, am Rand geklemmt, sRGB-linearisiert — als
-Referenz-Tastwerte und verweigert ohne Abtastvorlage ehrlich, statt
+Oberflächen-uv nahtlos kachelnd — Repeat-Adressierung, hardware-
+gemischte Mips, anisotropische Filterung, damit eine parkettierte
+Karte keine harte Kante zeigt und keine Kachelgröße verrät (weiß
+ohne gebundene Textur) —, ein Kanal-Knoten zapft eine Einzel-
+komponente ab; der CPU-Kern spiegelt die Kachel-Regel — linear,
+Mip 0, uv über die Naht eingewickelt, sRGB-linearisiert — als
+Referenz-Tastwerte (Mip-Mischung und Anisotropie bleiben Hardware)
+und verweigert ohne Abtastvorlage ehrlich, statt
 Farben zu erfinden. Seit M16 Kiste 4 zapft der Graph auch die Szene
 selbst: Eingangs-Knoten für Position, Höhe, Steigung und uv legen
 Weltdaten in die Formel, ein Band-Knoten macht aus einer Zahl eine

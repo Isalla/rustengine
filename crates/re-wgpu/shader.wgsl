@@ -25,6 +25,12 @@ struct Batch {
 @group(1) @binding(0) var<uniform> batch : Batch;
 @group(1) @binding(1) var albedo : texture_2d<f32>;
 @group(1) @binding(2) var samp : sampler;
+// Kachel-Sampler (M16 Kiste 5): Repeat-Adressierung, hardwaregemischte
+// Mips, anisotropische Filterung — fuer den Material-Pfad, damit
+// parkettierte Karten keine harten Kanten und keinen Rasterbruch
+// zeigen. Die Basis-Pipeline (`fs`, Billboard und Bild-Pins) bleibt
+// beim klemmenden `samp` — ihre Bilder aendern sich nicht.
+@group(1) @binding(4) var samp_kachel : sampler;
 
 // Bone-Block (Animation Box B): n gültige Bone-Space-Matrizen,
 // Index wie Mesh::skin.joints. Das Gegenstück des CPU-Referenzkerns
@@ -178,7 +184,11 @@ fn fs_graph(i : VsOut) -> @location(0) vec4<f32> {
     // Graph, eine gebundene Albedo-Textur multipliziert wie bisher.
     var c = m.basis;
     if (batch.has_texture.x != 0u) {
-        c = c * textureSampleLevel(albedo, samp, i.uv, 0.0);
+        // Kacheln ohne Naht (M16 Kiste 5): Repeat + implizites LOD auf
+        // der Kachel-Karte — weiche Mip-Uebergaenge statt hartem
+        // Texelbruch. Der Textur-Knoten im Kompilat tappt denselben
+        // Sampler; die Basis-Pipeline (`fs`) bleibt beim Level-0-Tast.
+        c = c * textureSample(albedo, samp_kachel, i.uv);
     }
     let ndl = max(dot(normalize(i.nrm), normalize(cam.light_dir_time.xyz)), 0.0);
     // Viewport-Naeherung (ehrlich dokumentiert): Rauhigkeit maessigt

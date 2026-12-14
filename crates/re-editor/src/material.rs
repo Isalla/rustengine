@@ -23,10 +23,13 @@
 //! geliefert: Das Fenster spiegelt das Kompilat als Pipeline-Variante,
 //! der Textur-Knoten ertastet die gebundene Albedo-Textur. Der CPU-Kern
 //! tut das mit dem Referenz-Taster [`linear_tasten`] — lineares Filtern
-//! auf Mip 0, Klemmen am Rand, sRGB->linear wie das Rgba8UnormSrgb-
-//! Format der GPU-Textur: ein Referenzwert, kein Bit-Versprechen ueber
-//! Treiber hinweg. Ohne Abtastvorlage verweigert der Kern die Textur-
-//! Auswertung ehrlich; Typpruefung und Kompilat brauchen keine.
+//! auf Mip 0 nach der Kachel-Regel des GPU-Samplers `samp_kachel`
+//! (Repeat: uv wickelt sich ein, sRGB->linear wie das
+//! Rgba8UnormSrgb-Format der GPU-Textur): ein Referenzwert, kein
+//! Bit-Versprechen ueber Treiber hinweg — Mip-Mischung und
+//! Anisotropie bleiben Hardware. Ohne Abtastvorlage verweigert der
+//! Kern die Textur-Auswertung ehrlich; Typpruefung und Kompilat
+//! brauchen keine.
 //!
 //! Sperr-Disziplin wie in [`crate::terrain`]: Dokument-Sperre immer
 //! frei, ehe Stapel-Sperre genommen wird — die Reihenfolge bildet
@@ -343,11 +346,14 @@ fn srgb_nach_linear(c: f32) -> f32 {
     }
 }
 
-/// CPU-Referenz-Taster (Box AE): tastet eine RGBA8-Flaeche linear auf
-/// Mip 0 — Texel-Mitten bei (i+0.5)/Kante, bilineare Gewichte,
-/// Klemmen am Rand, RGB linearisiert (Alpha bleibt roh). Das spiegelt
-/// den Sampler `linear-clamp` auf `Rgba8UnormSrgb`-Texturen. Ehrlich
-/// als Referenz deklariert: Hardware-Filter darf ueber Treiber hinweg
+/// CPU-Referenz-Taster (Box AE, Kachel-Regel seit M16 Kiste 5): tastet
+/// eine RGBA8-Flaeche linear auf Mip 0 — Texel-Mitten bei (i+0.5)/Kante,
+/// bilineare Gewichte, uv wickelt sich kachelweise ein (Repeat wie der
+/// GPU-Sampler `samp_kachel` — ueber die Naht greift der Nachbar auf der
+/// Gegenseite), RGB linearisiert (Alpha bleibt roh). Das spiegelt die
+/// Adressier-Regel des Kachel-Samplers; Mip-Mischung und Anisotropie
+/// bleiben Hardware und gehoren nicht zur Referenz. Ehrlich als
+/// Referenz deklariert: Hardware-Filter darf ueber Treiber hinweg
 /// anders runden — verlangt wird keine Bitgleichheit, sondern dieselbe
 /// Rechenregel.
 pub fn linear_tasten(rgba: &[u8], breite: u32, hoehe: u32, u: f32, v: f32) -> [f32; 4] {
@@ -356,9 +362,11 @@ pub fn linear_tasten(rgba: &[u8], breite: u32, hoehe: u32, u: f32, v: f32) -> [f
     let y = v * h - 0.5;
     let (x0, y0) = (x.floor() as i64, y.floor() as i64);
     let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+    let (bw, hw) = (breite.max(1) as i64, hoehe.max(1) as i64);
     let texel = |ix: i64, iy: i64| -> [f32; 4] {
-        let cx = ix.clamp(0, breite.saturating_sub(1) as i64) as usize;
-        let cy = iy.clamp(0, hoehe.saturating_sub(1) as i64) as usize;
+        // Einwickeln statt Klemmen: Repeat-Adressierung, Naht an Naht.
+        let cx = ix.rem_euclid(bw) as usize;
+        let cy = iy.rem_euclid(hw) as usize;
         let i = (cy * breite as usize + cx) * 4;
         let roh = |k: usize| rgba.get(i + k).copied().unwrap_or(255) as f32 / 255.0;
         [
@@ -975,7 +983,7 @@ impl Generator<'_> {
                 // (Ein format!-Makro mit .to_string()-Ende haette das
                 // {id} wortlich stehen lassen — lavapipe fand es als
                 // reserviertes Wort.)
-                format!("let wgsl{id}: vec4<f32> = textureSampleLevel(albedo, samp, uv, 0.0);")
+                format!("let wgsl{id}: vec4<f32> = textureSample(albedo, samp_kachel, uv);")
             }
             Knoten::Kanal { a, k } => {
                 let av = self.quellcode(a)?;
@@ -2187,7 +2195,7 @@ mod tests {
     }
 
     #[test]
-    fn linear_tasten_spiegelt_den_sampler() {
+    fn linear_tasten_spiegelt_den_kachel_sampler() {
         // 2x2-Raster: rot, gruen / blau, weiss — rohe RGBA8-Werte.
         let rgba = vec![
             255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
@@ -2200,9 +2208,23 @@ mod tests {
         let m = linear_tasten(&rgba, 2, 2, 0.5, 0.5);
         assert!((m[0] - 0.5).abs() < 1e-6 && (m[1] - 0.5).abs() < 1e-6);
         assert!((m[2] - 0.5).abs() < 1e-6 && (m[3] - 1.0).abs() < 1e-6);
-        // Klemmen ueber den Rand: u=2 tappt die rechte Spalte.
-        let r = linear_tasten(&rgba, 2, 2, 2.0, 0.25);
-        assert!(r[1] > 0.99 && r[0] < 0.01, "Rand klemmt nach rechts");
+        // Kachel-Regel (Repeat seit M16 Kiste 5): ueber die Naht greift
+        // der Nachbar auf der Gegenseite — u=0 und u=1 tasten gleich,
+        // negative und ueberhohte uv wickeln sich ein.
+        let a = linear_tasten(&rgba, 2, 2, 0.0, 0.5);
+        let b = linear_tasten(&rgba, 2, 2, 1.0, 0.5);
+        let n = linear_tasten(&rgba, 2, 2, -1.0, 0.5);
+        for k in 0..4 {
+            assert!(
+                (a[k] - b[k]).abs() < 1e-6 && (a[k] - n[k]).abs() < 1e-6,
+                "Naht tastet gleich: {a:?} {b:?} {n:?}"
+            );
+        }
+        let f = linear_tasten(&rgba, 2, 2, 2.25, 0.25);
+        assert!(
+            (f[0] - c[0]).abs() < 1e-9 && (f[1] - c[1]).abs() < 1e-9,
+            "u=2.25 == u=0.25 (eingewickelt)"
+        );
         // sRGB-Kurve: roher Wert 128 -> rund 0.216 linear.
         let h = linear_tasten(&[128u8, 0, 0, 255], 1, 1, 0.5, 0.5);
         assert!((h[0] - 0.2158).abs() < 0.01, "sRGB 128: {}", h[0]);
@@ -2226,7 +2248,7 @@ mod tests {
         // Typpruefung und Kompilat brauchen keine Bildvorlage.
         assert!(doc.fehler().is_empty(), "Textur ist typfest Farbe");
         let text = doc.wgsl().expect("kompiliert ohne Vorlage");
-        assert!(text.contains("textureSampleLevel(albedo, samp, uv, 0.0)"));
+        assert!(text.contains("textureSample(albedo, samp_kachel, uv)"));
         assert_eq!(doc.erste_textur().as_deref(), Some("a.png"));
         // CPU-Auswertung ohne Vorlage: ehrliche Weigerung.
         let leer = doc.werten(1).expect_err("ohne Vorlage keine Farbe");

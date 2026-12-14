@@ -731,8 +731,10 @@ aufrufen kann — und ein Satz ersetzt hundert Klicks.*
       Batch-Albedo am Oberflächen-uv (weiß, wenn der Batch keine
       Textur trägt), ein `kanal`-Knoten zapft eine Komponente als
       Zahl ab; der CPU-Kern spiegelt die Sampler-Regel — linear auf
-      Mip 0, Klemmen am Rand, sRGB-linearisiert — über eine
-      Abtastvorlage und verweigert ohne sie ehrlich
+      Mip 0, Kachel-Wrap über die Naht (Repeat, Mip-Mischung und
+      Anisotropie bleiben seit M16 Kiste 5 Hardware),
+      sRGB-linearisiert — über eine Abtastvorlage und verweigert
+      ohne sie ehrlich
 - [x] Sequencer: Spuren für Kamera, Animation, Effekt und Eigenschaften
       sind als `re-seq`-Plugin der Stufe 1 geliefert — `seq.*`-Werkzeuge
       editieren Spuren und Keys undo-sicher von Hand oder aus einer

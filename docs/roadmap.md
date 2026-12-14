@@ -674,8 +674,10 @@ one sentence can drive what used to take a hundred clicks.*
       bound albedo at the surface uv (white when the batch carries no
       texture) and a `kanal` node taps out one component as a number;
       the CPU kernel mirrors the sampler rule — linear filtering on
-      mip 0, edge clamp, sRGB-decoded — through a sample template,
-      honestly refusing to evaluate a texture node without one
+      mip 0, tiling wrap across the seam (repeat, mip blend and
+      anisotropy stay hardware since M16 box 5), sRGB-decoded —
+      through a sample template, honestly refusing to evaluate a
+      texture node without one
 - [x] Sequencer: camera, animation, effect and property tracks shipped
       as the `re-seq` stage-1 plugin — `seq.*` tools edit tracks and
       keys (undo-safe) by hand or from a compact text recipe, a CPU
