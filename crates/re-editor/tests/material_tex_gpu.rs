@@ -160,6 +160,7 @@ fn textur_knoten_tappt_wie_die_cpu_referenz() {
         breite: b,
         hoehe: h,
         uv: [0.25, 0.5],
+        ..Default::default()
     };
     let Wert::Farbe(rot) = doc.werten_getastet(1, &tast_rot).expect("getastet") else {
         unreachable!("textur liefert farbe")

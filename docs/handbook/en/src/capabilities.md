@@ -137,6 +137,21 @@ no texture) and a channel node taps out one component; the CPU
 kernel mirrors that sampler rule — linear, mip 0, edge-clamped,
 sRGB-decoded — as reference samples and refuses, honestly, to
 evaluate a texture node without a sample template.
+Since M16 box 4 graphs read the scene itself: position, height,
+slope and uv input nodes hand world data to the formula, and a band
+node turns any value into a mask — a softstep ramp around an edge,
+a hard step at width 0, expanded f32 chains, never a builtin curve.
+Height and slope come from a relief sheet: the very grid the window
+bakes from the world's relief function and binds as an R32Float
+texture (`bind_relief`), eight metres per texel, two kilometres to
+each side of the origin.
+Both worlds tap it with one bit-identical integer rule — nearest
+texel, edge-clamped, no filtering — so the CPU reference and the GPU
+fragment read the same number at the same point; outside the sheet
+the edge clamps, an honest bound. Without a relief template the CPU
+interpreter refuses height-tapping inputs honestly, as it already
+did with texture nodes. These inputs are the precondition the
+material library (box 5) is authored on.
 
 The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset

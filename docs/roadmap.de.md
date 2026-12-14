@@ -1280,12 +1280,20 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       rufen genau diese Türen, wie überall hier; geprüft 266 Türen /
       17 Panels / null Probleme, während die vier Ära-Stempel und die
       9-Ziel-Matrix unangetastet halten
-- [ ] Szenen-Eingänge für den Knotengraph: Positions-, Höhen-,
+- [x] Szenen-Eingänge für den Knotengraph: Positions-, Höhen-,
       Steigungs- und UV-Knoten plus weicher Band-/Schwellen-Knoten —
+      Höhe und Steigung zapfen ein Reliefblatt, das das Fenster aus
+      der Relief-Funktion der Welt backt und als R32Float-Textur
+      bindet; CPU-Interpreter und GPU lesen es durch dieselbe
+      bitgleiche Ganzzahl-Regel (nächster Texel, Randklemme, kein
+      Filter — der GPU-Beweis nagelt sie gegen Linearfilterung fest),
+      ohne Blatt verweigert die CPU ehrlich; die Softstep-Rampe des
+      Bands ist expandiertes f32, in beiden Welten formelgleich —
       die Voraussetzung für Höhenzonen (Gras, Fels, Schnee nach
-      Höhe), nassen Stein am Wasser und triplanaren Fels; die
-      Relief-Schattierung steigt um von gemalter Vertex-Farbe auf
-      texturierte Schichtkarten
+      Höhe), nassen Stein am Wasser und triplanaren Fels
+- [ ] Die Relief-Schattierung steigt um von gemalter Vertex-Farbe
+      auf texturierte Schichtkarten, getrieben von den
+      Szenen-Eingängen oben
 - [ ] Die Material-Bibliothek: fertige Knotengraphen (Holz, Metall,
       Glas, Wasser, nasser Stein), authored durch das
       Material-Panel selbst, auf den Szenen-Eingängen oben
@@ -1636,6 +1644,32 @@ M26 eingeplant, solange der Autor nicht anders entscheidet.*
       Farb-Mischen auf dem Boden, Schleim-Spuren mit Kleben, glimmende
       Lava, die zu Stein kühlt, Farbe, die im Alter abblättert — jeder
       wird ein Kasten, wenn der Boden darunter steht.
+
+## Ton-Kit — die Audio-Ära ⬜
+
+*Autoren-Wunsch 2026-12-14, mitten an Kiste 4: 3D-Objekte haben Tür
+und Schmiede — wie entstehen Musik und Soundeffekte? Alles Folgende
+ist reine CPU-DSP (`re-audio`) und teilt sich kein Pixel mit den
+Bild-Stempeln; die drei Wege, die es schon gibt — Synthese-Ereignisse
+(Sinus, Sweep, deterministisches Rauschen), WAV-Import
+(`audio.sample.lade`) und die Agentinnen-Türen (`audio.ai.generate`,
+`audio.ai.music`) — bleiben, wie sie sind, und wachsen nur weiter.
+Läuft nach der Material-Ära (M16); den genauen Platz holt es sich vor
+der Tour (M28).*
+
+- [ ] Wellenformen und Hüllkurve: Sägezahn, Rechteck und Dreieck
+      neben dem Sinus; eine echte ADSR (Attack, Decay, Sustain,
+      Release) als benannte Patch-Felder — deterministische
+      f32-Rechenkette, dieselbe Klemm-Disziplin wie bei
+      `audio.event.add`
+- [ ] Ein Noten-Lattice: ein `note`-Feld (Halbton → Hz) plus
+      Skalen- und Quantisierungs-Helfer, damit `audio.ai.music`
+      Melodien und Akkorde schreiben kann statt Bündel aus
+      Einzeltönen
+- [ ] Ein Takt-Dokument: BPM und ein Schritt-/Takt-Raster als Daten
+      — arrangierte Musik statt Ton-Bündel; des Sequenzers
+      Audio-Tasten reiten das Raster, Zwillinglauf-Determinismus
+      wie überall
 
 ## M28 — Finale: die Demo-Tour — ein Tag im Hafen ⬜
 

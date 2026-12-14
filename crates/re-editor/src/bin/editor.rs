@@ -41,6 +41,14 @@ use re_world::{
 
 // ── Prozedurales Gelände (wie in stream-demo) ────────────────────────
 const BASE_CELL: f64 = 64.0;
+
+// ── Reliefblatt (M16 Kiste 4) ────────────────────────────────────────────
+// Das Weltraster ueber 8 Meter pro Texel, deckt ±2 km ab: dieselbe
+// Wahrheit, die `fs_graph` per textureLoad tappt und die der
+// CPU-Interpreter im Taster antastet — bitgleich durch Ganzzahl-Regel.
+const RELIEF_ORIGIN: [f32; 2] = [-2048.0, -2048.0];
+const RELIEF_STEP: f32 = 8.0;
+const RELIEF_SEITE: u32 = 512;
 const SIDE: usize = 17;
 const BLOCK_BYTES: usize = SIDE * SIDE * 4;
 const SEED_HALF_Z: f64 = 700.0;
@@ -996,6 +1004,9 @@ mod live {
         /// Box AD: gebundenes Materialprogramm des Spiegels — aendert
         /// es sich, wird die Viewport-Variante neu gesetzt.
         material_text: Option<String>,
+        /// M16 Kiste 4: Welt-Same des gebundenen Reliefblatts — weicht
+        /// er vom aktuellen ab (project.start), wird neu gebacken.
+        relief_samen: Option<i64>,
         /// Box AB: Stempel des Terrain-Dokuments, den die Anzeige
         /// zuletzt spiegelt — ändert er sich, wird neu gebaut.
         terrain_stempel: Option<u64>,
@@ -1111,6 +1122,7 @@ mod live {
                 gizmo_modus: GizmoModus::Schieben,
                 gpu_gemeldet: false,
                 material_text: None,
+                relief_samen: None,
                 terrain_stempel: None,
                 terrain_anzeige: None,
             })
@@ -1507,6 +1519,39 @@ mod live {
                                 (Some(_), None) => "material: variante gebunden".into(),
                                 (None, _) => "material: variante geloest".into(),
                             });
+                            // M16 Kiste 4: zum gebundenen Graph hoert das
+                            // Reliefblatt — backen, wenn die Welt einen
+                            // anderen Same traegt als das letzte Blatt.
+                            if kompilat.is_some() && self.relief_samen != Some(relief::weltgleich())
+                            {
+                                let samen = relief::weltgleich();
+                                let mut werte =
+                                    Vec::with_capacity((RELIEF_SEITE * RELIEF_SEITE) as usize);
+                                for iz in 0..RELIEF_SEITE {
+                                    for ix in 0..RELIEF_SEITE {
+                                        let x = RELIEF_ORIGIN[0] + ix as f32 * RELIEF_STEP;
+                                        let z = RELIEF_ORIGIN[1] + iz as f32 * RELIEF_STEP;
+                                        werte.push(relief::hoehe(x as f64, z as f64) as f32);
+                                    }
+                                }
+                                match self.exec.backend.bind_relief(
+                                    RELIEF_ORIGIN,
+                                    RELIEF_STEP,
+                                    RELIEF_SEITE,
+                                    &werte,
+                                ) {
+                                    Ok(()) => {
+                                        self.relief_samen = Some(samen);
+                                        self.ui.log(format!(
+                                            "material: relief-blatt {RELIEF_SEITE}x{RELIEF_SEITE} \
+                                             gebunden (same {samen})"
+                                        ));
+                                    }
+                                    Err(meldung) => self.ui.log(format!(
+                                        "material: relief-blatt abgelehnt — {meldung}"
+                                    )),
+                                }
+                            }
                             self.material_text = kompilat;
                         }
                     }

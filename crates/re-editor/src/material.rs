@@ -112,13 +112,60 @@ pub enum Knoten {
         b: Quelle,
         alpha: Quelle,
     },
+    /// Szenen-Eingang (M16 Kiste 4): position und uv liefern Farbe
+    /// (vektoriell, kanalierbar), hoehe und steigung Zahlen. Auf der
+    /// GPU liegen sie als Graph-Parameter an; die CPU tappt — wie beim
+    /// Textur-Knoten — dieselben Quellen in der Abtastvorlage und
+    /// verweigert ohne sie ehrlich.
+    Eingang {
+        quelle: Szeneingang,
+    },
+    /// Weicher Band-/Schwellen-Knoten (M16 Kiste 4): die Zahl steigt
+    /// um `kante` herum über `breite` von 0 auf 1 (glätt t·t·(3−2t));
+    /// `breite` 0 ist der harte Sprung. Reine f32-Kette — formelgleich
+    /// in beiden Zweigen.
+    Band {
+        wert: Quelle,
+        kante: f32,
+        breite: f32,
+    },
+}
+
+/// Die vier Szenen-Eingänge (M16 Kiste 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Szeneingang {
+    /// Weltposition des Punktes (x, y, z, 1).
+    Position,
+    /// Relief-Höhe unter dem Punkt (Blatt-Wahrheit, beide Welten gleich).
+    Hoehe,
+    /// Hangneigung des Reliefblatts an der Stelle (Meter pro Meter).
+    Steigung,
+    /// Oberflächen-uv (u, v, 0, 1).
+    Uv,
+}
+
+impl Szeneingang {
+    /// Name fuer Fehlermeldungen und die Art-Liste der Werkzeug-Tuer.
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Position => "position",
+            Self::Hoehe => "hoehe",
+            Self::Steigung => "steigung",
+            Self::Uv => "uv",
+        }
+    }
 }
 
 impl Knoten {
     /// Die Eingangsliste mit festen Namen und erwarteten Typen.
     fn eingange(&self) -> Vec<(&'static str, &'static str, &Quelle)> {
         match self {
-            Knoten::Farbe { .. } | Knoten::Zahl { .. } | Knoten::Textur { .. } => Vec::new(),
+            Knoten::Farbe { .. }
+            | Knoten::Zahl { .. }
+            | Knoten::Textur { .. }
+            | Knoten::Eingang { .. } => Vec::new(),
+            Knoten::Band { wert, .. } => vec![("wert", "Zahl", wert)],
             Knoten::Kanal { a, .. } => vec![("a", "Farbe", a)],
             Knoten::MalFarbe { a, b } => {
                 vec![("a", "Farbe", a), ("b", "Farbe", b)]
@@ -144,13 +191,27 @@ impl Knoten {
             Knoten::MalFarbe { .. } => "mal_farbe",
             Knoten::MalZahl { .. } => "mal_zahl",
             Knoten::Mischung { .. } => "mischung",
+            Knoten::Eingang { quelle } => match quelle {
+                Szeneingang::Position => "position",
+                Szeneingang::Hoehe => "hoehe",
+                Szeneingang::Steigung => "steigung",
+                Szeneingang::Uv => "uv",
+            },
+            Knoten::Band { .. } => "band",
         }
     }
 
     /// Eingangsname in eine Quellenreferenz uebersetzen (oder Fehler).
     fn eingang_mut(&mut self, name: &str) -> Option<&mut Quelle> {
         match self {
-            Knoten::Farbe { .. } | Knoten::Zahl { .. } | Knoten::Textur { .. } => None,
+            Knoten::Farbe { .. }
+            | Knoten::Zahl { .. }
+            | Knoten::Textur { .. }
+            | Knoten::Eingang { .. } => None,
+            Knoten::Band { wert, .. } => match name {
+                "wert" => Some(wert),
+                _ => None,
+            },
             Knoten::Kanal { a, .. } => match name {
                 "a" => Some(a),
                 _ => None,
@@ -196,14 +257,80 @@ pub struct Ausgabe {
     pub emissiv: [f32; 4],
 }
 
-/// Abtastvorlage fuer Textur-Knoten (Box AE): eine Bildflaeche als
-/// RGBA8 mit Pfad (muss zum Knoten-Pfad passen) und Oberflaechen-uv.
+/// Abtastvorlage fuer Textur- und Szenen-Eingangs-Knoten: eine
+/// Bildflaeche als RGBA8 mit Pfad (muss zum Knoten-Pfad passen) und
+/// Oberflaechen-uv. Die Szenen-Eingaenge (M16 Kiste 4) lesen zusätzlich
+/// die Weltlage des Punktes und — fuer hoehe/steigung — das Reliefblatt.
+#[derive(Default)]
 pub struct Taster {
     pub pfad: String,
     pub rgba: Vec<u8>,
     pub breite: u32,
     pub hoehe: u32,
     pub uv: [f32; 2],
+    /// Weltkoordinaten des abgetasteten Punktes (x, y, z).
+    pub welt: [f32; 3],
+    /// Reliefblatt (M16 Kiste 4): `None` ohne Gelaende — dann
+    /// verweigern die hoehenzapfenden Eingange ehrlich.
+    pub blatt: Option<Reliefblatt>,
+}
+
+/// Das Reliefblatt (M16 Kiste 4): das hohere Raster, das der
+/// Gelaendebaech zugrunde liegt — Texel (Spalte = +x, Zeile = +z),
+/// Weltlage des Texels (0, 0) in `origin`, Meter pro Texel in `step`.
+/// Es ist dieselbe Textur, die `fs_graph` per `textureLoad` tappt;
+/// CPU und GPU teilen die eine Wahrheit bitgenau, weil beide dieselbe
+/// Ganzzahl-Regel anwenden: naechster Texel mit Randklemme, kein Filter.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reliefblatt {
+    pub origin: [f32; 2],
+    pub step: f32,
+    pub seite: u32,
+    pub werte: Vec<f32>,
+}
+
+impl Reliefblatt {
+    /// Texel-Achse: naechster Ganzzahl-Index, gequetscht auf 0..seite-1.
+    /// Wortgleich die Kette aus `shader.wgsl` (`relief_achse`).
+    fn achse(&self, w: f32, ursprung: f32) -> u32 {
+        let t = ((w - ursprung) / self.step + 0.5).floor();
+        (t.clamp(0.0, self.seite as f32 - 1.0)) as u32
+    }
+
+    fn texel(&self, ix: u32, iz: u32) -> f32 {
+        self.werte[(iz * self.seite + ix) as usize]
+    }
+
+    /// Relief-Hoehe an einer Weltlage (x, z) — naechster Texel.
+    pub fn hoehe(&self, xz: [f32; 2]) -> f32 {
+        let ix = self.achse(xz[0], self.origin[0]);
+        let iz = self.achse(xz[1], self.origin[1]);
+        self.texel(ix, iz)
+    }
+
+    /// Hangmasse (Meter pro Meter): mittlere Differenz in x und z.
+    /// Dieselbe expandierte f32-Kette wie `relief_steigung` im Shader.
+    pub fn steigung(&self, xz: [f32; 2]) -> f32 {
+        let rand = self.seite - 1;
+        let ix = self.achse(xz[0], self.origin[0]);
+        let iz = self.achse(xz[1], self.origin[1]);
+        let dx = self.texel((ix + 1).min(rand), iz) - self.texel(ix.saturating_sub(1), iz);
+        let dz = self.texel(ix, (iz + 1).min(rand)) - self.texel(ix, iz.saturating_sub(1));
+        (dx * dx + dz * dz).sqrt() / (2.0 * self.step)
+    }
+}
+
+/// Band-Rechnung (M16 Kiste 4): die Zahl steigt um `kante` herum ueber
+/// `breite` von 0 auf 1 (Softstep t·t·(3−2t)); `breite` 0 ist der harte
+/// Sprung bei `kante`. Formelgleich mit dem Generator-Arm — keine
+/// Builtin-Kurve, reine expandierte f32-Kette.
+pub fn band_rechnen(x: f32, kante: f32, breite: f32) -> f32 {
+    if breite <= 0.0 {
+        return if x >= kante { 1.0 } else { 0.0 };
+    }
+    let unter = kante - breite * 0.5;
+    let t = ((x - unter) / breite).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// sRGB-Einzelwert -> linear, exakt die Kurve, die die GPU bei
@@ -448,6 +575,45 @@ impl MaterialDoc {
                     p[3] + (q[3] - p[3]) * f,
                 ])
             }
+            Knoten::Eingang { quelle } => {
+                let Some(t) = tast else {
+                    return Err(format!(
+                        "Knoten {id}: Szenen-Eingang '{}' ist ohne Abtastvorlage nicht auswertbar",
+                        quelle.as_str()
+                    ));
+                };
+                match quelle {
+                    Szeneingang::Position => Wert::Farbe([t.welt[0], t.welt[1], t.welt[2], 1.0]),
+                    Szeneingang::Uv => Wert::Farbe([t.uv[0], t.uv[1], 0.0, 1.0]),
+                    Szeneingang::Hoehe => {
+                        let Some(b) = t.blatt.as_ref() else {
+                            return Err(format!(
+                                "Knoten {id}: hoehenzapfender Eingang braucht ein Reliefblatt"
+                            ));
+                        };
+                        Wert::Zahl(b.hoehe([t.welt[0], t.welt[2]]))
+                    }
+                    Szeneingang::Steigung => {
+                        let Some(b) = t.blatt.as_ref() else {
+                            return Err(format!(
+                                "Knoten {id}: hoehenzapfender Eingang braucht ein Reliefblatt"
+                            ));
+                        };
+                        Wert::Zahl(b.steigung([t.welt[0], t.welt[2]]))
+                    }
+                }
+            }
+            Knoten::Band {
+                wert,
+                kante,
+                breite,
+            } => {
+                let x = self.quellenwert(wert, "wert", id, pfad, tast)?;
+                let Wert::Zahl(x) = x else {
+                    unreachable!("quellenwert prueft Typen")
+                };
+                Wert::Zahl(band_rechnen(x, *kante, *breite))
+            }
         };
         pfad.pop();
         Ok(wert)
@@ -652,7 +818,12 @@ impl MaterialDoc {
             | Knoten::MalFarbe { .. }
             | Knoten::Mischung { .. }
             | Knoten::Textur { .. } => "Farbe",
+            Knoten::Eingang { quelle } => match quelle {
+                Szeneingang::Position | Szeneingang::Uv => "Farbe",
+                Szeneingang::Hoehe | Szeneingang::Steigung => "Zahl",
+            },
             Knoten::Zahl { .. } | Knoten::MalZahl { .. } | Knoten::Kanal { .. } => "Zahl",
+            Knoten::Band { .. } => "Zahl",
         })
     }
 
@@ -742,7 +913,7 @@ const WGSL_KOPF: &str = concat!(
     "    emissiv: vec4<f32>,\n",
     "}\n",
     "\n",
-    "fn material_graph(uv: vec2<f32>) -> MaterialAus {\n",
+    "fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32) -> MaterialAus {\n",
 );
 
 /// Zahl als WGSL-Literal: Rost-Anzeige ist kurz-repraesentativ und
@@ -827,6 +998,44 @@ impl Generator<'_> {
                 let tv = self.quellcode(alpha)?;
                 // Exakt die Interpreter-Formel — paritaetsfest.
                 format!("let wgsl{id}: vec4<f32> = {av} + ({bv} - {av}) * {tv};")
+            }
+            Knoten::Eingang { quelle } => match quelle {
+                // Die vier Szenen-Eingaenge liegen `material_graph` als
+                // Parameter an — die GPU zahlt dafuer nichts nach.
+                Szeneingang::Position => {
+                    format!("let wgsl{id}: vec4<f32> = vec4<f32>(welt, 1.0);")
+                }
+                Szeneingang::Uv => {
+                    format!("let wgsl{id}: vec4<f32> = vec4<f32>(uv.x, uv.y, 0.0, 1.0);")
+                }
+                Szeneingang::Hoehe => format!("let wgsl{id}: f32 = hoehe;"),
+                Szeneingang::Steigung => format!("let wgsl{id}: f32 = steigung;"),
+            },
+            Knoten::Band {
+                wert,
+                kante,
+                breite,
+            } => {
+                let av = self.quellcode(wert)?;
+                if *breite <= 0.0 {
+                    // Harter Sprung — bitwise dieselbe Entscheidung wie
+                    // `band_rechnen` (Gleichheit schlaegt nach oben).
+                    format!(
+                        "let wgsl{id}: f32 = select(0.0, 1.0, {av} >= {});",
+                        wgsl_zahl(*kante)
+                    )
+                } else {
+                    // Expandierte Softstep-Kette, Operand fuer Operand
+                    // wie `band_rechnen`; `unter` ist vorausberechnet,
+                    // damit beide Welten denselben gerundeten Wert sehen.
+                    let unter = kante - breite * 0.5;
+                    format!(
+                        "let wgsl{id}_t: f32 = clamp(({av} - {}) / {}, 0.0, 1.0);\n    \
+                         let wgsl{id}: f32 = wgsl{id}_t * wgsl{id}_t * (3.0 - 2.0 * wgsl{id}_t);",
+                        wgsl_zahl(unter),
+                        wgsl_zahl(*breite)
+                    )
+                }
             }
         };
         self.pfad.pop();
@@ -1046,6 +1255,14 @@ fn kurzinfo(k: &Knoten) -> String {
         }
         Knoten::Zahl { wert } => format!("{wert}"),
         Knoten::Textur { textur } => format!("textur '{textur}'"),
+        Knoten::Eingang { quelle } => format!("szene · {}", quelle.as_str()),
+        Knoten::Band {
+            wert,
+            kante,
+            breite,
+        } => {
+            format!("{} · band {kante}±{breite}", quellekurz(wert))
+        }
         Knoten::Kanal { a, k } => format!("{} · achse {k}", quellekurz(a)),
         Knoten::MalFarbe { a, b } | Knoten::MalZahl { a, b } => {
             format!("{} · {}", quellekurz(a), quellekurz(b))
@@ -1159,15 +1376,21 @@ pub fn register_material_tools(
             ToolSpec::new(
                 "material.node.add",
                 "Knoten anlegen (undo-sicher): 'art' = farbe|zahl|mal_farbe| \
-                 mal_zahl|mischung|textur|kanal, optional 'farbe' [r,g,b,a] \
-                 bzw. 'wert'; 'textur' will 'textur' (Pfad), 'kanal' optional \
-                 'kanal' 0..3. Rechen-Knoten starten mit sinnvollen Konstanten.",
+                 mal_zahl|mischung|textur|kanal|eingang|band, optional 'farbe' \
+                 [r,g,b,a] bzw. 'wert'; 'textur' will 'textur' (Pfad), 'kanal' \
+                 optional 'kanal' 0..3; 'eingang' will 'quelle' \
+                 (position|hoehe|steigung|uv); 'band' optional 'kante' und \
+                 'breite' (0 = harter Sprung). Rechen-Knoten starten mit \
+                 sinnvollen Konstanten.",
                 json!({ "typ": "object", "felder": {
                     "art": { "typ": "string" },
                     "farbe": { "typ": "array" },
                     "wert": { "typ": "number" },
                     "textur": { "typ": "string" },
-                    "kanal": { "typ": "integer" }
+                    "kanal": { "typ": "integer" },
+                    "quelle": { "typ": "string" },
+                    "kante": { "typ": "number" },
+                    "breite": { "typ": "number" }
                 } }),
             ),
             move |args| {
@@ -1252,9 +1475,52 @@ pub fn register_material_tools(
                             k,
                         }
                     }
+                    "eingang" => {
+                        let quelle = match args
+                            .get("quelle")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("hoehe")
+                        {
+                            "position" => Szeneingang::Position,
+                            "hoehe" => Szeneingang::Hoehe,
+                            "steigung" => Szeneingang::Steigung,
+                            "uv" => Szeneingang::Uv,
+                            other => {
+                                return Err(format!(
+                                    "unbekannter Szenen-Eingang '{other}' \
+                                     (position|hoehe|steigung|uv)"
+                                ))
+                            }
+                        };
+                        Knoten::Eingang { quelle }
+                    }
+                    "band" => {
+                        let kante = args
+                            .get("kante")
+                            .and_then(|v| v.as_f64())
+                            .map(|v| v as f32)
+                            .unwrap_or(0.5);
+                        let breite = args
+                            .get("breite")
+                            .and_then(|v| v.as_f64())
+                            .map(|v| v as f32)
+                            .unwrap_or(0.2);
+                        if !kante.is_finite() || !breite.is_finite() || breite < 0.0 {
+                            return Err(
+                                "'band' erwartet endliche 'kante' und 'breite' >= 0".into()
+                            );
+                        }
+                        Knoten::Band {
+                            wert: Quelle::Direkt {
+                                wert: Wert::Zahl(0.5),
+                            },
+                            kante,
+                            breite,
+                        }
+                    }
                     other => {
                         return Err(format!(
-                        "unbekannte Knotenart '{other}' (farbe|zahl|mal_farbe|mal_zahl|mischung|textur|kanal)"
+                        "unbekannte Knotenart '{other}' (farbe|zahl|mal_farbe|mal_zahl|mischung|textur|kanal|eingang|band)"
                     ))
                     }
                 };
@@ -1554,9 +1820,14 @@ pub fn register_material_tools(
                         | Knoten::MalFarbe { .. }
                         | Knoten::Mischung { .. }
                         | Knoten::Textur { .. } => "Farbe",
+                        Knoten::Eingang { quelle } => match quelle {
+                            Szeneingang::Position | Szeneingang::Uv => "Farbe",
+                            Szeneingang::Hoehe | Szeneingang::Steigung => "Zahl",
+                        },
                         Knoten::Zahl { .. } | Knoten::MalZahl { .. } | Knoten::Kanal { .. } => {
                             "Zahl"
                         }
+                        Knoten::Band { .. } => "Zahl",
                     };
                     if liefert != erwartet {
                         return Err(format!(
@@ -1736,7 +2007,7 @@ mod tests {
         assert!(text.contains("let wgsl4: f32 = wgsl2 * wgsl2;"), "{text}");
         assert!(!text.contains("mix("), "Generator darf kein mix() nutzen");
         assert!(
-            text.contains("fn material_graph(uv: vec2<f32>) -> MaterialAus {"),
+            text.contains("fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32) -> MaterialAus {"),
             "{text}"
         );
         // Determinismus: zweites Kompilat ist bytegleich.
@@ -1967,6 +2238,7 @@ mod tests {
             breite: 1,
             hoehe: 1,
             uv: [0.5, 0.5],
+            ..Default::default()
         };
         let Wert::Farbe(f) = doc.werten_getastet(1, &tast).expect("getastet") else {
             unreachable!("textur liefert farbe")
@@ -1979,6 +2251,7 @@ mod tests {
             breite: 1,
             hoehe: 1,
             uv: [0.5, 0.5],
+            ..Default::default()
         };
         let err = doc
             .werten_getastet(1, &falsch)
@@ -2048,7 +2321,7 @@ mod tests {
             },
         };
         let a = doc.wgsl().expect("kompiliert");
-        assert!(a.contains("fn material_graph(uv: vec2<f32>) -> MaterialAus {"));
+        assert!(a.contains("fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32) -> MaterialAus {"));
         assert_eq!(a, doc.wgsl().unwrap(), "byte-stabil");
     }
 
@@ -2083,5 +2356,256 @@ mod tests {
         assert!(ctx
             .call("material.node.add", json!({ "art": "kanal", "kanal": 9 }))
             .is_err());
+    }
+
+    #[test]
+    fn band_rechnung_hart_und_weich_exakt() {
+        // Harter Sprung (breite 0): Gleichheit an der Kante schlaegt nach oben.
+        assert_eq!(band_rechnen(0.25, 0.5, 0.0), 0.0);
+        assert_eq!(band_rechnen(0.5, 0.5, 0.0), 1.0);
+        assert_eq!(band_rechnen(0.75, 0.5, 0.0), 1.0);
+        // Weiches Band (Potenz-Zahlen: die ganze Kette faellt exakt):
+        // unter = 0.5 − 0.5·0.5 = 0.25, t = (x − 0.25)/0.5, Softstep.
+        assert_eq!(band_rechnen(0.25, 0.5, 0.5), 0.0);
+        assert_eq!(band_rechnen(0.75, 0.5, 0.5), 1.0);
+        assert_eq!(band_rechnen(0.5, 0.5, 0.5), 0.5);
+        // Klemmen ausserhalb — die Kurve kennt nur 0..1.
+        assert_eq!(band_rechnen(0.0, 0.5, 0.5), 0.0);
+        assert_eq!(band_rechnen(1.0, 0.5, 0.5), 1.0);
+    }
+
+    #[test]
+    fn reliefblatt_tastet_ganzzahl_regel_und_randklemme() {
+        // 4×4-Blatt, 4 m Schritt, Werte 0..15 in Zeilen-major.
+        let blatt = Reliefblatt {
+            origin: [0.0, 0.0],
+            step: 4.0,
+            seite: 4,
+            werte: (0..16).map(|i| i as f32).collect(),
+        };
+        // Naechster Texel: (2.1, 4.9) faellt in Texel (1, 1) → 5.
+        assert_eq!(blatt.hoehe([2.1, 4.9]), 5.0);
+        assert_eq!(blatt.hoehe([-1.9, 0.1]), 0.0);
+        // Randklemme: weit ausserhalb bleibt ehrlicher Randwert.
+        assert_eq!(blatt.hoehe([-100.0, 300.0]), 12.0);
+        assert_eq!(blatt.hoehe([300.0, 300.0]), 15.0);
+        // Steigung in (1,1): dx = texel(2,1)−texel(0,1) = 2,
+        // dz = texel(1,2)−texel(1,0) = 8 — dieselbe Kette wie im Shader.
+        let erwart = (2.0f32 * 2.0 + 8.0 * 8.0).sqrt() / (2.0 * 4.0);
+        assert_eq!(blatt.steigung([2.1, 4.9]), erwart);
+        // Flaches Stueck (Rand, beide Achsen geklemmt): Steigung 0.
+        let flach = Reliefblatt {
+            werte: vec![3.0; 16],
+            ..blatt
+        };
+        assert_eq!(flach.steigung([300.0, 300.0]), 0.0);
+        assert_eq!(flach.hoehe([10.0, 10.0]), 3.0);
+    }
+
+    #[test]
+    fn szenen_eingaenge_werten_und_verweigern_ehrlich() {
+        let doc = MaterialDoc {
+            knoten: vec![
+                KnotenEintrag {
+                    knoten: 1,
+                    graph: Knoten::Eingang {
+                        quelle: Szeneingang::Hoehe,
+                    },
+                },
+                KnotenEintrag {
+                    knoten: 2,
+                    graph: Knoten::Eingang {
+                        quelle: Szeneingang::Position,
+                    },
+                },
+            ],
+            naechste_id: 3,
+            ausgaenge: Ausgaenge {
+                metallisch: Some(1),
+                ..Default::default()
+            },
+        };
+        let blatt = Reliefblatt {
+            origin: [0.0, 0.0],
+            step: 4.0,
+            seite: 4,
+            werte: (0..16).map(|i| i as f32).collect(),
+        };
+        //Ohne Vorlage: beide Eingange verweigern ehrlich.
+        let leer = doc.werten(1).expect_err("ohne vorlage keine höhe");
+        assert!(leer.contains("ohne Abtastvorlage"), "{leer}");
+        let tast = Taster {
+            welt: [2.1, 7.0, 4.9],
+            blatt: Some(blatt.clone()),
+            ..Default::default()
+        };
+        // Hoehe zapft das Blatt — bitgleich zu Reliefblatt::hoehe.
+        assert_eq!(
+            doc.werten_getastet(1, &tast).unwrap(),
+            Wert::Zahl(blatt.hoehe([2.1, 4.9]))
+        );
+        // Position braucht kein Blatt, liefert (x, y, z, 1).
+        assert_eq!(
+            doc.werten_getastet(2, &tast).unwrap(),
+            Wert::Farbe([2.1, 7.0, 4.9, 1.0])
+        );
+        // Blatt weggenommen: hoehe verweigert, position bleibt mueglich.
+        let ohne = Taster {
+            blatt: None,
+            ..tast
+        };
+        let err = doc
+            .werten_getastet(1, &ohne)
+            .expect_err("ohne blatt keine höhe");
+        assert!(err.contains("Reliefblatt"), "{err}");
+        assert!(doc.werten_getastet(2, &ohne).is_ok());
+    }
+
+    #[test]
+    fn szenen_eingaenge_kompilieren_formelgleich() {
+        let doc = MaterialDoc {
+            knoten: vec![
+                KnotenEintrag {
+                    knoten: 1,
+                    graph: Knoten::Eingang {
+                        quelle: Szeneingang::Steigung,
+                    },
+                },
+                KnotenEintrag {
+                    knoten: 2,
+                    graph: Knoten::Band {
+                        wert: Quelle::Verkettet { knoten: 1 },
+                        kante: 0.5,
+                        breite: 0.5,
+                    },
+                },
+                KnotenEintrag {
+                    knoten: 3,
+                    graph: Knoten::Eingang {
+                        quelle: Szeneingang::Uv,
+                    },
+                },
+            ],
+            naechste_id: 4,
+            ausgaenge: Ausgaenge {
+                rauh: Some(2),
+                basis: Some(3),
+                ..Default::default()
+            },
+        };
+        let text = doc.wgsl().expect("kompiliert");
+        // Der Eingang liegt als Parameter an — die GPU rechnet nichts nach.
+        assert!(text.contains("let wgsl1: f32 = steigung;"), "{text}");
+        assert!(text.contains("let wgsl3: vec4<f32> = vec4<f32>(uv.x, uv.y, 0.0, 1.0);"));
+        // Expandierte Softstep-Kette, Operand fuer Operand wie band_rechnen;
+        // `unter` ist vorausberechnet (0.25), damit beide Welten denselben
+        // gerundeten Wert sehen. Builtin-Kurven sind tabu.
+        assert!(
+            text.contains("let wgsl2_t: f32 = clamp((wgsl1 - 0.25) / 0.5, 0.0, 1.0);"),
+            "{text}"
+        );
+        assert!(
+            text.contains("let wgsl2: f32 = wgsl2_t * wgsl2_t * (3.0 - 2.0 * wgsl2_t);"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("smoothstep("),
+            "Generator darf keine Builtin-Kurve nutzen"
+        );
+        // Harter Sprung: select statt Kette, Gleichheit schlaegt nach oben.
+        let hart = MaterialDoc {
+            knoten: vec![KnotenEintrag {
+                knoten: 1,
+                graph: Knoten::Band {
+                    wert: Quelle::Direkt {
+                        wert: Wert::Zahl(0.5),
+                    },
+                    kante: 0.5,
+                    breite: 0.0,
+                },
+            }],
+            naechste_id: 2,
+            ausgaenge: Ausgaenge {
+                rauh: Some(1),
+                ..Default::default()
+            },
+        };
+        let text = hart.wgsl().expect("kompiliert");
+        assert!(
+            text.contains("let wgsl1: f32 = select(0.0, 1.0, 0.5 >= 0.5);"),
+            "{text}"
+        );
+        // Determinismus: zweites Kompilat bytegleich.
+        assert_eq!(hart.wgsl().unwrap(), text);
+    }
+
+    #[test]
+    fn eingang_und_band_durch_die_tuer() {
+        let ctx = ctx();
+        ctx.call("material.new", json!({})).unwrap();
+        let ein = ctx
+            .call(
+                "material.node.add",
+                json!({ "art": "eingang", "quelle": "hoehe" }),
+            )
+            .expect("eingang-knoten");
+        assert_eq!(ein["art"], "eingang");
+        let info = ctx.call("material.get", json!({})).unwrap();
+        assert!(info.to_string().contains("szene · hoehe"), "{info}");
+        let ban = ctx
+            .call(
+                "material.node.add",
+                json!({ "art": "band", "kante": 12.0, "breite": 4.0 }),
+            )
+            .expect("band-knoten");
+        assert_eq!(ban["art"], "band");
+        ctx.call(
+            "material.out",
+            json!({ "kanal": "rauh", "knoten": ban["knoten_id"] }),
+        )
+        .unwrap();
+        ctx.call(
+            "material.link",
+            json!({ "knoten": ban["knoten_id"], "eingang": "wert", "quelle": ein["knoten_id"] }),
+        )
+        .unwrap();
+        let v = ctx.call("material.validate", json!({})).unwrap();
+        assert_eq!(v["ok"], json!(true), "{v}");
+        //hoehe zapft Zahl — ein Farb-Eingang waehre ein Typfehler.
+        ctx.call(
+            "material.out",
+            json!({ "kanal": "basis", "knoten": ein["knoten_id"] }),
+        )
+        .expect_err("hoehe liefert keine farbe");
+        // Unbekannte Szene-Quelle bzw. negative Breite: ehrliche Schranke.
+        assert!(ctx
+            .call(
+                "material.node.add",
+                json!({ "art": "eingang", "quelle": "wind" })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "material.node.add",
+                json!({ "art": "band", "breite": -1.0 })
+            )
+            .is_err());
+        // Round-trip durchs JSON: die neuen Knoten ueberleben Speichern.
+        let eintrag = Knoten::Eingang {
+            quelle: Szeneingang::Hoehe,
+        };
+        let text = serde_json::to_string(&eintrag).unwrap();
+        assert!(text.contains("\"quelle\":\"hoehe\""), "{text}");
+        assert_eq!(serde_json::from_str::<Knoten>(&text).unwrap(), eintrag);
+        let band = Knoten::Band {
+            wert: Quelle::Direkt {
+                wert: Wert::Zahl(0.5),
+            },
+            kante: 12.0,
+            breite: 4.0,
+        };
+        let text = serde_json::to_string(&band).unwrap();
+        assert!(text.contains("\"art\":\"band\""), "{text}");
+        assert_eq!(serde_json::from_str::<Knoten>(&text).unwrap(), band);
     }
 }

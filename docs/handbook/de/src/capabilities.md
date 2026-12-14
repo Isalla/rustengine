@@ -151,7 +151,21 @@ Oberflächen-uv (weiß ohne gebundene Textur), ein Kanal-Knoten zapft
 eine Einzelkomponente ab; der CPU-Kern spiegelt diese Sampler-Regel
 — linear, Mip 0, am Rand geklemmt, sRGB-linearisiert — als
 Referenz-Tastwerte und verweigert ohne Abtastvorlage ehrlich, statt
-Farben zu erfinden.
+Farben zu erfinden. Seit M16 Kiste 4 zapft der Graph auch die Szene
+selbst: Eingangs-Knoten für Position, Höhe, Steigung und uv legen
+Weltdaten in die Formel, ein Band-Knoten macht aus einer Zahl eine
+Maske — eine Softstep-Rampe um eine Kante, bei Breite 0 ein harter
+Sprung, stets expandierte f32-Ketten, keine Builtin-Kurve. Höhe und
+Steigung kommen aus dem Reliefblatt: genau dem Raster, das das
+Fenster aus der Relief-Funktion der Welt backt und als R32Float-
+Textur bindet (`bind_relief`), acht Meter pro Texel, zwei Kilometer
+nach jeder Seite. Beide Welten tappen es mit derselben bitgleichen
+Ganzzahl-Regel — nächster Texel, Randklemme, kein Filter —, damit
+CPU-Referenz und GPU am gleichen Punkt denselben Wert lesen;
+außerhalb klemmt die Regel ehrlich an den Rand. Ohne Reliefblatt
+verweigert der CPU-Interpreter höhezapfende Eingänge ehrlich wie
+schon die Textur-Knoten. Diese Eingänge sind die Voraussetzung, auf
+der die Material-Bibliothek (Kiste 5) entworfen wird.
 
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes

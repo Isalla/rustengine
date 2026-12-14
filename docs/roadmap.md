@@ -1178,11 +1178,19 @@ this kit instead of simulating it.*
       and settings window rows call these same doors, like everything
       else here; audited 266 tools / 17 panels / zero problems while
       the four era stamps and the 9-target matrix hold unmoved
-- [ ] Scene inputs for the node graph: position, height, slope and
-      uv input nodes plus a soft band/step node — the precondition
+- [x] Scene inputs for the node graph: position, height, slope and
+      uv input nodes plus a soft band/step node — height and slope
+      tap a relief sheet that the window bakes from the world's
+      relief function and binds as an R32Float texture; CPU
+      interpreter and GPU fragment read it through one bit-identical
+      integer rule (nearest texel, edge-clamped, no filtering — the
+      GPU proof test pins it against linear filtering), without a
+      sheet the CPU refuses honestly; the band's softstep is
+      expanded f32, formula-equal in both worlds — the precondition
       for height zones (grass, rock, snow by altitude), wet stone
-      near water and triplanar rock; terrain shading graduates from
-      painted vertex colours to textured splats
+      near water and triplanar rock
+- [ ] Terrain shading graduates from painted vertex colours to
+      textured splats driven by the scene inputs above
 - [ ] The material library: ready node graphs (wood, metal, glass,
       water, wet stone) authored through the material panel itself,
       on the scene inputs above
@@ -1506,6 +1514,28 @@ decides otherwise.*
       rest), colour mixing on the floor, slime trails that grip,
       glowing lava cooling to stone, paint flaking with age — each
       becomes a box once the ground under it exists.
+
+## Sound kit — the audio era ⬜
+
+*Author's ask 2026-12-14, mid box 4: 3D objects have a door and a
+forge — how do music and sound effects come to be? Everything below
+is pure CPU-DSP (`re-audio`) and shares no pixel with the image
+stamps; the three ways that already exist — synthesis events (sine,
+sweep, deterministic noise), WAV import (`audio.sample.lade`) and
+the agent doors (`audio.ai.generate`, `audio.ai.music`) — stay as
+they are and only grow further. Runs after the material era (M16);
+the exact slot picks itself before the tour (M28).*
+
+- [ ] Waveforms and envelope: sawtooth, square and triangle beside
+      the sine; a real ADSR (attack, decay, sustain, release) as
+      named patch fields — deterministic f32 arithmetic, the same
+      clamp discipline as `audio.event.add`
+- [ ] A note lattice: a `note` field (semitone → Hz) plus scale and
+      quantization helpers, so `audio.ai.music` can write melodies
+      and chords instead of bundles of single tones
+- [ ] A tempo document: BPM and a step/bar grid as data — arranged
+      music instead of tone bundles; the sequencer's audio keys
+      ride the grid, twin-run determinism proofs as everywhere
 
 ## M28 — Final: the demo tour — a day in the port ⬜
 

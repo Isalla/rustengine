@@ -86,6 +86,11 @@ struct CamUni {
     /// w = 1. Nur der Deferred-Shader liest ihn; der Forward-Shader
     /// laesst das Ende des Uniforms liegen.
     eye: [f32; 4],
+    /// Reliefblatt (M16 Kiste 4): (origin.x, origin.z, step, seite-1).
+    /// `fs_graph` tastet die Relief-Textur damit nearest; die
+    /// Basis-Pipeline `fs` laesst auch diese Zeile liegen. Default:
+    /// ein 1×1-Nullblatt mit Schritt 1 — harmless, nie sampeln ohne Grund.
+    relief: [f32; 4],
 }
 
 impl CamUni {
@@ -417,6 +422,12 @@ struct Inner {
     depth_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
     white_view: wgpu::TextureView,
+    /// Reliefblatt (M16 Kiste 4): Höhe-Raster als R32Float-Textur;
+    /// `relief_params` = (origin.x, origin.z, step, seite-1). Default
+    /// ist ein 1×1-Nullblatt — die Basis-Pipeline sampelt es nie.
+    relief_tex: wgpu::Texture,
+    relief_view: wgpu::TextureView,
+    relief_params: [f32; 4],
     cam_buf: wgpu::Buffer,
     g1: wgpu::BindGroupLayout,
     cam_bind: wgpu::BindGroup,
@@ -705,6 +716,105 @@ impl WgpuBackend {
         self.inner.as_ref().is_some_and(|i| i.graph_text.is_some())
     }
 
+    /// M16 Kiste 4: Bindet das Reliefblatt als Szenen-Eingangs-Quelle —
+    /// `origin` = Weltlage des Texels (0,0), `step` = Meter pro Texel,
+    /// `werte` = `seite*seite` Höhen in Zeilen-major (Zeile = +z,
+    /// Spalte = +x). Naechster Texel mit Randklemme; derselbe Raster
+    /// tastet der CPU-Interpreter auf demselben Blatt — bitgleiche Werte.
+    /// Formatfehler sagen ehrlich ab, das alte Blatt bleibt gebunden.
+    pub fn bind_relief(
+        &mut self,
+        origin: [f32; 2],
+        step: f32,
+        seite: u32,
+        werte: &[f32],
+    ) -> Result<(), String> {
+        if !step.is_finite() || step <= 0.0 {
+            return Err("step erwartet endliche, positive Meter pro Texel".to_string());
+        }
+        if !(origin[0].is_finite() && origin[1].is_finite()) {
+            return Err("origin erwartet endliche Weltkoordinaten".to_string());
+        }
+        if seite == 0 || seite > 4096 {
+            return Err("seite erwartet 1..=4096".to_string());
+        }
+        let soll = (seite * seite) as usize;
+        if werte.len() != soll {
+            return Err(format!(
+                "werte erwartet {soll} Hoehen fuer ein Blatt {seite}x{seite} — gebracht sind {}",
+                werte.len()
+            ));
+        }
+        if werte.iter().any(|h| !h.is_finite()) {
+            return Err("werte traegt eine nicht-endliche Hoehe".to_string());
+        }
+        let inner = self
+            .inner
+            .as_mut()
+            .ok_or_else(|| "Reliefblatt erst nach init bindbar".to_string())?;
+        let tex = inner.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("relief-blatt"),
+            size: wgpu::Extent3d {
+                width: seite,
+                height: seite,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        inner.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            pod_vec_bytes(werte),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(seite * 4),
+                rows_per_image: Some(seite),
+            },
+            wgpu::Extent3d {
+                width: seite,
+                height: seite,
+                depth_or_array_layers: 1,
+            },
+        );
+        inner.relief_tex = tex;
+        inner.relief_view = inner
+            .relief_tex
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        inner.relief_params = [origin[0], origin[1], step, seite as f32 - 1.0];
+        // Die Kamera-Bindung haelt das Blatt — sie muss die neue Sicht
+        // tragen. Handles vorher klonen, damit keine Leihe nachhaelt.
+        let (device, g0, cam_buf, view) = (
+            inner.device.clone(),
+            inner.g0.clone(),
+            inner.cam_buf.clone(),
+            inner.relief_view.clone(),
+        );
+        inner.cam_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cam-bind"),
+            layout: &g0,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: cam_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+            ],
+        });
+        Ok(())
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -887,16 +997,32 @@ impl WgpuBackend {
 
         let g0 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("g0-cam"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                // Reliefblatt (M16 Kiste 4): R32Float, nearest per
+                // textureLoad — kein Filter, darum auch ohne
+                // FLOAT32_FILTERABLE segelfrei. Die Basis-Pipeline
+                // ruehrt es nie an.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
         });
         let g1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("g1-batch"),
@@ -984,6 +1110,40 @@ impl WgpuBackend {
         );
         let white_view = white.create_view(&wgpu::TextureViewDescriptor::default());
 
+        // Reliefblatt-Default (M16 Kiste 4): ein 1×1-R32Float mit 0 —
+        // gebunden seit je, gesampelt nur von `fs_graph`. Ohne echtes
+        // Blatt liefert jede Hoehe 0 und jede Steigung 0 (ehrliche Flache).
+        let relief_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("relief-blatt"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &relief_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            pod_bytes(&0.0f32),
+            wgpu::TexelCopyBufferLayout::default(),
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let relief_view = relief_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
         let cam_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cam-uni"),
             size: std::mem::size_of::<CamUni>() as u64,
@@ -993,10 +1153,16 @@ impl WgpuBackend {
         let cam_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cam-bind"),
             layout: &g0,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: cam_buf.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: cam_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&relief_view),
+                },
+            ],
         });
 
         // Swapchain für die Fenster-Surface: ihr Format bestimmt die
@@ -1065,6 +1231,9 @@ impl WgpuBackend {
             depth_view: white_view.clone(),
             sampler,
             white_view,
+            relief_tex,
+            relief_view,
+            relief_params: [0.0, 0.0, 1.0, 0.0],
             cam_buf,
             g1,
             cam_bind,
@@ -2039,6 +2208,7 @@ impl WgpuBackend {
             light_dir_time: [LIGHT_DIR[0], LIGHT_DIR[1], LIGHT_DIR[2], 0.0],
             inv_view_proj: mat4(camera.view_proj().inverse()),
             eye: CamUni::eye_of(camera),
+            relief: inner.relief_params,
         };
         inner.queue.write_buffer(&inner.cam_buf, 0, pod_bytes(&cam));
 
@@ -2353,7 +2523,7 @@ mod tests {
         assert_eq!(SHADER.matches("fn material_graph").count(), 1);
         let kompilat = concat!(
             "struct MaterialAus {\n    basis: vec4<f32>,\n}\n",
-            "fn material_graph(uv: vec2<f32>) -> MaterialAus {\n",
+            "fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32) -> MaterialAus {\n",
             "    return MaterialAus(vec4<f32>(1.0, 0.0, 0.0, 1.0));\n}\n",
         );
         let quelle = graph_quelle(kompilat);

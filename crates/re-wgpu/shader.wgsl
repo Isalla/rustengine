@@ -1,11 +1,20 @@
 // RE1 M1 — Basis-PBR-Light: Lambert + Albedo-Textur oder Basisfarbe.
 // Dieselbe Quelle läuft auf Vulkan, DX12, Metal und WebGPU (naga übersetzt).
 
+// Spiegel des Rust-Uniforms `CamUni` — die Forward-Pipeline braucht nur
+// die ersten zwei Felder; die Relief-Zeile (M16 Kiste 4) steht am Ende,
+// damit geteilte Uniforms (Deferred) in ihrenOffsets unangetastet bleiben.
 struct Camera {
     view_proj : mat4x4<f32>,
     light_dir_time : vec4<f32>, // xyz = Lichtrichtung (zum Licht hin), w = Zeit (ungenutzt)
+    inv_view_proj : mat4x4<f32>,
+    eye : vec4<f32>,
+    relief : vec4<f32>, // Reliefblatt: (origin.x, origin.z, step, seite-1)
 };
 @group(0) @binding(0) var<uniform> cam : Camera;
+// Reliefblatt (M16 Kiste 4): das selbe Raster, das der CPU-Interpreter
+// tastet — nearest per textureLoad, kein Filter, keine Toleranz.
+@group(0) @binding(1) var relief_map : texture_2d<f32>;
 
 struct Batch {
     world : mat4x4<f32>,
@@ -39,6 +48,7 @@ struct VsOut {
     @location(0) uv : vec2<f32>,
     @location(1) nrm : vec3<f32>,
     @location(2) world_y : f32,
+    @location(3) world_xz : vec2<f32>,
 };
 
 // Ein Haut-Einfluss: Null-Gewichte und Gelenke jenseits n zählen
@@ -87,6 +97,7 @@ fn vs(i : VsIn) -> VsOut {
     o.uv = batch.uv_rect.xy + i.uv * batch.uv_rect.zw;
     o.nrm = normalize((batch.world * n).xyz);
     o.world_y = w.y;
+    o.world_xz = w.xz;
     return o;
 }
 
@@ -117,8 +128,8 @@ struct MaterialAus {
     emissiv : vec4<f32>,
 };
 
-fn material_graph(uv : vec2<f32>) -> MaterialAus {
-    // Der Neutralwert braucht die Oberflaechen-UV nicht — ungenutzte
+fn material_graph(uv : vec2<f32>, welt : vec3<f32>, hoehe : f32, steigung : f32) -> MaterialAus {
+    // Der Neutralwert braucht die Szenen-Eingaenge nicht — ungenutzte
     // Parameter sind in WGSL erlaubt.
     return MaterialAus(
         vec4<f32>(1.0, 1.0, 1.0, 1.0),
@@ -129,9 +140,40 @@ fn material_graph(uv : vec2<f32>) -> MaterialAus {
 }
 // graph:bis
 
+// ── Szenen-Eingaenge (M16 Kiste 4) ──────────────────────────────────────
+// Das Reliefblatt ist das selbe Raster, das der CPU-Interpreter tastet:
+// naechster Texel in reiner Ganzzahl-Rechnung, kein Filter — CPU und GPU
+// lesen bitgleiche Werte. Aufserhalb des Blattes klemmt die Regel an
+// den Rand (ehrliche Grenze, dokumentiert).
+
+// Texel-Achse: naechster Ganzzahl-Index, gequetscht auf 0..seite-1.
+fn relief_achse(w : f32, ursprung : f32) -> i32 {
+    let t = floor((w - ursprung) / cam.relief.z + 0.5);
+    return i32(clamp(t, 0.0, cam.relief.w));
+}
+
+fn relief_hoehe(xz : vec2<f32>) -> f32 {
+    let texel = vec2<i32>(relief_achse(xz.x, cam.relief.x), relief_achse(xz.y, cam.relief.y));
+    return textureLoad(relief_map, texel, 0).r;
+}
+
+// Hangmasse: mittlere Differenz in x und z, Laenge pro Meter.
+// Dieselbe f32-Kette wie der CPU-Kern `re_editor::material::steigung_im_blatt`.
+fn relief_steigung(xz : vec2<f32>) -> f32 {
+    let seite = i32(cam.relief.w);
+    let ix = relief_achse(xz.x, cam.relief.x);
+    let iz = relief_achse(xz.y, cam.relief.y);
+    let dx = textureLoad(relief_map, vec2<i32>(min(ix + 1, seite), iz), 0).r
+        - textureLoad(relief_map, vec2<i32>(max(ix - 1, 0), iz), 0).r;
+    let dz = textureLoad(relief_map, vec2<i32>(ix, min(iz + 1, seite)), 0).r
+        - textureLoad(relief_map, vec2<i32>(ix, max(iz - 1, 0)), 0).r;
+    return sqrt(dx * dx + dz * dz) / (2.0 * cam.relief.z);
+}
+
 @fragment
 fn fs_graph(i : VsOut) -> @location(0) vec4<f32> {
-    let m = material_graph(i.uv);
+    let welt = vec3<f32>(i.world_xz.x, i.world_y, i.world_xz.y);
+    let m = material_graph(i.uv, welt, relief_hoehe(i.world_xz), relief_steigung(i.world_xz));
     // Die Variante ersetzt das Batch-Material: Basisfarbe aus dem
     // Graph, eine gebundene Albedo-Textur multipliziert wie bisher.
     var c = m.basis;
