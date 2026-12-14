@@ -35,8 +35,8 @@ use re_render::ui::{
 };
 use re_render::{DrawBatch, GfxBackend};
 use re_world::{
-    CellHandoff, CellKey, Clipmap, ClipmapConfig, GpuUpload, HandoffConfig, Priority, StreamConfig,
-    Streamer,
+    relief, CellHandoff, CellKey, Clipmap, ClipmapConfig, GpuUpload, HandoffConfig, Priority,
+    StreamConfig, Streamer,
 };
 
 // ── Prozedurales Gelände (wie in stream-demo) ────────────────────────
@@ -46,28 +46,12 @@ const BLOCK_BYTES: usize = SIDE * SIDE * 4;
 const SEED_HALF_Z: f64 = 700.0;
 const SEED_AHEAD: f64 = 3_600.0;
 
-/// Welt-Gleichklang (M16 1c): der Same des Vorlagen-Rezepts, von `main`
-/// einmal gesetzt, bevor gerendert wird. 0 = das unbearbeitete Feld
-/// seit M14 — die bewiesenen Bilder (Baseline, Meer, Schaum) kennen
-/// keinen Same, darum schaltet dieser Pfad bei 0 komplett aus und
-/// ruft exakt dieselbe Rechnung wie zuvor.
-static WELTGLEICH: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
-
+/// Das Relief-Wohnen seit M16 Kiste 2 in `re_world::relief` — dieselbe
+/// Wahrheit für Renderer und Szenen-Türen (`auf_boden`).
+/// height_at: alte Lesart, verweist auf die eine Wahrheit im Modul.
+#[inline]
 fn height_at(x: f64, z: f64) -> f64 {
-    let g = WELTGLEICH.load(std::sync::atomic::Ordering::Relaxed);
-    if g == 0 {
-        height_at_kern(x, z)
-    } else {
-        // Deterministische Verschiebung im Feld: gleicher Same, gleiche
-        // Welt — anderer Same, andere Welt. Kein Zufallszug, keine Uhr.
-        height_at_kern(x + g as f64 * 137.0, z - g as f64 * 61.0)
-    }
-}
-
-fn height_at_kern(x: f64, z: f64) -> f64 {
-    let h =
-        (x * 0.007).sin() * 28.0 + (z * 0.011).cos() * 22.0 + (x * 0.003 + z * 0.005).sin() * 40.0;
-    h + 60.0
+    relief::hoehe(x, z)
 }
 
 #[derive(Clone)]
@@ -2521,7 +2505,7 @@ fn main() -> Result<()> {
             if let Ok(p) = re_core::project::Project::load(pfad) {
                 if let Some(r) = p.rezept() {
                     strecke = r.halbe_strecke.max(BASE_CELL);
-                    WELTGLEICH.store(r.samen, std::sync::atomic::Ordering::Relaxed);
+                    relief::setze_weltgleich(r.samen);
                     eprintln!(
                         "Vorlagen-Rezept: same {} · halbe Strecke {:.0} m · Meer {}",
                         r.samen,
@@ -2576,6 +2560,10 @@ fn main() -> Result<()> {
             .and_then(|i| argv.get(i + 1))
             .cloned();
         let ctx = EditorContext::new(Vec3::ZERO);
+        // Der Gleichklang des Feldes muss beim Kur-Bau schon sitzen: die
+        // Boden-Hoehen, die wir ins Blatt backen, muss das Boot spaeter
+        // mit demselben Samen wieder vorfinden.
+        relief::setze_weltgleich(samen);
         let neu = ctx
             .call(
                 "project.new",

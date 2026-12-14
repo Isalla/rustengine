@@ -44,6 +44,7 @@ pub mod hlod;
 pub mod io;
 pub mod partition;
 pub mod pose;
+pub mod relief;
 pub mod stream;
 pub mod telemetry;
 pub mod tier;

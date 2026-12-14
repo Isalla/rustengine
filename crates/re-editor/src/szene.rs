@@ -353,7 +353,15 @@ fn scene_spawn(d: &SharedProjectDoc, args: &Value) -> Result<Value, String> {
     nur_schluesel(
         args,
         &[
-            "netz", "name", "vater", "ort", "drehung", "skala", "material", "bewegung",
+            "netz",
+            "name",
+            "vater",
+            "ort",
+            "drehung",
+            "skala",
+            "material",
+            "bewegung",
+            "auf_boden",
         ],
     )?;
     let netz = args
@@ -362,7 +370,18 @@ fn scene_spawn(d: &SharedProjectDoc, args: &Value) -> Result<Value, String> {
         .ok_or("Parameter 'netz' fehlt (Mesh-Nummer aus asset.lade)")?;
     // Werte vor dem Blattgriff prüfen — ein abgelehnter Ruf hebt die
     // Sitzung unverändert auf.
-    let ort = args.get("ort").map(vec3).transpose()?.unwrap_or([0.0; 3]);
+    let mut ort = args.get("ort").map(vec3).transpose()?.unwrap_or([0.0; 3]);
+    // Auf den Boden stellen: die Y-Angabe wird zum Abstand über der
+    // Relief-Fläche an dieser Stelle — dasselbe Feld, das der Renderer
+    // zeichnet (re_world::relief, Same aus dem Rezept).
+    if args
+        .get("auf_boden")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        let grund = re_world::relief::hoehe(ort[0] as f64, ort[2] as f64) as f32;
+        ort[1] += grund;
+    }
     let drehung = args
         .get("drehung")
         .map(quat)
@@ -437,7 +456,7 @@ fn scene_spawn(d: &SharedProjectDoc, args: &Value) -> Result<Value, String> {
         },
     );
     doc.dirty = true;
-    Ok(json!({ "ok": true, "knoten": knoten.0, "name": name }))
+    Ok(json!({ "ok": true, "knoten": knoten.0, "name": name, "ort": ort }))
 }
 
 /// `scene.bewege` — Transform, Bewegung und Sichtbarkeit eines Knotens
@@ -536,10 +555,19 @@ use re_core::project::Ziel;
 fn modell_ort(spec: &Value) -> Result<String, String> {
     nur_schluesel(
         spec,
-        &["pfad", "netz", "material", "skala", "bewegung", "drehung"],
+        &[
+            "pfad",
+            "netz",
+            "material",
+            "skala",
+            "bewegung",
+            "drehung",
+            "auf_boden",
+        ],
     )
     .map_err(|_| {
-        "Modell-Eintrag nimmt nur pfad, netz, material, skala, bewegung, drehung".to_string()
+        "Modell-Eintrag nimmt nur pfad, netz, material, skala, bewegung, drehung, auf_boden"
+            .to_string()
     })?;
     spec.get("pfad")
         .and_then(|v| v.as_str())
@@ -590,8 +618,16 @@ fn vorlage_kur(d: &SharedProjectDoc, w: &Workspace, args: &Value) -> Result<Valu
         nur_schluesel(
             inst,
             &[
-                "modell", "name", "ort", "drehung", "skala", "material", "netz", "bewegung",
+                "modell",
+                "name",
+                "ort",
+                "drehung",
+                "skala",
+                "material",
+                "netz",
+                "bewegung",
                 "ab_ziel",
+                "auf_boden",
             ],
         )
         .map_err(|e| format!("Instanz {i}: {e}"))?;
@@ -689,7 +725,7 @@ fn vorlage_kur(d: &SharedProjectDoc, w: &Workspace, args: &Value) -> Result<Valu
         if let Some(v) = material {
             ruf["material"] = v;
         }
-        for feld in ["name", "drehung", "skala", "bewegung"] {
+        for feld in ["name", "drehung", "skala", "bewegung", "auf_boden"] {
             if let Some(v) = inst
                 .get(feld)
                 .or_else(|| spec.get(feld))
@@ -740,7 +776,7 @@ pub fn register_szene_tools(
         reg.register(
             ToolSpec::new(
                 "scene.spawn",
-                "Mesh aus der Bibliothek als Knoten ins Blatt stellen: 'netz' (Nummer), optional 'name', 'vater', 'ort' [x,y,z], 'drehung' [x,y,z,w], 'skala' (Zahl oder [x,y,z]), 'material', 'bewegung' {typ: schaukel|welle|schwimm, amplitude, tempo} — liefert die Knoten-Nummer",
+                "Mesh aus der Bibliothek als Knoten ins Blatt stellen: 'netz' (Nummer), optional 'name', 'vater', 'ort' [x,y,z], 'drehung' [x,y,z,w], 'skala' (Zahl oder [x,y,z]), 'material', 'bewegung' {typ: schaukel|welle|schwimm, amplitude, tempo}, 'auf_boden' (bool: Y-Angabe wird Abstand ueber der Relief-Flaeche an dieser Stelle) — liefert die Knoten-Nummer",
                 json!({ "typ": "object", "felder": {
                     "netz": { "typ": "integer" },
                     "name": { "typ": "string" },
@@ -749,7 +785,8 @@ pub fn register_szene_tools(
                     "drehung": { "typ": "array" },
                     "skala": { "typ": "number" },
                     "material": { "typ": "integer" },
-                    "bewegung": { "typ": "object" }
+                    "bewegung": { "typ": "object" },
+                    "auf_boden": { "typ": "boolean" }
                 } }),
             ),
             move |args| scene_spawn(&d, &args),
@@ -1122,6 +1159,52 @@ mod tests {
             d3.project.as_ref().unwrap().fingerprint(),
             "gleiche Kur, gleiches Blatt"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn auf_boden_stellt_die_instanz_aufs_relief() {
+        let dir = tmp("boden");
+        let (reg, _doc) = aufbau(&dir);
+        reg.call("project.new", json!({ "name": "Wiese" })).unwrap();
+        // Eigene Masche her (klotz ohne Bild nuetzt hier nichts — Zahl egal).
+        let pfad = modell_glb(&dir);
+        let l = reg
+            .call("asset.lade", json!({ "pfad": "klotz.glb" }))
+            .unwrap();
+        let netz = l["netze"][0]["id"].as_u64().unwrap();
+        let _ = pfad;
+        // Same 0: unbekanntes Feld — die Hoehe ist der reine Kern.
+        re_world::relief::setze_weltgleich(0);
+        let s = reg
+            .call(
+                "scene.spawn",
+                json!({ "netz": netz, "ort": [120.0, 1.5, -80.0], "auf_boden": true }),
+            )
+            .unwrap();
+        let erw = re_world::relief::hoehe(120.0, -80.0) as f32 + 1.5;
+        assert!(
+            (s["ort"][1].as_f64().unwrap() as f32 - erw).abs() < 1e-3,
+            "Y sitzt auf dem Relief: {} vs {}",
+            s["ort"][1],
+            erw
+        );
+        // Mit Gleichklang wandert der Boden mit dem Feld — Y bleibt Abstand.
+        re_world::relief::setze_weltgleich(7);
+        let s7 = reg
+            .call(
+                "scene.spawn",
+                json!({ "netz": netz, "ort": [120.0, 0.0, -80.0], "auf_boden": true }),
+            )
+            .unwrap();
+        let erw7 = re_world::relief::hoehe(120.0, -80.0) as f32;
+        assert!((s7["ort"][1].as_f64().unwrap() as f32 - erw7).abs() < 1e-3);
+        assert_ne!(
+            s["ort"][1].as_f64().unwrap() as f32 - 1.5,
+            erw7,
+            "der Same verschiebt wirklich"
+        );
+        re_world::relief::setze_weltgleich(0);
         let _ = fs::remove_dir_all(&dir);
     }
 

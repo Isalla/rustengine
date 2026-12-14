@@ -227,10 +227,13 @@ Dateistempel (dasselbe Modell zweimal laden ergibt eine Kopie); die
 im Modell eingebetteten Bildtexturen werden neben die Datei geschrieben
 und auf ihren Pfad gebogen — eine von Hand nachgearbeitete Datei, die
 schon dort liegt, gewinnt. `scene.spawn` setzt eine Maschen-Instanz
-mit Ort, Drehung, Skala und optionaler Bewegung (`schaukel`, `welle`,
+mit Ort, Drehung, Skala, optionaler Bewegung (`schaukel`, `welle`,
 `schwimm` — zur Zeichenzeit gelesen, darum wehen Wind und Wasser auch
-headless), `scene.bewege` verändert einen Knoten, `scene.despawn`
-nimmt ihn weg.
+headless) und optional `auf_boden`: die Y-Angabe zählt dann als
+Abstand über dem Vorlagen-Relief an dieser Stelle (eine gemeinsame
+Wahrheit in `re_world::relief`, aus dem Rezept des Blatts gesät),
+darum stehen kurierte Attrappen auf jedem Ziel auf dem Boden.
+`scene.bewege` verändert einen Knoten, `scene.despawn` nimmt ihn weg.
 
 `vorlage.kur {pfad}` fügt diese Türen zu einem Schnitt: ein Manifest
 (JSON mit `modelle` und `instanzen`) beschreibt, welches Asset wo in
@@ -238,9 +241,11 @@ welcher Skala steht, und Instanzen mit `ab_ziel` erscheinen nur auf
 Zielen, deren Welt-Budget mindestens so groß ist — die web-Vorlage
 bekommt die kurierte Auslese, der desktop die volle Szene. In so einer
 Szene steckt nur kuratierte Datei: die Maschen kommen über die
-Bild-zu-Modell-Kette und einen Glättungspass, nie prozedural.
-`re-editor --vorlage <ziel> <out.wbproj> [samen] [--kur <manifest>]`
-baut ein Vorlagenblatt — Rezept und Kur durch die Türen oben.
+Bild-zu-Modell-Kette und eine Nachkur von Hand (Voxel-Remesh-Silhouette,
+von Hand gesetzte Farben, wo der gelieferte Atlas verschlissen ist),
+nie prozedural. `re-editor --vorlage <ziel> <out.wbproj> [samen]
+[--kur <manifest>]` baut ein Vorlagenblatt — Rezept und Kur durch die
+Türen oben.
 
 ## Das Regal seit der Medien-Ära
 

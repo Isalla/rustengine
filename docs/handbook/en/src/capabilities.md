@@ -208,9 +208,13 @@ library without replacing anything, deduplicating by file stamp (load
 the same model twice, get one copy); image textures embedded in the
 model are written next to it and pointed at — a hand-painted file
 already sitting there wins. `scene.spawn` places a mesh instance with
-position, rotation, scale and an optional motion (`schaukel`, `welle`,
-`schwimm` — read at draw time, so wind and water move headless too),
-`scene.bewege` changes a node, `scene.despawn` removes it.
+position, rotation, scale, an optional motion (`schaukel`, `welle`,
+`schwimm` — read at draw time, so wind and water move headless too)
+and an optional `auf_boden`: the Y value then counts as a distance
+above the template relief at that spot (one shared truth in
+`re_world::relief`, seeded by the sheet's recipe), so curated props
+stand on the ground on every target. `scene.bewege` changes a node,
+`scene.despawn` removes it.
 
 `vorlage.kur {pfad}` stitches those doors into one cut: a manifest
 (a JSON file with `modelle` and `instanzen`) describes where which
@@ -218,10 +222,11 @@ asset stands at which scale, and instances tagged `ab_ziel` appear
 only on targets whose world budget reaches that mark — the web
 template gets the curated selection, the desktop gets the full scene.
 Everything in such a scene is a curated file: meshes arrive through
-the image-to-model pipeline and a decimation pass, never through
-procedural generation. `re-editor --vorlage <ziel> <out.wbproj>
-[samen] [--kur <manifest>]` builds a template sheet, recipe and
-curation both, through the doors above.
+the image-to-model pipeline and a human rescue pass (voxel-remesh
+silhouette, hand-set colours where the shipped atlas is broken),
+never through procedural generation. `re-editor --vorlage <ziel>
+<out.wbproj> [samen] [--kur <manifest>]` builds a template sheet,
+recipe and curation both, through the doors above.
 
 ## The shelf since the media era
 
