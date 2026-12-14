@@ -1037,7 +1037,12 @@ mod tests {
     fn aufbau(dir: &Path) -> (CapabilityRegistry, SharedProjectDoc) {
         let doc = SharedProjectDoc::new(Mutex::new(ProjectDoc::new_empty()));
         let mut reg = CapabilityRegistry::new();
-        register_project_tools(&mut reg, doc.clone(), Arc::new(Workspace::new(dir)));
+        register_project_tools(
+            &mut reg,
+            doc.clone(),
+            Arc::new(Workspace::new(dir)),
+            Arc::new(Mutex::new(crate::EditorState::new(glam::Vec3::ZERO))),
+        );
         register_szene_tools(&mut reg, doc.clone(), Arc::new(Workspace::new(dir)));
         (reg, doc)
     }

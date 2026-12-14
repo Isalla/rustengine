@@ -179,7 +179,12 @@ mod tests {
         let doc = SharedProjectDoc::new(Mutex::new(ProjectDoc::new_empty()));
         let mut reg = CapabilityRegistry::new();
         register_import_tools(&mut reg, doc.clone(), ws.clone());
-        register_project_tools(&mut reg, doc.clone(), ws);
+        register_project_tools(
+            &mut reg,
+            doc.clone(),
+            ws,
+            Arc::new(Mutex::new(crate::EditorState::new(glam::Vec3::ZERO))),
+        );
         let res = reg.call("import.gltf", json!({ "path": path })).unwrap();
         assert!(res["ok"].as_bool().unwrap());
         assert!(res["import"]["meshes"].as_u64().unwrap() >= 1);
@@ -209,7 +214,12 @@ mod tests {
         let doc = SharedProjectDoc::new(Mutex::new(ProjectDoc::new_empty()));
         let mut reg = CapabilityRegistry::new();
         register_import_tools(&mut reg, doc.clone(), ws.clone());
-        register_project_tools(&mut reg, doc.clone(), ws);
+        register_project_tools(
+            &mut reg,
+            doc.clone(),
+            ws,
+            Arc::new(Mutex::new(crate::EditorState::new(glam::Vec3::ZERO))),
+        );
         let res = reg.call("import.obj", json!({ "path": "s.obj" })).unwrap();
         assert!(res["ok"].as_bool().unwrap());
         assert_eq!(res["import"]["meshes"], json!(1));

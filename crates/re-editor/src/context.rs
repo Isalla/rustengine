@@ -852,7 +852,12 @@ impl EditorContext {
         }
         register_editor_tools(&mut capabilities, state.clone());
         register_undo_tools(&mut capabilities, state.clone(), undo.clone());
-        register_project_tools(&mut capabilities, project.clone(), workspace.clone());
+        register_project_tools(
+            &mut capabilities,
+            project.clone(),
+            workspace.clone(),
+            state.clone(),
+        );
         crate::vorlage::register_vorlage_tools(&mut capabilities, project.clone());
         crate::szene::register_szene_tools(&mut capabilities, project.clone(), workspace.clone());
         register_import_tools(&mut capabilities, project.clone(), workspace.clone());

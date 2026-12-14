@@ -1255,11 +1255,16 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       Boot mit solchem Blatt rendert genau diese Welt — je Budget
       zweimal bytegleich bewiesen, während die vier Ära-Stempel
       unangetastet halten
-- [ ] Boot in eine Welt: der Idle-Bildschirm zeigt endlich Relief,
-      Fluss und Streuung der Vorlage — bewusst zurückgestellt: der
-      Standard-Boot bleibt die bewiesene leere Welt, bis
-      Import-Türen, Szenen-Eingänge und die Material-Bibliothek
-      dieser ersten Welt zeigenswerten Inhalt geben
+- [x] Boot in eine Welt: Datei → Neues Projekt wählt das Ziel und
+      bootet eine kleine kuratierte Karte in den Viewport — das Rezept
+      des Ziels im Blatt (Same, strecken-Hälfte aus dem Budget, Meer),
+      sechs von Hand gestellte Engine-Primitive aufs Relief
+      eingebacken (`project.start`, ein Ruf; Menü der Datei und
+      Agentin gehen durch dieselbe Tür) und die Kamera rahmt das
+      Ensemble vom Westrand; Datei → Neue Scene (`scene.neu`) leert
+      Inhalt und Rezept, Name und Ziel bleiben; der Standard-Boot
+      bleibt die bewiesene leere Welt — der Idle-Stempel hält
+      unangetastet
 - [x] Import-Türen für Mesh, Material, Ton und Heightmaps (Raw
       16-Bit und Graustufen rein, Engine-JSON raus und zurück) —
       `terrain.raw.lade` stanzt u16-LE-Rohe-Raster und Graustufen-Bilder
@@ -1272,7 +1277,7 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       Bibliotheksmaterial als Engine-JSON mit Datei-Stempel-Dedup;
       Masken reiten die Kiste-2-Tür `asset.lade` — Paritätsbeweis je
       Tür, Maus == Agentin: Terrain-, Audio- und Einstell-Fenster-Zeile
-      rufen genau diese Türen, wie überall hier; geprüft 264 Türen /
+      rufen genau diese Türen, wie überall hier; geprüft 266 Türen /
       17 Panels / null Probleme, während die vier Ära-Stempel und die
       9-Ziel-Matrix unangetastet halten
 - [ ] Szenen-Eingänge für den Knotengraph: Positions-, Höhen-,

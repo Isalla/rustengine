@@ -157,7 +157,7 @@ Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **264 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **266 Tools / 17 Panels / null Probleme**.
 
 ## Vorlagen-Ziele (M16)
 
@@ -278,6 +278,27 @@ Konsole erreicht sie ohnehin alle):
   `asset.lade` aus Kiste 2 ist der Modell-Import, und das
   Einstell-Fenster legt alle drei in ein Pfadfeld (Modell laden /
   Material rein / Material raus).
+
+## Erste Welt (M16 · Datei → Neues Projekt)
+
+Der Projektstart ist ein Ruf durch eine Tür, und das Datei-Menü geht
+durch dieselbe wie jede andere Zeile (Maus == Agentin):
+
+- **`project.start {ziel, name?, samen?}`** — neues Blatt mit dem
+  Rezept des Ziels (Same, halbe Strecke aus dem Welt-Budget, Meer),
+  dem kuratierten Starter-Ensemble: sechs Engine-Primitive
+  (`re_core::primitives`, von Hand gestellt, nie generiert), aufs
+  Relief eingebacken wie bei `scene.spawn` mit `auf_boden` — und dem
+  Anblick vom Westrand (`state.camera`, ab nächstem Tick live im
+  Fenster). Der Relief-Gleichklang springt auf den Samen des Rezepts;
+  das schon gebackene Höhenfeld eines laufenden Fensters behält bis
+  zum nächsten Boot den Boot-Samen.
+- **`scene.neu`** — die leere Karte: Knoten, Bibliothek und Rezept
+  weg, Name und Ziel bleiben — im offenen Projekt.
+
+Das Datei-Menü wuchs um eine Zeile `project.start` je Ziel (neun)
+plus `Neue Scene`; der Standard-Boot bleibt der bewiesene leere
+Editor — der Idle-Stempel hält unangetastet.
 
 ## Das Regal seit der Medien-Ära
 

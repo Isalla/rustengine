@@ -142,7 +142,7 @@ The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**264 tools / 17 panels / zero problems**.
+**266 tools / 17 panels / zero problems**.
 
 ## Template targets (M16)
 
@@ -257,6 +257,27 @@ name, the console reaches all of them anyway):
   Meshes needed no new door: `asset.lade` from box 2 is the mesh
   import, and the settings window now exposes all three through one
   path field (load model / material in / material out).
+
+## First world (M16 · File → New Project)
+
+Starting a project is one call through one door, and the file menu
+walks through the very same one (mouse == agent):
+
+- **`project.start {ziel, name?, samen?}`** — a new sheet with the
+  target's recipe (seed, half-stretch from the world budget, sea) and
+  the curated starter ensemble: six engine primitives
+  (`re_core::primitives`, hand-placed, never generated) baked onto
+  the relief exactly like `scene.spawn` with `auf_boden` — plus the
+  look from the west rim (`state.camera`, live from the next tick).
+  The relief seed flips to the recipe's seed; a running window's
+  already-baked height field keeps the boot's seed until the next
+  boot.
+- **`scene.neu`** — the empty map: nodes, library and recipe gone,
+  name and target kept, inside the open project.
+
+The file menu grew one `project.start` row per target (nine) plus
+`Neue Scene`; the default boot stays the proven empty editor — the
+idle stamp holds unmoved.
 
 ## The shelf since the media era
 

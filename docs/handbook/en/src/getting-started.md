@@ -67,7 +67,7 @@ cargo run -p re-editor --bin re-editor -- --registry-audit
 
 prints the live capability shelf as JSON — every tool, every panel,
 and the problems list the audit found (empty, December 2026:
-264 tools / 17 panels) — the same report CI gates on. The editor
+266 tools / 17 panels) — the same report CI gates on. The editor
 also paints real frames without any display:
 `--headless 60 out.png`.
 

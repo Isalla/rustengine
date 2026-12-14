@@ -1155,11 +1155,15 @@ this kit instead of simulating it.*
       (seed, world budget, sea) into the sheet, booting such a sheet
       renders exactly that world, proven twice byte-identical per
       budget while the four era stamps hold unmoved
-- [ ] Boot into a world: the idle screen finally shows the template's
-      terrain, river and scatter — held back on purpose: the default
-      boot stays the proven empty world until import doors, scene
-      inputs and the material library give that first world content
-      worth showing
+- [x] Boot into a world: File → New Project picks a target and boots a
+      small curated map into the viewport — the target's recipe in the
+      sheet (seed, budget-length stretch, sea), six hand-placed engine
+      primitives baked onto the relief (`project.start`, one call;
+      the file menu and the agent walk through the same door) and the
+      camera framing the cluster from the west rim; File → New Scene
+      (`scene.neu`) empties content and recipe while name and target
+      stay; the default boot stays the proven empty world — the idle
+      stamp holds unmoved
 - [x] Import doors for mesh, material, audio and heightmaps (raw
       16-bit and greyscale in, engine JSON out and back) —
       `terrain.raw.lade` stamps u16-LE raw grids and greyscale images
@@ -1172,7 +1176,7 @@ this kit instead of simulating it.*
       JSON with file-stamp dedup; meshes ride the box-2 `asset.lade`
       door — parity proof per door, mouse == agent: terrain, audio
       and settings window rows call these same doors, like everything
-      else here; audited 264 tools / 17 panels / zero problems while
+      else here; audited 266 tools / 17 panels / zero problems while
       the four era stamps and the 9-target matrix hold unmoved
 - [ ] Scene inputs for the node graph: position, height, slope and
       uv input nodes plus a soft band/step node — the precondition

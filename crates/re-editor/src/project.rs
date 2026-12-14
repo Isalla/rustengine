@@ -6,10 +6,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use re_agent::capability::{CapabilityRegistry, ToolSpec};
-use re_core::project::{Project, Welt, Ziel};
+use re_core::material::Material;
+use re_core::primitives::{self, PrimitiveKind};
+use re_core::project::{Project, VorlageRezept, Welt, Ziel};
+use re_core::scene::{Node, NodeKind};
+use re_core::transform::Transform;
 use serde_json::json;
 
 use crate::workspace::Workspace;
+use crate::SharedEditorState;
 
 /// Dokument-Wrapper um ein `Project` mit Pfad und Dirty-Flag.
 #[derive(Clone)]
@@ -125,6 +130,7 @@ pub fn register_project_tools(
     reg: &mut CapabilityRegistry,
     doc: SharedProjectDoc,
     ws: Arc<Workspace>,
+    state: SharedEditorState,
 ) {
     {
         let d = doc.clone();
@@ -169,6 +175,32 @@ pub fn register_project_tools(
                 doc.dirty = true;
                 Ok(json!({ "ok": true, "name": name, "ziel": ziel.schluessel(), "welt": welt.schluessel() }))
             },
+        );
+    }
+    {
+        // ── M16 Erste Welt: Neues Projekt als ein Ruf ──────────────────
+        // Datei → Neues Projekt (Menüpunkt je Ziel) und Agentin rufen
+        // dieselbe Tür: neues Blatt mit Ziel, Welt-Rezept, kuratiertem
+        // Primitive-Ensemble auf dem Relief und bewiesenem Kamerablick.
+        // Kein Dateilader, kein External — darum auf jedem Ziel offen.
+        let (d, s) = (doc.clone(), state.clone());
+        reg.register(
+            ToolSpec::new(
+                "project.start",
+                "Neues Projekt mit kleiner Startwelt anlegen: 'ziel' (Pflicht), optional 'name' \
+                 und 'samen' (Vorgabe 0) — legt Rezept des Ziels ins Blatt (halbe Strecke aus \
+                 dem Welt-Budget, Meer), stellt das kuratierte Starter-Ensemble aus \
+                 Engine-Primitiven aufs Relief (Y eingebacken wie bei scene.spawn/auf_boden) \
+                 und setzt die Anblick-Kamera vom Westrand; ersetzt das offene Blatt wie \
+                 project.new. Der Relief-Gleichklang springt auf den Samen: das bereits \
+                 gebackene Höhenfeld des laufenden Fensters stammt noch vom Boot-Samen",
+                json!({ "typ": "object", "felder": {
+                    "ziel": { "typ": "string", "enum": Ziel::ALLE.iter().map(|z| z.schluessel()).collect::<Vec<_>>() },
+                    "name": { "typ": "string" },
+                    "samen": { "typ": "integer" }
+                } }),
+            ),
+            move |args| project_start(&d, &s, &args),
         );
     }
     {
@@ -272,6 +304,38 @@ pub fn register_project_tools(
         );
     }
     {
+        // ── M16 Erste Welt: die leere Karte ────────────────────────────
+        // Datei → Neue Scene: Inhalt und Rezept weg, Ziel und Name bleiben
+        // — die bewiesene leere Welt im selben Projekt.
+        let d = doc.clone();
+        reg.register(
+            ToolSpec::simple(
+                "scene.neu",
+                "Leere Scene im offenen Projekt anlegen: Knoten, Bibliothek und Rezept weg, \
+                 Name und Ziel bleiben — der Weg zur leeren Karte (Datei → Neue Scene)",
+            ),
+            move |args| {
+                if let Some(fremd) = args.as_object().and_then(|m| m.keys().next()) {
+                    return Err(format!(
+                        "unbekannter schlüssel '{fremd}' — scene.neu nimmt keine Argumente"
+                    ));
+                }
+                let mut doc = lock(&d)?;
+                let p = doc
+                    .project
+                    .as_mut()
+                    .ok_or("kein Projekt geladen — erst project.new oder project.start")?;
+                let (name, ziel) = (p.name.clone(), p.ziel);
+                let mut neu = Project::new(name.clone());
+                neu.ziel = ziel;
+                let welt = neu.welt.schluessel().to_string();
+                *p = neu;
+                doc.dirty = true;
+                Ok(json!({ "ok": true, "name": name, "ziel": ziel.schluessel(), "welt": welt }))
+            },
+        );
+    }
+    {
         let d = doc.clone();
         reg.register(
             ToolSpec::simple(
@@ -302,12 +366,212 @@ pub fn register_project_tools(
     }
 }
 
+// ── M16 Erste Welt: das Starter-Ensemble ──────────────────────────────
+
+/// Ein Element des Starter-Ensembles: Primitive-Art, Maße, Segmente,
+/// Ort relativ zur Cluster-Mitte, Höhe über Grund und flache Farbe.
+/// Die Stellung ist von Hand kuratiert, nie generiert — auf jeder
+/// Maschine gleich, bewiesen durch die Render-Beweisbilder.
+struct StarterElement {
+    name: &'static str,
+    art: PrimitiveKind,
+    a: f32,
+    b: f32,
+    segs: u32,
+    dx: f32,
+    dz: f32,
+    heben: f32,
+    farbe: [f32; 4],
+}
+
+const STARTER: &[StarterElement] = &[
+    StarterElement {
+        name: "Wächterquader",
+        art: PrimitiveKind::Box,
+        a: 16.0,
+        b: 10.0,
+        segs: 8,
+        dx: 0.0,
+        dz: 0.0,
+        heben: 5.0,
+        farbe: [0.42, 0.44, 0.46, 1.0],
+    },
+    StarterElement {
+        name: "Findling",
+        art: PrimitiveKind::Sphere,
+        a: 6.0,
+        b: 6.0,
+        segs: 24,
+        dx: 34.0,
+        dz: 20.0,
+        heben: 5.4,
+        farbe: [0.62, 0.52, 0.36, 1.0],
+    },
+    StarterElement {
+        name: "Säule",
+        art: PrimitiveKind::Cylinder,
+        a: 2.5,
+        b: 18.0,
+        segs: 20,
+        dx: -26.0,
+        dz: -16.0,
+        heben: 9.0,
+        farbe: [0.30, 0.33, 0.38, 1.0],
+    },
+    StarterElement {
+        name: "Zeichenkegel",
+        art: PrimitiveKind::Cone,
+        a: 7.0,
+        b: 14.0,
+        segs: 20,
+        dx: 14.0,
+        dz: -30.0,
+        heben: 7.0,
+        farbe: [0.55, 0.28, 0.18, 1.0],
+    },
+    StarterElement {
+        name: "Mooskapsel",
+        art: PrimitiveKind::Capsule,
+        a: 3.0,
+        b: 10.0,
+        segs: 16,
+        dx: -34.0,
+        dz: 26.0,
+        heben: 8.0,
+        farbe: [0.28, 0.42, 0.24, 1.0],
+    },
+    StarterElement {
+        name: "Kupferring",
+        art: PrimitiveKind::Torus,
+        a: 6.0,
+        b: 6.0,
+        segs: 24,
+        dx: 6.0,
+        dz: 44.0,
+        heben: 1.5,
+        farbe: [0.72, 0.44, 0.30, 1.0],
+    },
+];
+
+/// `project.start {ziel, name?, samen?}` — Neues Projekt als ein Ruf:
+/// Rezept, Ensemble, Kamerablick. Dieselbe Tür wie das Datei-Menü.
+fn project_start(
+    d: &SharedProjectDoc,
+    s: &SharedEditorState,
+    args: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    if let Some(fremd) = args.as_object().and_then(|m| {
+        m.keys()
+            .find(|k| !matches!(k.as_str(), "ziel" | "name" | "samen"))
+    }) {
+        return Err(format!(
+            "unbekannter schlüssel '{fremd}' — möglich: ziel, name, samen"
+        ));
+    }
+    let raw_ziel = args
+        .get("ziel")
+        .and_then(|v| v.as_str())
+        .ok_or("Parameter 'ziel' fehlt (Datei → Neues Projekt wählt das Ziel)")?;
+    let ziel = Ziel::from_schluessel(raw_ziel).ok_or_else(|| {
+        format!(
+            "ziel '{raw_ziel}' unbekannt — möglich: {}",
+            Ziel::alle_schluessel()
+        )
+    })?;
+    let name = args
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Neue Welt");
+    let samen = match args.get("samen") {
+        Some(v) => v.as_i64().ok_or("'samen' erwartet eine ganze Zahl")?,
+        None => 0,
+    };
+    // Eine Wahrheit: Relief, Einbackung und späterer Boot sehen
+    // dieselbe Welt — der Same des Rezepts gilt ab jetzt.
+    re_world::relief::setze_weltgleich(samen);
+    let budget = ziel.welt_budget();
+    let eye_x = -(budget - 64.0) as f32;
+    let (mitte_x, mitte_z) = (eye_x + 200.0, 0.0f32);
+
+    let mut project = Project::new(name);
+    project.ziel = ziel;
+    project.welt = Welt::Bestueckt;
+    project.set_rezept(Some(VorlageRezept {
+        samen,
+        halbe_strecke: budget,
+        meer_hoehe: Some(64.0),
+    }));
+
+    let mut elemente = Vec::new();
+    for el in STARTER {
+        let mut mesh = primitives::generate(el.art, el.a, el.b, el.segs);
+        mesh.name = el.name.to_string();
+        let netz = project.library.add_mesh(mesh);
+        let stoff = project
+            .library
+            .add_material(Material::colored(el.name, el.farbe));
+        let (x, z) = (mitte_x + el.dx, mitte_z + el.dz);
+        let grund = re_world::relief::hoehe(x as f64, z as f64) as f32;
+        let gebacken = [x, el.heben + grund, z];
+        project.scene.insert(
+            None,
+            Node {
+                name: el.name.to_string(),
+                transform: Transform {
+                    translation: gebacken,
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                    scale: [1.0; 3],
+                },
+                kind: NodeKind::MeshInstance {
+                    mesh: netz,
+                    material: Some(stoff),
+                    skeleton_node: None,
+                },
+                ..Default::default()
+            },
+        );
+        elemente.push(json!({
+            "name": el.name, "netz": netz.0, "material": stoff.0, "ort": gebacken,
+        }));
+    }
+
+    // Blick vom Westrand die Welt hinauf — dieselbe Rahmung wie der
+    // headless Rezept-Boot (Kiste 2): Augen orthogonal, Osten, Pitch -0.18.
+    {
+        let mut st = s
+            .lock()
+            .map_err(|_| "Editor-Sperre vergiftet".to_string())?;
+        st.camera.position = glam::Vec3::new(eye_x, 140.0, 0.0);
+        st.camera.yaw = std::f32::consts::FRAC_PI_2;
+        st.camera.pitch = -0.18;
+    }
+
+    let mut doc = lock(d)?;
+    doc.project = Some(project);
+    doc.path = None;
+    doc.dirty = true;
+    Ok(json!({
+        "ok": true,
+        "name": name,
+        "ziel": ziel.schluessel(),
+        "welt": "bestueckt",
+        "samen": samen,
+        "elemente": elemente,
+        "kamera": [eye_x, 140.0, 0.0, std::f32::consts::FRAC_PI_2, -0.18],
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use re_agent::CapabilityRegistry;
     use serde_json::json;
     use std::fs;
+
+    /// Kamera-Zelle für die Test-Registrierungen (project.start verbiegt sie).
+    fn zustand() -> SharedEditorState {
+        Arc::new(Mutex::new(crate::EditorState::new(glam::Vec3::ZERO)))
+    }
 
     #[test]
     fn neu_und_info() {
@@ -317,6 +581,7 @@ mod tests {
             &mut reg,
             doc.clone(),
             Arc::new(Workspace::from_env_or_cwd()),
+            zustand(),
         );
         assert!(!reg.call("project.info", json!({})).unwrap()["geladen"]
             .as_bool()
@@ -339,6 +604,7 @@ mod tests {
             &mut reg,
             doc.clone(),
             Arc::new(Workspace::from_env_or_cwd()),
+            zustand(),
         );
         let r = reg
             .call(
@@ -379,6 +645,7 @@ mod tests {
             &mut reg,
             doc.clone(),
             Arc::new(Workspace::from_env_or_cwd()),
+            zustand(),
         );
         // Ohne Projekt: ehrliche Absage.
         assert!(reg
@@ -416,7 +683,7 @@ mod tests {
         let ws = Arc::new(Workspace::new(&dir));
         let doc = SharedProjectDoc::new(Mutex::new(ProjectDoc::new_empty()));
         let mut reg = CapabilityRegistry::new();
-        register_project_tools(&mut reg, doc.clone(), ws.clone());
+        register_project_tools(&mut reg, doc.clone(), ws.clone(), zustand());
         reg.call("project.new", json!({ "name": "Roundtrip", "ziel": "ps4" }))
             .unwrap();
         reg.call("project.save", json!({ "path": "demo.wbproj" }))
@@ -433,7 +700,7 @@ mod tests {
         // Neues Dokument, dann laden.
         let doc2 = SharedProjectDoc::new(Mutex::new(ProjectDoc::new_empty()));
         let mut reg2 = CapabilityRegistry::new();
-        register_project_tools(&mut reg2, doc2.clone(), ws);
+        register_project_tools(&mut reg2, doc2.clone(), ws, zustand());
         reg2.call("project.load", json!({ "path": path })).unwrap();
         let info = reg2.call("project.info", json!({})).unwrap();
         assert_eq!(info["name"], json!("Roundtrip"));
@@ -452,6 +719,7 @@ mod tests {
             &mut reg,
             doc.clone(),
             Arc::new(Workspace::from_env_or_cwd()),
+            zustand(),
         );
         assert!(reg.call("project.info", json!({})).unwrap()["geladen"]
             .as_bool()
@@ -469,7 +737,12 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let doc = SharedProjectDoc::new(Mutex::new(ProjectDoc::new_empty()));
         let mut reg = CapabilityRegistry::new();
-        register_project_tools(&mut reg, doc.clone(), Arc::new(Workspace::new(&dir)));
+        register_project_tools(
+            &mut reg,
+            doc.clone(),
+            Arc::new(Workspace::new(&dir)),
+            zustand(),
+        );
         assert!(reg
             .call("project.load", json!({ "path": "gibt-es-nicht.wbproj" }))
             .is_err());
@@ -478,5 +751,116 @@ mod tests {
             .is_err());
         assert!(reg.call("project.save", json!({})).is_err()); // kein Pfad
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_start_backt_rezept_ensemble_kamera_und_beweist_einbackung() {
+        re_world::relief::setze_weltgleich(0);
+        let doc = SharedProjectDoc::new(Mutex::new(ProjectDoc::new_empty()));
+        let zustand = Arc::new(Mutex::new(crate::EditorState::new(glam::Vec3::ZERO)));
+        let mut reg = CapabilityRegistry::new();
+        register_project_tools(
+            &mut reg,
+            doc.clone(),
+            Arc::new(Workspace::from_env_or_cwd()),
+            zustand.clone(),
+        );
+        let r = reg
+            .call("project.start", json!({ "ziel": "desktop", "name": "Aue" }))
+            .unwrap();
+        assert!(r["ok"].as_bool().unwrap());
+        assert_eq!(r["welt"], json!("bestueckt"));
+        assert_eq!(r["samen"], json!(0));
+        {
+            let d = doc.lock().unwrap();
+            let p = d.project.as_ref().expect("Blatt liegt an");
+            // Rezept des Ziels: Strecken-Hälfte aus dem Budget, Meer ja.
+            let rezept = p.rezept().expect("Rezept im Blatt");
+            assert_eq!(rezept.samen, 0);
+            assert_eq!(rezept.halbe_strecke, 3600.0);
+            assert_eq!(rezept.meer_hoehe, Some(64.0));
+            // Ensemble: jedes STARTER-Element als Knoten mit eigenem Netz
+            // und eigener flacher Farbe — und auf dem Relief eingebacken.
+            assert_eq!(p.scene.nodes.len(), STARTER.len());
+            assert_eq!(p.library.meshes.len(), STARTER.len());
+            assert_eq!(p.library.materials.len(), STARTER.len());
+            for (spec, knoten) in STARTER.iter().zip(p.scene.nodes.values()) {
+                assert_eq!(knoten.name, spec.name);
+                let ort = knoten.transform.translation;
+                let grund = re_world::relief::hoehe(ort[0] as f64, ort[2] as f64) as f32;
+                assert!(
+                    (ort[1] - (spec.heben + grund)).abs() < 1e-3,
+                    "{}: Y {ort:?} nicht eingebacken (erwartet {})",
+                    spec.name,
+                    spec.heben + grund
+                );
+                match knoten.kind {
+                    re_core::scene::NodeKind::MeshInstance { material, .. } => {
+                        let stoff = material.expect("Stoff am Element");
+                        assert_eq!(p.library.materials[&stoff].base_color, spec.farbe);
+                    }
+                    _ => panic!("{}: kein MeshInstance", spec.name),
+                }
+            }
+            assert!(d.dirty && d.path.is_none());
+        }
+        // Kamerablick vom Westrand — wirkt ab nächstem Tick im Fenster.
+        let st = zustand.lock().unwrap();
+        assert_eq!(st.camera.position.x, -3536.0);
+        assert_eq!(st.camera.yaw, std::f32::consts::FRAC_PI_2);
+        drop(st);
+        // Abweisungen heben nichts auf: neues Blatt, fremder Schlüssel,
+        // unbekanntes Ziel.
+        let vor = doc.lock().unwrap().fingerprint();
+        assert!(reg.call("project.start", json!({})).is_err());
+        assert!(reg.call("project.start", json!({ "ziel": "c64" })).is_err());
+        assert!(reg
+            .call("project.start", json!({ "ziel": "web", "farbe": "blau" }))
+            .is_err());
+        assert_eq!(doc.lock().unwrap().fingerprint(), vor);
+        // Kleines Ziel: Web-Budget rahmt eine kleinere Welt.
+        reg.call("project.start", json!({ "ziel": "web" })).unwrap();
+        let d = doc.lock().unwrap();
+        assert_eq!(
+            d.project.as_ref().unwrap().rezept().unwrap().halbe_strecke,
+            640.0
+        );
+        drop(d);
+        // ── Same 7 und die leere Karte — alle Same-Biegungen liegen in
+        // diesem einen Test, der Reihe nach: der Gleichklang ist eine
+        // globale Zelle, zwei Testfäden, die sie umwerfen, stoßen sich.
+        re_world::relief::setze_weltgleich(7);
+        reg.call("project.start", json!({ "ziel": "desktop", "samen": 7 }))
+            .unwrap();
+        assert_eq!(re_world::relief::weltgleich(), 7);
+        {
+            let d = doc.lock().unwrap();
+            let p = d.project.as_ref().unwrap();
+            assert_eq!(p.rezept().unwrap().samen, 7);
+            let ort = p.scene.nodes.values().next().unwrap().transform.translation;
+            let grund = re_world::relief::hoehe(ort[0] as f64, ort[2] as f64) as f32;
+            let heben = STARTER[0].heben;
+            assert!((ort[1] - (heben + grund)).abs() < 1e-3);
+        }
+        // scene.neu: leere Karte im selben Projekt — Ziel bleibt, Inhalt weg.
+        let r = reg.call("scene.neu", json!({})).unwrap();
+        assert_eq!(r["ziel"], json!("desktop"));
+        {
+            let d = doc.lock().unwrap();
+            let p = d.project.as_ref().unwrap();
+            assert!(p.scene.nodes.is_empty());
+            assert!(p.library.meshes.is_empty());
+            assert!(p.library.materials.is_empty());
+            assert!(
+                p.rezept().is_none(),
+                "Rezept muss mit der Scene leer werden"
+            );
+            assert_eq!(p.name, r["name"].as_str().unwrap());
+        }
+        // Mit Argumenten und ohne Projekt sagt die Tür ehrlich ab.
+        assert!(reg.call("scene.neu", json!({ "name": "x" })).is_err());
+        doc.lock().unwrap().close();
+        assert!(reg.call("scene.neu", json!({})).is_err());
+        re_world::relief::setze_weltgleich(0);
     }
 }
