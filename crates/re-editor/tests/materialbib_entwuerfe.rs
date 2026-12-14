@@ -1,19 +1,23 @@
 //! Material-Bibliothek-Entwuerfe (M16 Kiste 5-Vorlauf): fuenf Materialien
-//! — Holz, Metall, Glas, Wasser, nasser Stein — als Musterkarten mit
-//! Graph-Modifikatoren, gebaut durch dieselben `material.*`-Tueren, die
-//! auch die Agentin nutzt.
+//! — Holz, Metall, Glas, Wasser, nasser Stein — gebaut durch dieselben
+//! `material.*`-Tueren, die auch die Agentin nutzt.
 //!
-//! Die Muster kommen aus kuratierten Albedo-Karten (ComfyUI-Entwuerfe,
-//! nahtlos geplant), die im Unterordner `karten/` des MATERIALBIB-Ordners
-//! liegen muessen: `holz.png`, `metall.png`, `glas.png`, `wasser.png`,
-//! `nasser-stein.png`. Jede Karte tappt der echte Batch-Pfad — dieselbe
-//! `albedo_texture_id`-Bindung, die auch dem Fenster Texturen gibt —
-//! und wird von `fs_graph` ueber die Basisfarbe des Graphen multipliziert.
-//! Der Graph liefert Musterton,_scene-Kopplung (Band aus hoehe/steigung)
-//! und Rauheit; deshalb ist jeder Entwurf auch ohne Abtastvorlage
-//! CPU-auswertbar. Zusaetzlich schreibt der Test je Karte eine
-//! `kontrolle-*.png` als 2×2-Kachel — daran sieht das Auge, ob die Naht
-//! haelt.
+//! Holz, Metall und nasser Stein sind echte Albedo-Materialien: kuratierte
+//! Musterkarten (ComfyUI-Entwuerfe) im Unterordner `karten/` des
+//! MATERIALBIB-Ordners (`holz.png`, `metall.png`, `nasser-stein.png`)
+//! tappt der echte Batch-Pfad — dieselbe `albedo_texture_id`-Bindung,
+//! die auch dem Fenster Texturen gibt — und `fs_graph` multipliziert sie
+//! kachelnd ueber die Graph-Basis. Wasser traegt seine Karte anders:
+//! die Basis ist ein Tiefblau-Ton (Farbe entsteht durch Tiefe, nicht durch
+//! Albedo), die Caustics-Karte (`wasser.png`) zapft ein `textur`-Knoten
+//! als Emissive-Gluhen. Glas ist gar kein Karten-Material — kalter Ton,
+//! spiegelglatte Rauheit, ein Hauch Emissive; eine Musterkarte haette
+//! dort nichts zu suchen. Der Graph liefert bei Metall/Stein zusaetzlich
+//! die Szenen-Kopplung (Band aus hoehe/steigung) und die Rauheit; deshalb
+//! ist jeder Entwurf auch ohne Abtastvorlage CPU-auswertbar (Typpruefung
+//! und Kompilat brauchen sie nie). Fuer die drei Albedo-Karten und die
+//! Wasser-Karte schreibt der test je eine `kontrolle-*.png` als
+//! 2×2-Kachel — daran sieht das Auge, ob die Naht haelt.
 //!
 //! Der Test ist `#[ignore]`-markiert: er schreibt Entwuerfe (JSON +
 //! GPU-Swatch-PNG + Kachel-Kontrolle) in den Ordner, den die
@@ -62,10 +66,11 @@ fn cam_front() -> Camera {
     c
 }
 
-/// Material mit Musterkarte: dieselbe Pfad-Bindung, die auch das Fenster
-/// einem Batch gibt (`ensure_texture` laedt und legt Mips an). Weisse
-/// Basis — die Karte soll unverfaerbt sprechen.
-fn karten_material(karte: &std::path::Path) -> Material {
+/// Material mit Musterkarte (oder ohne — Glas braucht keine): dieselbe
+/// Pfad-Bindung, die auch das Fenster einem Batch gibt (`ensure_texture`
+/// laedt und legt Mips an). Weisse Basis — die Karte soll unverfaerbt
+/// sprechen.
+fn karten_material(karte: Option<&std::path::Path>) -> Material {
     Material {
         name: String::new(),
         base_color: [1.0, 1.0, 1.0, 1.0],
@@ -73,7 +78,7 @@ fn karten_material(karte: &std::path::Path) -> Material {
         roughness: 0.7,
         emissive: [0.0; 3],
         double_sided: true,
-        albedo_texture_id: Some(karte.display().to_string()),
+        albedo_texture_id: karte.map(|p| p.display().to_string()),
         normal_texture_id: None,
     }
 }
@@ -135,6 +140,13 @@ fn kanal_knoten(ctx: &EditorContext, a: u64, k: u64) -> u64 {
     id
 }
 
+/// Textur-Knoten: zapft auf der GPU die am Batch gebundene Karte
+/// (der Name ist die CPU-Abtastvorlage — Typpruefung und Kompilat
+/// brauchen sie nicht).
+fn textur_knoten(ctx: &EditorContext, name: &str) -> u64 {
+    knoten(ctx, json!({ "art": "textur", "textur": name }))
+}
+
 fn mischung_knoten(ctx: &EditorContext, a: u64, b: u64, alpha: u64) -> u64 {
     let id = knoten(ctx, json!({ "art": "mischung" }));
     link(ctx, id, "a", a);
@@ -172,15 +184,16 @@ fn dokument_json(ctx: &EditorContext, pfad: &std::path::Path) {
     std::fs::write(pfad, text).expect("json schreiben");
 }
 
-/// Ein Swatch: Plaette vorn, Graph (und Blatt) gebunden, Musterkarte am
-/// Batch — derselbe Pfad, den das Fenster geht: `albedo_texture_id`
-/// laedt `ensure_texture`, `fs_graph` multipliziert die Karte kachelnd
-/// (Repeat, Mip-Mischung, Anisotropie) ueber die Graph-Basis.
+/// Ein Swatch: Plaette vorn, Graph (und Blatt) gebunden, Musterkarte
+/// optional am Batch — derselbe Pfad, den das Fenster geht:
+/// `albedo_texture_id` laedt `ensure_texture`, `fs_graph` multipliziert
+/// die Karte kachelnd (Repeat, Mip-Mischung, Anisotropie) ueber die
+/// Graph-Basis. `None` laesst die Karte ganz weg (Glas).
 fn swatch(
     ctx: &EditorContext,
     pfad: &std::path::Path,
     blatt: Option<&Reliefblatt>,
-    karte: &std::path::Path,
+    karte: Option<&std::path::Path>,
 ) {
     let kompilat = ctx.call("material.compile", json!({})).expect("kompiliert")["wgsl"]
         .as_str()
@@ -243,9 +256,10 @@ fn bibliothek_entwuerfe_durch_die_tueren() {
     let ctx = EditorContext::new(glam::Vec3::ZERO);
     let rampen = rampen_blatt();
 
-    // Die Karte bringt das Muster, der Graph modifiziert — ueber der
-    // weissen Basis spraeche die Karte allein, jedes Band koppelt sie
-    // an die Szene (hoehe/steigung aus dem Reliefblatt).
+    // Die Karten bringen das Muster, die Graphen modifizieren: holz zeigt
+    // die Karte pur, metall die Rauheits-Kopplung an haengen, glas kommt
+    // ohne Karte aus, wasser zapft die Karte als Emissive-Gluhen, und
+    // der nasse Stein koppelt sie an die hoehe aus dem Reliefblatt.
 
     // ── 1 · Holz: Dielenkarte, rau wie gebeiztes Eichenbrett ─────────────
     ctx.call("material.new", json!({})).unwrap();
@@ -256,7 +270,7 @@ fn bibliothek_entwuerfe_durch_die_tueren() {
     pruefe(&ctx, "holz");
     let k = karte(&karten, "holz");
     dokument_json(&ctx, &aus.join("holz.json"));
-    swatch(&ctx, &aus.join("holz.png"), None, &k);
+    swatch(&ctx, &aus.join("holz.png"), None, Some(&k));
     kachel_kontrolle(&k, &aus.join("kontrolle-holz.png"));
 
     // ── 2 · Metall: Blechkarte, an Haengen schleifend matt ───────────────
@@ -275,10 +289,10 @@ fn bibliothek_entwuerfe_durch_die_tueren() {
     pruefe(&ctx, "metall");
     let k = karte(&karten, "metall");
     dokument_json(&ctx, &aus.join("metall.json"));
-    swatch(&ctx, &aus.join("metall.png"), Some(&rampen), &k);
+    swatch(&ctx, &aus.join("metall.png"), Some(&rampen), Some(&k));
     kachel_kontrolle(&k, &aus.join("kontrolle-metall.png"));
 
-    // ── 3 · Glas: Spiegelpapier-Karte, kalt getont, spiegelglatt ─────────
+    // ── 3 · Glas: kein Karten-Material — Detail kaeme aus Spiegelung ──────
     ctx.call("material.new", json!({})).unwrap();
     let glas = farbe_knoten(&ctx, [0.55, 0.75, 0.85, 1.0]);
     ausgang(&ctx, "basis", glas);
@@ -287,25 +301,29 @@ fn bibliothek_entwuerfe_durch_die_tueren() {
     let schimmer = farbe_knoten(&ctx, [0.05, 0.08, 0.10, 1.0]);
     ausgang(&ctx, "emissiv", schimmer);
     pruefe(&ctx, "glas");
-    let k = karte(&karten, "glas");
     dokument_json(&ctx, &aus.join("glas.json"));
-    swatch(&ctx, &aus.join("glas.png"), None, &k);
-    kachel_kontrolle(&k, &aus.join("kontrolle-glas.png"));
+    swatch(&ctx, &aus.join("glas.png"), None, None);
 
-    // ── 4 · Wasser: Tiefblaukarte, Schaumstreifen an haengen ─────────────
+    // ── 4 · Wasser: Tiefblau-Ton als Basis, Caustics-Karte als Gluhen ────
     ctx.call("material.new", json!({})).unwrap();
-    let weiss = farbe_knoten(&ctx, [1.0, 1.0, 1.0, 1.0]);
-    let steil = eingang_knoten(&ctx, "steigung");
-    let schaumband = band_knoten(&ctx, steil, 6.0, 3.0);
-    let hell = farbe_knoten(&ctx, [0.55, 0.78, 0.82, 1.0]);
-    let basis = mischung_knoten(&ctx, weiss, hell, schaumband);
-    ausgang(&ctx, "basis", basis);
+    // Farbe entsteht durch Tiefe, nicht durch Albedo: die Basis traegt
+    // den Ton, die Karte am Batch gibt die Grund-Struktur — und ein
+    // Textur-Knoten zapft dieselbe Karte als Emissive-Gluhen fuer die
+    // hellen Caustics-Ruecken (der Glanzpfad des echten Meeres bleibt
+    // davon unberuehrt, das ist der Beweispfad der Pins).
+    let tief = farbe_knoten(&ctx, [0.05, 0.18, 0.32, 1.0]);
+    ausgang(&ctx, "basis", tief);
+    let ruecken = textur_knoten(&ctx, "wasser.png");
+    let schwarz = farbe_knoten(&ctx, [0.0, 0.0, 0.0, 1.0]);
+    let staerke = zahl_knoten(&ctx, 0.35);
+    let gluhen = mischung_knoten(&ctx, schwarz, ruecken, staerke);
+    ausgang(&ctx, "emissiv", gluhen);
     let rauh = zahl_knoten(&ctx, 0.08);
     ausgang(&ctx, "rauh", rauh);
     pruefe(&ctx, "wasser");
     let k = karte(&karten, "wasser");
     dokument_json(&ctx, &aus.join("wasser.json"));
-    swatch(&ctx, &aus.join("wasser.png"), Some(&rampen), &k);
+    swatch(&ctx, &aus.join("wasser.png"), None, Some(&k));
     kachel_kontrolle(&k, &aus.join("kontrolle-wasser.png"));
 
     // ── 5 · Nasser Stein: Plattenkarte, unter der Wasserlinie dunkel ─────
@@ -326,7 +344,7 @@ fn bibliothek_entwuerfe_durch_die_tueren() {
     pruefe(&ctx, "nasser stein");
     let k = karte(&karten, "nasser-stein");
     dokument_json(&ctx, &aus.join("nasser-stein.json"));
-    swatch(&ctx, &aus.join("nasser-stein.png"), Some(&rampen), &k);
+    swatch(&ctx, &aus.join("nasser-stein.png"), Some(&rampen), Some(&k));
     kachel_kontrolle(&k, &aus.join("kontrolle-nasser-stein.png"));
 
     eprintln!("entwuerfe geschrieben nach {}", aus.display());
