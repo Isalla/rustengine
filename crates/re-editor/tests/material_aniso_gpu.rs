@@ -141,11 +141,24 @@ fn cam_graben() -> Camera {
     c
 }
 
+/// gibt es auf diesem Laufer uberhaupt einen Adapter? (CI-Laufer ohne
+/// GPU fahren die Nachbarsuiten so: ueberspringen, nie vortauschen.)
+fn gpu_da() -> bool {
+    let mut be = WgpuBackend::new();
+    let ok = be.init().is_ok();
+    if !ok {
+        eprintln!("kein Adapter — Test uebersprungen");
+    }
+    ok
+}
+
 /// Streifenbild malen — `terrain` waehlt die Route: Ansicht (false)
 /// oder Terrain-Programm (true). Das Splat-Set traegt beide Schichten.
 fn graben_malen(terrain: bool, text: &str) -> Vec<u8> {
     let mut be = WgpuBackend::new();
-    assert!(be.init().is_ok(), "GPU da, init schlaegt fehl");
+    if be.init().is_err() {
+        return Vec::new(); // Adapter weggegangen, seit gpu_da() fragte
+    }
     let stufe = be.anisotropie_stufe();
     if stufe < 8 {
         eprintln!("adapter ohne anisotropie-filterung (stufe {stufe}) — Test uebersprungen");
@@ -195,6 +208,9 @@ fn profil(img: &[u8], y: u32) -> (u8, u8, usize) {
 
 #[test]
 fn ansicht_route_haelt_streifen_im_graben_scharf() {
+    if !gpu_da() {
+        return;
+    }
     let text = doc_streifen().wgsl().expect("kompiliert");
     let img = graben_malen(false, &text);
     if img.is_empty() {
@@ -237,6 +253,9 @@ fn bodenprogramm_splattet_scharf_im_graben() {
     // — Maske 0, also durchgehend Gras-Schicht. Die Fels-Schicht ist
     // rein blau; erscheinendes Blau waere ein Masken- oder
     // Routingfehler, kein Schaerfe-Thema.
+    if !gpu_da() {
+        return;
+    }
     let text = boden_graph(&SplatRegel::default())
         .wgsl()
         .expect("kompiliert");
@@ -274,6 +293,9 @@ fn bodenprogramm_splattet_scharf_im_graben() {
 
 #[test]
 fn graben_frames_sind_bitidentisch() {
+    if !gpu_da() {
+        return;
+    }
     let text = doc_streifen().wgsl().expect("kompiliert");
     let erster = graben_malen(false, &text);
     if erster.is_empty() {
