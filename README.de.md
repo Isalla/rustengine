@@ -114,12 +114,13 @@ der Sicherheits- und Bug-Phase (2026-12-13) und als **v0.3.0**
 ausgeliefert. Die volle Geschichte jedes Meilensteins steht in der
 [Roadmap](docs/roadmap.de.md) unter *Phase 1*.
 
-**Phase 2 — die Inhalts-Ära (M16–M30) — beginnt jetzt** (⬜ nicht
-beginnen; Arbeitsreihenfolge nach Beschluss des Autoren vom
-2026-12-13: eine Karte nach der anderen in Zahlenreihenfolge,
-M16 → M28, keine Sprünge):
+**Phase 2 — die Inhalts-Ära (M16–M30) — läuft** (🟡 im Gange;
+Arbeitsreihenfolge nach Beschluss des Autoren vom 2026-12-13: eine
+Karte nach der anderen in Zahlenreihenfolge, M16 → M28, keine Sprünge):
 
-- **M16** — Startkasten ⬜ *als nächstes* — Inhalt, den ein Entwickler spürt
+- **M16** — Startkasten 🟡 *läuft* — Inhalt, den ein Entwickler spürt
+      (Vorlagen-Kasten, Welt-Start, Import-Türen, Szenen-Eingänge,
+      Terrain-Splattierung und Material-Bibliothek sind gelandet)
 - **M17** — Simulationsfelder ⬜ — Wind, der Wirbel zieht, Licht, das weicht
 - **M18** — Licht und Atmosphäre ⬜ — die Welt hält Zeit
 - **M19** — schwere Geometrie ⬜ — Meshlets, GPU-gezeichnet

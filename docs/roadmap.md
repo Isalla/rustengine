@@ -1123,7 +1123,7 @@ day: the same gates run 0.4-2.5 min per job on the x86 CI runners,
       parity twin-runs, the idle-md5 proof, GPU doors on the real
       driver
 
-## Phase 2 — the content era: M16–M30 ⬜
+## Phase 2 — the content era: M16–M30 🟡
 
 *The era of playable content: what a developer touches and a player
 feels. The front page carries this set as the now-running list; the
@@ -1136,7 +1136,7 @@ jumps — the earlier priority list (M26 → M25 → M27) is retired the
 same day, and the cards below already stand in that order. M29+ stays
 reserved for the giants at the end of this roadmap.*
 
-## M16 — The starter kit: content a developer can feel ⬜
+## M16 — The starter kit: content a developer can feel 🟡
 
 *The tool shelf is full — 17 panels, node graphs, PCG, water, VFX,
 the sequencer — but a fresh boot shows an empty world. This

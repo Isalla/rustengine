@@ -1221,7 +1221,7 @@ als volle lokale Kette auf dem Pi.*
       ARM-Paritäts-Zwillingsläufe, der Idle-md5-Beweis, GPU-Türen
       am echten Treiber
 
-## Phase 2 — die Inhalts-Ära: M16–M30 ⬜
+## Phase 2 — die Inhalts-Ära: M16–M30 🟡
 
 *Die Ära des spielbaren Inhalts: was ein Entwickler anfasst und ein
 Spieler spürt. Die Startseite trägt diese Ausliste als die laufende;
@@ -1235,7 +1235,7 @@ Vorrangliste (M26 → M25 → M27) ist am selben Tag erledigt, und die
 Karten unten stehen schon in dieser Ordnung. M29+ bleibt den Riesen
 am Ende dieser Roadmap vorbehalten.*
 
-## M16 — Der Startkasten: Inhalt, den ein Entwickler spürt ⬜
+## M16 — Der Startkasten: Inhalt, den ein Entwickler spürt 🟡
 
 *Das Werkzeugregal ist voll — 17 Panels, Knotengraphen, PCG,
 Wasser, VFX, Sequenzer — doch ein frischer Boot zeigt eine leere

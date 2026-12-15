@@ -112,11 +112,13 @@ phase (2026-12-13) and shipped as **v0.3.0**. The full record of
 every milestone lives in the [roadmap](docs/roadmap.md) under
 *Phase 1*.
 
-**Phase 2 — the content era (M16–M30) — starts now** (⬜ not
-started; working order per the author's decision of 2026-12-13: one
-card after the other in number order, M16 → M28, no jumps):
+**Phase 2 — the content era (M16–M30) — running** (🟡 in progress;
+working order per the author's decision of 2026-12-13: one card after
+the other in number order, M16 → M28, no jumps):
 
-- **M16** — starter kit ⬜ *next* — content a developer can feel
+- **M16** — starter kit 🟡 *running* — content a developer can feel
+      (template kit, world boot, import doors, scene inputs, terrain
+      splats and the material library landed)
 - **M17** — simulation fields ⬜ — wind that eddies, light that bleeds
 - **M18** — light & atmosphere ⬜ — the world keeps time
 - **M19** — heavy geometry ⬜ — meshlets, GPU-drawn
