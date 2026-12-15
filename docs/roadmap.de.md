@@ -1295,7 +1295,11 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       Höhe), nassen Stein am Wasser und triplanaren Fels
 - [ ] Die Relief-Schattierung steigt um von gemalter Vertex-Farbe
       auf texturierte Schichtkarten, getrieben von den
-      Szenen-Eingängen oben
+      Szenen-Eingängen oben — das Splat-Fundament kam mit M16
+      Kiste 6 (`kachelung`, `schicht`, `bind_splats`); Graskarte,
+      Felskarte und die Default-Umstellung im Fenster (die rückt
+      den Baseline-Stempel — dann offen umgenagelt, nicht still)
+      stehen noch aus
 - [x] Die Material-Bibliothek: fünf kuratierte Entwürfe (Holz, Metall,
       nasser Stein auf kachelnden Albedo-Karten, Glas als reines
       Graph-Material, Wasser zapft seine Caustics-Karte als

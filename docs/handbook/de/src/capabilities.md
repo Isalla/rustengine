@@ -170,6 +170,18 @@ außerhalb klemmt die Regel ehrlich an den Rand. Ohne Reliefblatt
 verweigert der CPU-Interpreter höhezapfende Eingänge ehrlich wie
 schon die Textur-Knoten. Diese Eingänge sind die Voraussetzung, auf
 der die Material-Bibliothek (Kiste 5) entworfen wird.
+Und seit Kiste 6 kann der Boden splatten: ein `kachelung`-Knoten
+zerlegt die Welt-xz-Lage durch eine Meter-Teilung — Terrain-Meshes
+tragen keine Mesh-uv — und ein `schicht`-Knoten mischt zwei Karten
+eines am Viewport gebundenen Splat-Arrays (`bind_splats`, ein
+Rgba8UnormSrgb-2D-Array an der Kamera-Bindung wie das Reliefblatt)
+nach einer Maske, beide durch denselben nahtlosen Kachel-Sampler.
+Die Mischformel ist die der `mischung`; die CPU-Referenz tappt die
+Array-Vorlagen in `Taster::kacheln` mit derselben Wickel-Regel. Ein
+Index über dem Set klemmt auf der GPU auf die letzte Schicht und
+verweigert auf der CPU ehrlich ohne Vorlage; ohne gebundenes Set
+hält eine weisse Schicht die Bindung. Die Basis-Pipeline rührt
+nichts davon an — ihr Bild bleibt festgenagelt.
 
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes

@@ -155,6 +155,17 @@ the edge clamps, an honest bound. Without a relief template the CPU
 interpreter refuses height-tapping inputs honestly, as it already
 did with texture nodes. These inputs are the precondition the
 material library (box 5) is authored on.
+And since box 6 the ground can splat: a `kachelung` node divides
+world xz by a metre tiling — terrain meshes carry no mesh uv — and
+a `schicht` node mixes two cards of a viewport-bound splat array
+(`bind_splats`, a Rgba8UnormSrgb 2D array hanging off the camera
+binding like the relief sheet) under a mask, both through the same
+seamless tiling sampler. The mix formula is the `mischung` one; the
+CPU reference taps the array templates in `Taster::kacheln` with the
+identical wrap rule. An index past the end clamps to the last layer
+on the GPU and refuses honestly on the CPU without a template; with
+no set bound, one white layer holds the binding. The base path never
+touches any of it — its image stays pinned.
 
 The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset

@@ -1192,7 +1192,11 @@ this kit instead of simulating it.*
       for height zones (grass, rock, snow by altitude), wet stone
       near water and triplanar rock
 - [ ] Terrain shading graduates from painted vertex colours to
-      textured splats driven by the scene inputs above
+      textured splats driven by the scene inputs above — the splat
+      foundation landed with M16 box 6 (`kachelung`, `schicht`,
+      `bind_splats`); grass and rock cards plus the viewport default
+      switch (which moves the baseline stamp — re-pinned openly,
+      never quietly) still to come
 - [x] The material library: five curated drafts (wood, metal, wet
       stone on tiled albedo cards, glass as a pure graph material,
       water tapping its caustics card as emissive glow) forged

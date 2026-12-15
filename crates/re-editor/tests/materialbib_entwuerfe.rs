@@ -1,6 +1,6 @@
-//! Material-Bibliothek-Entwuerfe (M16 Kiste 5-Vorlauf): fuenf Materialien
-//! — Holz, Metall, Glas, Wasser, nasser Stein — gebaut durch dieselben
-//! `material.*`-Tueren, die auch die Agentin nutzt.
+//! Material-Bibliothek-Entwuerfe (M16 Kisten 5/6): sechs Materialien
+//! — Holz, Metall, Glas, Wasser, nasser Stein, Boden — gebaut durch
+//! dieselben `material.*`-Tueren, die auch die Agentin nutzt.
 //!
 //! Holz, Metall und nasser Stein sind echte Albedo-Materialien: kuratierte
 //! Musterkarten (ComfyUI-Entwuerfe) im Unterordner `karten/` des
@@ -18,6 +18,13 @@
 //! und Kompilat brauchen sie nie). Fuer die drei Albedo-Karten und die
 //! Wasser-Karte schreibt der test je eine `kontrolle-*.png` als
 //! 2×2-Kachel — daran sieht das Auge, ob die Naht haelt.
+//!
+//! Der Boden (Kiste 6) ist der Splat-Pfad: statt einer Batch-Karte
+//! haengt sein Karten-Set (`gras.png`, `fels.png`) am Viewport
+//! (`bind_splats`), der Graph zerlegt die Weltlage mit `kachelung` in
+//! Meter-Kacheln und legt mit `schicht` an haengen die Fels-Schicht
+//! ueber die Gras-Schicht (Band aus steigung). Er laeuft nur, wenn
+//! beide Karten im Ordner liegen — ohne Mustergrund kein Entwurf.
 //!
 //! Die beständige Auslage der Karten und Entwürfe liegt unter
 //! `.share/references/materialbib` — `MATERIALBIB` darf direkt
@@ -151,6 +158,19 @@ fn textur_knoten(ctx: &EditorContext, name: &str) -> u64 {
     knoten(ctx, json!({ "art": "textur", "textur": name }))
 }
 
+/// Kachelungs-Knoten (M16 Kiste 6): Welt-xz durch Meter-Teilung.
+fn kachelung_knoten(ctx: &EditorContext, teilung: f64) -> u64 {
+    knoten(ctx, json!({ "art": "kachelung", "teilung": teilung }))
+}
+
+/// Splat-Schicht-Knoten: Index ins am Viewport gebundene Karten-Array.
+fn schicht_knoten(ctx: &EditorContext, karte_a: u64, karte_b: u64) -> u64 {
+    knoten(
+        ctx,
+        json!({ "art": "schicht", "karte_a": karte_a, "karte_b": karte_b }),
+    )
+}
+
 fn mischung_knoten(ctx: &EditorContext, a: u64, b: u64, alpha: u64) -> u64 {
     let id = knoten(ctx, json!({ "art": "mischung" }));
     link(ctx, id, "a", a);
@@ -213,6 +233,43 @@ fn swatch(
     be.bind_material_graph(Some(&kompilat));
     let mesh = placette();
     let mat = karten_material(karte);
+    let batches = vec![DrawBatch {
+        mesh: &mesh,
+        material: &mat,
+        world: glam::Mat4::IDENTITY,
+        sprite: None,
+        cell: None,
+        bones: None,
+    }];
+    be.render(&cam_front(), &batches).expect("render");
+    let (w, h, img) = be.readback_rgba().expect("readback");
+    let bild = image::RgbaImage::from_raw(w, h, img).expect("bildform");
+    bild.save(pfad).expect("png schreiben");
+}
+
+/// Splat-Swatch (M16 Kiste 6): wie `swatch`, aber ohne Batch-Karte —
+/// stattdessen das Splat-Set am Viewport gebunden (`bind_splats`),
+/// dazu immer ein Reliefblatt, denn die Maske zapft die Steigung.
+fn swatch_splat(
+    ctx: &EditorContext,
+    pfad: &std::path::Path,
+    blatt: &Reliefblatt,
+    set: &[std::path::PathBuf],
+) {
+    let kompilat = ctx.call("material.compile", json!({})).expect("kompiliert")["wgsl"]
+        .as_str()
+        .expect("wgsl")
+        .to_string();
+    let mut be = WgpuBackend::new();
+    assert!(be.init().is_ok(), "GPU da, init schlaegt fehl");
+    be.resize(SIZE, SIZE);
+    be.bind_relief(blatt.origin, blatt.step, blatt.seite, &blatt.werte)
+        .expect("rampen-blatt");
+    let pfade: Vec<String> = set.iter().map(|p| p.display().to_string()).collect();
+    be.bind_splats(&pfade).expect("splat-set");
+    be.bind_material_graph(Some(&kompilat));
+    let mesh = placette();
+    let mat = karten_material(None);
     let batches = vec![DrawBatch {
         mesh: &mesh,
         material: &mat,
@@ -350,6 +407,42 @@ fn bibliothek_entwuerfe_durch_die_tueren() {
     dokument_json(&ctx, &aus.join("nasser-stein.json"));
     swatch(&ctx, &aus.join("nasser-stein.png"), Some(&rampen), Some(&k));
     kachel_kontrolle(&k, &aus.join("kontrolle-nasser-stein.png"));
+
+    // ── 6 · Boden (M16 Kiste 6): Gras↔Fels gesplatet, Fels an haengen ───
+    // Splat-Pfad statt Batch-Karte: das Karten-Set haengt am Viewport,
+    // der Graph zerlegt die Weltlage in 25-cm-Kacheln und legt an
+    // haengen die Fels-Schicht ueber die Gras-Schicht. Laeuft nur, wenn
+    // beide kuratierten Karten im Ordner liegen — sonst fehlt die
+    // Mustergrundlage und der Entwurf bleibt, bis ComfyUI sie liefert.
+    let gras = karten.join("gras.png");
+    let fels = karten.join("fels.png");
+    if gras.exists() && fels.exists() {
+        ctx.call("material.new", json!({})).unwrap();
+        let kach = kachelung_knoten(&ctx, 0.25);
+        let steil = eingang_knoten(&ctx, "steigung");
+        let felsband = band_knoten(&ctx, steil, 0.6, 0.5);
+        let splat = schicht_knoten(&ctx, 0, 1);
+        link(&ctx, splat, "uv", kach);
+        link(&ctx, splat, "maske", felsband);
+        ausgang(&ctx, "basis", splat);
+        let rauh = zahl_knoten(&ctx, 0.82);
+        ausgang(&ctx, "rauh", rauh);
+        pruefe(&ctx, "boden");
+        dokument_json(&ctx, &aus.join("boden.json"));
+        swatch_splat(
+            &ctx,
+            &aus.join("boden.png"),
+            &rampen,
+            &[gras.clone(), fels.clone()],
+        );
+        kachel_kontrolle(&gras, &aus.join("kontrolle-gras.png"));
+        kachel_kontrolle(&fels, &aus.join("kontrolle-fels.png"));
+    } else {
+        eprintln!(
+            "boden-entwurf uebersprungen: karten/gras.png und karten/fels.png fehlen \
+             (Kuratierte ComfyUI-Karten noetig)"
+        );
+    }
 
     eprintln!("entwuerfe geschrieben nach {}", aus.display());
 }
