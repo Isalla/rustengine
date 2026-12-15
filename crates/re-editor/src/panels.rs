@@ -1758,6 +1758,9 @@ pub fn draw_terrain(
     let seed = data["seed"].as_u64().unwrap_or(0);
     let schichten = data["schichten"].as_array().map(|a| a.len()).unwrap_or(0);
     let regeln = data["regeln"].as_array().map(|a| a.len()).unwrap_or(0);
+    // M16 Kiste 7: Splattierung — derselbe Schalter (TerrainDokment)
+    // für Maus wie Agentin; die Taste zeigt den Zustand und kippt ihn.
+    let splat_an = data["splat"]["an"].as_bool().unwrap_or(true);
 
     let acts: Vec<(&str, &str, Value)> = vec![
         ("terrain.action.demo", "terrain.demo", json!({})),
@@ -1783,6 +1786,11 @@ pub fn draw_terrain(
             }),
         ),
         ("terrain.action.streuen", "terrain.scatter", json!({})),
+        (
+            "terrain.action.splat",
+            "terrain.splat",
+            json!({ "an": !splat_an }),
+        ),
     ];
     let mut ax = body.x + pad;
     let ay = body.y + pad;

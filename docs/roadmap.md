@@ -1191,13 +1191,18 @@ this kit instead of simulating it.*
       expanded f32, formula-equal in both worlds — the precondition
       for height zones (grass, rock, snow by altitude), wet stone
       near water and triplanar rock
-- [ ] Terrain shading graduates from painted vertex colours to
+- [x] Terrain shading graduates from painted vertex colours to
       textured splats driven by the scene inputs above — the splat
       foundation landed with M16 box 6 (`kachelung`, `schicht`,
       `bind_splats`), and the curated grass and rock cards with the
-      ground draft followed; only the viewport default switch
-      remains (which moves the baseline stamp — re-pinned openly,
-      never quietly)
+      ground draft followed; the viewport now defaults to the
+      curated ground graph (M16 box 7): a second material program
+      slot bound to batches flagged `terrain`, masking the two
+      splat layers by the surface's own inclination (new `neigung`
+      scene input — `1 − |n · up|`), switchable per terrain doc via
+      `terrain.splat`; the proof run showed the headless stamps
+      never contained a terrain doc, so no stamp moved — pinned
+      openly by the guard rather than re-pinned on suspicion
 - [x] The material library: five curated drafts (wood, metal, wet
       stone on tiled albedo cards, glass as a pure graph material,
       water tapping its caustics card as emissive glow) forged

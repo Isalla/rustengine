@@ -804,6 +804,14 @@ mod live {
     /// fern der kleinen Nummern, die Blatt-Paletten sonst vergeben.
     const LANDSCHAFT_TEX: u64 = 1 << 40;
 
+    /// M16 Kiste 7: die kuratierten Boden-Karten (randgeglättete
+    /// Fassungen aus Kiste 6) als eingebettete PNG-Bytes — das Fenster
+    /// bindet sie einmal als Splat-Array (Schicht 0 gras, Schicht 1
+    /// fels). Eingelesen statt Pfad-getippt: derselbe Boot-Pfad im
+    /// Browser, wo es keine Platte hinter `assets/` gibt.
+    const KARTE_GRAS: &[u8] = include_bytes!("../../../../assets/karten/gras.png");
+    const KARTE_FELS: &[u8] = include_bytes!("../../../../assets/karten/fels.png");
+
     /// Standard-Material für Szenen-Maschen ohne eigenen Verweis —
     /// neutral hellgrau, beidseitig (der Viewport soll keine Rückseite
     /// verlieren, Import-Reihenfolge ist ihm egal).
@@ -1013,6 +1021,14 @@ mod live {
         /// Box AB: gespiegeltes Relief (Kantenlänge, Mesh, Streu-Bündel);
         /// `None`, solange das Dokument kein Raster trägt.
         terrain_anzeige: Option<(u32, Mesh, Vec<re_editor::terrain::StreuBuendel>)>,
+        /// M16 Kiste 7: gebundenes Terrain-Splattierungs-Programm —
+        /// aendert es sich, wird der zweite Programm-Slot neu gesetzt.
+        terrain_text: Option<String>,
+        /// M16 Kiste 7: Ist das Splat-Set (gras·fels) bereits gebunden?
+        splats_aktiv: bool,
+        /// M16 Kiste 7: Wurde das Splat-Set schon versucht (einmal
+        /// Fehlversuch reicht — nicht jede Frame erneut klopfen)?
+        splats_versuch: bool,
     }
 
     impl EditorApp {
@@ -1125,6 +1141,9 @@ mod live {
                 relief_samen: None,
                 terrain_stempel: None,
                 terrain_anzeige: None,
+                terrain_text: None,
+                splats_aktiv: false,
+                splats_versuch: false,
             })
         }
 
@@ -1556,6 +1575,54 @@ mod live {
                         }
                     }
 
+                    // M16 Kiste 7: Terrain-Programm — die kuratierte
+                    // Bodenregel des Terrain-Dokuments kompiliert zum
+                    // Splat-Graphen und hängt am zweiten Programm-Slot;
+                    // das Karten-Set (gras·fels, eingebettet) bindet das
+                    // Fenster einmal. Scheitert es, bleibt der Grund
+                    // ehrlich auf dem Farbblatt-Pfad (Log sagt warum).
+                    {
+                        let (splat_regel, seiten) = {
+                            let d = self.ui.ctx.terrain.lock().expect("Terrain-Sperre");
+                            (d.splat, d.seiten)
+                        };
+                        let kompilat = if splat_regel.an && seiten > 0 {
+                            re_editor::terrain::boden_graph(&splat_regel).wgsl().ok()
+                        } else {
+                            None
+                        };
+                        if kompilat != self.terrain_text {
+                            if let Some(text) = &kompilat {
+                                if !self.splats_aktiv && !self.splats_versuch {
+                                    self.splats_versuch = true;
+                                    match self
+                                        .exec
+                                        .backend
+                                        .bind_splats_bytes(&[KARTE_GRAS, KARTE_FELS])
+                                    {
+                                        Ok(()) => {
+                                            self.splats_aktiv = true;
+                                            self.ui.log(
+                                                "terrain: splat-set gebunden (gras·fels)".into(),
+                                            );
+                                        }
+                                        Err(meldung) => self.ui.log(format!(
+                                            "terrain: splat-set abgelehnt — {meldung}"
+                                        )),
+                                    }
+                                }
+                                if self.splats_aktiv {
+                                    self.exec.backend.bind_terrain_graph(Some(text));
+                                    self.ui.log("terrain: splat-programm gebunden".into());
+                                    self.terrain_text = Some(text.clone());
+                                }
+                            } else if self.terrain_text.take().is_some() {
+                                self.exec.backend.bind_terrain_graph(None);
+                                self.ui.log("terrain: splat-programm geloest".into());
+                            }
+                        }
+                    }
+
                     let materials = &MATERIALS;
                     let hlod_quads = hlod_quad();
                     let hlod_material = &HLOD_MATERIAL;
@@ -1585,6 +1652,7 @@ mod live {
                             sprite: None,
                             cell: Some(id),
                             bones: None,
+                            terrain: false,
                         });
                     }
                     for c in self.hlod.shown() {
@@ -1602,6 +1670,7 @@ mod live {
                             sprite: None,
                             cell: None,
                             bones: None,
+                            terrain: false,
                         });
                     }
                     // UI-Frame: Eingabe-Kanten → Draw-Liste; Szene mit
@@ -1970,6 +2039,7 @@ mod live {
                             sprite: None,
                             cell: None,
                             bones: None,
+                            terrain: false,
                         });
                     }
                     // Kiste 5a: Schaumdecke obenauf — eigenes weisses
@@ -1984,6 +2054,7 @@ mod live {
                             sprite: None,
                             cell: None,
                             bones: None,
+                            terrain: false,
                         });
                     }
                     // Box AB: das Relief reitet als eigener Batch-Strom —
@@ -2006,16 +2077,26 @@ mod live {
                         })
                         .unwrap_or_default();
                     if let Some((seiten, mesh, bundel)) = &self.terrain_anzeige {
+                        // M16 Kiste 7: mit gebundenem Terrain-Programm
+                        // laeuft der Grund durch die Splattierung —
+                        // ohne (Regel aus, Satz fehlgeschlagen) bleibt
+                        // das Farbblatt-Sprite der ehrliche Rueckweg.
+                        let splattiert = self.terrain_text.is_some();
                         batches.push(DrawBatch {
                             mesh,
                             material: &landscape_material,
                             world: Mat4::IDENTITY,
-                            sprite: Some(re_render::Sprite {
-                                texture: LANDSCHAFT_TEX,
-                                rect: [0, 0, *seiten, *seiten],
-                            }),
+                            sprite: if splattiert {
+                                None
+                            } else {
+                                Some(re_render::Sprite {
+                                    texture: LANDSCHAFT_TEX,
+                                    rect: [0, 0, *seiten, *seiten],
+                                })
+                            },
                             cell: None,
                             bones: None,
+                            terrain: splattiert,
                         });
                         for (b, mat) in bundel.iter().zip(&streu_materialen) {
                             batches.push(DrawBatch {
@@ -2025,6 +2106,7 @@ mod live {
                                 sprite: None,
                                 cell: None,
                                 bones: None,
+                                terrain: false,
                             });
                         }
                     }
@@ -2288,6 +2370,7 @@ mod live {
                 sprite: None,
                 cell: Some(id),
                 bones: None,
+                terrain: false,
             });
         }
         for c in hlod.shown() {
@@ -2305,6 +2388,7 @@ mod live {
                 sprite: None,
                 cell: None,
                 bones: None,
+                terrain: false,
             });
         }
         // Szenen-Viewport: Projekt-Inhalte häuten mit (leer ohne --scene).
@@ -2328,6 +2412,7 @@ mod live {
                 sprite: None,
                 cell: None,
                 bones: None,
+                terrain: false,
             });
         }
         // Kiste 5a: Schaum obenauf, gleiche Linie — eigenes Netz,
@@ -2341,6 +2426,7 @@ mod live {
                 sprite: None,
                 cell: None,
                 bones: None,
+                terrain: false,
             });
         }
         let zeiger = if gelaende {

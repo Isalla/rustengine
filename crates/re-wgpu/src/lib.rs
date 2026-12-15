@@ -456,6 +456,12 @@ struct Inner {
     /// Box AD: aktiv gebundenes Programm (Stempel + Text); `None` =
     /// Basis-Pipeline — Bild bitgleich zur Zeit vor Box AD.
     graph_text: Option<(u64, String)>,
+    /// M16 Kiste 7: aktiv gebundenes Terrain-Splattierungs-Programm
+    /// (Stempel + Text) — Batches mit `terrain: true` zeichnen durch
+    /// es und teilen sich das Varianten-Verzeichnis (`pipe_graph`).
+    /// `None` = keine Terrain-Wahl; jene Batches nehmen dann die
+    /// naechstbeste Pipeline (Viewport-Programm oder Basis).
+    terrain_text: Option<(u64, String)>,
     /// TODO(M1c): Key durch stabile Asset-IDs ersetzen; Zeiger-Keys sind
     /// nur für den Offscreen-Demo-Pfad okay.
     mesh_cache: HashMap<usize, MeshGpu>,
@@ -474,12 +480,23 @@ struct Inner {
     clock: GpuClock,
 }
 
+/// M16 Kiste 7: Welches Programm einen Batch malt. Gewaehlt wird das
+/// in der Vorbereitung; fehlt das Programm im Pass, greift der
+/// naechstbeste Fall (Doku bei `DrawBatch::terrain`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Programm {
+    Basis,
+    Ansicht,
+    Gelaende,
+}
+
 /// Für den Render-Pass vorbereitete Draw-Ressourcen (alle Handles owned).
 struct Prepared {
     blend: bool,
-    /// Box AD: Batch zeichnet durch die Material-Variante
-    /// (gebundener Graph, kein Sprite).
-    graph: bool,
+    /// Box AD / M16 Kiste 7: Pipeline-Wahl des Batches —
+    /// Basis, Viewport-Programm oder Terrain-Programm
+    /// (nie Sprites: die bleiben unlit).
+    prog: Programm,
     vbuf: wgpu::Buffer,
     ibuf: Option<wgpu::Buffer>,
     n_vertices: u32,
@@ -663,9 +680,15 @@ pub fn graph_quelle(text: &str) -> String {
 /// Dokumentstempel der Terrain-Anzeige: gleiche Quelle, gleicher
 /// Stempel; jede Änderung kostet genau eine neue Variante.
 fn fnv64(text: &str) -> u64 {
+    fnv64_bytes(text.as_bytes())
+}
+
+/// FNV-1a ueber rohe Bytes — Splat-Cache-Schluessel fuers eingebettete
+/// Karten-Set (M16 Kiste 7), Zug um Zug wie der Text-Bruder.
+fn fnv64_bytes(b: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in text.as_bytes() {
-        h ^= u64::from(*b);
+    for x in b {
+        h ^= u64::from(*x);
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
     h
@@ -679,6 +702,8 @@ pub struct WgpuBackend {
     frames: u64,
     /// Box AD: vor `init` gesetztes Materialprogramm (init baut es).
     graph_pending: Option<String>,
+    /// M16 Kiste 7: vor `init` gesetztes Terrain-Programm (init baut es).
+    terrain_pending: Option<String>,
     /// Der echte Backend-Pfad nach init (z. B. `webgpu`/`webgl`), als
     /// owneder String fürs Browser-Boot-Log; nativ `None`.
     #[cfg(feature = "web")]
@@ -725,6 +750,28 @@ impl WgpuBackend {
     /// Box AD: Ist aktuell eine Material-Variante gebunden?
     pub fn material_graph_bound(&self) -> bool {
         self.inner.as_ref().is_some_and(|i| i.graph_text.is_some())
+    }
+
+    /// M16 Kiste 7: Bindet das kompilierte Terrain-Splattierungs-
+    /// Programm als zweite Viewport-Variante — nur Batches mit
+    /// `terrain: true` zeichnen dann durch es (`fs_graph`-Einstieg,
+    /// dieselben Bindungen: Reliefblatt und Splat-Array haengen am
+    /// Kamera-Binding). `None` loest die Bindung; jene Batches
+    /// malen dann wieder durch Viewport-Programm oder Basis-Pipeline.
+    /// Vor `init` gesetzte Programme baut der init.
+    pub fn bind_terrain_graph(&mut self, text: Option<&str>) {
+        let Some(inner) = self.inner.as_mut() else {
+            self.terrain_pending = text.map(|s| s.to_string());
+            return;
+        };
+        inner.set_terrain_graph(text);
+    }
+
+    /// M16 Kiste 7: Ist aktuell ein Terrain-Programm gebunden?
+    pub fn terrain_graph_bound(&self) -> bool {
+        self.inner
+            .as_ref()
+            .is_some_and(|i| i.terrain_text.is_some())
     }
 
     /// M16 Kiste 4: Bindet das Reliefblatt als Szenen-Eingangs-Quelle —
@@ -843,44 +890,32 @@ impl WgpuBackend {
             .as_mut()
             .ok_or_else(|| "Splat-Karten erst nach init bindbar".to_string())?;
         let view = if pfade.is_empty() {
-            inner.splats_view = inner
-                .splats_fallback
-                .create_view(&wgpu::TextureViewDescriptor {
-                    dimension: Some(wgpu::TextureViewDimension::D2Array),
-                    ..Default::default()
-                });
-            inner.splats_view.clone()
+            inner.splats_fallback_view()
         } else {
-            let v = inner.ensure_texture_array(pfade)?;
-            inner.splats_view = v.clone();
-            v
+            inner.ensure_texture_array(pfade)?
         };
-        // Die Kamera-Bindung haelt das Karten-Set — neu bauen wie beim
-        // Reliefblatt; Handles vorher klonen, damit keine Leihe nachhaelt.
-        let (device, g0, cam_buf, relief) = (
-            inner.device.clone(),
-            inner.g0.clone(),
-            inner.cam_buf.clone(),
-            inner.relief_view.clone(),
-        );
-        inner.cam_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cam-bind"),
-            layout: &g0,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: cam_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&relief),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-            ],
-        });
+        inner.splats_view = view;
+        inner.cam_bind_nachbinden();
+        Ok(())
+    }
+
+    /// M16 Kiste 7: wie `bind_splats`, aber die Karten kommen als rohe
+    /// Bildbytes — die eingebetteten Standard-Karten laufen damit ohne
+    /// Dateisystem (auch im Browser). Dekode, Kantenregeln und Cache
+    /// sind dieselben wie beim Pfad-Bruder; ein leeres Set loest auf
+    /// die weisse Fallback-Schicht auf.
+    pub fn bind_splats_bytes(&mut self, bilder: &[&[u8]]) -> Result<(), String> {
+        let inner = self
+            .inner
+            .as_mut()
+            .ok_or_else(|| "Splat-Karten erst nach init bindbar".to_string())?;
+        let view = if bilder.is_empty() {
+            inner.splats_fallback_view()
+        } else {
+            inner.ensure_texture_array_bytes(bilder)?
+        };
+        inner.splats_view = view;
+        inner.cam_bind_nachbinden();
         Ok(())
     }
 
@@ -1401,6 +1436,7 @@ impl WgpuBackend {
             g0,
             pipe_graph: HashMap::new(),
             graph_text: None,
+            terrain_text: None,
             mesh_cache: HashMap::new(),
             cell_cache: HashMap::new(),
             tex_cache: HashMap::new(),
@@ -1411,6 +1447,10 @@ impl WgpuBackend {
         // Box AD: vor init gesetzte Materialbindung jetzt bauen.
         if let Some(text) = self.graph_pending.take() {
             inner.set_graph(Some(&text));
+        }
+        // M16 Kiste 7: dasselbe gilt fuer das Terrain-Programm.
+        if let Some(text) = self.terrain_pending.take() {
+            inner.set_terrain_graph(Some(&text));
         }
         inner.make_target(1280, 720);
         self.inner = Some(inner);
@@ -2106,11 +2146,9 @@ impl Inner {
     }
 
     /// Splat-Set als 2D-Array (M16 Kiste 6): jede Karte eine Schicht,
-    /// dekodiert wie `ensure_texture` (eigene Mip-Kette pro Schicht,
-    /// Rgba8UnormSrgb). Alle Karten müssen dieselbe Kantenlaenge haben —
-    /// ein Array verlangt gleichformige Schichten — und hoechstens 8192
-    /// groß sein. Fehler sagen ehrlich ab; das Halfet-Format (DDS/KTX2)
-    /// ist hier nicht vorgesehen, es bleiben die kuratierten PNG-Karten.
+    /// von der Platte gelesen, sonst baugleich zu
+    /// `ensure_texture_array_bytes` — Regeln und Bau teilt der Kern
+    /// `splat_satz`.
     fn ensure_texture_array(&mut self, pfade: &[String]) -> Result<wgpu::TextureView, String> {
         if pfade.is_empty() || pfade.len() > 16 {
             return Err(format!(
@@ -2122,32 +2160,85 @@ impl Inner {
         if let Some((_, v)) = self.splat_cache.get(&schluessel) {
             return Ok(v.clone());
         }
+        let mut daten = Vec::with_capacity(pfade.len());
+        for p in pfade {
+            daten.push(
+                std::fs::read(p).map_err(|e| format!("Splat-Karte '{p}' oeffnet nicht: {e}"))?,
+            );
+        }
+        let rohbilder: Vec<(String, &[u8])> = pfade
+            .iter()
+            .cloned()
+            .zip(daten.iter().map(|d| d.as_slice()))
+            .collect();
+        self.splat_satz(&schluessel, &rohbilder)
+    }
+
+    /// M16 Kiste 7: Bytes-Version von `ensure_texture_array` — Cache-
+    /// Schluessel ist die FNV-Kette der Blobstempel, alle Regeln
+    /// dieselben. Eingebettete Karten brauchen kein Dateisystem.
+    fn ensure_texture_array_bytes(
+        &mut self,
+        bilder: &[&[u8]],
+    ) -> Result<wgpu::TextureView, String> {
+        if bilder.is_empty() || bilder.len() > 16 {
+            return Err(format!(
+                "ein Splat-Set traegt 1..=16 Karten, gebracht sind {}",
+                bilder.len()
+            ));
+        }
+        let schluessel = bilder
+            .iter()
+            .map(|b| fnv64_bytes(b).to_string())
+            .collect::<Vec<_>>()
+            .join("+");
+        if let Some((_, v)) = self.splat_cache.get(&schluessel) {
+            return Ok(v.clone());
+        }
+        let rohbilder: Vec<(String, &[u8])> = bilder
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (format!("karte {i}"), *b))
+            .collect();
+        self.splat_satz(&schluessel, &rohbilder)
+    }
+
+    /// Der gemeinsame Kern beider Ladewege: dekodiert wie
+    /// `ensure_texture` (eigene Mip-Kette pro Schicht, Rgba8UnormSrgb).
+    /// Alle Karten müssen dieselbe Kantenlaenge haben — ein Array
+    /// verlangt gleichformige Schichten — und hoechstens 8192 groß
+    /// sein. Fehler sagen ehrlich ab; das Halfet-Format (DDS/KTX2) ist
+    /// hier nicht vorgesehen, es bleiben die kuratierten PNG-Karten.
+    fn splat_satz(
+        &mut self,
+        schluessel: &str,
+        rohbilder: &[(String, &[u8])],
+    ) -> Result<wgpu::TextureView, String> {
         // Erst alles dekodieren, dann bauen — eine kranke Karte darf
         // kein halb volles Array hinterlassen.
-        let mut bilder = Vec::with_capacity(pfade.len());
+        let mut bilder = Vec::with_capacity(rohbilder.len());
         let mut kante: Option<(u32, u32)> = None;
-        for p in pfade {
-            let (dw, dh) = image::ImageReader::open(p)
-                .map_err(|e| format!("Splat-Karte '{p}' oeffnet nicht: {e}"))?
+        for (name, b) in rohbilder {
+            let (dw, dh) = image::ImageReader::new(std::io::Cursor::new(b))
                 .with_guessed_format()
-                .map_err(|e| format!("Splat-Karte '{p}' Format ratlos: {e}"))?
+                .map_err(|e| format!("Splat-Karte '{name}' Format ratlos: {e}"))?
                 .into_dimensions()
-                .map_err(|e| format!("Splat-Karte '{p}' Kopf schadhaft: {e}"))?;
+                .map_err(|e| format!("Splat-Karte '{name}' Kopf schadhaft: {e}"))?;
             if dw > 8192 || dh > 8192 {
-                return Err(format!("Splat-Karte '{p}' ueberschreitet 8192 Kante"));
+                return Err(format!("Splat-Karte '{name}' ueberschreitet 8192 Kante"));
             }
             match kante {
                 None => kante = Some((dw, dh)),
                 Some((w, h)) if (w, h) != (dw, dh) => {
                     return Err(format!(
                         "Splat-Karten müssen dieselbe Kantenlaenge haben: \
-                         '{p}' ist {dw}x{dh}, die erste Karte {w}x{h}"
+                         '{name}' ist {dw}x{dh}, die erste Karte {w}x{h}"
                     ))
                 }
                 _ => {}
             }
-            let img = re_io::tex::decode(std::path::Path::new(p))
-                .map_err(|e| format!("Splat-Karte '{p}' dekodiert nicht: {e}"))?;
+            let img = re_io::tex::decode_bytes(b)
+                .map_err(|e| format!("Splat-Karte '{name}' dekodiert nicht: {e}"))?;
             bilder.push(img);
         }
         let (w, h) = kante.expect("nach der ersten Karte gesetzt");
@@ -2172,7 +2263,7 @@ impl Inner {
             size: wgpu::Extent3d {
                 width: w,
                 height: h,
-                depth_or_array_layers: pfade.len() as u32,
+                depth_or_array_layers: rohbilder.len() as u32,
             },
             mip_level_count: stufen,
             sample_count: 1,
@@ -2242,28 +2333,95 @@ impl Inner {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        self.splat_cache.insert(schluessel, (tex, view.clone()));
+        self.splat_cache
+            .insert(schluessel.to_string(), (tex, view.clone()));
         Ok(view)
+    }
+
+    /// D2Array-Sicht auf die weisse 1×1-Fallback-Schicht.
+    fn splats_fallback_view(&self) -> wgpu::TextureView {
+        self.splats_fallback
+            .create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            })
+    }
+
+    /// Die Kamera-Bindung haelt Reliefblatt und Karten-Set — neu bauen;
+    /// Handles vorher klonen, damit keine Leihe nachhaelt.
+    fn cam_bind_nachbinden(&mut self) {
+        let (device, g0, cam_buf, relief, splats) = (
+            self.device.clone(),
+            self.g0.clone(),
+            self.cam_buf.clone(),
+            self.relief_view.clone(),
+            self.splats_view.clone(),
+        );
+        self.cam_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cam-bind"),
+            layout: &g0,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: cam_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&relief),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&splats),
+                },
+            ],
+        });
     }
 }
 
 impl Inner {
     /// Box AD: Materialprogramm binden (`Some`) oder lösen (`None`).
-    /// Pro Stempel baut das Duo genau einmal; der Cache hält
-    /// höchstens acht Programme — ehrliche Verjüngung statt
-    /// unbegrenztem Wachsen.
     fn set_graph(&mut self, text: Option<&str>) {
+        self.set_programm(text, false);
+    }
+
+    /// M16 Kiste 7: Terrain-Programm binden — eigenes Memo,
+    /// gemeinsamer Programmtopf (nach Stempel).
+    fn set_terrain_graph(&mut self, text: Option<&str>) {
+        self.set_programm(text, true);
+    }
+
+    /// Ein Programm in den Viewport- oder Terrain-Slot binden (`Some`)
+    /// oder lösen (`None`). Pro Stempel baut das Duo genau einmal; der
+    /// Cache hält höchstens acht Programme und verjüngt ehrlich: die
+    /// Verjüngung behält beide gebundenen Slots, damit ein gebundenes
+    /// Programm nie still zur Basis-Pipeline zerfällt.
+    fn set_programm(&mut self, text: Option<&str>, gelaende: bool) {
         let Some(text) = text else {
-            self.graph_text = None;
+            if gelaende {
+                self.terrain_text = None;
+            } else {
+                self.graph_text = None;
+            }
             return;
         };
         let stamp = fnv64(text);
-        if self.graph_text.as_ref().is_some_and(|(s, _)| *s == stamp) {
+        let gebunden = if gelaende {
+            &self.terrain_text
+        } else {
+            &self.graph_text
+        };
+        if gebunden
+            .as_ref()
+            .is_some_and(|(s, _)| *s == stamp && self.pipe_graph.contains_key(s))
+        {
             return;
         }
         if !self.pipe_graph.contains_key(&stamp) {
             if self.pipe_graph.len() >= 8 {
-                self.pipe_graph.clear();
+                let ansicht = self.graph_text.as_ref().map(|(s, _)| *s);
+                let gel = self.terrain_text.as_ref().map(|(s, _)| *s);
+                self.pipe_graph
+                    .retain(|k, _| *k == stamp || Some(*k) == ansicht || Some(*k) == gel);
             }
             let quelle = graph_quelle(text);
             let module = self
@@ -2296,7 +2454,12 @@ impl Inner {
                 },
             );
         }
-        self.graph_text = Some((stamp, text.to_string()));
+        let paar = Some((stamp, text.to_string()));
+        if gelaende {
+            self.terrain_text = paar;
+        } else {
+            self.graph_text = paar;
+        }
     }
 }
 
@@ -2634,7 +2797,15 @@ impl WgpuBackend {
 
                 prepared.push(Prepared {
                     blend: transparent,
-                    graph: inner.graph_text.is_some() && b.sprite.is_none(),
+                    prog: if b.sprite.is_some() {
+                        Programm::Basis
+                    } else if b.terrain && inner.terrain_text.is_some() {
+                        Programm::Gelaende
+                    } else if inner.graph_text.is_some() {
+                        Programm::Ansicht
+                    } else {
+                        Programm::Basis
+                    },
                     vbuf,
                     ibuf,
                     n_vertices,
@@ -2680,8 +2851,14 @@ impl WgpuBackend {
         let cam_bind = inner.cam_bind.clone();
         let pipe_opaque = inner.pipe_opaque.clone();
         let pipe_blend = inner.pipe_blend.clone();
-        let graph = inner
+        let ansicht = inner
             .graph_text
+            .as_ref()
+            .and_then(|(s, _)| inner.pipe_graph.get(s))
+            .map(|v| (v.opaque.clone(), v.blend.clone()));
+        // M16 Kiste 7: der Terrain-Slot — derselbe Topf, anderes Memo.
+        let gelaende = inner
+            .terrain_text
             .as_ref()
             .and_then(|(s, _)| inner.pipe_graph.get(s))
             .map(|v| (v.opaque.clone(), v.blend.clone()));
@@ -2726,13 +2903,36 @@ impl WgpuBackend {
                 ..Default::default()
             });
 
-            let mut current_pipe: Option<(bool, bool)> = None;
+            let mut current_pipe: Option<(bool, Programm)> = None;
             for p in &prepared {
-                let key = (p.blend, p.graph && graph.is_some());
+                // M16 Kiste 7: Terrain-Batches fallen ehrlich ab — ohne
+                // Terrain-Programm malen sie im Viewport-Programm,
+                // ohne das seine die Basis-Pipeline.
+                let prog = match p.prog {
+                    Programm::Gelaende => {
+                        if gelaende.is_some() {
+                            Programm::Gelaende
+                        } else if ansicht.is_some() {
+                            Programm::Ansicht
+                        } else {
+                            Programm::Basis
+                        }
+                    }
+                    Programm::Ansicht if ansicht.is_some() => Programm::Ansicht,
+                    _ => Programm::Basis,
+                };
+                let key = (p.blend, prog);
                 if current_pipe != Some(key) {
-                    let (op, bl) = match &graph {
-                        Some((go, gb)) if key.1 => (go, gb),
-                        _ => (&pipe_opaque, &pipe_blend),
+                    let (op, bl) = match prog {
+                        Programm::Gelaende => {
+                            let (o, b) = gelaende.as_ref().expect("Slot abgefragt");
+                            (o, b)
+                        }
+                        Programm::Ansicht => {
+                            let (o, b) = ansicht.as_ref().expect("Slot abgefragt");
+                            (o, b)
+                        }
+                        Programm::Basis => (&pipe_opaque, &pipe_blend),
                     };
                     pass.set_pipeline(if key.0 { bl } else { op });
                     pass.set_bind_group(0, &cam_bind, &[]);
@@ -2827,7 +3027,7 @@ mod tests {
         assert_eq!(SHADER.matches("fn material_graph").count(), 1);
         let kompilat = concat!(
             "struct MaterialAus {\n    basis: vec4<f32>,\n}\n",
-            "fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32) -> MaterialAus {\n",
+            "fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32, neigung: f32) -> MaterialAus {\n",
             "    return MaterialAus(vec4<f32>(1.0, 0.0, 0.0, 1.0));\n}\n",
         );
         let quelle = graph_quelle(kompilat);

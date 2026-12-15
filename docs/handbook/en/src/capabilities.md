@@ -141,7 +141,10 @@ wrapped across the seam, sRGB-decoded — as reference samples (mip
 blend and anisotropy stay hardware) and refuses, honestly, to
 evaluate a texture node without a sample template.
 Since M16 box 4 graphs read the scene itself: position, height,
-slope and uv input nodes hand world data to the formula, and a band
+slope and uv input nodes hand world data to the formula, and since
+box 7 so does the drawn surface's own inclination (`neigung`,
+`1 − |n · up|`, flat 0 wall 1 — the skin of the batch, not the
+relief sheet); a band
 node turns any value into a mask — a softstep ramp around an edge,
 a hard step at width 0, expanded f32 chains, never a builtin curve.
 Height and slope come from a relief sheet: the very grid the window
@@ -167,11 +170,29 @@ on the GPU and refuses honestly on the CPU without a template; with
 no set bound, one white layer holds the binding. The base path never
 touches any of it — its image stays pinned.
 
+Since box 7 the viewport grounds itself in that splat path by
+default. A second material program slot (`bind_terrain_graph`) runs
+the curated ground graph — `kachelung` tiles world xz, `neigung`
+masks grass on flats and rock on hangs through a `band`, `schicht`
+mixes the two cards — and the window flags only terrain batches
+(`terrain: true`) to route through it, embedding the grass and rock
+cards as bytes so the browser boots without a disk. A door
+(`terrain.splat`) reads and sets the rule — tiling, band edge and
+width, roughness, and an `an` switch that falls the ground back to
+its painted colour-sheet sprite when off; the panel clicks the very
+same door. The terrain mesh is built from the doc's own grid while
+the relief sheet follows the world's relief function; masking on the
+surface's own inclination keeps the grass-rock band on the visible
+hangs even where the two disagree — a documented boundary. The proof
+run showed the headless stamps never contain a terrain doc, so no
+gold stamp moved — the guard holds them in place rather than
+re-pinning on suspicion.
+
 The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**266 tools / 17 panels / zero problems**.
+**267 tools / 17 panels / zero problems**.
 
 ## Template targets (M16)
 

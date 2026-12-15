@@ -96,6 +96,7 @@
     "terrain.action.layer_add": "+Schicht",
     "terrain.action.saat_add": "+Saat",
     "terrain.action.streuen": "Streuen",
+    "terrain.action.splat": "Splattierung",
     "prof.action.demo": "Demo",
     "script.action.run": "Ausführen",
     "prof.action.reset": "Vergessen",

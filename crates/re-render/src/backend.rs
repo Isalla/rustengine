@@ -59,6 +59,14 @@ pub struct DrawBatch<'a> {
     /// vorausgesetzt es traegt `skin` — per Linear Blend Skinning;
     /// `None` = Bind-Pose (bitgleich zum alten Verhalten).
     pub bones: Option<&'a [Mat4]>,
+    /// M16 Kiste 7: `true` stellt den Batch unter das
+    /// Terrain-Splattierungs-Programm (`WgpuBackend::bind_terrain_graph`)
+    /// — der Grundriss bekommt seine kuratierte Regel, waehrend
+    /// Szenen-Meshes beim Viewport-Programm bleiben. Ohne gebundenes
+    /// Terrain-Programm zeichnet der Batch wie jede Wahl die
+    /// naechstbeste Pipeline (Viewport-Programm oder Basis).
+    /// `false` = bitgleich zum alten Verhalten.
+    pub terrain: bool,
 }
 
 /// Marker-Supertrait von [`GfxBackend`]: auf nativen Plattformen
@@ -206,6 +214,7 @@ mod tests {
                 sprite: None,
                 cell: None,
                 bones: None,
+                terrain: false,
             },
             DrawBatch {
                 mesh: &mesh,
@@ -217,6 +226,7 @@ mod tests {
                 }),
                 cell: None,
                 bones: None,
+                terrain: false,
             },
         ];
         b.render(&cam, &batches).unwrap();

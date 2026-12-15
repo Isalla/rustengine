@@ -141,6 +141,7 @@ fn malen(graph: Option<&str>, sprite: bool) -> Vec<u8> {
         sprite: spr,
         cell: None,
         bones: None,
+        terrain: false,
     }];
     be.render(&cam_front(), &batches).expect("render");
     let (w, h, img) = be.readback_rgba().expect("readback");
@@ -163,6 +164,7 @@ fn zwei_frames(graph: Option<&str>) -> (Vec<u8>, Vec<u8>) {
         sprite: None,
         cell: None,
         bones: None,
+        terrain: false,
     }];
     let mut bilder = Vec::new();
     for _ in 0..2 {

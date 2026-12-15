@@ -156,6 +156,7 @@ fn malen(graph: &str, set: Option<&[String]>) -> Vec<u8> {
         sprite: None,
         cell: None,
         bones: None,
+        terrain: false,
     }];
     be.render(&cam_front(), &batches).expect("render");
     let (w, h, img) = be.readback_rgba().expect("readback");

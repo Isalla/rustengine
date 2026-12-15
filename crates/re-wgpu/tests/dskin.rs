@@ -237,6 +237,7 @@ fn vorwaerts_und_deferred_haeuten_an_denselben_pixel() {
         sprite: None,
         cell: None,
         bones: Some(&bones),
+        terrain: false,
     }];
     fw.render(&cam_front(), &batches).expect("forward render");
     let (_w, _h, img) = fw.readback_rgba().expect("readback");

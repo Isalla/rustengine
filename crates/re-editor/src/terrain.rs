@@ -182,6 +182,11 @@ pub struct TerrainDoc {
     /// Letzte Streuausgabe (leer = nie gestreut oder geloescht).
     #[serde(default)]
     pub streupunkte: Vec<StreuPunkt>,
+    /// Bodenregel des Viewport-Splattierungs-Programms (M16 Kiste 7):
+    /// kuratierte Standardregel, ueber `terrain.splat` verstellbar.
+    /// Alte Dateien ohne dieses Feld bekommen den kuratierten Stand.
+    #[serde(default)]
+    pub splat: SplatRegel,
 }
 
 impl Default for TerrainDoc {
@@ -196,7 +201,104 @@ impl Default for TerrainDoc {
             farblayer: Vec::new(),
             regeln: Vec::new(),
             streupunkte: Vec::new(),
+            splat: SplatRegel::default(),
         }
+    }
+}
+
+/// Bodenregel des Viewport-Splattierungs-Programms (M16 Kiste 7): aus
+/// ihr baut [`boden_graph`] den Kuraten-Grundriss — `kachelung` tappt
+/// die Welt-xz-Lage, die Oberflaechen`neigung` maskeert ueber `band`
+/// Gras auf Flaehe und Fels an Haenge, `schicht` mischt die beiden
+/// Schichten des gebundenen Splat-Sets. Das Fenster bindet das
+/// Kompilat als Terrain-Programm; `an` == false stellt die Antwort auf
+/// das alte Farbblatt zurueck.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SplatRegel {
+    /// Splattierung aktiv — sonst malt der Grund das Farbblatt-Sprite.
+    pub an: bool,
+    /// Meter pro Kachel des `kachelung`-Knotens (eine Kartenkante).
+    pub teilung: f32,
+    /// Mitte des `band`-Uebergangs in Neigungsmassen (0..=1, Kosinus).
+    pub kante: f32,
+    /// Weiche des Uebergangs (0 = harter Sprung).
+    pub breite: f32,
+    /// Konstanter Rauhwert des Bodenmaterials (0..=1).
+    pub rauh: f32,
+}
+
+impl Default for SplatRegel {
+    fn default() -> Self {
+        Self {
+            an: true,
+            // Kuratierter Grundriss (Kiste 6): 25 cm Weltkacheln,
+            // Rauhwert 0.82 wie im Entwurf. Die Bandwerte wirken in
+            // Neigungsmaßen (1 − |n · oben|): 0,04..0,20 entspricht
+            // ca. 16°..36° Haengung — Flaehe bleiben Gras, Haenge
+            // werden Fels.
+            teilung: 0.25,
+            kante: 0.12,
+            breite: 0.16,
+            rauh: 0.82,
+        }
+    }
+}
+
+/// Der kuratierte Boden-Grundriss als Dokument (M16 Kiste 7): derselbe
+/// Bau, den die Schmiede in Kiste 6 bewies — nur zapft die Maske die
+/// Oberflaechen`neigung` (Haut des gezeichneten Reliefs) statt der
+/// Blatt-`steigung`, damit das Gras↔Fels-Band an den sichtbaren
+/// Haengen sitzt und nicht an der Welt-Relief-Funktion. Schicht 0 ist
+/// die Gras-, Schicht 1 die Felskarte des gebundenen Sets.
+pub fn boden_graph(regel: &SplatRegel) -> crate::material::MaterialDoc {
+    use crate::material::{
+        Ausgaenge, Knoten, KnotenEintrag, MaterialDoc, Quelle, Szeneingang, Wert,
+    };
+    MaterialDoc {
+        knoten: vec![
+            KnotenEintrag {
+                knoten: 1,
+                graph: Knoten::Kachelung {
+                    teilung: Quelle::Direkt {
+                        wert: Wert::Zahl(regel.teilung),
+                    },
+                },
+            },
+            KnotenEintrag {
+                knoten: 2,
+                graph: Knoten::Eingang {
+                    quelle: Szeneingang::Neigung,
+                },
+            },
+            KnotenEintrag {
+                knoten: 3,
+                graph: Knoten::Band {
+                    wert: Quelle::Verkettet { knoten: 2 },
+                    kante: regel.kante,
+                    breite: regel.breite,
+                },
+            },
+            KnotenEintrag {
+                knoten: 4,
+                graph: Knoten::Schicht {
+                    maske: Quelle::Verkettet { knoten: 3 },
+                    uv: Quelle::Verkettet { knoten: 1 },
+                    karte_a: 0,
+                    karte_b: 1,
+                },
+            },
+            KnotenEintrag {
+                knoten: 5,
+                graph: Knoten::Zahl { wert: regel.rauh },
+            },
+        ],
+        naechste_id: 6,
+        ausgaenge: Ausgaenge {
+            basis: Some(4),
+            metallisch: None,
+            rauh: Some(5),
+            emissiv: None,
+        },
     }
 }
 
@@ -976,6 +1078,10 @@ pub fn dokumente_stempel(d: &TerrainDoc) -> u64 {
             fnv_an(&mut h, &v.to_le_bytes());
         }
     }
+    fnv_an(&mut h, &[d.splat.an as u8]);
+    for v in [d.splat.teilung, d.splat.kante, d.splat.breite, d.splat.rauh] {
+        fnv_an(&mut h, &v.to_le_bytes());
+    }
     h
 }
 
@@ -1059,6 +1165,13 @@ pub fn register_terrain_tools(
                         .map(|r| json!({ "name": r.name, "menge": r.menge }))
                         .collect::<Vec<Value>>(),
                     "streupunkte": doc.streupunkte.len(),
+                    "splat": {
+                        "an": doc.splat.an,
+                        "teilung": doc.splat.teilung,
+                        "kante": doc.splat.kante,
+                        "breite": doc.splat.breite,
+                        "rauh": doc.splat.rauh,
+                    },
                     "probleme": doc.pruefe(),
                 }))
             },
@@ -1146,6 +1259,79 @@ pub fn register_terrain_tools(
                     doc.fuellen();
                     let (min, max, _) = doc.statistiken();
                     Ok(json!({ "seed": doc.seed, "min": min, "max": max }))
+                })
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "terrain.splat",
+                "Bodenregel der Viewport-Splattierung: ohne Argumente lesen, \
+                 mit ihnen setzen (undo-sicher): 'an' (bool), 'teilung' \
+                 (Meter pro Kachel, > 0), 'kante' und 'breite' (Neigungsband, \
+                 >= 0), 'rauh' (0..=1) — liefert die volle Regel",
+                json!({ "typ": "object", "felder": {
+                    "an": { "typ": "boolean" },
+                    "teilung": { "typ": "number" },
+                    "kante": { "typ": "number" },
+                    "breite": { "typ": "number" },
+                    "rauh": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                let gelesen = {
+                    let doc = lock_doc(&d)?;
+                    doc.splat
+                };
+                if args.get("an").is_none()
+                    && args.get("teilung").is_none()
+                    && args.get("kante").is_none()
+                    && args.get("breite").is_none()
+                    && args.get("rauh").is_none()
+                {
+                    return Ok(json!({
+                        "an": gelesen.an,
+                        "teilung": gelesen.teilung,
+                        "kante": gelesen.kante,
+                        "breite": gelesen.breite,
+                        "rauh": gelesen.rauh,
+                    }));
+                }
+                let mut neu = gelesen;
+                if let Some(v) = args.get("an").and_then(|v| v.as_bool()) {
+                    neu.an = v;
+                }
+                if let Some(v) = args.get("teilung").and_then(|v| v.as_f64()) {
+                    if !(v.is_finite() && v > 0.0) {
+                        return Err("'teilung' muss endlich und > 0 sein".into());
+                    }
+                    neu.teilung = v as f32;
+                }
+                for (name, alt) in [("kante", &mut neu.kante), ("breite", &mut neu.breite)] {
+                    if let Some(v) = args.get(name).and_then(|v| v.as_f64()) {
+                        if !(v.is_finite() && v >= 0.0) {
+                            return Err(format!("'{name}' muss endlich und >= 0 sein"));
+                        }
+                        *alt = v as f32;
+                    }
+                }
+                if let Some(v) = args.get("rauh").and_then(|v| v.as_f64()) {
+                    if !(0.0..=1.0).contains(&v) {
+                        return Err("'rauh' muss 0..=1 sein".into());
+                    }
+                    neu.rauh = v as f32;
+                }
+                edit(&d, &st, &k, "Splattierung", move |doc| {
+                    doc.splat = neu;
+                    Ok(json!({
+                        "an": neu.an,
+                        "teilung": neu.teilung,
+                        "kante": neu.kante,
+                        "breite": neu.breite,
+                        "rauh": neu.rauh,
+                    }))
                 })
             },
         );
@@ -2711,5 +2897,131 @@ mod tests {
         assert_eq!(nach - vor, 1, "nur scatter, terrain.mesh bleibt stumm");
         // Determinismus: zweiter Messtrip identisch (Stempel inklusive).
         assert_eq!(ctx.call("terrain.mesh", json!({})).unwrap(), gestreut);
+    }
+
+    // ── M16 Kiste 7: Splattierungs-Regel ────────────────────────────────
+
+    #[test]
+    fn splat_regel_kuratiert_und_rueckwaerts_kompatibel() {
+        let r = SplatRegel::default();
+        assert!(r.an);
+        assert_eq!(
+            (r.teilung, r.kante, r.breite, r.rauh),
+            (0.25, 0.12, 0.16, 0.82)
+        );
+        // Erdachte Altdatei ohne das Feld: serde-Default haelt den
+        // kuratierten Stand — Terrain-Dateien von vor Kiste 7 laden
+        // unverdrossen und splattieren sofort.
+        let mut wert = serde_json::to_value(TerrainDoc::default()).unwrap();
+        wert.as_object_mut().unwrap().remove("splat");
+        let alt: TerrainDoc = serde_json::from_value(wert).expect("Altdatei ladbar");
+        assert_eq!(alt.splat, SplatRegel::default());
+    }
+
+    #[test]
+    fn splat_tuer_liest_setzt_undo_und_wehrt_unwerte() {
+        let ctx = ctx();
+        let vor = ctx.call("terrain.splat", json!({})).unwrap();
+        assert_eq!(vor["an"], json!(true));
+        assert_eq!(vor["teilung"], json!(0.25));
+        // Setzen liefert die volle, zusammengefuehrte Regel …
+        let out = ctx
+            .call("terrain.splat", json!({ "teilung": 0.5, "rauh": 0.4 }))
+            .unwrap();
+        let nahe = |v: &serde_json::Value, k: &str, z: f64| {
+            (v[k].as_f64().unwrap_or(f64::NAN) - z).abs() < 1e-6
+        };
+        assert!(nahe(&out, "teilung", 0.5), "{out}");
+        assert!(nahe(&out, "rauh", 0.4), "{out}");
+        assert!(nahe(&out, "kante", 0.12), "{out}");
+        // … und beide Wege — Tuer und Dokument — zeigen dasselbe (Paritaet).
+        {
+            let d = ctx.terrain.lock().unwrap();
+            assert_eq!(d.splat.teilung, 0.5);
+        }
+        ctx.call("editor.undo", json!({})).unwrap();
+        let nach = ctx.call("terrain.splat", json!({})).unwrap();
+        assert!(nahe(&nach, "teilung", 0.25), "{nach}");
+        assert!(nahe(&nach, "rauh", 0.82), "{nach}");
+        // Aus und An sind undo-sicher und wandern in den Stempel.
+        let stempel_vor = dokumente_stempel(&ctx.terrain.lock().unwrap());
+        ctx.call("terrain.splat", json!({ "an": false })).unwrap();
+        let stempel_aus = dokumente_stempel(&ctx.terrain.lock().unwrap());
+        assert_ne!(stempel_vor, stempel_aus, "Regelwandel muss stempeln");
+        ctx.call("terrain.splat", json!({ "an": true })).unwrap();
+        assert_eq!(dokumente_stempel(&ctx.terrain.lock().unwrap()), stempel_vor);
+        // Unwerte werden ehrlich abgewiesen, ohne jeden Historien-Fuss.
+        let vor_eintrag = ctx.call("editor.history", json!({})).unwrap()["anzahl"]
+            .as_u64()
+            .unwrap();
+        for arg in [
+            json!({ "teilung": 0.0 }),
+            json!({ "teilung": -1.0 }),
+            json!({ "kante": -0.1 }),
+            json!({ "breite": -0.5 }),
+            json!({ "rauh": 2.0 }),
+        ] {
+            assert!(
+                ctx.call("terrain.splat", arg.clone()).is_err(),
+                "unwert {arg} muss fehlschlagen"
+            );
+        }
+        let nach_eintrag = ctx.call("editor.history", json!({})).unwrap()["anzahl"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(
+            vor_eintrag, nach_eintrag,
+            "abgewiesene Edits schreiben nicht"
+        );
+    }
+
+    #[test]
+    fn boden_graph_kompiliert_und_tastet_gruen_ueber_fels() {
+        use crate::material::{Kachelvorlage, Taster, Wert};
+        let kachel = |c: [u8; 3]| Kachelvorlage {
+            breite: 4,
+            hoehe: 4,
+            rgba: [[c[0], c[1], c[2], 255u8]; 16].concat(),
+        };
+        let tast = |neigung: f32| Taster {
+            welt: [1.3, 0.0, 2.7],
+            neigung: Some(neigung),
+            kacheln: vec![kachel([255, 0, 0]), kachel([0, 255, 0])],
+            ..Default::default()
+        };
+        let doc = boden_graph(&SplatRegel::default());
+        let text = doc.wgsl().expect("kuratiertes Blatt kompiliert");
+        assert!(
+            text.contains("neigung"),
+            "Kompilat zapft die Oberflaechenneigung"
+        );
+        assert!(
+            text.contains("textureGather") || text.contains("textureSample"),
+            "Schicht-Knoten muss das Splat-Array antasten: {text}"
+        );
+        // Flaeche (neigung 0) tappt Schicht 0 — die Gras- (hier rote)
+        // Karte; die Wand (neigung 1) die Fels-Karte. Dasselbe Band
+        // (kante 0,12, breite 0,16) entscheidet wie die GPU.
+        let Wert::Farbe(flach) = doc.werten_getastet(4, &tast(0.0)).expect("flach") else {
+            unreachable!("schicht liefert farbe")
+        };
+        let Wert::Farbe(wand) = doc.werten_getastet(4, &tast(1.0)).expect("wand") else {
+            unreachable!("schicht liefert farbe")
+        };
+        assert!(
+            flach[0] > 0.99 && flach[1] < 0.01,
+            "flach → gras: {flach:?}"
+        );
+        assert!(wand[1] > 0.99 && wand[0] < 0.01, "wand → fels: {wand:?}");
+        // Ohne Neigungs-Vorlage verweigert der Graph ehrlich — wie
+        // hoehe/steigung ohne Reliefblatt.
+        let ohne = Taster {
+            neigung: None,
+            ..tast(0.0)
+        };
+        assert!(
+            doc.werten_getastet(4, &ohne).is_err(),
+            "Neigung ohne Vorlage → Err"
+        );
     }
 }

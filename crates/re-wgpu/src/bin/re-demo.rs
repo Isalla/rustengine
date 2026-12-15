@@ -141,6 +141,7 @@ pub fn gather(
                 sprite: None,
                 cell: None,
                 bones: None,
+                terrain: false,
             });
             for p in &mesh.positions {
                 let q = world.transform_point3(Vec3::from_array(*p));

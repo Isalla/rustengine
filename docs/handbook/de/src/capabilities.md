@@ -157,7 +157,10 @@ Referenz-Tastwerte (Mip-Mischung und Anisotropie bleiben Hardware)
 und verweigert ohne Abtastvorlage ehrlich, statt
 Farben zu erfinden. Seit M16 Kiste 4 zapft der Graph auch die Szene
 selbst: Eingangs-Knoten für Position, Höhe, Steigung und uv legen
-Weltdaten in die Formel, ein Band-Knoten macht aus einer Zahl eine
+Weltdaten in die Formel, seit Kiste 7 auch die Neigung der
+gezeichneten Fläche selbst (`neigung`, `1 − |n · oben|`, flach 0,
+Wand 1 — die Haut des Batches, nicht das Reliefblatt); ein
+Band-Knoten macht aus einer Zahl eine
 Maske — eine Softstep-Rampe um eine Kante, bei Breite 0 ein harter
 Sprung, stets expandierte f32-Ketten, keine Builtin-Kurve. Höhe und
 Steigung kommen aus dem Reliefblatt: genau dem Raster, das das
@@ -183,11 +186,30 @@ verweigert auf der CPU ehrlich ohne Vorlage; ohne gebundenes Set
 hält eine weisse Schicht die Bindung. Die Basis-Pipeline rührt
 nichts davon an — ihr Bild bleibt festgenagelt.
 
+Seit Kiste 7 gründet sich der Viewport selbst in diesen Splat-Pfad.
+Ein zweiter Materialprogramm-Slot (`bind_terrain_graph`) fährt den
+kuratierten Boden-Graphen — `kachelung` kachelt die Welt-xz-Lage,
+`neigung` maskiert Gras auf Flächen und Fels an Hängen über ein
+`band`, `schicht` mischt die beiden Karten —, und das Fenster leitet
+nur Terrain-Batches (`terrain: true`) hindurch, wobei es Gras- und
+Felskarte als Bytes einbettet, damit der Browser ohne Platte hochfährt.
+Eine Tür (`terrain.splat`) liest und setzt die Regel — Teilung,
+Bandkante und -breite, Rauhe und einen Schalter `an`, der den Grund
+bei aus auf sein gemaltes Farbblatt-Sprite zurückfallen lässt; das
+Panel klickt dieselbe Tür. Das Terrain-Mesh entsteht aus dem eigenen
+Raster des Dokuments, während das Reliefblatt der Relief-Funktion der
+Welt folgt; die Maskierung nach der Neigung der Fläche selbst hält das
+Gras-Fels-Band an den sichtbaren Hängen, auch wo die beiden
+auseinandergehen — eine dokumentierte Grenze. Der Headless-Beweislauf
+zeigte, dass seine Terrain-Dokumente die vier Goldstempel nie
+berührten, darum rückte keiner — die Wache hält sie fest, statt sie
+aus Verdacht umzunageln.
+
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **266 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **267 Tools / 17 Panels / null Probleme**.
 
 ## Vorlagen-Ziele (M16)
 

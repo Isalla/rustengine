@@ -101,6 +101,7 @@ fn render_scene(bones: Option<&[glam::Mat4]>) -> (u32, u32, Vec<u8>) {
         sprite: None,
         cell: None,
         bones,
+        terrain: false,
     }];
     be.render(&cam_front(), &batches).expect("render");
     be.readback_rgba().expect("readback")
@@ -218,6 +219,7 @@ fn zwei_gelenke_mischen_wie_der_cpu_kern() {
         sprite: None,
         cell: None,
         bones: Some(&bones),
+        terrain: false,
     }];
     be.render(&cam_front(), &batches).expect("render");
     let (w, _h, img) = be.readback_rgba().expect("readback");

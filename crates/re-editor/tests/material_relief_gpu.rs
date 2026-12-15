@@ -111,7 +111,7 @@ fn doc_am_eingang(eingang: Szeneingang) -> MaterialDoc {
         },
     ];
     let alpha = match eingang {
-        Szeneingang::Hoehe | Szeneingang::Steigung => verkettet(2),
+        Szeneingang::Hoehe | Szeneingang::Steigung | Szeneingang::Neigung => verkettet(2),
         Szeneingang::Position | Szeneingang::Uv => {
             knoten.push(KnotenEintrag {
                 knoten: 3,
@@ -161,6 +161,7 @@ fn malen(graph: Option<&str>, blatt: Option<&Reliefblatt>) -> Vec<u8> {
         sprite: None,
         cell: None,
         bones: None,
+        terrain: false,
     }];
     be.render(&cam_front(), &batches).expect("render");
     let (w, h, img) = be.readback_rgba().expect("readback");

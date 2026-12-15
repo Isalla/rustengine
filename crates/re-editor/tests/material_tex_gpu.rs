@@ -150,6 +150,7 @@ fn malen_mit(mesh: &Mesh, graph: Option<&str>, albedo: Option<&std::path::Path>)
         sprite: None,
         cell: None,
         bones: None,
+        terrain: false,
     }];
     be.render(&cam_front(), &batches).expect("render");
     let (w, h, img) = be.readback_rgba().expect("readback");

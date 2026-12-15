@@ -66,6 +66,7 @@ pub fn scene_batches<'a>(
             sprite: None,
             cell: None,
             bones: skin_for(mesh),
+            terrain: false,
         });
     };
 

@@ -575,6 +575,7 @@ fn main() -> Result<()> {
                 sprite: None,
                 cell: Some(id),
                 bones: None,
+                terrain: false,
             });
         }
         peak_gpu = peak_gpu.max(batches.len());
@@ -595,6 +596,7 @@ fn main() -> Result<()> {
                 sprite: None,
                 cell: None,
                 bones: None,
+                terrain: false,
             });
         }
         // Avatar-Marker: heller Kreuzstab, damit die Ego-Kamera im Bild
@@ -608,6 +610,7 @@ fn main() -> Result<()> {
                 sprite: None,
                 cell: None,
                 bones: None,
+                terrain: false,
             });
         }
         exec.backend.render(&camera, &batches)?;

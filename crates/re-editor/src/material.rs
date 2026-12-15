@@ -161,7 +161,7 @@ pub enum Knoten {
     },
 }
 
-/// Die vier Szenen-Eingänge (M16 Kiste 4).
+/// Die fuenf Szenen-Eingänge (M16 Kiste 4, Neigung in Kiste 7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Szeneingang {
@@ -173,6 +173,11 @@ pub enum Szeneingang {
     Steigung,
     /// Oberflächen-uv (u, v, 0, 1).
     Uv,
+    /// Neigung der gezeichneten Flaeche selbst (M16 Kiste 7):
+    /// `1 − |n · oben|` aus der Oberflaechennormale — flach 0,
+    /// Wand 1. Anders als `steigung` zapft sie nicht das Reliefblatt,
+    /// sondern die wirkliche Haut des Batches.
+    Neigung,
 }
 
 impl Szeneingang {
@@ -183,6 +188,7 @@ impl Szeneingang {
             Self::Hoehe => "hoehe",
             Self::Steigung => "steigung",
             Self::Uv => "uv",
+            Self::Neigung => "neigung",
         }
     }
 }
@@ -227,12 +233,7 @@ impl Knoten {
             Knoten::Mischung { .. } => "mischung",
             Knoten::Kachelung { .. } => "kachelung",
             Knoten::Schicht { .. } => "schicht",
-            Knoten::Eingang { quelle } => match quelle {
-                Szeneingang::Position => "position",
-                Szeneingang::Hoehe => "hoehe",
-                Szeneingang::Steigung => "steigung",
-                Szeneingang::Uv => "uv",
-            },
+            Knoten::Eingang { quelle } => quelle.as_str(),
             Knoten::Band { .. } => "band",
         }
     }
@@ -322,6 +323,11 @@ pub struct Taster {
     /// in Index-Reihenfolge — `schicht` zapft karte_a und karte_b hier.
     /// Leer ohne Set: dann verweigert der Schicht-Knoten ehrlich.
     pub kacheln: Vec<Kachelvorlage>,
+    /// Neigung der gezeichneten Flaeche an diesem Punkt (M16 Kiste 7):
+    /// `1 − |n · oben|`, wie die GPU sie aus der Oberflaechennormale
+    /// liest. `None` ohne Vorlage — dann verweigert der
+    /// Neigungs-Eingang ehrlich wie hoehe/steigung ohne Blatt.
+    pub neigung: Option<f32>,
 }
 
 /// Eine Splat-Karte als Abtastvorlage (M16 Kiste 6): RGBA8 mit
@@ -729,6 +735,14 @@ impl MaterialDoc {
                         };
                         Wert::Zahl(b.steigung([t.welt[0], t.welt[2]]))
                     }
+                    Szeneingang::Neigung => {
+                        let Some(n) = t.neigung else {
+                            return Err(format!(
+                                "Knoten {id}: Neigungs-Eingang braucht die Neigungs-Vorlage"
+                            ));
+                        };
+                        Wert::Zahl(n)
+                    }
                 }
             }
             Knoten::Band {
@@ -950,7 +964,7 @@ impl MaterialDoc {
             | Knoten::Schicht { .. } => "Farbe",
             Knoten::Eingang { quelle } => match quelle {
                 Szeneingang::Position | Szeneingang::Uv => "Farbe",
-                Szeneingang::Hoehe | Szeneingang::Steigung => "Zahl",
+                Szeneingang::Hoehe | Szeneingang::Steigung | Szeneingang::Neigung => "Zahl",
             },
             Knoten::Zahl { .. } | Knoten::MalZahl { .. } | Knoten::Kanal { .. } => "Zahl",
             Knoten::Band { .. } => "Zahl",
@@ -1043,7 +1057,7 @@ const WGSL_KOPF: &str = concat!(
     "    emissiv: vec4<f32>,\n",
     "}\n",
     "\n",
-    "fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32) -> MaterialAus {\n",
+    "fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32, neigung: f32) -> MaterialAus {\n",
 );
 
 /// Zahl als WGSL-Literal: Rost-Anzeige ist kurz-repraesentativ und
@@ -1159,7 +1173,7 @@ impl Generator<'_> {
                 )
             }
             Knoten::Eingang { quelle } => match quelle {
-                // Die vier Szenen-Eingaenge liegen `material_graph` als
+                // Die fuenf Szenen-Eingaenge liegen `material_graph` als
                 // Parameter an — die GPU zahlt dafuer nichts nach.
                 Szeneingang::Position => {
                     format!("let wgsl{id}: vec4<f32> = vec4<f32>(welt, 1.0);")
@@ -1169,6 +1183,7 @@ impl Generator<'_> {
                 }
                 Szeneingang::Hoehe => format!("let wgsl{id}: f32 = hoehe;"),
                 Szeneingang::Steigung => format!("let wgsl{id}: f32 = steigung;"),
+                Szeneingang::Neigung => format!("let wgsl{id}: f32 = neigung;"),
             },
             Knoten::Band {
                 wert,
@@ -1553,7 +1568,7 @@ pub fn register_material_tools(
                  mal_zahl|mischung|textur|kanal|eingang|band|kachelung|schicht, \
                  optional 'farbe' [r,g,b,a] bzw. 'wert'; 'textur' will 'textur' \
                  (Pfad), 'kanal' optional 'kanal' 0..3; 'eingang' will 'quelle' \
-                 (position|hoehe|steigung|uv); 'band' optional 'kante' und \
+                 (position|hoehe|steigung|uv|neigung); 'band' optional 'kante' und \
                  'breite' (0 = harter Sprung); 'kachelung' optional 'teilung' \
                  (Meter pro Kachel, != 0); 'schicht' optional 'karte_a' und \
                  'karte_b' (Index ins Splat-Array, 0..15 — maske und uv werden \
@@ -1664,10 +1679,11 @@ pub fn register_material_tools(
                             "hoehe" => Szeneingang::Hoehe,
                             "steigung" => Szeneingang::Steigung,
                             "uv" => Szeneingang::Uv,
+                            "neigung" => Szeneingang::Neigung,
                             other => {
                                 return Err(format!(
                                     "unbekannter Szenen-Eingang '{other}' \
-                                     (position|hoehe|steigung|uv)"
+                                     (position|hoehe|steigung|uv|neigung)"
                                 ))
                             }
                         };
@@ -2040,7 +2056,9 @@ pub fn register_material_tools(
                         | Knoten::Schicht { .. } => "Farbe",
                         Knoten::Eingang { quelle } => match quelle {
                             Szeneingang::Position | Szeneingang::Uv => "Farbe",
-                            Szeneingang::Hoehe | Szeneingang::Steigung => "Zahl",
+                            Szeneingang::Hoehe | Szeneingang::Steigung | Szeneingang::Neigung => {
+                                "Zahl"
+                            }
                         },
                         Knoten::Zahl { .. } | Knoten::MalZahl { .. } | Knoten::Kanal { .. } => {
                             "Zahl"
@@ -2225,7 +2243,7 @@ mod tests {
         assert!(text.contains("let wgsl4: f32 = wgsl2 * wgsl2;"), "{text}");
         assert!(!text.contains("mix("), "Generator darf kein mix() nutzen");
         assert!(
-            text.contains("fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32) -> MaterialAus {"),
+            text.contains("fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32, neigung: f32) -> MaterialAus {"),
             "{text}"
         );
         // Determinismus: zweites Kompilat ist bytegleich.
@@ -2721,7 +2739,7 @@ mod tests {
             },
         };
         let a = doc.wgsl().expect("kompiliert");
-        assert!(a.contains("fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32) -> MaterialAus {"));
+        assert!(a.contains("fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32, neigung: f32) -> MaterialAus {"));
         assert_eq!(a, doc.wgsl().unwrap(), "byte-stabil");
     }
 

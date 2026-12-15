@@ -1293,14 +1293,20 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       Bands ist expandiertes f32, in beiden Welten formelgleich —
       die Voraussetzung für Höhenzonen (Gras, Fels, Schnee nach
       Höhe), nassen Stein am Wasser und triplanaren Fels
-- [ ] Die Relief-Schattierung steigt um von gemalter Vertex-Farbe
+- [x] Die Relief-Schattierung steigt um von gemalter Vertex-Farbe
       auf texturierte Schichtkarten, getrieben von den
       Szenen-Eingängen oben — das Splat-Fundament kam mit M16
       Kiste 6 (`kachelung`, `schicht`, `bind_splats`), Gras- und
-      Felskarte samt kuratiertem Boden-Entwurf sind gelandet;
-      offen bleibt nur die Default-Umstellung im Fenster (die
-      rückt den Baseline-Stempel — dann offen umgenagelt, nicht
-      still)
+      Felskarte samt kuratiertem Boden-Entwurf sind gelandet; das
+      Fenster stellt jetzt auf den kuratierten Boden-Graphen um
+      (M16 Kiste 7): ein zweiter Materialprogramm-Slot, an
+      Batches mit der Fahne `terrain`, der die zwei Splat-Schichten
+      nach der Neigung der gezeichneten Fläche maskiert (neuer
+      Szenen-Eingang `neigung` — `1 − |n · oben|`), je
+      Terrain-Dokument umschaltbar über `terrain.splat`; der
+      Beweislauf zeigte, dass die Headless-Stempel nie ein
+      Terrain-Dokument enthielten — darum rückte kein Stempel, offen
+      von der Wache gehalten statt aus Verdacht umgenagelt
 - [x] Die Material-Bibliothek: fünf kuratierte Entwürfe (Holz, Metall,
       nasser Stein auf kachelnden Albedo-Karten, Glas als reines
       Graph-Material, Wasser zapft seine Caustics-Karte als

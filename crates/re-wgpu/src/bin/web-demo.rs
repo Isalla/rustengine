@@ -296,6 +296,7 @@ fn scene() -> Vec<DrawBatch<'static>> {
             sprite: None,
             cell: None,
             bones: None,
+            terrain: false,
         })
         .collect()
 }
