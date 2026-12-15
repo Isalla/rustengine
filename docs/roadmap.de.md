@@ -38,7 +38,10 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 *Die erste Ära baute das Werkzeugregal: Datenmodell, Rendering,
 Editor, Simulation, Medien, Online-Seite, KI-native Türen,
 prozedurale Welten und Kino — geschlossen von der Sicherheits- und
-Bug-Phase (2026-12-13). Die Detailgeschichte jedes Kastens bleibt in
+Bug-Phase (2026-12-13) und als **v0.3.0** ausgeliefert, bei 259
+geprüften Registry-Tools / 17 Panels; die Zahl läuft in den
+Phase-2-Abschnitten unten weiter (M16 steht bei 269, soweit diese
+Zeile schreibt). Die Detailgeschichte jedes Kastens bleibt in
 den Meilenstein-Abschnitten unten; M0 (Repo-Grundstein) gehört auch
 zu dieser Phase.*
 
@@ -1348,16 +1351,21 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       Agentin ruft; jeder abgelehnte Ruf ließ kein verwaistes Mesh
       zurück (fingerabdruck-belegt). Audit rückte 267 → 269 Tools /
       17 Panels / null Probleme.
-- [ ] Die frische Startseite: kommt erst, wenn die Sicherheits-
-      Phase durch ist — dann zeigt die README nur, was lebt: die
-      laufenden und kommenden Meilensteine UND die Stabilitäts-
-      Arbeit, damit Besucher sehen: Dieses Projekt hütet die
-      Stabilität, statt nur Funktionen zu häufen; die fertige
-      Geschichte zieht in diese Roadmap um — Umzug, nicht Löschung:
-      nichts Erreichtes geht verloren, auch nicht in der Doku;
-      die Nummern bleiben fortlaufend (der Neuanfang ist Inhalt,
-      nicht Zählung), damit ein Fremder die aktuelle Arbeit auf
-      den ersten Blick sieht
+- [x] Die frische Startseite: kam, als die Sicherheits-Phase durch
+      war — die README zeigt jetzt nur, was lebt: die laufenden und
+      kommenden Meilensteine UND einen Stabilitäts-Abschnitt, der
+      die Wachen der Phase nennt (Tür-Fuzz, Audit-CI-Tor,
+      Goldstempel, scharfer Clippy/Rustdoc), damit Besucher sehen:
+      Dieses Projekt hütet die Stabilität, statt nur Funktionen zu
+      häufen; die fertige Geschichte zog hierher um — der
+      v0.3.0-Aufruf, das Sicherheits-Protokoll und der
+      M13-Rückzug standen längst vollständig in den Phase-1- und
+      Release-Abschnitten, und die Schlusszahl gesellte sich dort
+      dazu (Phase 1 schloss bei 259 Registry-Tools / 17 Panels,
+      M16 führt den Zug bis 269), also ging nichts Erreichtes
+      verloren, auch nicht in der Doku — Umzug, nicht Löschung,
+      und die Nummern blieben fortlaufend (der Neuanfang ist
+      Inhalt, nicht Zählung)
 - [ ] Der Quickstart-Pfad: „eine bespielbare Szene in fünf
       Minuten", zweisprachig, gemessen am üblichen Beweismaßstab
 
@@ -1773,9 +1781,13 @@ Grund sie trägt.*
 einen Versions-Tag, und der letzte ist der erste Release, mit dem
 man wirklich arbeiten kann.*
 
-- [ ] v0.3.0: kommt, wenn M14 durch ist — die Wasser-Ära vollständig
-- [ ] Die Sicherheits- und Bug-Phase fixt auf v0.3.0 auf und zeigt
-      sich auf der Startseite (siehe ihren eigenen Abschnitt) —
+- [x] v0.3.0 — getagged am 2026-12-13, als M14 durch war: die
+      Wasser-Ära vollständig, gehärtet von der Sicherheits- und
+      Bug-Phase
+- [x] Die Sicherheits- und Bug-Phase fixt auf v0.3.0 auf und zeigt
+      sich auf der Startseite — die frische README (der
+      Startseite-Kasten von M16) nennt die Phase und ihre
+      stehenden Wachen neben den laufenden Meilensteinen;
       Stabilitätsarbeit will gesehen werden, nicht im
       Änderungsprotokoll verschwinden
 - [ ] v0.4.0 bis v0.8.0: die Meilensteine der Inhalts-Ära

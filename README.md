@@ -26,33 +26,48 @@ stack serve strategy, shooter and MMO. The first project putting it to
 the test is a strategy game; a shooter and an MMO are the planned
 follow-ups. Details: [docs/architecture.md](docs/architecture.md).
 
-**Status:** Phase 1 — the engine era — is closed and shipped as
-**v0.3.0** (2026-12-13): the tool shelf runs end to end — core data
-model, import/export, render pipeline V2, dynamic GI and path tracing,
-the media stack, the online side, shipping tooling with a port
-contract for console backends, the AI-native editor (259 registry
-tools / 17 panels, machine-audited), procedural worlds, water (spline
-rivers, deterministic FFT sea, breaking waves, floating bodies,
-weather bridge) and cutscenes — and a full security & bug phase
-hardened it: 14 logged findings, every fix pinned by a regression
-test, and an adversarial fuzz battery keeps all registry doors
-answering or refusing, never panicking. M13 (device profiles) was
-withdrawn together with the Pi target (2026-12-09,
-[ADR-0005](docs/adr/0005-primary-target-desktop.md)); the NDA-bound
-console SDK backends stay in private repos, docking per
-[port contract](docs/console-porting.md) (see Consoles). **Phase 2 —
-the content era (M16–M30)** opens with the starter kit and closes
-with the demo tour, booked as the Final (M28).
+**Status:** Phase 2 — the content era (M16–M30) — is running. M16,
+the starter kit, is nearly through: template kit, world boot, import
+doors, scene inputs, terrain splats, the material library,
+anisotropic ground filtering and the prop kit have landed; the
+quickstart course — "a playable scene in five minutes" — is the
+remaining card. The machine audit stands at **269 registry tools /
+17 panels / zero problems**, the same report CI gates on. The
+previous era closed as **v0.3.0** (2026-12-13); its full record —
+every milestone, the security phase, the withdrawn M13 — lives in
+the [roadmap](docs/roadmap.md), not on this page.
 
 **Privacy:** no telemetry, no phone-home, no update checks. Engine
 binaries only ever contact endpoints a human explicitly supplied, and
 the word "telemetry" inside this repo means local performance counters
 ([ADR-0004](docs/adr/0004-no-telemetry-no-phone-home.md)).
 
+## Stability
+
+The project guards stability while it adds features — every push runs
+the same gates:
+
+- **Security & bug phase** (2026-12-11 → 12-13) closed the first era:
+  14 logged findings, 13 fixed — each pinned by a regression test
+  behind the door it touched — and 1 wontfix outside the supported
+  matrix. The full hunt log: [docs/security.md](docs/security.md) ·
+  [docs/bugs.md](docs/bugs.md).
+- **Adversarial door fuzz** (`tueren_fuzz`): thousands of hostile
+  calls per run keep every registry door answering or refusing —
+  never panicking.
+- **Registry audit as CI gate** (`editor.registry.audit`): 269 tools /
+  17 panels / zero problems — every live panel has a callable door,
+  every preset binds only existing capabilities.
+- **Golden stamps**: four render reference images and a nine-target
+  console matrix must stay byte-identical under every change that can
+  touch the picture.
+- **Strict hygiene**: clippy without warnings, rustdoc with
+  `-D warnings`, the whole workspace test suite — on every push.
+
 ## Crates
 
 The workspace map lives on its own page:
-[docs/crates.md](docs/crates.md) — the 17 Rust crates under `crates/`
+[docs/crates.md](docs/crates.md) — the 18 Rust crates under `crates/`
 grouped by layer with honest per-crate state, the binaries at a
 glance, and the Go services under `services/`.
 
@@ -105,12 +120,11 @@ The living checklist with every sub-item: [docs/roadmap.md](docs/roadmap.md).
 Systematic hunting grounds — threat model, audit passes and findings
 log: [docs/security.md](docs/security.md) · [docs/bugs.md](docs/bugs.md).
 
-**Phase 1 — the engine era (M1–M15) — closed ✅.** Data model,
-rendering, editor, simulation, media, online side, AI-native doors,
-procedural worlds, water and cinema — hardened by the security & bug
-phase (2026-12-13) and shipped as **v0.3.0**. The full record of
-every milestone lives in the [roadmap](docs/roadmap.md) under
-*Phase 1*.
+**Phase 1 — the engine era (M1–M15) — closed ✅** and shipped as
+**v0.3.0** (2026-12-13): data model, rendering, editor, simulation,
+media, online side, AI-native doors, procedural worlds, water and
+cinema, hardened by the security & bug phase. The record of every
+milestone lives in the [roadmap](docs/roadmap.md) under *Phase 1*.
 
 **Phase 2 — the content era (M16–M30) — running** (🟡 in progress;
 working order per the author's decision of 2026-12-13: one card after
@@ -118,7 +132,8 @@ the other in number order, M16 → M28, no jumps):
 
 - **M16** — starter kit 🟡 *running* — content a developer can feel
       (template kit, world boot, import doors, scene inputs, terrain
-      splats and the material library landed)
+      splats, the material library, anisotropic ground filtering and
+      the prop kit landed; the quickstart course is the last card)
 - **M17** — simulation fields ⬜ — wind that eddies, light that bleeds
 - **M18** — light & atmosphere ⬜ — the world keeps time
 - **M19** — heavy geometry ⬜ — meshlets, GPU-drawn
@@ -145,7 +160,8 @@ Open homebrew targets (Nintendo Switch homebrew and the like) are
 tracked entirely in this repo. For devkit targets the usual industry
 pattern applies: this repo only defines the backend traits; the
 SDK-dependent implementation stays in the private repo of the
-respective NDA holder and is built against them.
+respective NDA holder and is built against them — docking follows the
+[port contract](docs/console-porting.md).
 
 ## Contributing
 

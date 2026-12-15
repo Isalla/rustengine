@@ -26,24 +26,17 @@ derselbe Stapel Strategie, Shooter und MMO. Das erste Projekt, das sie
 damit prüft, ist ein Strategiespiel; Shooter und MMO sind als weitere
 Testfelder geplant. Details: [docs/architecture.de.md](docs/architecture.de.md).
 
-**Status:** Phase 1 — die Engine-Ära — ist geschlossen und als
-**v0.3.0** ausgeliefert (2026-12-13): das Werkzeugregal läuft am
-Stück — Kern-Datenmodell, Import/Export, Render-Pipeline V2,
-dynamische GI und Path-Tracing, der Medien-Stack, die Online-Seite,
-Versand-Werkzeuge samt Port-Vertrag für Konsolen-Backends, der
-KI-native Editor (259 Registry-Tools / 17 Panels, maschinell
-geprüft), prozedurale Welten, Wasser (Flusssplines, deterministisches
-FFT-Meer, Brandung, schwimmende Körper, Wetterbrücke) und
-Zwischensequenzen — und eine vollständige Sicherheits- und Bug-Phase
-hat alles gehärtet: 14 geführte Funde, jeder Fix durch einen
-Regressionstest festgenagelt, und eine feindliche Fuzz-Batterie hält
-alle Registry-Türen im Antworten oder Ablehnen, nie im Paniken.
-M13 (Geräte-Profile) ist mit dem Pi-Ziel zurückgezogen (2026-12-09,
-[ADR-0005](docs/adr/0005-primary-target-desktop.de.md)); die
-NDA-pflichtigen Konsolen-SDK-Backends bleiben in privaten Repos und
-docken nach [Port-Vertrag](docs/console-porting.de.md) an (siehe
-Konsolen). **Phase 2 — die Inhalts-Ära (M16–M30)** beginnt mit dem
-Startkasten und schließt mit der Demo-Tour als Finale (M28).
+**Status:** Phase 2 — die Inhalts-Ära (M16–M30) — läuft. M16, der
+Startkasten, ist fast durch: Vorlagen-Kasten, Welt-Start,
+Import-Türen, Szenen-Eingänge, Terrain-Splattierung, die
+Material-Bibliothek, anisotropes Bodenfiltern und der Prop-Kasten
+sind gelandet; als letzte Karte bleibt der Quickstart-Pfad — „eine
+bespielbare Szene in fünf Minuten". Die maschinelle Prüfung steht auf
+**269 Registry-Tools / 17 Panels / null Probleme** — derselbe
+Bericht, den die CI als Tor nimmt. Die vorige Ära schloss als
+**v0.3.0** (2026-12-13); ihre volle Geschichte — jeder Meilenstein,
+die Sicherheits-Phase, der zurückgezogene M13 — steht in der
+[Roadmap](docs/roadmap.de.md), nicht auf dieser Seite.
 
 **Privatsphäre:** keine Telemetrie, kein Phone-Home, keine
 Update-Checks. Engine-Binaries kontaktieren ausschließlich Endpunkte,
@@ -51,10 +44,33 @@ die ein Mensch ausdrücklich gesetzt hat; wo in diesem Repo „Telemetrie"
 steht, sind lokale Leistungszähler gemeint
 ([ADR-0004](docs/adr/0004-no-telemetry-no-phone-home.de.md)).
 
+## Stabilität
+
+Das Projekt hütet die Stabilität, während es Funktionen baut — jeder
+Push fährt dieselben Tore:
+
+- Die **Sicherheits- und Bug-Phase** (2026-12-11 → 12-13) schloss die
+  erste Ära: 14 geführte Funde, 13 gefixt — jeder durch einen
+  Regressionstest hinter der berührten Tür festgenagelt — und 1
+  Wontfix außerhalb der unterstützten Matrix. Das volle
+  Fahndungsprotokoll: [docs/security.de.md](docs/security.de.md) ·
+  [docs/bugs.de.md](docs/bugs.de.md).
+- **Feindliches Tür-Fuzz** (`tueren_fuzz`): Tausende feindliche
+  Aufrufe pro Lauf halten jede Registry-Tür im Antworten oder
+  Ablehnen — nie im Paniken.
+- **Registry-Prüfung als CI-Tor** (`editor.registry.audit`): 269
+  Tools / 17 Panels / null Probleme — jedes lebende Panel hat eine
+  aufrufbare Tür, jedes Preset bindet nur vorhandene Fähigkeiten.
+- **Goldstempel:** vier Referenzbilder des Renderers und eine
+  Konsolen-Matrix über neun Ziele müssen bei jeder bildfähigen
+  Änderung bytegleich bleiben.
+- **Scharfe Hygiene:** Clippy ohne Warnungen, Rustdoc mit
+  `-D warnings`, die kompletten Workspace-Tests — bei jedem Push.
+
 ## Crates
 
 Die Workspace-Karte steht auf einer eigenen Seite:
-[docs/crates.de.md](docs/crates.de.md) — die 17 Rust-Crates unter
+[docs/crates.de.md](docs/crates.de.md) — die 18 Rust-Crates unter
 `crates/`, nach Schichten gruppiert mit ehrlichem Zustand je Crate,
 die Binaries auf einen Blick und die Go-Dienste unter `services/`.
 
@@ -107,11 +123,11 @@ Die lebende Checkliste mit jedem Unterpunkt: [docs/roadmap.de.md](docs/roadmap.d
 Systematische Fahndung — Bedrohungsmodell, Audit-Gänge und Fund-Log:
 [docs/security.de.md](docs/security.de.md) · [docs/bugs.de.md](docs/bugs.de.md).
 
-**Phase 1 — die Engine-Ära (M1–M15) — geschlossen ✅.**
-Datenmodell, Rendering, Editor, Simulation, Medien, Online-Seite,
-KI-native Türen, prozedurale Welten, Wasser und Kino — gehärtet von
-der Sicherheits- und Bug-Phase (2026-12-13) und als **v0.3.0**
-ausgeliefert. Die volle Geschichte jedes Meilensteins steht in der
+**Phase 1 — die Engine-Ära (M1–M15) — geschlossen ✅** und als
+**v0.3.0** ausgeliefert (2026-12-13): Datenmodell, Rendering, Editor,
+Simulation, Medien, Online-Seite, KI-native Türen, prozedurale Welten,
+Wasser und Kino — gehärtet von der Sicherheits- und Bug-Phase. Die
+Geschichte jedes Meilensteins steht in der
 [Roadmap](docs/roadmap.de.md) unter *Phase 1*.
 
 **Phase 2 — die Inhalts-Ära (M16–M30) — läuft** (🟡 im Gange;
@@ -120,7 +136,9 @@ Karte nach der anderen in Zahlenreihenfolge, M16 → M28, keine Sprünge):
 
 - **M16** — Startkasten 🟡 *läuft* — Inhalt, den ein Entwickler spürt
       (Vorlagen-Kasten, Welt-Start, Import-Türen, Szenen-Eingänge,
-      Terrain-Splattierung und Material-Bibliothek sind gelandet)
+      Terrain-Splattierung, Material-Bibliothek, anisotropes
+      Bodenfiltern und der Prop-Kasten sind gelandet; der
+      Quickstart-Pfad ist die letzte Karte)
 - **M17** — Simulationsfelder ⬜ — Wind, der Wirbel zieht, Licht, das weicht
 - **M18** — Licht und Atmosphäre ⬜ — die Welt hält Zeit
 - **M19** — schwere Geometrie ⬜ — Meshlets, GPU-gezeichnet
@@ -147,7 +165,8 @@ Offene Homebrew-Ziele (Nintendo-Switch-Homebrew u. ä.) werden
 vollständig in diesem Repo geführt. Für Devkit-Ziele gilt das in der
 Branche übliche Muster: Dieses Repo definiert nur die Backend-Traits;
 die SDK-abhängige Implementierung bleibt im privaten Repo des
-jeweiligen NDA-Inhabers und wird dagegen gebaut.
+jeweiligen NDA-Inhabers und wird dagegen gebaut — die Andockung
+folgt dem [Port-Vertrag](docs/console-porting.de.md).
 
 ## Beitragen
 

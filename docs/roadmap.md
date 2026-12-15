@@ -35,9 +35,12 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 
 *The first era built the tool shelf: data model, rendering, editor,
 simulation, media, online side, AI-native doors, procedural worlds
-and cinema — closed by the security & bug phase (2026-12-13). The
-detailed history of every box stays in the milestone sections below;
-M0 (repo bootstrap) belongs to this phase as well.*
+and cinema — closed by the security & bug phase (2026-12-13) and
+shipped as **v0.3.0**, at 259 audited registry tools / 17 panels;
+the count runs on, box by box, in the Phase 2 sections below (M16
+stands at 269 as this line is written). The detailed history of
+every box stays in the milestone sections below; M0 (repo bootstrap)
+belongs to this phase as well.*
 
 - **M0** — repo, workspace, core data model, glTF pipeline ✅
 - **M1** — offscreen glTF scene rendering (`re-render` + `re-wgpu`) ✅
@@ -1241,14 +1244,20 @@ this kit instead of simulating it.*
       the same door as the agent calls it; every rejected call left
       no orphan mesh behind (fingerprint-proved). Audit moved
       267 → 269 tools / 17 panels / zero problems.
-- [ ] The fresh front page: fires only once the security phase is
-      through — then the README keeps just what lives: the
-      in-progress and upcoming milestones AND the stability work,
-      so visitors see the project guards stability, not only adds
-      features; the finished history moves to this roadmap — move,
-      not delete: nothing achieved is lost, not even in docs;
-      numbers stay consecutive (the restart is content, not
-      counting), so a stranger sees the current work at a glance
+- [x] The fresh front page: fired once the security phase came
+      through — the README now keeps just what lives: the running
+      and upcoming milestones AND a Stability section naming the
+      phase's guards (door fuzz, registry-audit CI gate, golden
+      stamps, strict clippy/rustdoc), so visitors see the project
+      guards stability, not only adds features; the finished
+      history moved here — the v0.3.0 roll-call, the security
+      record and the M13 withdrawal were already fully written in
+      the Phase 1 and release sections, and the era-closing number
+      joined them there (Phase 1 closed at 259 registry tools /
+      17 panels, M16 runs the count on to 269), so nothing
+      achieved was lost, not even in docs — move, not delete, and
+      numbers stayed consecutive (the restart is content, not
+      counting)
 - [ ] The quickstart path: "a playable scene in five minutes",
       bilingual, measured with the usual proof bar
 
@@ -1632,10 +1641,13 @@ carries it.*
 gets a version tag, and the last one is the first release people
 can genuinely work with.*
 
-- [ ] v0.3.0: ships when M14 is through — the water era complete
-- [ ] The security & bug phase fixes on top of v0.3.0 and shows
-      itself on the front page (see its own section) — stability
-      work deserves to be seen, not hidden in changelogs
+- [x] v0.3.0 — tagged out 2026-12-13 when M14 came through: the
+      water era complete, hardened by the security & bug phase
+- [x] The security & bug phase fixed on top of v0.3.0 and shows
+      itself on the front page — the fresh README (M16's front-page
+      box) names the phase and its standing guards beside the
+      running milestones; stability work deserves to be seen, not
+      hidden in changelogs
 - [ ] v0.4.0 through v0.8.0: the content-era milestones in between
       tag as they land, in number order (M16, M17, M18, M19, M20,
       M21 …), with M28 — the Final — as the era's own closing tag
