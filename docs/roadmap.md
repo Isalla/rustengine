@@ -1226,8 +1226,21 @@ this kit instead of simulating it.*
       is refuted by the proof run: idle is a pure CPU raster and no
       stamp run builds a textured batch — all four golds stayed
       byte-identical
-- [ ] The prop kit: primitives and composition, no modelling
-      externals needed
+- [x] The prop kit: primitives and composition, no modelling
+      externals needed — two doors carry the kit: `scene.grundform`
+      builds any of the nine primitives (box, sphere, cylinder, cone,
+      capsule, torus, plane, rect, circle — aliases cube/rectangle/
+      disc included), drops the mesh into the library and rides the
+      very spawn machine of `scene.spawn` (same ground rule:
+      auf_boden, vater, bewegung, material check); `netz.kompose` welds a prop
+      from parts — per-part transforms baked into the vertices, then
+      merged into one new library mesh. Documented boundary: the
+      merge keeps geometry and recomputes normals; uv and per-part
+      materials fall away — one prop wears one material at spawn.
+      Mouse parity: the settings window's „Grundformen" row clicks
+      the same door as the agent calls it; every rejected call left
+      no orphan mesh behind (fingerprint-proved). Audit moved
+      267 → 269 tools / 17 panels / zero problems.
 - [ ] The fresh front page: fires only once the security phase is
       through — then the README keeps just what lives: the
       in-progress and upcoming milestones AND the stability work,

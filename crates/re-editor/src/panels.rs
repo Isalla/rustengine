@@ -3126,6 +3126,83 @@ fn run_skript(ctx: &EditorContext, st: &mut PanelState) {
 /// (`engine.cfg.*`, `project.cfg.*`, `agent.config`, `settings.window`)
 /// — dieselbe Tuer wie fuer Konsole, MCP und Agentin (ADR-0001,
 /// ADR-0007). Das Fenster oeffnet nur, wenn eine Tuer die Flagge hebt.
+/// M16 Kiste 9: Prop-Kit-Zeile des Settings-Fensters — sieben
+/// Grundformen, jeder Knopf geht durch dieselbe Tür wie die Agentin
+/// (`scene.grundform`); die Maße kuratiert der Kasten, gestellt wird
+/// auf den Reliefboden — derselbe Spawn-Weg wie bei scene.spawn.
+/// Eigene Funktion, damit der Paritäts-Test sie klicken kann, ohne
+/// das ganze Fensterlayout nachzubauen. Gibt die y-Zeile nach der
+/// (mehrzeiligen) Taste-Reihe zurück.
+pub(crate) fn grundformen_zeile(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    theme: &Theme,
+    ctx: &EditorContext,
+    puffer: &mut SettingsPuffer,
+    win: Rect,
+    y: f32,
+) -> f32 {
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let kasten: [(&str, &str, Value); 7] = [
+        (
+            "Würfel",
+            "settings.grundform.box",
+            json!({ "art": "box", "masse": 0.6, "masse_b": 1.2 }),
+        ),
+        (
+            "Kugel",
+            "settings.grundform.sphere",
+            json!({ "art": "sphere", "masse": 0.5 }),
+        ),
+        (
+            "Walze",
+            "settings.grundform.cylinder",
+            json!({ "art": "cylinder", "masse": 0.3, "masse_b": 1.5 }),
+        ),
+        (
+            "Kegel",
+            "settings.grundform.cone",
+            json!({ "art": "cone", "masse": 0.5, "masse_b": 1.2 }),
+        ),
+        (
+            "Kapsel",
+            "settings.grundform.capsule",
+            json!({ "art": "capsule", "masse": 0.3, "masse_b": 1.4 }),
+        ),
+        (
+            "Ring",
+            "settings.grundform.torus",
+            json!({ "art": "torus", "masse": 0.6, "masse_b": 0.5 }),
+        ),
+        (
+            "Platte",
+            "settings.grundform.plane",
+            json!({ "art": "plane", "masse": 2.0, "masse_b": 2.0 }),
+        ),
+    ];
+    let mut gx = win.x + pad;
+    let mut reihe = 0usize;
+    for (label, key, form) in kasten {
+        let bw = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+        if gx + bw > win.right() - pad {
+            gx = win.x + pad;
+            reihe += 1;
+        }
+        let yy = y + reihe as f32 * (row + pad * 0.5);
+        if ui.button(key, Rect::new(gx, yy, bw, row), label) {
+            let mut args = form.clone();
+            args["auf_boden"] = json!(true);
+            match ctx.call("scene.grundform", args) {
+                Ok(v) => puffer.meldung = format!("grundform → {}", summarize(&v)),
+                Err(e) => puffer.meldung = format!("grundform FEHLER: {e}"),
+            }
+        }
+        gx += bw + pad * 0.5;
+    }
+    y + (reihe + 1) as f32 * (row + pad * 0.5) + pad * 0.5
+}
+
 pub fn draw_settings_window(
     ui: &mut Ui,
     screen: Rect,
@@ -3408,6 +3485,8 @@ pub fn draw_settings_window(
                     }
                 }
                 y += row + pad;
+                // Box 9: Prop-Kit-Zeile — dieselbe Tür wie die Agentin.
+                y = grundformen_zeile(ui, atlas, theme, ctx, puffer, win, y);
             }
         }
     }
@@ -4273,5 +4352,86 @@ mod tests {
             let img = image::RgbaImage::from_raw(1280, 800, rgba).expect("puffer");
             img.save(&out).expect("PNG");
         }
+    }
+
+    /// M16 Kiste 9: Ein Klick auf „Kugel" in der Prop-Kit-Zeile muss
+    /// dasselbe im Blatt anlegen wie der Tür Ruf der Agentin — beide
+    /// gehen durch scene.grundform und stellen auf den Reliefboden.
+    #[test]
+    fn prop_kasten_klickt_dieselbe_tuer_wie_die_agentin() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let ordner = std::env::temp_dir().join(format!("re-box9-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        let ctx = EditorContext::new_gebootet_mit_workspace(
+            Vec3::ZERO,
+            crate::settings::EngineBoot::default(),
+            None,
+            std::sync::Arc::new(crate::workspace::Workspace::new(&ordner)),
+        );
+        ctx.call("project.new", json!({ "name": "Kasten" }))
+            .unwrap();
+
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let mut state = UiState::default();
+        let mut puffer = SettingsPuffer::default();
+        // Fenstergeometrie wie in draw_settings_window.
+        let w = (area.w * 0.62).clamp(360.0, 620.0).min(area.w - 24.0);
+        let h = (area.h * 0.72).clamp(280.0, 520.0).min(area.h - 24.0);
+        let win = Rect::new(
+            area.x + (area.w - w) * 0.5,
+            area.y + (area.h - h) * 0.5,
+            w,
+            h,
+        );
+        let pad = theme.metrics.pad;
+        let row = theme.metrics.row_h;
+        // Knopfgeometrie: der zweite Knopf („Kugel") — dieselbe Formel
+        // wie in der Zeilenfunktion selbst.
+        let bw_kugel_nachbar = atlas.measure(0, "Würfel", 0.0)[0] + pad * 2.0;
+        let bw_kugel = atlas.measure(0, "Kugel", 0.0)[0] + pad * 2.0;
+        let ky = 240.0;
+        let kx = win.x + pad + bw_kugel_nachbar + pad * 0.5;
+        let mut klick = input();
+        klick.pressed = true;
+        klick.released = true;
+        klick.pointer = Some([kx + bw_kugel * 0.5, ky + row * 0.5]);
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &klick);
+            grundformen_zeile(&mut ui, &atlas, theme, &ctx, &mut puffer, win, ky);
+            ui.end();
+        }
+        assert!(
+            puffer.meldung.starts_with("grundform →"),
+            "Knopf-Klick muss melden: {}",
+            puffer.meldung
+        );
+        assert_eq!(
+            ctx.call("project.info", json!({})).unwrap()["knoten"],
+            json!(1)
+        );
+        // Die Parität: derselbe Ruf über die Tür, von der Agentin gewählt,
+        // legt das zweite gleichartige Stück ins Blatt.
+        let agentin = ctx
+            .call(
+                "scene.grundform",
+                json!({ "art": "sphere", "masse": 0.5, "auf_boden": true }),
+            )
+            .unwrap();
+        assert_eq!(agentin["name"], json!("sphere"));
+        assert_eq!(
+            ctx.call("project.info", json!({})).unwrap()["knoten"],
+            json!(2)
+        );
+        // Der Klick rief genau diese Tür: die Meldung trägt ihre Antwort,
+        // keinen Fehlerpfad.
+        assert!(
+            puffer.meldung.contains("ok") && !puffer.meldung.contains("FEHLER"),
+            "Klick-Meldung: {}",
+            puffer.meldung
+        );
+        let _ = std::fs::remove_dir_all(&ordner);
     }
 }

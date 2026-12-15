@@ -369,8 +369,27 @@ fn scene_spawn(d: &SharedProjectDoc, args: &Value) -> Result<Value, String> {
         .get("netz")
         .and_then(|v| v.as_u64())
         .ok_or("Parameter 'netz' fehlt (Mesh-Nummer aus asset.lade)")?;
-    // Werte vor dem Blattgriff prüfen — ein abgelehnter Ruf hebt die
-    // Sitzung unverändert auf.
+    let felder = felder_lese(args)?;
+    let mut doc = klemme(d)?;
+    knoten_setzen(&mut doc, MeshId(netz as u32), felder)
+}
+
+/// Spawn-Felder, die `scene.spawn` und `scene.grundform` teilen — so
+/// laufen beide Türen exakt dieselbe Bodenregel (auf_boden,
+/// Defaultwerte, Formatfehler) ohne Drift. Werte werden vor dem
+/// Blattgriff geprüft: ein abgelehnter Ruf hebt die Sitzung
+/// unverändert auf.
+struct SpawnFelder {
+    name: Option<String>,
+    vater: Option<NodeId>,
+    ort: [f32; 3],
+    drehung: [f32; 4],
+    skala: [f32; 3],
+    material: Option<MaterialId>,
+    bewegung: Option<Motion>,
+}
+
+fn felder_lese(args: &Value) -> Result<SpawnFelder, String> {
     let mut ort = args.get("ort").map(vec3).transpose()?.unwrap_or([0.0; 3]);
     // Auf den Boden stellen: die Y-Angabe wird zum Abstand über der
     // Relief-Fläche an dieser Stelle — dasselbe Feld, das der Renderer
@@ -407,57 +426,256 @@ fn scene_spawn(d: &SharedProjectDoc, args: &Value) -> Result<Value, String> {
             v.as_u64().ok_or("material erwartet eine ganze Nummer")? as u32,
         )),
     };
-    let mut doc = klemme(d)?;
+    let name = args
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    Ok(SpawnFelder {
+        name,
+        vater,
+        ort,
+        drehung,
+        skala,
+        material,
+        bewegung,
+    })
+}
+
+/// Ein Bibliotheks-Mesh ins Blatt stellen — der eigentliche Griff
+/// beider Spawn-Türen. Die Existenzprüfungen (Mesh, Material, vater)
+/// geschehen unter ein und derselben Sperre.
+fn knoten_setzen(
+    doc: &mut MutexGuard<'_, crate::project::ProjectDoc>,
+    mid: MeshId,
+    f: SpawnFelder,
+) -> Result<Value, String> {
     let p = doc
         .project
         .as_mut()
         .ok_or("kein Projekt geladen — erst project.new oder project.load")?;
-    let mid = MeshId(netz as u32);
     let meshname = p
         .library
         .meshes
         .get(&mid)
         .ok_or(format!(
-            "kein Mesh {netz} in der Bibliothek — erst asset.lade"
+            "kein Mesh {} in der Bibliothek — erst asset.lade",
+            mid.0
         ))?
         .name
         .clone();
-    if let Some(mat) = material {
+    if let Some(mat) = f.material {
         p.library
             .materials
             .get(&mat)
             .ok_or(format!("kein Material {} in der Bibliothek", mat.0))?;
     }
-    if let Some(v) = vater {
+    if let Some(v) = f.vater {
         p.scene
             .get(v)
             .ok_or(format!("kein Knoten {} als vater", v.0))?;
     }
-    let name = args
-        .get("name")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .unwrap_or(meshname);
+    let name = f.name.unwrap_or(meshname);
     let knoten = p.scene.insert(
-        vater,
+        f.vater,
         Node {
             name: name.clone(),
             transform: Transform {
-                translation: ort,
-                rotation: drehung,
-                scale: skala,
+                translation: f.ort,
+                rotation: f.drehung,
+                scale: f.skala,
             },
             kind: NodeKind::MeshInstance {
                 mesh: mid,
-                material,
+                material: f.material,
                 skeleton_node: None,
             },
-            motion: bewegung.unwrap_or_default(),
+            motion: f.bewegung.unwrap_or_default(),
             ..Default::default()
         },
     );
     doc.dirty = true;
-    Ok(json!({ "ok": true, "knoten": knoten.0, "name": name, "ort": ort }))
+    Ok(json!({ "ok": true, "knoten": knoten.0, "name": name, "ort": f.ort }))
+}
+
+/// Zahl mit Default aus dem Argumentblatt — nicht endlich oder aus der
+/// Größe (nicht positiv, über zehntausend) ist eine ehrliche Ablehnung.
+fn zahl(args: &Value, schluessel: &str, default: f32) -> Result<f32, String> {
+    match args.get(schluessel) {
+        None | Some(Value::Null) => Ok(default),
+        Some(v) => {
+            let z = v
+                .as_f64()
+                .ok_or(format!("'{schluessel}' erwartet eine Zahl"))? as f32;
+            if !z.is_finite() || z <= 0.0 || z > 10_000.0 {
+                return Err(format!(
+                    "'{schluessel}' muss eine endliche Zahl über null und unter zehntausend sein"
+                ));
+            }
+            Ok(z)
+        }
+    }
+}
+
+/// `scene.grundform` — Grundform aus dem Baukasten (re_core::primitives):
+/// Mesh bauen, in die Bibliothek legen und ins Blatt stellen — durch
+/// dieselbe Spawn-Maschine wie scene.spawn, damit aus Bauen und
+/// Stellen ein Ruf wird.
+fn scene_grundform(d: &SharedProjectDoc, args: &Value) -> Result<Value, String> {
+    nur_schluesel(
+        args,
+        &[
+            "art",
+            "masse",
+            "masse_b",
+            "segmente",
+            "name",
+            "vater",
+            "ort",
+            "drehung",
+            "skala",
+            "material",
+            "bewegung",
+            "auf_boden",
+        ],
+    )?;
+    let art = args.get("art").and_then(|v| v.as_str()).ok_or(
+        "Parameter 'art' fehlt (box|sphere|cylinder|cone|capsule|torus|plane|rect|circle)",
+    )?;
+    let kind = re_core::primitives::PrimitiveKind::parse(art)
+        .ok_or(format!("unbekannte grundform '{art}' — die Nine: box, sphere, cylinder, cone, capsule, torus, plane, rect, circle"))?;
+    let masse = zahl(args, "masse", 1.0)?;
+    let masse_b = zahl(args, "masse_b", 1.0)?;
+    let segmente = match args.get("segmente") {
+        None | Some(Value::Null) => 16,
+        Some(v) => v
+            .as_u64()
+            .filter(|n| (3..=256).contains(n))
+            .ok_or("segmente erwartet eine ganze Zahl von 3 bis 256")? as u32,
+    };
+    // Spawn-Felder vor dem Mesh lesen: ein abgelehnter Ruf darf kein
+    // verwaistes Mesh in der Bibliothek hinterlassen.
+    let felder = felder_lese(args)?;
+    let mut mesh = re_core::primitives::generate(kind, masse, masse_b, segmente);
+    if mesh.normals.is_none() {
+        mesh.compute_normals();
+    }
+    mesh.name = kind.name().to_string();
+    let mut doc = klemme(d)?;
+    // Existenz von Material und vater vor der Mesh-Anlage prüfen —
+    // dieselbe Atomregel wie oben.
+    if let Some(p) = doc.project.as_ref() {
+        if let Some(mat) = felder.material {
+            p.library
+                .materials
+                .get(&mat)
+                .ok_or(format!("kein Material {} in der Bibliothek", mat.0))?;
+        }
+        if let Some(v) = felder.vater {
+            p.scene
+                .get(v)
+                .ok_or(format!("kein Knoten {} als vater", v.0))?;
+        }
+    }
+    let p = doc
+        .project
+        .as_mut()
+        .ok_or("kein Projekt geladen — erst project.new oder project.load")?;
+    let mid = p.library.add_mesh(mesh);
+    let mut r = knoten_setzen(&mut doc, mid, felder)?;
+    r["netz"] = json!(mid.0);
+    Ok(r)
+}
+
+/// Teil einer Komposition: Bibliotheks-Netz plus Back-Transform.
+struct KompoTeil {
+    netz: u32,
+    ort: [f32; 3],
+    drehung: [f32; 4],
+    skala: [f32; 3],
+}
+
+/// `netz.kompose` — Prop aus Teilen komponieren: je Teil seinen
+/// Transform in die Vertex-Positionen backen, dann die Geometrie zu
+/// einem neuen Bibliotheks-Mesh vereinigen (merge_meshes). Kein
+/// Modellier-External — der Baukasten selbst schweißt das Stück.
+/// Dokumentierte Grenze: der Verbund hält Geometrie und rechnet
+/// Normalen neu; uv und je-Teil-Material gehen verloren — ein Prop
+/// trägt ein Material, beim Spawn gesetzt.
+fn netz_kompose(d: &SharedProjectDoc, args: &Value) -> Result<Value, String> {
+    nur_schluesel(args, &["teile", "name"])?;
+    let teile = args
+        .get("teile")
+        .and_then(|v| v.as_array())
+        .ok_or("Parameter 'teile' fehlt (Liste von Objekten mit 'netz', optional 'ort', 'drehung', 'skala')")?;
+    if teile.is_empty() {
+        return Err("mindestens ein Teil verlangt".to_string());
+    }
+    // Alles vor dem Blattgriff prüfen — abgelehnte Rufe ändern nichts.
+    let mut stueck_feld = Vec::with_capacity(teile.len());
+    for t in teile {
+        nur_schluesel(t, &["netz", "ort", "drehung", "skala"])?;
+        let netz = t
+            .get("netz")
+            .and_then(|v| v.as_u64())
+            .ok_or("teil: 'netz' (Mesh-Nummer) fehlt")?;
+        if netz > u32::MAX as u64 {
+            return Err("teil: netz-Nummer zu groß".to_string());
+        }
+        stueck_feld.push(KompoTeil {
+            netz: netz as u32,
+            ort: t.get("ort").map(vec3).transpose()?.unwrap_or([0.0; 3]),
+            drehung: t
+                .get("drehung")
+                .map(quat)
+                .transpose()?
+                .unwrap_or([0.0, 0.0, 0.0, 1.0]),
+            skala: t.get("skala").map(skala).transpose()?.unwrap_or([1.0; 3]),
+        });
+    }
+    let name = args
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("prop")
+        .to_string();
+    let mut doc = klemme(d)?;
+    let p = doc
+        .project
+        .as_mut()
+        .ok_or("kein Projekt geladen — erst project.new oder project.load")?;
+    let mut stuecke = Vec::with_capacity(stueck_feld.len());
+    for t in &stueck_feld {
+        let grund = p
+            .library
+            .meshes
+            .get(&MeshId(t.netz))
+            .ok_or(format!(
+                "kein Mesh {} in der Bibliothek — erst asset.lade oder scene.grundform",
+                t.netz
+            ))?
+            .clone();
+        let mut m = grund;
+        re_core::primitives::bake_transform(
+            &mut m,
+            &Transform {
+                translation: t.ort,
+                rotation: t.drehung,
+                scale: t.skala,
+            },
+        );
+        stuecke.push(m);
+    }
+    let mut verbund = re_core::tilebuild::merge_meshes(&stuecke);
+    let positionen = verbund.positions.len();
+    verbund.name = name.clone();
+    let mid = p.library.add_mesh(verbund);
+    doc.dirty = true;
+    Ok(json!({
+        "ok": true,
+        "netz": mid.0,
+        "name": name,
+        "teile": stuecke.len(),
+        "positionen": positionen,
+    }))
 }
 
 /// `scene.bewege` — Transform, Bewegung und Sichtbarkeit eines Knotens
@@ -791,6 +1009,45 @@ pub fn register_szene_tools(
                 } }),
             ),
             move |args| scene_spawn(&d, &args),
+        );
+    }
+    {
+        // ── Kiste 9: Prop-Kit — Grundform bauen und stellen, in einem Ruf ──
+        let d = doc.clone();
+        reg.register(
+            ToolSpec::new(
+                "scene.grundform",
+                "Grundform aus dem Baukasten ins Blatt stellen: 'art' (box, sphere, cylinder, cone, capsule, torus, plane, rect, circle — Aliasse cube/rectangle/disc), 'masse' und 'masse_b' (Maße, Default 1), 'segmente' (3 bis 256, Default 16) — das Mesh entsteht in der Bibliothek und reitet denselben Spawn wie scene.spawn (alle deren Felder: 'name', 'vater', 'ort', 'drehung', 'skala', 'material', 'bewegung', 'auf_boden'); liefert 'netz' und 'knoten'",
+                json!({ "typ": "object", "felder": {
+                    "art": { "typ": "string" },
+                    "masse": { "typ": "number" },
+                    "masse_b": { "typ": "number" },
+                    "segmente": { "typ": "integer" },
+                    "name": { "typ": "string" },
+                    "vater": { "typ": "integer" },
+                    "ort": { "typ": "array" },
+                    "drehung": { "typ": "array" },
+                    "skala": { "typ": "number" },
+                    "material": { "typ": "integer" },
+                    "bewegung": { "typ": "object" },
+                    "auf_boden": { "typ": "boolean" }
+                } }),
+            ),
+            move |args| scene_grundform(&d, &args),
+        );
+    }
+    {
+        let d = doc.clone();
+        reg.register(
+            ToolSpec::new(
+                "netz.kompose",
+                "Prop aus Teilen schweißen (kein Modellier-External): 'teile' als Liste von {netz, ort?, drehung?, skala?} — je Teil der Transform in die Vertex-Positionen gebacken, die Vereinigung wird ein neues Bibliotheks-Mesh (Geometrie vereint, Normalen neu gerechnet; uv und je-Teil-Material gehen verloren — ein Prop trägt ein Material beim Spawn); liefert 'netz'",
+                json!({ "typ": "object", "felder": {
+                    "teile": { "typ": "array" },
+                    "name": { "typ": "string" }
+                } }),
+            ),
+            move |args| netz_kompose(&d, &args),
         );
     }
     {
@@ -1458,6 +1715,225 @@ mod tests {
                 .contains("kein Modell")
         );
         assert_eq!(fingerprint(&doc), st, "nichts geändert");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // ── Kiste 9: Prop-Kit — Grundformen und Komposition durch Türen ────────
+
+    #[test]
+    fn grundform_tuer_baut_neun_arten_und_stellt_sie() {
+        let dir = tmp("grundform");
+        let (reg, doc) = aufbau(&dir);
+        reg.call("project.new", json!({ "name": "Baukasten" }))
+            .unwrap();
+        for art in [
+            "box", "sphere", "cylinder", "cone", "capsule", "torus", "plane", "rect", "circle",
+        ] {
+            let r = reg
+                .call(
+                    "scene.grundform",
+                    json!({ "art": art, "masse": 0.8, "masse_b": 1.4 }),
+                )
+                .unwrap();
+            assert_eq!(r["ok"], json!(true), "{art}");
+            let netz = r["netz"].as_u64().expect("netz-Nummer");
+            let knoten = r["knoten"].as_u64().expect("knoten-Nummer");
+            // Der knotenname leiht sich die Art — wie scene.spawn den
+            // Maschnennamen leiht.
+            assert_eq!(r["name"], json!(art), "{art}: Knotenname");
+            let d = doc.lock().unwrap();
+            let p = d.project.as_ref().unwrap();
+            let masche = p
+                .library
+                .meshes
+                .get(&MeshId(netz as u32))
+                .expect("Mesh in Bibliothek");
+            assert_eq!(masche.name, art, "Meshname nach der Art");
+            assert!(!masche.positions.is_empty(), "{art} ohne Vertexe");
+            assert!(masche.normals.is_some(), "{art} ohne Normalen");
+            match &p
+                .scene
+                .get(NodeId(knoten as u32))
+                .expect("Knoten im Blatt")
+                .kind
+            {
+                NodeKind::MeshInstance { mesh, .. } => assert_eq!(mesh.0, netz as u32),
+                _ => panic!("kein MeshInstance-Knoten"),
+            }
+            drop(d);
+        }
+        assert_eq!(
+            reg.call("project.info", json!({})).unwrap()["knoten"],
+            json!(9)
+        );
+        // Aliasse gelten auch der Tür: cube ist Box, disc ist Kreis.
+        for (alias, kanonisch) in [("cube", "box"), ("disc", "circle"), ("rectangle", "rect")] {
+            let r = reg
+                .call("scene.grundform", json!({ "art": alias }))
+                .unwrap();
+            let d = doc.lock().unwrap();
+            let p = d.project.as_ref().unwrap();
+            let masche = p
+                .library
+                .meshes
+                .get(&MeshId(r["netz"].as_u64().unwrap() as u32))
+                .unwrap();
+            assert_eq!(masche.name, kanonisch, "Alias {alias}");
+            drop(d);
+        }
+        // Auf den Boden gestellt: Y wird Abstand über der Relief-Fläche —
+        // exakt dieselbe Bodenregel wie bei scene.spawn.
+        let ort = [10.0f64, 5.0, 10.0];
+        let r = reg
+            .call(
+                "scene.grundform",
+                json!({ "art": "cylinder", "masse": 0.3, "masse_b": 1.5, "ort": ort, "auf_boden": true }),
+            )
+            .unwrap();
+        let grund = re_world::relief::hoehe(10.0, 10.0) as f32;
+        assert!(
+            (r["ort"][1].as_f64().unwrap() as f32 - (5.0 + grund)).abs() < 1e-4,
+            "auf_boden muss dasselbe Relief heben wie scene.spawn"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn kompose_backt_und_vereinigt_teile() {
+        let dir = tmp("kompose");
+        let (reg, doc) = aufbau(&dir);
+        reg.call("project.new", json!({ "name": "Schmiede" }))
+            .unwrap();
+        // Zwei Säulen aus dem Baukasten: eine steht, eine wird gehoben
+        // und verdoppelt — der Back-Transform muss vor dem Verbund
+        // in den Vertexen stecken.
+        let sockel = reg
+            .call(
+                "scene.grundform",
+                json!({ "art": "box", "masse": 0.5, "masse_b": 0.5 }),
+            )
+            .unwrap();
+        let sul = reg
+            .call(
+                "scene.grundform",
+                json!({ "art": "cylinder", "masse": 0.2, "masse_b": 2.0, "segmente": 8 }),
+            )
+            .unwrap();
+        let r = reg
+            .call(
+                "netz.kompose",
+                json!({
+                    "name": "Denkmal",
+                    "teile": [
+                        { "netz": sockel["netz"] },
+                        { "netz": sul["netz"], "ort": [0.0, 1.0, 0.0], "skala": 2.0 }
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(r["teile"], json!(2));
+        let netz = r["netz"].as_u64().unwrap() as u32;
+        let d = doc.lock().unwrap();
+        let p = d.project.as_ref().unwrap();
+        let sockel_m = p
+            .library
+            .meshes
+            .get(&MeshId(sockel["netz"].as_u64().unwrap() as u32))
+            .unwrap();
+        let sul_m = p
+            .library
+            .meshes
+            .get(&MeshId(sul["netz"].as_u64().unwrap() as u32))
+            .unwrap();
+        assert_eq!(
+            r["positionen"].as_u64().unwrap() as usize,
+            sockel_m.positions.len() + sul_m.positions.len(),
+            "Verbund zählt alle Vertexen"
+        );
+        let verbund = p.library.meshes.get(&MeshId(netz)).unwrap();
+        assert_eq!(verbund.name, "Denkmal");
+        assert!(verbund.normals.is_some(), "Normalen neu gerechnet");
+        // Der Zylinder (Halbe Höhe 1.0) bei ort y=1 und skala 2: er
+        // überspannt y von 0 bis 2 — der Verbund ragt bis ~2.
+        let (lo, hi) = verbund.aabb();
+        assert!(lo[1] <= 0.01 && hi[1] >= 1.9, "Back-Höhe {lo:?}..{hi:?}");
+        drop(d);
+        // Und der fertige Prop ist spawnbar wie jedes geladene Netz.
+        let s = reg
+            .call(
+                "scene.spawn",
+                json!({ "netz": netz, "ort": [3.0, 0.0, 0.0] }),
+            )
+            .unwrap();
+        assert_eq!(s["ok"], json!(true));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn baukasten_tueren_wehren_ehrlich_und_hinterlassen_nichts() {
+        let dir = tmp("baukasten-abweis");
+        let (reg, doc) = aufbau(&dir);
+        reg.call("project.new", json!({ "name": "Waage" })).unwrap();
+        let st = fingerprint(&doc);
+        // scene.grundform: fehlende/unbekannte Art, krumme Zahlen,
+        // fremde Schlüssel.
+        assert!(abweis(reg.call("scene.grundform", json!({}))).contains("'art'"));
+        assert!(
+            abweis(reg.call("scene.grundform", json!({ "art": "pyramide" })))
+                .contains("unbekannte grundform")
+        );
+        assert!(
+            abweis(reg.call("scene.grundform", json!({ "art": "box", "masse": "dick" })))
+                .contains("erwartet eine Zahl")
+        );
+        assert!(
+            abweis(reg.call("scene.grundform", json!({ "art": "box", "masse": 0 })))
+                .contains("endliche Zahl")
+        );
+        assert!(
+            abweis(reg.call("scene.grundform", json!({ "art": "box", "segmente": 2 })))
+                .contains("segmente")
+        );
+        assert!(
+            abweis(reg.call("scene.grundform", json!({ "art": "box", "blende": 1 })))
+                .contains("unbekannter schlüssel")
+        );
+        // Ein abgelehnter Ruf darf kein verwaistes Mesh hinterlassen —
+        // die Bibliothek bleibt beim unveränderten Fingerabdruck.
+        assert!(
+            abweis(reg.call("scene.grundform", json!({ "art": "box", "material": 77 })))
+                .contains("kein Material")
+        );
+        assert!(
+            abweis(reg.call("scene.grundform", json!({ "art": "box", "vater": 42 })))
+                .contains("kein Knoten")
+        );
+        assert_eq!(
+            fingerprint(&doc),
+            st,
+            "abgelehnte Grundform-Rufe ändern nichts"
+        );
+        // netz.kompose: Form der Teile-Liste und fremde Netze.
+        assert!(abweis(reg.call("netz.kompose", json!({}))).contains("'teile'"));
+        assert!(abweis(reg.call("netz.kompose", json!({ "teile": [] }))).contains("ein Teil"));
+        assert!(abweis(reg.call(
+            "netz.kompose",
+            json!({ "teile": [{ "netz": 1, "blende": 2 }] })
+        ))
+        .contains("unbekannter schlüssel"));
+        assert!(
+            abweis(reg.call("netz.kompose", json!({ "teile": [{ "netz": 99 }] })))
+                .contains("kein Mesh")
+        );
+        assert_eq!(
+            fingerprint(&doc),
+            st,
+            "abgelehnte Kompositions-Rufe ändern nichts"
+        );
+        // Ein gelungener Ruf dagegen bewegt das Blatt.
+        reg.call("scene.grundform", json!({ "art": "sphere" }))
+            .unwrap();
+        assert_ne!(fingerprint(&doc), st);
         let _ = fs::remove_dir_all(&dir);
     }
 }

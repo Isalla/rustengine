@@ -1,4 +1,5 @@
 use crate::mesh::Mesh;
+use crate::transform::Transform;
 use glam::Vec3;
 
 /// Available generated shapes. 2D shapes lie on the XY plane facing +Z.
@@ -446,5 +447,87 @@ mod tests {
             (max[1] - min[1] - 3.0).abs() < 1e-3,
             "Kapsel überspannt nicht die Höhe"
         );
+    }
+}
+
+/// Bake a transform into the mesh's vertex positions (in place).
+/// Normals are dropped — callers recompute them after composing (see
+/// `tilebuild::merge_meshes`), because non-uniform scale skews them.
+/// The identity transform is a no-op.
+pub fn bake_transform(mesh: &mut Mesh, t: &Transform) {
+    if mesh.positions.is_empty() {
+        return;
+    }
+    if *t == Transform::IDENTITY {
+        return;
+    }
+    let m = t.to_mat4();
+    for p in &mut mesh.positions {
+        *p = m.transform_point3(Vec3::from_array(*p)).to_array();
+    }
+    mesh.normals = None;
+}
+
+#[cfg(test)]
+mod bake_tests {
+    use super::*;
+    use glam::{Quat, Vec3};
+
+    fn eck(p: [f32; 3]) -> Transform {
+        Transform::from_parts(Vec3::from_array(p), Quat::IDENTITY, Vec3::ONE)
+    }
+
+    #[test]
+    fn translation_verschiebt_jeden_vertex() {
+        let mut m = generate(PrimitiveKind::Box, 2.0, 1.0, 4);
+        let vor = m.positions.clone();
+        bake_transform(&mut m, &eck([5.0, -2.0, 0.25]));
+        for (a, b) in vor.iter().zip(&m.positions) {
+            assert_eq!(
+                [a[0] + 5.0, a[1] - 2.0, a[2] + 0.25],
+                [b[0], b[1], b[2]],
+                "Versatz fehlt"
+            );
+        }
+    }
+
+    #[test]
+    fn skala_und_drehung_backen_wie_die_matrix() {
+        let mut m = generate(PrimitiveKind::Cone, 1.0, 2.0, 6);
+        let vor = m.positions.clone();
+        let t = Transform::from_parts(
+            Vec3::new(1.0, 0.0, 0.0),
+            Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            Vec3::new(2.0, 0.5, 1.0),
+        );
+        let referenz: Vec<[f32; 3]> = vor
+            .iter()
+            .map(|p| {
+                t.to_mat4()
+                    .transform_point3(Vec3::from_array(*p))
+                    .to_array()
+            })
+            .collect();
+        bake_transform(&mut m, &t);
+        assert!(m.normals.is_none(), "Normalen müssen dem Rechner weichen");
+        for (a, b) in referenz.iter().zip(&m.positions) {
+            for k in 0..3 {
+                assert!(
+                    (a[k] - b[k]).abs() < 1e-5,
+                    "Vertex weicht ab: {a:?} vs {b:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn identitaet_und_leeres_mesh_bleiben_unveraendert() {
+        let m = generate(PrimitiveKind::Sphere, 1.0, 1.0, 6);
+        let mut gleich = m.clone();
+        bake_transform(&mut gleich, &Transform::IDENTITY);
+        assert_eq!(m, gleich, "Identität muss ein Nichtstun sein");
+        let mut leer = Mesh::default();
+        bake_transform(&mut leer, &eck([9.0, 9.0, 9.0]));
+        assert!(leer.positions.is_empty(), "leeres Mesh bleibt leer");
     }
 }

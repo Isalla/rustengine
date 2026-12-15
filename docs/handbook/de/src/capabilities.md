@@ -219,11 +219,24 @@ Basis-Pipeline bleibt für die CPU-Parität auf Mip 0 festgenagelt;
 kein Stempel-Lauf trägt eine texturierte Fläche, darum rückten die
 Golde nie.
 
+Der Prop-Kasten (Kiste 9) legt Props hinter Türen auf beiden Seiten:
+`scene.grundform` baut eine der neun Grundformen — das Mesh landet in
+der Bibliothek und der Knoten reitet genau die Spawn-Maschine von
+`scene.spawn`, sodass Bodenregel (auf_boden), vater und
+Material-Prüfung sich für beide Spawn-Türen gleich lesen;
+`netz.kompose` backt je Teil den Transform in die Vertexen und
+vereinigt Bibliotheks-Meshes zu einem komponierten Prop (dokumentierte
+Grenze: nur Geometrie — Normalen neu gerechnet, uv und
+je-Teil-Material fallen weg; ein Prop trägt ein Material beim Spawn).
+Im Einstell-Fenster steht die Zeile „Grundformen": sieben kuratierte
+Knöpfe, jeder klickt dieselbe Tür, die die Agentin ruft, und kein
+abgelehnter Ruf rückt den Fingerabdruck des Projekts.
+
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **267 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **269 Tools / 17 Panels / null Probleme**.
 
 ## Vorlagen-Ziele (M16)
 

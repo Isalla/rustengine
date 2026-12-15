@@ -201,11 +201,23 @@ sampler to act on, and the base pipeline stays pinned to mip 0 for
 CPU parity; no stamp run carries a textured surface, so the golds
 never moved.
 
+The prop kit (box 9) puts props behind doors on both sides:
+`scene.grundform` builds any of the nine primitives — the mesh lands
+in the library and the node rides the very spawn machine of
+`scene.spawn`, so the ground rule (auf_boden), vater and material
+checks read identically for both spawn doors; `netz.kompose` bakes
+per-part transforms into the vertices and unions library meshes into
+one composed prop (a documented boundary: geometry only — normals
+recomputed, uv and per-part materials fall away; one prop wears one
+material at spawn). The settings window shows a „Grundformen" row:
+seven curated buttons, each clicking the same door the agent calls,
+and no rejected call changes the project fingerprint.
+
 The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**267 tools / 17 panels / zero problems**.
+**269 tools / 17 panels / zero problems**.
 
 ## Template targets (M16)
 

@@ -1331,8 +1331,23 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       „sie rückt den Idle-Stempel" widerlegt der Beweislauf: Idle ist
       reines CPU-Raster, und kein Stempel-Lauf baut einen texturierten
       Batch — alle vier Golde blieben bytegleich
-- [ ] Das Prop-Kit: Grundformen und Komposition, ohne
-      Modellier-Externals
+- [x] Das Prop-Kit: Grundformen und Komposition, ohne
+      Modellier-Externals — zwei Türen tragen den Kasten:
+      `scene.grundform` baut eine der neun Grundformen (box, sphere,
+      cylinder, cone, capsule, torus, plane, rect, circle — Aliasse
+      cube/rectangle/disc gelten mit), legt das Mesh in die
+      Bibliothek und reitet genau die Spawn-Maschine von
+      `scene.spawn` (dieselbe Bodenregel: auf_boden, vater,
+      bewegung, Material-Prüfung); `netz.kompose` schweißt einen
+      Prop aus Teilen — je Teil der Transform in die Vertexen
+      gebacken, dann zu einem neuen Bibliotheks-Mesh vereinigt.
+      Dokumentierte Grenze: der Verbund hält Geometrie und rechnet
+      Normalen neu; uv und je-Teil-Material fallen weg — ein Prop
+      trägt ein Material beim Spawn. Maus-Parität: die Zeile
+      „Grundformen" im Einstell-Fenster klickt dieselbe Tür, die die
+      Agentin ruft; jeder abgelehnte Ruf ließ kein verwaistes Mesh
+      zurück (fingerabdruck-belegt). Audit rückte 267 → 269 Tools /
+      17 Panels / null Probleme.
 - [ ] Die frische Startseite: kommt erst, wenn die Sicherheits-
       Phase durch ist — dann zeigt die README nur, was lebt: die
       laufenden und kommenden Meilensteine UND die Stabilitäts-
