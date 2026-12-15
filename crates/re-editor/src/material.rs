@@ -31,6 +31,16 @@
 //! Kern die Textur-Auswertung ehrlich; Typpruefung und Kompilat
 //! brauchen keine.
 //!
+//! Splat-Schichtung (M16 Kiste 6): `kachelung` zerlegt die Welt-xz-Lage
+//! in meterfeste Kacheln (Terrain-Meshes haben keine Mesh-uv), `schicht`
+//! mischt zwei Karten des am Viewport gebundenen Splat-Arrays nach einer
+//! Maske — auf der GPU zwei Zapfen in `splats` durch `samp_kachel`, auf
+//! der CPU `linear_tasten` auf den `kacheln`-Vorlagen des Tasters
+//! (dieselbe Wickel- und Filterregel; Index ueber dem Set: die GPU
+//! klemmt auf die letzte Schicht, die CPU verweigert ohne Vorlage
+//! ehrlich). Ohne gebundenes Set haelt eine weisse 1×1-Schicht die
+//! Bindung — die Basis-Pipeline ruehrt sie nie an.
+//!
 //! Sperr-Disziplin wie in [`crate::terrain`]: Dokument-Sperre immer
 //! frei, ehe Stapel-Sperre genommen wird — die Reihenfolge bildet
 //! keinen Zyklus.
@@ -115,6 +125,23 @@ pub enum Knoten {
         b: Quelle,
         alpha: Quelle,
     },
+    /// Kachelung im Weltraum (M16 Kiste 6): zerlegt die Welt-xz-Lage
+    /// durch die Teilung — meterfeste Fliesen statt Mesh-uv, damit
+    /// Terrain ohne eigene uv kacheln kann. Liefert Farbe
+    /// `(welt.x / t, welt.z / t, 0, 1)`.
+    Kachelung {
+        teilung: Quelle,
+    },
+    /// Splat-Schichtung (M16 Kiste 6): mischt zwei Karten des am
+    /// Viewport gebundenen Splat-Arrays nach einer Maske — GPU: zwei
+    /// Zapfen in `splats` durch `samp_kachel`, CPU: die `kacheln`-
+    /// Vorlagen des Tasters. Mischformel wie `Mischung` (paritaetsfest).
+    Schicht {
+        maske: Quelle,
+        uv: Quelle,
+        karte_a: u32,
+        karte_b: u32,
+    },
     /// Szenen-Eingang (M16 Kiste 4): position und uv liefern Farbe
     /// (vektoriell, kanalierbar), hoehe und steigung Zahlen. Auf der
     /// GPU liegen sie als Graph-Parameter an; die CPU tappt — wie beim
@@ -181,6 +208,10 @@ impl Knoten {
                     ("alpha", "Zahl", alpha),
                 ]
             }
+            Knoten::Kachelung { teilung } => vec![("teilung", "Zahl", teilung)],
+            Knoten::Schicht { maske, uv, .. } => {
+                vec![("maske", "Zahl", maske), ("uv", "Farbe", uv)]
+            }
         }
     }
 
@@ -194,6 +225,8 @@ impl Knoten {
             Knoten::MalFarbe { .. } => "mal_farbe",
             Knoten::MalZahl { .. } => "mal_zahl",
             Knoten::Mischung { .. } => "mischung",
+            Knoten::Kachelung { .. } => "kachelung",
+            Knoten::Schicht { .. } => "schicht",
             Knoten::Eingang { quelle } => match quelle {
                 Szeneingang::Position => "position",
                 Szeneingang::Hoehe => "hoehe",
@@ -228,6 +261,15 @@ impl Knoten {
                 "a" => Some(a),
                 "b" => Some(b),
                 "alpha" => Some(alpha),
+                _ => None,
+            },
+            Knoten::Kachelung { teilung } => match name {
+                "teilung" => Some(teilung),
+                _ => None,
+            },
+            Knoten::Schicht { maske, uv, .. } => match name {
+                "maske" => Some(maske),
+                "uv" => Some(uv),
                 _ => None,
             },
         }
@@ -276,6 +318,20 @@ pub struct Taster {
     /// Reliefblatt (M16 Kiste 4): `None` ohne Gelaende — dann
     /// verweigern die hoehenzapfenden Eingange ehrlich.
     pub blatt: Option<Reliefblatt>,
+    /// Splat-Karten (M16 Kiste 6): die Schichten des gebundenen Arrays
+    /// in Index-Reihenfolge — `schicht` zapft karte_a und karte_b hier.
+    /// Leer ohne Set: dann verweigert der Schicht-Knoten ehrlich.
+    pub kacheln: Vec<Kachelvorlage>,
+}
+
+/// Eine Splat-Karte als Abtastvorlage (M16 Kiste 6): RGBA8 mit
+/// Kantenlaengen. Der Array-Index des Knotens ist der Index in
+/// `Taster::kacheln` — dieselbe Reihenfolge, die `bind_splats` legt.
+#[derive(Default)]
+pub struct Kachelvorlage {
+    pub rgba: Vec<u8>,
+    pub breite: u32,
+    pub hoehe: u32,
 }
 
 /// Das Reliefblatt (M16 Kiste 4): das hohere Raster, das der
@@ -583,6 +639,70 @@ impl MaterialDoc {
                     p[3] + (q[3] - p[3]) * f,
                 ])
             }
+            Knoten::Kachelung { teilung } => {
+                let Some(t) = tast else {
+                    return Err(format!(
+                        "Knoten {id}: Kachelung ist ohne Abtastvorlage nicht auswertbar"
+                    ));
+                };
+                let Wert::Zahl(s) = self.quellenwert(teilung, "teilung", id, pfad, tast)? else {
+                    unreachable!("quellenwert prueft Typen")
+                };
+                if !s.is_finite() || s == 0.0 {
+                    return Err(format!("Knoten {id}: 'teilung' muss endlich und != 0 sein"));
+                }
+                Wert::Farbe([t.welt[0] / s, t.welt[2] / s, 0.0, 1.0])
+            }
+            Knoten::Schicht {
+                maske,
+                uv,
+                karte_a,
+                karte_b,
+            } => {
+                let Some(t) = tast else {
+                    return Err(format!(
+                        "Knoten {id}: Splat-Karten sind ohne Abtastvorlage nicht auswertbar"
+                    ));
+                };
+                let Wert::Zahl(m) = self.quellenwert(maske, "maske", id, pfad, tast)? else {
+                    unreachable!("quellenwert prueft Typen")
+                };
+                let Wert::Farbe(u) = self.quellenwert(uv, "uv", id, pfad, tast)? else {
+                    unreachable!("quellenwert prueft Typen")
+                };
+                let zapfen = |k: u32| -> Result<[f32; 4], String> {
+                    let Some(bild) = t.kacheln.get(k as usize) else {
+                        return Err(format!(
+                            "Knoten {id}: Schicht {k} hat keine Vorlage \
+                             (das Set traegt {} Karten)",
+                            t.kacheln.len()
+                        ));
+                    };
+                    let erwartet = bild.breite as usize * bild.hoehe as usize * 4;
+                    if bild.rgba.len() < erwartet {
+                        return Err(format!(
+                            "Splat-Vorlage {k} hat {} Byte, erwartet {erwartet}",
+                            bild.rgba.len()
+                        ));
+                    }
+                    Ok(linear_tasten(
+                        &bild.rgba,
+                        bild.breite,
+                        bild.hoehe,
+                        u[0],
+                        u[1],
+                    ))
+                };
+                let p = zapfen(*karte_a)?;
+                let q = zapfen(*karte_b)?;
+                // Dieselbe Mischformel wie Mischung und Generator.
+                Wert::Farbe([
+                    p[0] + (q[0] - p[0]) * m,
+                    p[1] + (q[1] - p[1]) * m,
+                    p[2] + (q[2] - p[2]) * m,
+                    p[3] + (q[3] - p[3]) * m,
+                ])
+            }
             Knoten::Eingang { quelle } => {
                 let Some(t) = tast else {
                     return Err(format!(
@@ -825,7 +945,9 @@ impl MaterialDoc {
             Knoten::Farbe { .. }
             | Knoten::MalFarbe { .. }
             | Knoten::Mischung { .. }
-            | Knoten::Textur { .. } => "Farbe",
+            | Knoten::Textur { .. }
+            | Knoten::Kachelung { .. }
+            | Knoten::Schicht { .. } => "Farbe",
             Knoten::Eingang { quelle } => match quelle {
                 Szeneingang::Position | Szeneingang::Uv => "Farbe",
                 Szeneingang::Hoehe | Szeneingang::Steigung => "Zahl",
@@ -1006,6 +1128,35 @@ impl Generator<'_> {
                 let tv = self.quellcode(alpha)?;
                 // Exakt die Interpreter-Formel — paritaetsfest.
                 format!("let wgsl{id}: vec4<f32> = {av} + ({bv} - {av}) * {tv};")
+            }
+            Knoten::Kachelung { teilung } => {
+                let tv = self.quellcode(teilung)?;
+                // Welt-xz durch Teilung — dieselbe Division wie der
+                // Interpreter; die Wiederholung der Kachel uebernimmt
+                // samp_kachel (Repeat), abgesichert wie beim Textur-Knoten.
+                format!(
+                    "let wgsl{id}: vec4<f32> = vec4<f32>(welt.x / ({tv}), welt.z / ({tv}), 0.0, 1.0);"
+                )
+            }
+            Knoten::Schicht {
+                maske,
+                uv,
+                karte_a,
+                karte_b,
+            } => {
+                let mv = self.quellcode(maske)?;
+                let uvv = self.quellcode(uv)?;
+                // Beide Schichten durch denselben Kachel-Sampler; der
+                // Index ist ein Literal, ueber dem Set klemmt die GPU
+                // auf die letzte Schicht (die CPU verweigert ohne
+                // Vorlage ehrlich — dokumentierte Grenze).
+                format!(
+                    "let wgsl{id}_ia: i32 = min({karte_a}i, i32(textureNumLayers(splats) - 1u));\n    \
+                     let wgsl{id}_ib: i32 = min({karte_b}i, i32(textureNumLayers(splats) - 1u));\n    \
+                     let wgsl{id}_ka: vec4<f32> = textureSample(splats, samp_kachel, vec2<f32>({uvv}.x, {uvv}.y), wgsl{id}_ia);\n    \
+                     let wgsl{id}_kb: vec4<f32> = textureSample(splats, samp_kachel, vec2<f32>({uvv}.x, {uvv}.y), wgsl{id}_ib);\n    \
+                     let wgsl{id}: vec4<f32> = wgsl{id}_ka + (wgsl{id}_kb - wgsl{id}_ka) * {mv};"
+                )
             }
             Knoten::Eingang { quelle } => match quelle {
                 // Die vier Szenen-Eingaenge liegen `material_graph` als
@@ -1283,6 +1434,21 @@ fn kurzinfo(k: &Knoten) -> String {
                 quellekurz(alpha)
             )
         }
+        Knoten::Kachelung { teilung } => {
+            format!("kachelung · {}", quellekurz(teilung))
+        }
+        Knoten::Schicht {
+            maske,
+            uv,
+            karte_a,
+            karte_b,
+        } => {
+            format!(
+                "schicht {karte_a}↔{karte_b} · {} · {}",
+                quellekurz(maske),
+                quellekurz(uv)
+            )
+        }
     }
 }
 
@@ -1384,12 +1550,14 @@ pub fn register_material_tools(
             ToolSpec::new(
                 "material.node.add",
                 "Knoten anlegen (undo-sicher): 'art' = farbe|zahl|mal_farbe| \
-                 mal_zahl|mischung|textur|kanal|eingang|band, optional 'farbe' \
-                 [r,g,b,a] bzw. 'wert'; 'textur' will 'textur' (Pfad), 'kanal' \
-                 optional 'kanal' 0..3; 'eingang' will 'quelle' \
+                 mal_zahl|mischung|textur|kanal|eingang|band|kachelung|schicht, \
+                 optional 'farbe' [r,g,b,a] bzw. 'wert'; 'textur' will 'textur' \
+                 (Pfad), 'kanal' optional 'kanal' 0..3; 'eingang' will 'quelle' \
                  (position|hoehe|steigung|uv); 'band' optional 'kante' und \
-                 'breite' (0 = harter Sprung). Rechen-Knoten starten mit \
-                 sinnvollen Konstanten.",
+                 'breite' (0 = harter Sprung); 'kachelung' optional 'teilung' \
+                 (Meter pro Kachel, != 0); 'schicht' optional 'karte_a' und \
+                 'karte_b' (Index ins Splat-Array, 0..15 — maske und uv werden \
+                 verlinkt). Rechen-Knoten starten mit sinnvollen Konstanten.",
                 json!({ "typ": "object", "felder": {
                     "art": { "typ": "string" },
                     "farbe": { "typ": "array" },
@@ -1398,7 +1566,10 @@ pub fn register_material_tools(
                     "kanal": { "typ": "integer" },
                     "quelle": { "typ": "string" },
                     "kante": { "typ": "number" },
-                    "breite": { "typ": "number" }
+                    "breite": { "typ": "number" },
+                    "teilung": { "typ": "number" },
+                    "karte_a": { "typ": "integer" },
+                    "karte_b": { "typ": "integer" }
                 } }),
             ),
             move |args| {
@@ -1526,9 +1697,46 @@ pub fn register_material_tools(
                             breite,
                         }
                     }
+                    "kachelung" => {
+                        let teilung = args
+                            .get("teilung")
+                            .and_then(|v| v.as_f64())
+                            .map(|v| v as f32)
+                            .unwrap_or(1.0);
+                        if !teilung.is_finite() || teilung == 0.0 {
+                            return Err(
+                                "'kachelung' erwartet endliche, von 0 verschiedene 'teilung'"
+                                    .into(),
+                            );
+                        }
+                        Knoten::Kachelung {
+                            teilung: Quelle::Direkt {
+                                wert: Wert::Zahl(teilung),
+                            },
+                        }
+                    }
+                    "schicht" => {
+                        let karte_a =
+                            args.get("karte_a").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                        let karte_b =
+                            args.get("karte_b").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+                        if karte_a > 15 || karte_b > 15 {
+                            return Err("'karte_a'/'karte_b' müssen 0..=15 sein".into());
+                        }
+                        Knoten::Schicht {
+                            maske: Quelle::Direkt {
+                                wert: Wert::Zahl(0.5),
+                            },
+                            uv: Quelle::Direkt {
+                                wert: Wert::Farbe([0.0, 0.0, 0.0, 1.0]),
+                            },
+                            karte_a,
+                            karte_b,
+                        }
+                    }
                     other => {
                         return Err(format!(
-                        "unbekannte Knotenart '{other}' (farbe|zahl|mal_farbe|mal_zahl|mischung|textur|kanal|eingang|band)"
+                        "unbekannte Knotenart '{other}' (farbe|zahl|mal_farbe|mal_zahl|mischung|textur|kanal|eingang|band|kachelung|schicht)"
                     ))
                     }
                 };
@@ -1707,10 +1915,10 @@ pub fn register_material_tools(
             ToolSpec::new(
                 "material.link",
                 "Eingang verketten oder entketten (undo-sicher): 'knoten', \
-                 'eingang' = a|b|alpha, dazu 'quelle' (Knoten-ID) oder \
-                 'konstante' {\"typ\": \"farbe\"|\"zahl\", \"wert\": …} \
-                 (Konstante hat Vorrang); fehlt beides oder ist 'quelle' \
-                 null, setzt der Eingangs-Default.",
+                 'eingang' = wert|a|b|alpha|teilung|maske|uv, dazu 'quelle' \
+                 (Knoten-ID) oder 'konstante' {\"typ\": \"farbe\"|\"zahl\", \
+                 \"wert\": …} (Konstante hat Vorrang); fehlt beides oder ist \
+                 'quelle' null, setzt der Eingangs-Default.",
                 json!({ "typ": "object", "felder": {
                     "knoten": { "typ": "integer" },
                     "eingang": { "typ": "string" },
@@ -1827,7 +2035,9 @@ pub fn register_material_tools(
                         Knoten::Farbe { .. }
                         | Knoten::MalFarbe { .. }
                         | Knoten::Mischung { .. }
-                        | Knoten::Textur { .. } => "Farbe",
+                        | Knoten::Textur { .. }
+                        | Knoten::Kachelung { .. }
+                        | Knoten::Schicht { .. } => "Farbe",
                         Knoten::Eingang { quelle } => match quelle {
                             Szeneingang::Position | Szeneingang::Uv => "Farbe",
                             Szeneingang::Hoehe | Szeneingang::Steigung => "Zahl",
@@ -2279,6 +2489,174 @@ mod tests {
             .werten_getastet(1, &falsch)
             .expect_err("pfad muss passen");
         assert!(err.contains("passt nicht"), "{err}");
+    }
+
+    #[test]
+    fn kachelung_und_schicht_durch_den_kern() {
+        // Graph: kachelung(0.5) speist die uv der schicht, maske 0.25,
+        // basis haengt an der schicht.
+        let doc = MaterialDoc {
+            knoten: vec![
+                KnotenEintrag {
+                    knoten: 1,
+                    graph: Knoten::Kachelung {
+                        teilung: Quelle::Direkt {
+                            wert: Wert::Zahl(0.5),
+                        },
+                    },
+                },
+                KnotenEintrag {
+                    knoten: 2,
+                    graph: Knoten::Schicht {
+                        maske: Quelle::Direkt {
+                            wert: Wert::Zahl(0.25),
+                        },
+                        uv: Quelle::Verkettet { knoten: 1 },
+                        karte_a: 0,
+                        karte_b: 1,
+                    },
+                },
+            ],
+            naechste_id: 3,
+            ausgaenge: Ausgaenge {
+                basis: Some(2),
+                ..Default::default()
+            },
+        };
+        // Typpruefung und Kompilat brauchen keine Vorlage.
+        assert!(doc.fehler().is_empty(), "beide Knoten sind typfest Farbe");
+        let text = doc.wgsl().expect("kompiliert ohne Vorlage");
+        assert!(
+            text.contains("vec4<f32>(welt.x / (0.5), welt.z / (0.5), 0.0, 1.0)"),
+            "{text}"
+        );
+        assert!(text.contains("textureSample(splats, samp_kachel"), "{text}");
+        assert!(text.contains("textureNumLayers(splats)"), "{text}");
+        // Die Kachelung selbst: welt.xz (0.75, 1.0) durch 0.5 → (1.5, 2.0)
+        // — ungewickelt; das Einwickeln geschieht erst am Texel (Taster).
+        let tast = Taster {
+            welt: [0.75, 3.0, 1.0],
+            ..Default::default()
+        };
+        let Wert::Farbe(k) = doc.werten_getastet(1, &tast).expect("kachelung") else {
+            unreachable!("kachelung liefert farbe")
+        };
+        assert!(
+            (k[0] - 1.5).abs() < 1e-6 && (k[1] - 2.0).abs() < 1e-6,
+            "{k:?}"
+        );
+        // CPU ohne Karten-Vorlagen: ehrliche Weigerung.
+        let leer = doc
+            .werten_getastet(2, &tast)
+            .expect_err("ohne Set keine Farbe");
+        assert!(leer.contains("keine Vorlage"), "{leer}");
+        // Zwei einfarbige Schichten (rot, gruen) — uv egal, Maske 0.25:
+        // mischungsgleich 0.75 rot / 0.25 gruen, 0 Blau.
+        let mit = Taster {
+            welt: [0.75, 3.0, 1.0],
+            kacheln: vec![
+                Kachelvorlage {
+                    rgba: vec![255, 0, 0, 255],
+                    breite: 1,
+                    hoehe: 1,
+                },
+                Kachelvorlage {
+                    rgba: vec![0, 255, 0, 255],
+                    breite: 1,
+                    hoehe: 1,
+                },
+            ],
+            ..Default::default()
+        };
+        let Wert::Farbe(f) = doc.werten_getastet(2, &mit).expect("getappt") else {
+            unreachable!("schicht liefert farbe")
+        };
+        assert!(
+            (f[0] - 0.75).abs() < 1e-6 && (f[1] - 0.25).abs() < 1e-6 && f[2].abs() < 1e-6,
+            "{f:?}"
+        );
+        // Index ueber dem Set: ehrliche Weigerung (GPU klemmt — Grenze).
+        let knapp = Taster {
+            kacheln: vec![Kachelvorlage {
+                rgba: vec![255, 0, 0, 255],
+                breite: 1,
+                hoehe: 1,
+            }],
+            ..Default::default()
+        };
+        let err = doc
+            .werten_getastet(2, &knapp)
+            .expect_err("Schicht 1 hat keine Vorlage");
+        assert!(err.contains("Schicht 1"), "{err}");
+        // Teilung 0 verweigert der Kern ehrlich (GPU: Division, Autorenfehler).
+        let null = MaterialDoc {
+            knoten: vec![KnotenEintrag {
+                knoten: 1,
+                graph: Knoten::Kachelung {
+                    teilung: Quelle::Direkt {
+                        wert: Wert::Zahl(0.0),
+                    },
+                },
+            }],
+            naechste_id: 2,
+            ausgaenge: Ausgaenge {
+                basis: Some(1),
+                ..Default::default()
+            },
+        };
+        let err = null
+            .werten_getastet(1, &tast)
+            .expect_err("teilung 0 ist kein Muster");
+        assert!(err.contains("teilung"), "{err}");
+    }
+
+    #[test]
+    fn splat_knoten_durch_die_tueren() {
+        let ctx = ctx();
+        ctx.call("material.new", json!({})).unwrap();
+        let ka = ctx
+            .call(
+                "material.node.add",
+                json!({ "art": "kachelung", "teilung": 0.5 }),
+            )
+            .expect("kachelung durch die tuer");
+        let sc = ctx
+            .call(
+                "material.node.add",
+                json!({ "art": "schicht", "karte_a": 0, "karte_b": 2 }),
+            )
+            .expect("schicht durch die tuer");
+        let u_id = ka["knoten_id"].as_u64().unwrap();
+        let k_id = sc["knoten_id"].as_u64().unwrap();
+        ctx.call(
+            "material.link",
+            json!({ "knoten": k_id, "eingang": "uv", "quelle": u_id }),
+        )
+        .unwrap();
+        ctx.call("material.out", json!({ "kanal": "basis", "knoten": k_id }))
+            .unwrap();
+        let out = ctx.call("material.compile", json!({})).unwrap();
+        assert!(out["wgsl"].as_str().unwrap().contains("splats"));
+        // Indexgrenze: 15 ist erlaubt, 16 nicht.
+        assert!(ctx
+            .call(
+                "material.node.add",
+                json!({ "art": "schicht", "karte_a": 15 })
+            )
+            .is_ok());
+        assert!(ctx
+            .call(
+                "material.node.add",
+                json!({ "art": "schicht", "karte_a": 16 })
+            )
+            .is_err());
+        // Kachelung mit teilung 0 weist die Tuer zurueck.
+        assert!(ctx
+            .call(
+                "material.node.add",
+                json!({ "art": "kachelung", "teilung": 0.0 })
+            )
+            .is_err());
     }
 
     #[test]

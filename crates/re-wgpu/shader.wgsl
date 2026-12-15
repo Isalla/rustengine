@@ -15,6 +15,13 @@ struct Camera {
 // Reliefblatt (M16 Kiste 4): das selbe Raster, das der CPU-Interpreter
 // tastet — nearest per textureLoad, kein Filter, keine Toleranz.
 @group(0) @binding(1) var relief_map : texture_2d<f32>;
+// Splat-Karten (M16 Kiste 6): ein Array kachelnder Materialkarten —
+// der `schicht`-Knoten tappt zwei Schichten per Index durch samp_kachel
+// und mischt sie nach einer Maske. Es haengt an der Kamera-Bindung wie
+// das Reliefblatt: das Materialprogramm gilt pro Viewport, darum auch
+// sein Karten-Set. Ohne gebundenes Set haelt die weisse 1×1-Fallback-
+// Schicht die Bindung; die Basis-Pipeline (`fs`) ruehrt binding(2) nie an.
+@group(0) @binding(2) var splats : texture_2d_array<f32>;
 
 struct Batch {
     world : mat4x4<f32>,

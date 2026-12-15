@@ -431,6 +431,14 @@ struct Inner {
     relief_tex: wgpu::Texture,
     relief_view: wgpu::TextureView,
     relief_params: [f32; 4],
+    /// Splat-Karten (M16 Kiste 6): gebundenes 2D-Array kachelnder
+    /// Materialkarten am Kamera-Binding; Default ist eine weisse
+    /// 1×1-Schicht (`splats_fallback`). Die Basis-Pipeline sampelt
+    /// es nie — Bild ohne Set bleibt bitgleich.
+    splats_view: wgpu::TextureView,
+    splats_fallback: wgpu::Texture,
+    /// Geladene Splat-Sets, schluessel: die Pfadliste mit '|' verbunden.
+    splat_cache: HashMap<String, (wgpu::Texture, wgpu::TextureView)>,
     cam_buf: wgpu::Buffer,
     g1: wgpu::BindGroupLayout,
     cam_bind: wgpu::BindGroup,
@@ -795,7 +803,61 @@ impl WgpuBackend {
         inner.relief_params = [origin[0], origin[1], step, seite as f32 - 1.0];
         // Die Kamera-Bindung haelt das Blatt — sie muss die neue Sicht
         // tragen. Handles vorher klonen, damit keine Leihe nachhaelt.
-        let (device, g0, cam_buf, view) = (
+        let (device, g0, cam_buf, view, splats) = (
+            inner.device.clone(),
+            inner.g0.clone(),
+            inner.cam_buf.clone(),
+            inner.relief_view.clone(),
+            inner.splats_view.clone(),
+        );
+        inner.cam_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cam-bind"),
+            layout: &g0,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: cam_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&splats),
+                },
+            ],
+        });
+        Ok(())
+    }
+
+    /// M16 Kiste 6: Bindet ein Set kachelnder Splat-Karten als 2D-Array
+    /// am Kamera-Binding — die Quelle des `schicht`-Knotens. Alle
+    /// Pfade mussen dieselbe Kantenlaenge haben (ein Array verlangt
+    /// gleichformige Schichten) und zwischen 1 und 16 Stuck liegen;
+    /// ein leeres Set loest die Bindung auf die weisse Fallback-Schicht.
+    /// Formatfehler sagen ehrlich ab, das alte Set bleibt gebunden.
+    pub fn bind_splats(&mut self, pfade: &[String]) -> Result<(), String> {
+        let inner = self
+            .inner
+            .as_mut()
+            .ok_or_else(|| "Splat-Karten erst nach init bindbar".to_string())?;
+        let view = if pfade.is_empty() {
+            inner.splats_view = inner
+                .splats_fallback
+                .create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2Array),
+                    ..Default::default()
+                });
+            inner.splats_view.clone()
+        } else {
+            let v = inner.ensure_texture_array(pfade)?;
+            inner.splats_view = v.clone();
+            v
+        };
+        // Die Kamera-Bindung haelt das Karten-Set — neu bauen wie beim
+        // Reliefblatt; Handles vorher klonen, damit keine Leihe nachhaelt.
+        let (device, g0, cam_buf, relief) = (
             inner.device.clone(),
             inner.g0.clone(),
             inner.cam_buf.clone(),
@@ -811,6 +873,10 @@ impl WgpuBackend {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&relief),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
                     resource: wgpu::BindingResource::TextureView(&view),
                 },
             ],
@@ -1025,6 +1091,21 @@ impl WgpuBackend {
                     },
                     count: None,
                 },
+                // Splat-Karten (M16 Kiste 6): 2D-Array kachelnder
+                // Karten am Kamera-Binding — der `schicht`-Knoten
+                // tappt es durch samp_kachel. Gefiltert (lineare Mips),
+                // aber nur vom Material-Pfad beruehrt; ohne Set haelt
+                // eine weisse 1×1-Schicht die Bindung.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let g1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1173,6 +1254,46 @@ impl WgpuBackend {
         );
         let relief_view = relief_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
+        // Splat-Fallback (M16 Kiste 6): eine weisse 1×1-Schicht im
+        // Array-Format — gebunden seit je, gesampelt nur vom
+        // `schicht`-Knoten. Ohne gebundenes Set mischt er weiss in
+        // weiss; die Basis-Pipeline ruehrt die Bindung nie an.
+        let splats_fallback = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("splats-white"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &splats_fallback,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &[255, 255, 255, 255],
+            wgpu::TexelCopyBufferLayout::default(),
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        // Die View muss die Array-Dimension tragen — eine 1×1 mit einer
+        // Schicht waehlt sonst defaultgemaess D2 und die Bindung klagt.
+        let splats_view = splats_fallback.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+
         let cam_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cam-uni"),
             size: std::mem::size_of::<CamUni>() as u64,
@@ -1190,6 +1311,10 @@ impl WgpuBackend {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(&relief_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&splats_view),
                 },
             ],
         });
@@ -1264,6 +1389,9 @@ impl WgpuBackend {
             relief_tex,
             relief_view,
             relief_params: [0.0, 0.0, 1.0, 0.0],
+            splats_view,
+            splats_fallback,
+            splat_cache: HashMap::new(),
             cam_buf,
             g1,
             cam_bind,
@@ -1975,6 +2103,147 @@ impl Inner {
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
         self.tex_cache.insert(path.to_string(), (tex, view.clone()));
         Some(view)
+    }
+
+    /// Splat-Set als 2D-Array (M16 Kiste 6): jede Karte eine Schicht,
+    /// dekodiert wie `ensure_texture` (eigene Mip-Kette pro Schicht,
+    /// Rgba8UnormSrgb). Alle Karten müssen dieselbe Kantenlaenge haben —
+    /// ein Array verlangt gleichformige Schichten — und hoechstens 8192
+    /// groß sein. Fehler sagen ehrlich ab; das Halfet-Format (DDS/KTX2)
+    /// ist hier nicht vorgesehen, es bleiben die kuratierten PNG-Karten.
+    fn ensure_texture_array(&mut self, pfade: &[String]) -> Result<wgpu::TextureView, String> {
+        if pfade.is_empty() || pfade.len() > 16 {
+            return Err(format!(
+                "ein Splat-Set traegt 1..=16 Karten, gebracht sind {}",
+                pfade.len()
+            ));
+        }
+        let schluessel = pfade.join("|");
+        if let Some((_, v)) = self.splat_cache.get(&schluessel) {
+            return Ok(v.clone());
+        }
+        // Erst alles dekodieren, dann bauen — eine kranke Karte darf
+        // kein halb volles Array hinterlassen.
+        let mut bilder = Vec::with_capacity(pfade.len());
+        let mut kante: Option<(u32, u32)> = None;
+        for p in pfade {
+            let (dw, dh) = image::ImageReader::open(p)
+                .map_err(|e| format!("Splat-Karte '{p}' oeffnet nicht: {e}"))?
+                .with_guessed_format()
+                .map_err(|e| format!("Splat-Karte '{p}' Format ratlos: {e}"))?
+                .into_dimensions()
+                .map_err(|e| format!("Splat-Karte '{p}' Kopf schadhaft: {e}"))?;
+            if dw > 8192 || dh > 8192 {
+                return Err(format!("Splat-Karte '{p}' ueberschreitet 8192 Kante"));
+            }
+            match kante {
+                None => kante = Some((dw, dh)),
+                Some((w, h)) if (w, h) != (dw, dh) => {
+                    return Err(format!(
+                        "Splat-Karten müssen dieselbe Kantenlaenge haben: \
+                         '{p}' ist {dw}x{dh}, die erste Karte {w}x{h}"
+                    ))
+                }
+                _ => {}
+            }
+            let img = re_io::tex::decode(std::path::Path::new(p))
+                .map_err(|e| format!("Splat-Karte '{p}' dekodiert nicht: {e}"))?;
+            bilder.push(img);
+        }
+        let (w, h) = kante.expect("nach der ersten Karte gesetzt");
+        let kap = (w.max(h) as f32).log2().floor() as u32 + 1;
+        // Stufenzahl: kleinste Kette im Set (mitgelieferte Stufen zaehlen
+        // mit), beschnitten auf die Adaptergrenze — alle Schichten eines
+        // Arrays teilen sich die Mip-Ebenen.
+        let stufen = bilder
+            .iter()
+            .map(|b| {
+                (if b.mips.is_empty() {
+                    re_io::tex::build_mip_chain(&b.rgba, b.width, b.height).len()
+                } else {
+                    b.mips.len()
+                } + 1)
+                    .min(kap as usize)
+            })
+            .min()
+            .unwrap_or(1) as u32;
+        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("splats"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: pfade.len() as u32,
+            },
+            mip_level_count: stufen,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (lage, bild) in bilder.iter().enumerate() {
+            let eigene;
+            let kette = if bild.mips.is_empty() {
+                eigene = re_io::tex::build_mip_chain(&bild.rgba, w, h);
+                &eigene
+            } else {
+                &bild.mips
+            };
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: lage as u32,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &bild.rgba,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: None,
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+            );
+            for (i, m) in kette.iter().take(stufen as usize - 1).enumerate() {
+                self.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &tex,
+                        mip_level: 1 + i as u32,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: lage as u32,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &m.rgba,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(m.width * 4),
+                        rows_per_image: None,
+                    },
+                    wgpu::Extent3d {
+                        width: m.width,
+                        height: m.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        }
+        let view = tex.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        self.splat_cache.insert(schluessel, (tex, view.clone()));
+        Ok(view)
     }
 }
 
