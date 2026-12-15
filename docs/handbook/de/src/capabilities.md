@@ -205,6 +205,20 @@ zeigte, dass seine Terrain-Dokumente die vier Goldstempel nie
 berührten, darum rückte keiner — die Wache hält sie fest, statt sie
 aus Verdacht umzunageln.
 
+Kiste 8 bewies das Grabungs-Versprechen desselben Samplers: eine
+GPU-Suite legt eine rot-weiß gestreifte Karte auf flachen Grund und
+blickt fast horizontal darüber; direkt unterm Horizont halten die
+Streifen vollen Ausschlag, wo isotropes Mip-Steigen sie zu Brei
+mitteln müsste — auf der Material-Route wie auf dem kuratierten
+Boden-Programm. Meldet ein Adapter kein anisotropes Filtern, gibt
+die Suite ihre Erwartung frei, statt zu scheitern, und
+`anisotropie_stufe()` meldet, welche Stufe wirklich gilt (8 oder
+zurückgeklemmte 1, 0 vor `init`). Die dokumentierten Grenzen: Meer
+und Schaum sind rein prozedural, kein Sampler greift dort, und die
+Basis-Pipeline bleibt für die CPU-Parität auf Mip 0 festgenagelt;
+kein Stempel-Lauf trägt eine texturierte Fläche, darum rückten die
+Golde nie.
+
 Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor

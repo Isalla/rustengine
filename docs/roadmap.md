@@ -1209,13 +1209,23 @@ this kit instead of simulating it.*
       through the material doors themselves, on the scene inputs
       above; cards, JSON drafts, swatches and 2x2 tiling controls
       persist in `.share/references/materialbib`
-- [ ] Anisotropic filtering on the samplers — ground and sea stay
-      legible at grazing angles instead of blurring to milk glass
-      (author's ask 2026-12-10: not now, with the materials era;
-      the material path got its anisotropic tiling sampler with
-      M16 box 5, ground and sea are next); it moves the idle md5,
-      so the stamp is re-pinned openly with its own proof run,
-      never quietly
+- [x] Anisotropic filtering on the samplers — ground stays legible
+      at grazing angles instead of blurring to milk glass (author's
+      ask 2026-12-10: not now, with the materials era; the material
+      path got its anisotropic tiling sampler with M16 box 5). Box 8
+      proves the promise holds: a grazing-strip suite (three GPU
+      gates) keeps full red↔white contrast just under the horizon,
+      where isotropic mip stepping must average the strips to mush,
+      on both the material and the terrain route; `anisotropie_stufe()`
+      reports which level really applies (8 with the adapter's
+      anisotropic filtering, 1 when wgpu-core clamps back — honest
+      limit, no driver cheating). Documented boundaries: sea and
+      foam are pure procedural, no texture and no sampler, so AF has
+      nothing to act on there; the base pipeline stays pinned to
+      mip 0 for CPU parity. The old worry "it moves the idle md5"
+      is refuted by the proof run: idle is a pure CPU raster and no
+      stamp run builds a textured batch — all four golds stayed
+      byte-identical
 - [ ] The prop kit: primitives and composition, no modelling
       externals needed
 - [ ] The fresh front page: fires only once the security phase is

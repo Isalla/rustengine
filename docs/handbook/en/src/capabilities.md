@@ -188,6 +188,19 @@ run showed the headless stamps never contain a terrain doc, so no
 gold stamp moved — the guard holds them in place rather than
 re-pinning on suspicion.
 
+Box 8 proved the grazing-angle promise the same sampler carries: a
+GPU suite lays a red-white striped map on flat ground and looks
+almost horizontally over it; just under the horizon the strips keep
+full contrast, where isotropic mip stepping must average them to
+mush — on the material route and on the curated ground program
+alike. Where an adapter lacks anisotropic filtering the suite frees
+its expectation instead of failing, and `anisotropie_stufe()`
+reports which level really applies (8 or clamped 1, 0 before init).
+The documented boundaries: sea and foam are pure procedural, no
+sampler to act on, and the base pipeline stays pinned to mip 0 for
+CPU parity; no stamp run carries a textured surface, so the golds
+never moved.
+
 The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns

@@ -1313,13 +1313,24 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       Emissive-Glühen), geschmiedet durch dieselben Material-Türen,
       auf den Szenen-Eingängen oben; Karten, JSON-Entwürfe, Swatches
       und 2×2-Kachelkontrollen bewahrt `.share/references/materialbib`
-- [ ] Anisotropische Filterung auf den Samplern — Boden und Meer
-      bleiben schräg aus der Ferne lesbar statt zu Milchglas zu
-      verschwimmen (Autoren-Wunsch 2026-12-10: nicht sofort, mit
-      der Materialien-Ära; der Material-Pfad bekam seinen
-      anisotropen Kachel-Sampler mit M16 Kiste 5, Boden und Meer
-      folgen noch); sie rückt den Idle-Stempel, der wird
-      dann offen mit eigenem Beweislauf umgenagelt, nicht still
+- [x] Anisotropische Filterung auf den Samplern — Boden bleibt
+      schräg aus der Ferne lesbar statt zu Milchglas zu verschwimmen
+      (Autoren-Wunsch 2026-12-10: nicht sofort, mit der
+      Materialien-Ära; der Material-Pfad bekam seinen anisotropen
+      Kachel-Sampler mit M16 Kiste 5). Kiste 8 beweist, dass das
+      Versprechen hält: eine Grabungs-Streifen-Suite (drei GPU-Tore)
+      hält vollen Rot↔Weiß-Ausschlag direkt unterm Horizont, wo
+      isotropes Mip-Steigen die Streifen zu Brei mitteln müsste —
+      auf Material- wie auf Terrain-Route; `anisotropie_stufe()`
+      meldet, welche Stufe wirklich gilt (8 mit anisotropem Filtern
+      des Adapters, 1 wenn wgpu-core zurückklemmt — ehrliche Grenze,
+      kein Treiber-Betrug). Dokumentierte Grenzen: Meer und Schaum
+      sind rein prozedural, ohne Textur und ohne Sampler — dort findet
+      AF nichts, worauf es greifen könnte; die Basis-Pipeline bleibt
+      für die CPU-Parität auf Mip 0 festgenagelt. Die alte Sorge
+      „sie rückt den Idle-Stempel" widerlegt der Beweislauf: Idle ist
+      reines CPU-Raster, und kein Stempel-Lauf baut einen texturierten
+      Batch — alle vier Golde blieben bytegleich
 - [ ] Das Prop-Kit: Grundformen und Komposition, ohne
       Modellier-Externals
 - [ ] Die frische Startseite: kommt erst, wenn die Sicherheits-

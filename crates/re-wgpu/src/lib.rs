@@ -462,6 +462,12 @@ struct Inner {
     /// `None` = keine Terrain-Wahl; jene Batches nehmen dann die
     /// naechstbeste Pipeline (Viewport-Programm oder Basis).
     terrain_text: Option<(u64, String)>,
+    /// M16 Kiste 8: wirksame Anisotropie-Stufe des Kachel-Samplers —
+    /// 8, wenn der Adapter `ANISOTROPIC_FILTERING` meldet, sonst 1.
+    /// wgpu-core klemmt die 8-fach-Klausel des `kachel-repeat`-
+    /// Samplers hart auf 1 zurueck; dieser Wert sagt, was wirklich
+    /// gilt (ehrliche Grenze, kein Treiber-Betrug). 0 = noch kein Geraet.
+    aniso_stufe: u8,
     /// TODO(M1c): Key durch stabile Asset-IDs ersetzen; Zeiger-Keys sind
     /// nur für den Offscreen-Demo-Pfad okay.
     mesh_cache: HashMap<usize, MeshGpu>,
@@ -772,6 +778,16 @@ impl WgpuBackend {
         self.inner
             .as_ref()
             .is_some_and(|i| i.terrain_text.is_some())
+    }
+
+    /// M16 Kiste 8: Welche Anisotropie-Stufe gilt wirklich auf diesem
+    /// Geraet? 8 = der Adapter kann anisotropes Filtern (der
+    /// Kachel-Sampler tappt mit 8-fach-Klemmung); 1 = wgpu-core klemmt
+    /// zurueck, Grabungs-Bilder verwischen isotrop wie vor der Kiste;
+    /// 0 = noch kein Geraet (vor `init`). Der Wert ist die ehrliche
+    /// Grenze, an der Beweise und Protokolle sich messen lassen.
+    pub fn anisotropie_stufe(&self) -> u8 {
+        self.inner.as_ref().map_or(0, |i| i.aniso_stufe)
     }
 
     /// M16 Kiste 4: Bindet das Reliefblatt als Szenen-Eingangs-Quelle —
@@ -1210,8 +1226,9 @@ impl WgpuBackend {
         // Kachel-Sampler (M16 Kiste 5): parkettierte Materialkarten
         // sollen keine Kante zeigen — Repeat-Adressierung wickelt uv
         // ein, lineare Mip-Stufen plus Anisotropie verwischen den
-        // Uebergang weich. Der Adapter darf weniger als 8-fach: dann
-        // gilt sein Maximum (ehrliche Grenze, kein Treiber-Betrug).
+        // Uebergang weich. Ohne ANISOTROPIC_FILTERING im Adapter klemmt
+        // wgpu-core die 8 hart auf 1 — was gilt, verraet
+        // `anisotropie_stufe` (ehrliche Grenze, kein Treiber-Betrug).
         let sampler_kachel = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("kachel-repeat"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -1437,6 +1454,15 @@ impl WgpuBackend {
             pipe_graph: HashMap::new(),
             graph_text: None,
             terrain_text: None,
+            aniso_stufe: if adapter
+                .get_downlevel_capabilities()
+                .flags
+                .contains(wgpu::DownlevelFlags::ANISOTROPIC_FILTERING)
+            {
+                8
+            } else {
+                1
+            },
             mesh_cache: HashMap::new(),
             cell_cache: HashMap::new(),
             tex_cache: HashMap::new(),
