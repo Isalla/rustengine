@@ -3,7 +3,9 @@
 //! dieselben `material.*`-Tueren, die auch die Agentin nutzt.
 //!
 //! Holz, Metall und nasser Stein sind echte Albedo-Materialien: kuratierte
-//! Musterkarten (ComfyUI-Entwuerfe) im Unterordner `karten/` des
+//! Musterkarten (ComfyUI-Entwuerfe, randgeglaettet — Naht 0 gemessen mit den
+//! Werkzeugen unter `.share/references/materialbib/werkzeuge`) im
+//! Unterordner `karten/` des
 //! MATERIALBIB-Ordners (`holz.png`, `metall.png`, `nasser-stein.png`)
 //! tappt der echte Batch-Pfad — dieselbe `albedo_texture_id`-Bindung,
 //! die auch dem Fenster Texturen gibt — und `fs_graph` multipliziert sie
@@ -75,6 +77,58 @@ fn cam_front() -> Camera {
     );
     c.clear_color = [0.05, 0.06, 0.08, 1.0];
     c
+}
+
+/// Plaette in der Welt-xz-Ebene, 4 m × 4 m, Normal +y — der Grundriss
+/// eines Terrain-Stuecks. Nur so sind die Welt-Proben des Splat-Pfads
+/// (kachelung zaehlt x und z, das Relief blättert nach x) beide echt:
+/// die Vorder-Seiten-Plaette haette ein welt.z konstant 0 und ersaehe
+/// nichts als eine Texturzeile.
+fn placette_boden() -> Mesh {
+    Mesh {
+        name: "bodenplaette".into(),
+        positions: vec![
+            [0.0, 0.0, 0.0],
+            [4.0, 0.0, 0.0],
+            [4.0, 0.0, 4.0],
+            [0.0, 0.0, 4.0],
+        ],
+        normals: Some(vec![[0.0, 1.0, 0.0]; 4]),
+        uvs: Some(vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]),
+        indices: Some(vec![0, 1, 2, 0, 2, 3]),
+        ..Default::default()
+    }
+}
+
+fn cam_top() -> Camera {
+    let mut c = Camera::orthographic(
+        glam::Vec3::new(2.0, 5.0, 2.0),
+        glam::Vec3::new(2.0, 0.0, 2.0),
+        glam::Vec3::Z,
+        4.4,
+        1.0,
+    );
+    c.clear_color = [0.05, 0.06, 0.08, 1.0];
+    c
+}
+
+/// Das Haengungs-Blatt fuer den Splat-Swatch: eine Kante, die ueber
+/// 4 m nach x auslaeuft — links flach (Steigung 0, Gras), rechts steil
+/// (Steigung ueber 1, Fels), der Uebergang fegt durchs Band um 0.6.
+/// Zeilenweise gleich, damit die Kante im Grundriss gerade faellt.
+fn haengungs_blatt() -> Reliefblatt {
+    // (h[ix+1] - h[ix-1]) / (2 * 0.5 m) ist die Steigung der Spalte.
+    let rand = [0.0, 0.0, 0.05, 0.25, 0.7, 1.5, 2.8, 4.5];
+    let mut werte = Vec::with_capacity(64);
+    for _ in 0..8 {
+        werte.extend_from_slice(&rand);
+    }
+    Reliefblatt {
+        origin: [0.0, 0.0],
+        step: 0.5,
+        seite: 8,
+        werte,
+    }
 }
 
 /// Material mit Musterkarte (oder ohne — Glas braucht keine): dieselbe
@@ -248,8 +302,10 @@ fn swatch(
 }
 
 /// Splat-Swatch (M16 Kiste 6): wie `swatch`, aber ohne Batch-Karte —
-/// stattdessen das Splat-Set am Viewport gebunden (`bind_splats`),
-/// dazu immer ein Reliefblatt, denn die Maske zapft die Steigung.
+/// stattdessen das Splat-Set am Viewport gebunden (`bind_splats`) —
+/// und im Grundriss von oben, denn kachelung und Relief zaehlen Welt-xz:
+/// von vorn waere welt.z konstant und der Swatch kaeme als eine
+/// seulengestreifte Texturzeile heraus.
 fn swatch_splat(
     ctx: &EditorContext,
     pfad: &std::path::Path,
@@ -268,7 +324,7 @@ fn swatch_splat(
     let pfade: Vec<String> = set.iter().map(|p| p.display().to_string()).collect();
     be.bind_splats(&pfade).expect("splat-set");
     be.bind_material_graph(Some(&kompilat));
-    let mesh = placette();
+    let mesh = placette_boden();
     let mat = karten_material(None);
     let batches = vec![DrawBatch {
         mesh: &mesh,
@@ -278,7 +334,7 @@ fn swatch_splat(
         cell: None,
         bones: None,
     }];
-    be.render(&cam_front(), &batches).expect("render");
+    be.render(&cam_top(), &batches).expect("render");
     let (w, h, img) = be.readback_rgba().expect("readback");
     let bild = image::RgbaImage::from_raw(w, h, img).expect("bildform");
     bild.save(pfad).expect("png schreiben");
@@ -432,7 +488,7 @@ fn bibliothek_entwuerfe_durch_die_tueren() {
         swatch_splat(
             &ctx,
             &aus.join("boden.png"),
-            &rampen,
+            &haengungs_blatt(),
             &[gras.clone(), fels.clone()],
         );
         kachel_kontrolle(&gras, &aus.join("kontrolle-gras.png"));

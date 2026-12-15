@@ -1296,10 +1296,11 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
 - [ ] Die Relief-Schattierung steigt um von gemalter Vertex-Farbe
       auf texturierte Schichtkarten, getrieben von den
       Szenen-Eingängen oben — das Splat-Fundament kam mit M16
-      Kiste 6 (`kachelung`, `schicht`, `bind_splats`); Graskarte,
-      Felskarte und die Default-Umstellung im Fenster (die rückt
-      den Baseline-Stempel — dann offen umgenagelt, nicht still)
-      stehen noch aus
+      Kiste 6 (`kachelung`, `schicht`, `bind_splats`), Gras- und
+      Felskarte samt kuratiertem Boden-Entwurf sind gelandet;
+      offen bleibt nur die Default-Umstellung im Fenster (die
+      rückt den Baseline-Stempel — dann offen umgenagelt, nicht
+      still)
 - [x] Die Material-Bibliothek: fünf kuratierte Entwürfe (Holz, Metall,
       nasser Stein auf kachelnden Albedo-Karten, Glas als reines
       Graph-Material, Wasser zapft seine Caustics-Karte als

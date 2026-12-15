@@ -1194,9 +1194,10 @@ this kit instead of simulating it.*
 - [ ] Terrain shading graduates from painted vertex colours to
       textured splats driven by the scene inputs above — the splat
       foundation landed with M16 box 6 (`kachelung`, `schicht`,
-      `bind_splats`); grass and rock cards plus the viewport default
-      switch (which moves the baseline stamp — re-pinned openly,
-      never quietly) still to come
+      `bind_splats`), and the curated grass and rock cards with the
+      ground draft followed; only the viewport default switch
+      remains (which moves the baseline stamp — re-pinned openly,
+      never quietly)
 - [x] The material library: five curated drafts (wood, metal, wet
       stone on tiled albedo cards, glass as a pure graph material,
       water tapping its caustics card as emissive glow) forged
