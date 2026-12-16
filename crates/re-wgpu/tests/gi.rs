@@ -107,3 +107,47 @@ fn rc_gpu_spiegelt_den_cpu_kern_tap_fuer_tap() {
     let out = gpu.run(&scene, &c, 1).expect("rc-ein-zug");
     vergleiche("ein zug", &cpu, &out);
 }
+
+/// M17 Kasten 2: derselbe Beweis mit Weltfenster — der Kern rechnet
+/// verankert (`anchored`), der Treiber spiegelt das Fenster
+/// (`run_anchored`): Szeneproben über `k·ws + f`, Extinktion in
+/// Welt-Texeln, Flug- und Gitterindex im Fenster-Raum. Ein Streifen
+/// und eine Deckplatte sitzen im Fenster, damit das Tor nicht gegen
+/// lauter Nullen vergleicht.
+#[test]
+fn rc_gpu_anchored_spiegelt_den_anchored_kern() {
+    let gpu = match RcGpu::new() {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("kein Adapter ({e}) — Test übersprungen");
+            return;
+        }
+    };
+    let c = cfg(4, 8);
+    // Fenster [0.25, 0.35]·0.5: Texel x 16..48, y 22.4..54.4.
+    let w = [0.25, 0.35];
+    let mut welt = RcScene::new(64, 64);
+    welt.fill_rect(20, 26, 12, 4, [255, 255, 255, 0]); // Streifen im Fenster
+    welt.fill_rect(16, 44, 32, 2, [0, 0, 0, 255]); // Deckplatte darüber
+    let mut cpu = RcCascades::anchored(c.clone(), welt.width, welt.height, w, 0.5);
+    cpu.run(&welt, 12);
+    let out = gpu.run_anchored(&welt, &c, 12, w, 0.5).expect("rc-fenster");
+    assert_eq!(cpu.levels.len(), out.len(), "Levelzahl weicht ab");
+    let mut hell = false;
+    for (l, (cf, gf)) in cpu.levels.iter().zip(&out).enumerate() {
+        assert_eq!(cf.len(), gf.len(), "Level {l} Länge");
+        for (i, (a, b)) in cf.iter().zip(gf).enumerate() {
+            for k in 0..3 {
+                assert!(
+                    within(a[k], b[k]),
+                    "Fenster-Parität: Level {l} Tap {i} Kanal {k}: cpu {a:?} gpu {b:?}"
+                );
+            }
+        }
+        hell |= cf.iter().any(|v| v[0] > 1.0);
+    }
+    assert!(
+        hell,
+        "kein Licht im Fenster — das Tor vergleicht nur Nullen"
+    );
+}

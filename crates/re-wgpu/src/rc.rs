@@ -9,6 +9,10 @@
 //! (`tests/gi.rs`) vergleicht Tap für Tap gegen den CPU-Kern.
 //! Compute-only ohne Hardware-RT — browser-tauglich unter den
 //! downlevel-Limits derselben Doktrin wie der Deferred-Pfad.
+//! Seit M17 Kasten 2 spiegelt der Treiber auch das Weltfenster des
+//! Kerns (`run_anchored`): Szeneproben rechnen Fenster-Koordinate `k`
+//! zu `k·ws + f`, Extinktion gilt pro Welt-Texel; das Vollfenster
+//! `[0,0]·1` fällt bitgenau auf den M6-Pfad zurück.
 
 use re_render::GfxError;
 
@@ -22,8 +26,11 @@ const WORKGROUP: u32 = 64;
 
 /// Uniform-Block je Level-Verordnung — Feldfolge muss zu `RcParams`
 /// in `rc.wgsl` passen: vier Words je Zeile, `ambient` als vec3 will
-/// 16-Byte-Ausrichtung, also drei Pad-Words davor und eines danach
-/// (Größe 80 Bytes).
+/// 16-Byte-Ausrichtung, also sechs Pad-Words davor und eines danach
+/// (Größe 96 Bytes). Das Weltfenster (`fox`,`foy`,`ws`) entspricht den
+/// Feldern `fenster`/`weite` des Kerns — Proben rechnen dort wie hier
+/// Fenster-Koordinate `k` zu `k·ws + f`; `ws = 1`, `f = 0` ist bitgenau
+/// das alte Vollbild.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct RcUni {
@@ -41,16 +48,20 @@ struct RcUni {
     is_last: u32,
     s: f32,
     doffs: u32,
+    fox: f32,
+    foy: f32,
+    ws: f32,
     _pad1: f32,
     _pad2: f32,
-    ambient: [f32; 3],
     _pad3: f32,
+    ambient: [f32; 3],
+    _pad4: f32,
 }
 
-// Spiegel-Pflicht: 20 Words = 80 Bytes, Ambient bei Wort 16 — weicht
+// Spiegel-Pflicht: 24 Words = 96 Bytes, Ambient bei Wort 20 — weicht
 // das Rust-Layout von `RcParams` in `rc.wgsl` ab, kompiliert das nicht.
-const _: () = assert!(std::mem::size_of::<RcUni>() == 80);
-const _: () = assert!(std::mem::offset_of!(RcUni, ambient) == 64);
+const _: () = assert!(std::mem::size_of::<RcUni>() == 96);
+const _: () = assert!(std::mem::offset_of!(RcUni, ambient) == 80);
 
 /// Kopfzeile des Kaskadenfelds: Float-Anfang und Größe je Level —
 /// dieselbe Layout-Formel wie der Kern (`((y·g + x)·n + z)·3 + k`).
@@ -196,11 +207,37 @@ impl RcGpu {
     /// `iterations` Züge, je Zug eine Verordnung pro Level vom
     /// grobsten abwärts. Rückgabe levelweise — dieselbe Form wie
     /// `RcCascades::levels`, damit das Tor Tap für Tap vergleicht.
+    /// Volles Bild (Fenster `[0,0]·1`) — bitgenau der M6-Pfad.
     pub fn run(
         &self,
         scene: &re_render::gi::RcScene,
         cfg: &re_render::gi::RcConfig,
         iterations: usize,
+    ) -> Result<Vec<Vec<[f32; 3]>>, GfxError> {
+        self.run_with(scene, cfg, iterations, [0.0, 0.0], 1.0)
+    }
+
+    /// Wie `run`, aber das Kaskadenraster spannt — Spiegel von
+    /// `RcCascades::anchored` — ein Weltfenster der Kantenlänge
+    /// `weite` bei `fenster` (Szenen-Norm) über den Szenenbildern auf.
+    pub fn run_anchored(
+        &self,
+        scene: &re_render::gi::RcScene,
+        cfg: &re_render::gi::RcConfig,
+        iterations: usize,
+        fenster: [f32; 2],
+        weite: f32,
+    ) -> Result<Vec<Vec<[f32; 3]>>, GfxError> {
+        self.run_with(scene, cfg, iterations, fenster, weite)
+    }
+
+    fn run_with(
+        &self,
+        scene: &re_render::gi::RcScene,
+        cfg: &re_render::gi::RcConfig,
+        iterations: usize,
+        fenster: [f32; 2],
+        weite: f32,
     ) -> Result<Vec<Vec<[f32; 3]>>, GfxError> {
         use re_render::gi::{pixel_size, step_texels, RcCascades};
         if scene.width == 0 || scene.height == 0 || cfg.angles.is_empty() {
@@ -209,7 +246,7 @@ impl RcGpu {
         // Der Kern selbst definiert die Levelzahl — über ihn läuft die
         // Layout-Rechnung, damit Treiber und Referenz nie auseinander-
         // laufen können.
-        let probe = RcCascades::new(cfg.clone(), scene.width, scene.height);
+        let probe = RcCascades::anchored(cfg.clone(), scene.width, scene.height, fenster, weite);
         let max_dim = probe.max_dim;
         let lc = probe.level_count();
         let (spans, total_floats) = level_spans(cfg, max_dim, lc);
@@ -287,10 +324,14 @@ impl RcGpu {
                 is_last: last as u32,
                 s: pixel_size(cfg, l, max_dim),
                 doffs: doffs[l],
+                fox: fenster[0],
+                foy: fenster[1],
+                ws: weite,
                 _pad1: 0.0,
                 _pad2: 0.0,
-                ambient: cfg.ambient,
                 _pad3: 0.0,
+                ambient: cfg.ambient,
+                _pad4: 0.0,
             };
             let ub = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("rc-uni"),

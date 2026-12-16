@@ -15,8 +15,14 @@
 //   Index-Quantisierung (BUG-002).
 // * Layout je Level: Floats bei offs + ((y·g + x)·n + z)·3 + k —
 //   dasselbe zeilenmajor-flache Feld wie der CPU-Vektor.
-// * Extinktion erster Ordnung T = 1 − α·sl; Schritt ≥ 1 Texel und
-//   Midpoint-Deckung ≥ 0.5 tilgen T komplett; Guard clamp(0, 2·max_dim).
+// * Extinktion erster Ordnung T = 1 − α·slw mit slw = sl·ws; Schritt
+//   in Welt-Texeln ≥ 1 und Midpoint-Deckung ≥ 0.5 tilgen T komplett;
+//   Guard clamp(0, 2·max_dim).
+// * Weltfenster: das Kaskadenraster spannt ein Fenster [fox, fox+ws]
+//   × [foy, foy+ws] in Szenen-Norm auf — jede Szenenprobe rechnet
+//   Fenster-Koordinate k zu k·ws + f, Gitter- und Flugindex bleiben
+//   Fenster-Raum (wie im Kern). Bei fox = foy = 0, ws = 1 fallen alle
+//   Proben bitgenau auf die Vollbild-Koordinaten zurück.
 // * Index-Quantisierung stets über `qidx` (Rand-Nudge 2^-18,
 //   identisch zum Kern) — rohes u32() entscheidet an
 //   Ganzzahlgrenzen nach Vendor-FMA-Laune.
@@ -34,12 +40,16 @@ struct RcParams {
     g1: u32,        // Gitterkantenlänge des groberen Levels
     offs1: u32,     // Anfangs-Float-Index des groberen Levels
     is_last: u32,   // 1 = Endlevel: endet in Emission + Ambient
-    s: f32,         // Pixelgröße dieses Levels in Normiert-Koordinaten
+    s: f32,         // Pixelgröße dieses Levels in Fenster-Norm
     doffs: u32,     // Anfangs-Float-Index dieses Levels in der Richtungstabelle
+    fox: f32,       // Weltfenster: linke untere Ecke x (Szenen-Norm)
+    foy: f32,       // Weltfenster: linke untere Ecke y
+    ws: f32,        // Weltfenster: Kantenlänge (1 = Vollbild)
     _pad1: f32,
     _pad2: f32,
-    ambient: vec3<f32>, // bei Wort 64: vec3-Ausrichtung 16 erfüllt
     _pad3: f32,
+    ambient: vec3<f32>, // bei Wort 20: vec3-Ausrichtung 16 erfüllt
+    _pad4: f32,
 }
 
 @group(0) @binding(0) var<uniform> p: RcParams;
@@ -100,7 +110,7 @@ fn cs_rc_update(@builtin(global_invocation_id) gid: vec3<u32>) {
     // — nie aus cos/sin dieses Shaders (BUG-002, siehe Kopf).
     let dx = dirs[p.doffs + z * 2u];
     let dy = dirs[p.doffs + z * 2u + 1u];
-    let e0 = texel_emission(gx, gy);
+    let e0 = texel_emission(p.fox + gx * p.ws, p.foy + gy * p.ws);
     let ib = p.offs + gid.x * 3u;
     if (p.is_last != 0u) {
         // Ende der Kaskade: nur Emission + Ambient — ungeklemmt wie
@@ -111,14 +121,15 @@ fn cs_rc_update(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let sl = f32(p.step);
+    let slw = sl * p.ws; // Schrittweite in Welt-Texeln (gezoomt kleiner)
     let mx = gx + 0.5 * s * dx;
     let my = gy + 0.5 * s * dy;
-    let am = texel_opacity(mx, my);
-    let em = texel_emission(mx, my);
-    // Extinktion erster Ordnung; ein voller Texel-Schritt durch
+    let am = texel_opacity(p.fox + mx * p.ws, p.foy + my * p.ws);
+    let em = texel_emission(p.fox + mx * p.ws, p.foy + my * p.ws);
+    // Extinktion erster Ordnung; ein voller Welt-Texel-Schritt durch
     // undurchsichtige Mitte tilgt die Transmittanz komplett.
-    var tau = 1.0 - am * sl;
-    if (sl >= 1.0 && am >= 0.5) {
+    var tau = 1.0 - am * slw;
+    if (slw >= 1.0 && am >= 0.5) {
         tau = 0.0;
     }
     let t0 = max(tau, 0.0);
