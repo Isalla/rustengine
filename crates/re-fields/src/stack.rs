@@ -162,6 +162,17 @@ impl FieldStack {
         self.fields[self.cfg.levels - 1].sample(x, z)
     }
 
+    /// Steht an der Weltlage Feststoff? Die feinste deckende Ebene
+    /// entscheidet; außerhalb aller Ebenen: nein.
+    pub fn solid_at(&self, x: f32, z: f32) -> bool {
+        for k in 0..self.cfg.levels {
+            if self.covers(k, x, z) {
+                return self.fields[k].solid_at(x, z);
+            }
+        }
+        false
+    }
+
     /// Hindernis in Weltmetern — in alle Ebenen gepresst und für
     /// künftige Neuaufbauten gemerkt.
     pub fn add_rect(&mut self, r: Rect) {

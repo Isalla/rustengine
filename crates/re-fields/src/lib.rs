@@ -5,7 +5,9 @@
 //! Wasserwirbel und Audio-Signale **dasselbe** Feld anzapfen. Die
 //! Paritäts-Doktrin macht die Felder beweiskräftig, nicht nur hübsch:
 //! feste Schrittfolge, reine IEEE-Grundrechenarten, ein benannter
-//! Zufallsbrunnen — zwei Läufe inselgleich.
+//! Zufallsbrunnen — zwei Läufe inselgleich. Über Clipmap-Ebenen
+//! ([`FieldStack`]) wächst das Feld mit der Kamera, und die erste
+//! angezapfte Lese-Tür ist der Tracer-Schwarm ([`Tracers`]).
 //!
 //! ## Paritäts-Doktrin
 //!
@@ -38,6 +40,8 @@
 mod field;
 mod rng;
 mod stack;
+mod tracers;
 
 pub use field::{Field, FieldCfg};
 pub use stack::{FieldStack, Rect, StackCfg};
+pub use tracers::{Flow, TracerCfg, Tracers};

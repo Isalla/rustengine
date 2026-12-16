@@ -183,6 +183,16 @@ impl Field {
         self.vel[y * self.w + x]
     }
 
+    /// Steht an der Weltlage Feststoff? Außerhalb des Spielfelds: nein.
+    pub fn solid_at(&self, x: f32, z: f32) -> bool {
+        let ix = ((x - self.origin[0]) / self.cell).floor();
+        let iz = ((z - self.origin[1]) / self.cell).floor();
+        if ix < 0.0 || iz < 0.0 || ix >= self.w as f32 || iz >= self.h as f32 {
+            return false;
+        }
+        self.solid[iz as usize * self.w + ix as usize] != 0
+    }
+
     pub fn dims(&self) -> (usize, usize) {
         (self.w, self.h)
     }
