@@ -60,7 +60,11 @@
 //!   Feststoffwand. Die Gegenkopplung ist jetzt Feld-Tür:
 //!   [`FieldStack::add_wirbel`] und [`FieldStack::add_schub`] schießen
 //!   Wirbel und Nachlauf in alle Ebenen — der Windschatten-Leser zapft
-//!   dieselbe [`FieldStack::sample`]-Tür an (Autorennspiel-Idee).
+//!   dieselbe [`FieldStack::sample`]-Tür an (Autorennspiel-Idee). Das
+//!   luftfahrt-Gegenstück: ein gegenläufiges Wirbelpaar im
+//!   Spannweitenabstand (Wake Turbulence, vor allem beim Start
+//!   gefürchtet) kostet Nachflieger Auftrieb und Tempo — dieselbe Tür,
+//!   verkehrter Effekt; die Abwind-Komponente fehlt im ebenen Feld noch.
 //!   Offen: Hang-Entwässerung (folgt dem Relief) und die
 //!   Bildschirm-Verbraucher (Feuchte/Schaum am Materialknoten
 //!   `schicht`).
