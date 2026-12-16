@@ -79,6 +79,11 @@ fn cell_floor(v: f32, cell: f32) -> i64 {
     (v / cell).floor() as i64
 }
 
+/// Höhenfunktion in Weltmetern (XZ) — Reliefquelle der Maske. Als
+/// Function-Pointer kopier- und stashbar, damit der Stapel sie über
+/// Einrast-Neuaufbauten hinweg behält.
+pub type Relief = fn(f32, f32) -> f32;
+
 #[derive(Clone, Debug)]
 pub struct FieldStack {
     cfg: StackCfg,
@@ -93,6 +98,9 @@ pub struct FieldStack {
     /// Gezählte Ebenen-Neuaufbauten (Diagnose und Tor).
     rebuilt: u64,
     rects: Vec<Rect>,
+    /// Reliefmaske: (Luftlinie, Höhenfunktion in Weltmetern) — wird
+    /// bei jedem Neuaufbau hinter den Rechtecken in die Ebene gepresst.
+    relief: Option<(f32, Relief)>,
 }
 
 impl FieldStack {
@@ -109,6 +117,7 @@ impl FieldStack {
             stepped: vec![0; cfg.levels],
             rebuilt: 0,
             rects: Vec::new(),
+            relief: None,
         };
         for k in 0..cfg.levels {
             let (o, ox, oz) = s.lattice(k, cam);
@@ -183,6 +192,17 @@ impl FieldStack {
         }
     }
 
+    /// Reliefmaske als Höhenfunktion in Weltmetern plus Luftlinie —
+    /// auf alle Ebenen gepresst und bei jedem Einrast-Neuaufbau
+    /// wieder gepresst. Function-Pointer statt Closure: kopierbar,
+    /// stashbar und damit stapel- und stempeltauglich.
+    pub fn set_relief(&mut self, luftlinie: f32, erhebung: Relief) {
+        self.relief = Some((luftlinie, erhebung));
+        for k in 0..self.cfg.levels {
+            self.fields[k].mask_by_height(luftlinie, erhebung);
+        }
+    }
+
     /// Weltrechteck auf Zellindizes einer Ebene in Lage `o` biegen.
     fn rect_cells(&self, k: usize, o: [f32; 2], r: Rect) -> (usize, usize, usize, usize) {
         let cell = self.cell(k);
@@ -216,6 +236,9 @@ impl FieldStack {
         for r in rects {
             let (x0, z0, x1, z1) = self.rect_cells(k, o, r);
             f.add_rect(x0, z0, x1, z1);
+        }
+        if let Some((linie, erhebung)) = self.relief {
+            f.mask_by_height(linie, erhebung);
         }
         f
     }
@@ -417,5 +440,53 @@ mod tests {
         // Mauermitte: im feinsten Gitter muss Ruhe stehen.
         let v = s.sample(3.3, 0.0);
         assert!(v[0].abs() < 1e-6 && v[1].abs() < 1e-6, "Mauer weg: {v:?}");
+    }
+
+    /// Riegel über die volle Höhe mit Pass, in Weltmetern: X 3 bis
+    /// 11,5 m, Durchlass von Z −1,5 bis 1,5 m.
+    fn riegel(x: f32, z: f32) -> f32 {
+        let wand = (3.0..=11.5).contains(&x);
+        let pass = (-1.5..1.5).contains(&z);
+        if wand && !pass {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Relief am Stapel: Die Düse steht im Pass, die Wand bleibt ruhig,
+    /// und das Einrasten presst das Relief neu — Zwillinge bleiben
+    /// bitgenau, auch über Neuaufbauten hinweg.
+    #[test]
+    fn relief_rastet_mit() {
+        let mut c = cfg();
+        c.turbulence = 0.0;
+        c.vorticity = 0.0;
+        let mut s = FieldStack::new(c, [0.0, 0.0]);
+        s.set_relief(0.5, riegel);
+        for _ in 0..400 {
+            s.step();
+        }
+        let jet = s.sample(7.0, 0.0);
+        assert!(jet[0] > 2.6, "keine Düse im Pass: {jet:?}");
+        let wand = s.sample(7.0, 4.0);
+        assert!(
+            wand[0].abs() < 1e-6 && wand[1].abs() < 1e-6,
+            "Mauer fließt: {wand:?}"
+        );
+        // Kamerasprung: Das Einrasten muss das Relief wieder aufpressen.
+        s.move_cam([9.0, -0.3]);
+        assert!(s.solid_at(7.0, 4.0), "Relief beim Einrasten verloren");
+        assert!(!s.solid_at(7.0, 0.0), "Pass zugewachsen");
+        s.step();
+        // Zwilling: gleiche Spur, gleiche Vollspur.
+        let mut a = FieldStack::new(c, [0.0, 0.0]);
+        let mut b = FieldStack::new(c, [0.0, 0.0]);
+        a.set_relief(0.5, riegel);
+        b.set_relief(0.5, riegel);
+        wander(&mut a, 160);
+        wander(&mut b, 160);
+        assert_eq!(a.trace_bytes(), b.trace_bytes());
+        assert!(a.rebuilt() > 0, "die Spur hat kein Raster gekreuzt");
     }
 }

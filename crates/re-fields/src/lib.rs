@@ -27,9 +27,11 @@
 //!   geliefert als [`FieldStack`]: Einrast-Gitter um die Kamera,
 //!   Takt-Budget 2^k, Stempelsamen je Inkarnation, Weltrechtecke als
 //!   Feststoffmaske. Relief presst [`Field::mask_by_height`] in die
-//!   Maske; der Stapel übernimmt es, wenn die Kopplung an
-//!   `re-world`s echten Streamer (Kameraspur aus der Welt,
-//!   Geometrie-Masken statt Rechtecke) mit dem Kopplungskasten wandert.
+//!   Maske; der Stapel merkt sich Höhenfunktion und Luftlinie und
+//!   presst sie bei jedem Einrast-Neuaufbau neu ([`FieldStack::set_relief`]).
+//!   Die Anbindung an `re-world`s echten Streamer (Kameraspur aus der
+//!   Welt, Geometrie-Höhen statt Funktionen) wandert mit dem
+//!   Kopplungskasten mit.
 //! * **Box C**: WebGPU-Spiegel in `re-wgpu` (Projektion und Drall
 //!   als Compute-Pässe), Parität gegen den CPU-Kern.
 //! * **Box D**: Radiance Cascades — compute-basierte Global
@@ -44,5 +46,5 @@ mod stack;
 mod tracers;
 
 pub use field::{Field, FieldCfg};
-pub use stack::{FieldStack, Rect, StackCfg};
+pub use stack::{FieldStack, Rect, Relief, StackCfg};
 pub use tracers::{Flow, TracerCfg, Tracers};
