@@ -44,6 +44,17 @@
 //! * **Box E**: die Kopplung: Strömung treibt Gischt/Sprüher auf
 //!   M14-Wasser, Pollen- und Regen-Advektion im M14-Wetter
 //!   (Kasten 3 — „verdient seinen Unterhalt im bestehenden Land").
+//!   Zwei Türen sind als Ziel gemerkt (Benutzergespräch 2026-12-16):
+//!   **Nasser Fels** — Regen aus der M12-Wetterkarte schreibt eine
+//!   Feuchte-Matte, die der Materialknoten `schicht` (M16) als
+//!   Wasser-Ebene über die Basis legt; Wind aus dem Feld trocknet
+//!   schneller, Hang-Entwässerung folgt dem Relief. **Wirbel im
+//!   Blumenfeld** — der Spieler als wandernder Feststoff-Kreis wirft
+//!   Nachlauf und Drall auf; Pollen und Pusteblumen-Samen sitzen als
+//!   Tracer am Grund und lösen sich bei Strömungsschub oder
+//!   Spielernähe, schweben dann feldwärts (Setzgeschwindigkeit
+//!   plus Advektion — leichte Samen folgen dem Feld fast
+//!   reibungsfrei).
 
 mod field;
 mod rng;
