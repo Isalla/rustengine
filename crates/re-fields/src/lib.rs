@@ -19,11 +19,14 @@
 //!
 //! ## Geplante Boxen (roadmap M17)
 //!
-//! * **Box A**: Euler-Kern auf einem Gitter — hier: Kraft, Drall,
-//!   Projektion, Advektion, Lese-Tür.
+//! * **Box A**: Euler-Kern auf einem Gitter — geliefert: Kraft, Drall,
+//!   Projektion, Advektion, Lese-Tür ([`Field`]).
 //! * **Box B**: Clipmap-Ebenen mit Streamer-Budget pro Ebene —
-//!   das Feld wächst mit der Kamera, seed- und stempelgleich, und
-//!   die Feststoffmaske folgt der Weltgeometrie.
+//!   geliefert als [`FieldStack`]: Einrast-Gitter um die Kamera,
+//!   Takt-Budget 2^k, Stempelsamen je Inkarnation, Weltrechtecke als
+//!   Feststoffmaske. Die Anbindung an `re-world`s echten Streamer
+//!   (Kameraspur aus der Welt, Geometrie-Masken statt Rechtecke)
+//!   wandert mit dem Kopplungskasten mit.
 //! * **Box C**: WebGPU-Spiegel in `re-wgpu` (Projektion und Drall
 //!   als Compute-Pässe), Parität gegen den CPU-Kern.
 //! * **Box D**: Radiance Cascades — compute-basierte Global
@@ -34,5 +37,7 @@
 
 mod field;
 mod rng;
+mod stack;
 
 pub use field::{Field, FieldCfg};
+pub use stack::{FieldStack, Rect, StackCfg};

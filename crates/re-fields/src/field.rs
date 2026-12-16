@@ -48,6 +48,9 @@ pub struct FieldCfg {
     pub vorticity: f32,
     /// Jacobi-Schritte der Projektion pro Takt.
     pub iters: u32,
+    /// Weltlage der Gitterecke (XZ in Metern) — für Clipmap-Ebenen
+    /// und Weltpositionen; [`Field::sample`] rechnet gegen sie.
+    pub origin: [f32; 2],
     /// Brunnenstartwert — gleicher Same, gleiche Spur.
     pub seed: u64,
 }
@@ -69,6 +72,7 @@ pub struct Field {
     turbulence: f32,
     vorticity: f32,
     iters: u32,
+    origin: [f32; 2],
     rng: Rng,
     /// Geschwindigkeit je Zelle, Zeilenmajor (Index `y * w + x`).
     vel: Vec<[f32; 2]>,
@@ -109,6 +113,7 @@ impl Field {
             turbulence: cfg.turbulence,
             vorticity: cfg.vorticity,
             iters: cfg.iters,
+            origin: cfg.origin,
             rng: Rng(cfg.seed),
             vel: vec![[cfg.wind[0], cfg.wind[1]]; n],
             pressure: vec![0.0; n],
@@ -155,9 +160,9 @@ impl Field {
     /// Bilinear abgetastete Geschwindigkeit in Weltmetern (XZ),
     /// klemmend ans Gitter; Feststoffzellen stehen bei Ruhe.
     pub fn sample(&self, x: f32, z: f32) -> [f32; 2] {
-        // Zellmittelpunkte: Zelle i hat Mitte (i + 0.5)·cell.
-        let gx = (x / self.cell - 0.5).clamp(0.0, (self.w - 1) as f32);
-        let gz = (z / self.cell - 0.5).clamp(0.0, (self.h - 1) as f32);
+        // Zellmittelpunkte: Zelle i hat Mitte origin + (i + 0.5)·cell.
+        let gx = ((x - self.origin[0]) / self.cell - 0.5).clamp(0.0, (self.w - 1) as f32);
+        let gz = ((z - self.origin[1]) / self.cell - 0.5).clamp(0.0, (self.h - 1) as f32);
         let ix = gx as usize;
         let iz = gz as usize;
         let ix1 = (ix + 1).min(self.w - 1);
@@ -180,6 +185,11 @@ impl Field {
 
     pub fn dims(&self) -> (usize, usize) {
         (self.w, self.h)
+    }
+
+    /// Weltlage der Gitterecke und Kantenlänge — für Ebenen-Logik.
+    pub fn frame(&self) -> ([f32; 2], f32) {
+        (self.origin, self.cell)
     }
 
     pub fn is_solid(&self, x: usize, y: usize) -> bool {
@@ -426,6 +436,7 @@ mod tests {
             turbulence: 0.15,
             vorticity: 2.0,
             iters: 24,
+            origin: [0.0, 0.0],
             seed,
         }
     }
