@@ -1,0 +1,11 @@
+[package]
+name = "re-fields"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Deterministische Simulationsfelder: Euler-Windfeld mit Wirbelstärke-Einschnürung (M17)"
+
+[dependencies]
+
+[lints]
+workspace = true
