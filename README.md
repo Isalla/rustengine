@@ -26,7 +26,7 @@ stack serve strategy, shooter and MMO. The first project putting it to
 the test is a strategy game; a shooter and an MMO are the planned
 follow-ups. Details: [docs/architecture.md](docs/architecture.md).
 
-**Status:** Phase 2 — the content era (M16–M30) — is running. M16,
+**Status:** Phase 2 — the content era (M16–M29) — is running. M16,
 the starter kit, came through: template kit, world boot, import
 doors, scene inputs, terrain splats, the material library,
 anisotropic ground filtering, the prop kit and the quickstart course
@@ -131,7 +131,7 @@ media, online side, AI-native doors, procedural worlds, water and
 cinema, hardened by the security & bug phase. The record of every
 milestone lives in the [roadmap](docs/roadmap.md) under *Phase 1*.
 
-**Phase 2 — the content era (M16–M30) — running** (🟡 in progress;
+**Phase 2 — the content era (M16–M29) — running** (🟡 in progress;
 working order per the author's decision of 2026-12-13: one card after
 the other in number order, M16 → M28, no jumps):
 
@@ -157,7 +157,10 @@ the other in number order, M16 → M28, no jumps):
       what the mouse shows, an agent rebuilds door by door. Built
       once the engine is through — the era's closing show, not
       raw-build work
-- **M29+** — reserved for the giants — parked ideas waiting for
+- **M29** — online build-out ⬜ — prediction and rollback, lobbies,
+      gameplay replays, VoIP: what competitive play needs on top of
+      M9's proven wire (joined the era 2026-12-16)
+- **M30+** — reserved for the giants — parked ideas waiting for
       their number ([roadmap](docs/roadmap.md))
 
 ## Consoles

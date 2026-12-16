@@ -26,7 +26,7 @@ derselbe Stapel Strategie, Shooter und MMO. Das erste Projekt, das sie
 damit prüft, ist ein Strategiespiel; Shooter und MMO sind als weitere
 Testfelder geplant. Details: [docs/architecture.de.md](docs/architecture.de.md).
 
-**Status:** Phase 2 — die Inhalts-Ära (M16–M30) — läuft. M16, der
+**Status:** Phase 2 — die Inhalts-Ära (M16–M29) — läuft. M16, der
 Startkasten, ist durch: Vorlagen-Kasten, Welt-Start, Import-Türen,
 Szenen-Eingänge, Terrain-Splattierung, die Material-Bibliothek,
 anisotropes Bodenfiltern, der Prop-Kasten und der Quickstart-Pfad
@@ -135,7 +135,7 @@ Wasser und Kino — gehärtet von der Sicherheits- und Bug-Phase. Die
 Geschichte jedes Meilensteins steht in der
 [Roadmap](docs/roadmap.de.md) unter *Phase 1*.
 
-**Phase 2 — die Inhalts-Ära (M16–M30) — läuft** (🟡 im Gange;
+**Phase 2 — die Inhalts-Ära (M16–M29) — läuft** (🟡 im Gange;
 Arbeitsreihenfolge nach Beschluss des Autoren vom 2026-12-13: eine
 Karte nach der anderen in Zahlenreihenfolge, M16 → M28, keine Sprünge):
 
@@ -161,7 +161,10 @@ Karte nach der anderen in Zahlenreihenfolge, M16 → M28, keine Sprünge):
       was die Maus sieht, baut die Agentin Tür für Tür nach. Entsteht
       erst, wenn die Engine durch ist — die Schau zum Schluss der
       Ära, keine Rohbau-Arbeit
-- **M29+** — reserviert für die Riesen — geparkte Gedanken, die auf
+- **M29** — Online-Ausbau ⬜ — Vorhersage und Rückspulung,
+      Wartezimmer, Nachspiele, VoIP: was der kompetitive Betrieb auf
+      M9s bewiesenem Draht noch braucht (kam am 2026-12-16 dazu)
+- **M30+** — reserviert für die Riesen — geparkte Gedanken, die auf
       ihre Nummer warten ([Roadmap](docs/roadmap.de.md))
 
 ## Konsolen

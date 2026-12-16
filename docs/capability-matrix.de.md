@@ -1,11 +1,12 @@
 # Fähigkeiten-Matrix — was ein modernes Spiel trägt, und was RE schon hat
 
-*Rundgang vom 2026-12-10, vom Autoren gewünscht: die Merkmalen, die
-ein Spiel heute mitzubringen hat, durchgehen und ehrlich markieren, was
-da ist, was halbvoll, was fehlt und was bewusst geparkt wurde.
-Bestand aus Roadmap-Karte und Quelltext — jedes ✅ nennt seinen Ort.
-Nur Statusmarken; Nachrüstungen wandern erst durch die Beschlüsse des
-Autoren auf die Karte (siehe Schlussabschnitt).*
+*Rundgang vom 2026-12-10, vom Autoren gewünscht; aufgefrischt am
+2026-12-16 nach M16s Abschluss und dem Kapitel-für-Kapitel-Abgleich
+gegen Game Engine Architecture (4. Aufl.): die Wasser-Zeilen melden
+M14 als gelandet und den Startkasten als ausgeliefert, und jede Lücke
+des Abgleichs nennt jetzt den Meilenstein, der sie trägt — Kurs des
+Autoren vom 2026-12-16, in der Roadmap gespiegelt. Bestand aus
+Roadmap-Karten und Quelltext — jedes ✅ nennt seinen Ort.*
 
 Marken: ✅ vorhanden (bewiesen) · 🟡 teilweise · ⬜ fehlt · 🔜 auf der
 Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
@@ -31,8 +32,8 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | **Bewegungsunschärfe** | 🔜 | M18 Film-Kästchen |
 | **Randabdunklung / Korn / Farbsäume** | 🔜 | M18 Film-Kästchen |
 | Billige Web-AA-Stufe (FXAA-Art) | 🔜 | M18, der Web-Boden der Glättungs-Stufe |
-| Beläge/Decals (Bild-/Weltraumfest) | ⬜ | die Blut-/Ruß-/Graffiti-Klasse |
-| Textur-Streaming / virtuelle Texturierung | ⬜ | Zellen streamen ja; Textur-Virtualisierung nein |
+| Beläge/Decals (Bild-/Weltraumfest) | 🔜 | M18 — eingestellt 2026-12-16 (der Lücken-Abgleich) |
+| Textur-Streaming / virtuelle Texturierung | 🔜 | M19 — eingestellt 2026-12-16; Zellen streamen ja, Textur-Virtualisierung nein |
 | Meshlet-/Sichtpuffer-Pfad | 🔜 | M19 (Desktop-Stufe) |
 
 ## B. Welt und Umwelt
@@ -42,11 +43,12 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Clipmap-Streaming, Qualitätsstufen T0..T4, async VRAM-Übergabe | ✅ | `re-world`, `handoff` |
 | Relief + Clipmap | ✅ | `terrain` |
 | Linien: Kurven, Bänder, Carven, PCG-Abzug | ✅ | M14 Kästen 1–3 |
-| FFT-Meer, Brandung, Wasser-Physik, Wetter | 🔜 | M14 Kästen 4–5 |
+| FFT-Meer, Brandung, Wasser-Physik (Auftrieb, Schwimmer, Boote) | ✅ | M14 Kästen 4–5, geschlossen 2026-12-13 |
+| Wetter-Türen in der Registry; Karten→Schiff-Driftkette | 🟡 | M14s eigene Folge-Arbeiten reiten auf seiner Karte |
 | Determinische PCG-Welten, Autorkorrekturen | ✅ | M12 |
 | Tag/Nacht + Jahreszeiten (Weltuhr) | 🔜 | M18 |
 | Vegetations-Wind (Feld) | 🔜 | M17 |
-| Anfangsinhalte (Requisiten, Gras, Bäume, Materialien) | 🔜 | M16 |
+| Anfangsinhalte (Requisiten, Gras, Bäume, Materialien) | ✅ | M16, vollständig 2026-12-16 |
 | Nahtloser Flug Oberfläche↔Orbit | 🅿️ | Riesen-Liste (Anchoring-Umbau) |
 
 ## C. Bewegung und Physik
@@ -54,12 +56,12 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Fähigkeit | Marke | Wo / Anmerkung |
 |---|---|---|
 | Deterministische starre Körper (Kugeln, Quader, Ebenen) | ✅ | `re-physics` Kasten A, Zwillingslauf-Beweis |
-| Auftrieb, Strömungskraft, Schwimmer/Boote | 🔜 | M14 Posten 4 |
+| Auftrieb, Strömungskraft, Schwimmer/Boote | ✅ | M14 Posten 4 |
 | **Gelenk-Fügung (Ragdoll, Türen, Scharniere)** | 🔜 | M22 Stufe II |
 | **Figuren-Stepper (Kapsel, Hänge, Stufen)** | 🔜 | M22 Stufe II |
 | **Fahrzeuge (Räder, Strahl-Wagen)** | 🔜 | M22 Stufe II; Boote koppeln ans M14 |
-| Stoff / weiche Körper | ⬜ | fehlt |
-| Zerstörung / Bruch | 🅿️ | Riesen-Liste |
+| Stoff / weiche Körper | 🔜 | M22s späterer Kasten — eingestellt 2026-12-16 |
+| Zerstörung / Bruch | 🔜 | M26 — gebucht 2026-12-12, von der Riesen-Liste abgetreten |
 
 ## D. Figuren und Animation
 
@@ -69,8 +71,8 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Skelett-Häutung (aufgeschoben + Ansicht) | ✅ | M8 Kasten B |
 | Sequenzer: Kamera-/Eigenschafts-/Anim-/Effekt-/Ton-/Aktions-spuren | ✅ | M15, Text→Schnitt, Bildbackung |
 | Lipp-Sync-Kurven zurück in Clips | ✅ | `voice` |
-| **Wurzelbewegung (root motion)** | ⬜ | nur Abspielwelle; Spiel-Bewegung fehlt |
-| Zu-Schichten, zielendes Stehen/Nach-Setzen der Schritte | ⬜ | fehlt |
+| **Wurzelbewegung (root motion)** | 🔜 | M21 — eingestellt 2026-12-16 (der Lücken-Abgleich) |
+| Zu-Schichten, zielendes Stehen/Nach-Setzen der Schritte | 🔜 | M21 — eingestellt 2026-12-16 |
 | Bewegungsanpassung (motion matching) | 🅿️ | nicht verplant |
 
 ## E. Ton
@@ -80,9 +82,9 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Mischpult-Kern: Schienen, Dämpfung, Effekte-Naht | ✅ | `re-audio` |
 | SFX-Ereigniswesen, räumlicher Ausgang (mehrere Muster) | ✅ | M8 |
 | KI-Stimmen-Strom; Mikrofon-Aufnahme | ✅ | `VoiceStream`, `mikro` |
-| **Hall-/Verdeckungszonen** | ⬜ | Höhle vs. Feld ist heute Autor-Glück |
-| Angepasste Musik (Schichten, Um-Spielen) | ⬜ | fehlt |
-| Sprechen unter Spielern (VoIP) | ⬜ | nicht verplant; gehört zum Netz-Folge-Kasten |
+| **Hall-/Verdeckungszonen** | 🔜 | M25 — Raum und Tauch-Mix; `route_reverb` (M8) ist die Naht |
+| Angepasste Musik (Schichten, Um-Spielen) | 🔜 | M28 — die Partitur der Tour — eingestellt 2026-12-16 |
+| Sprechen unter Spielern (VoIP) | 🔜 | M29, der Online-Ausbau; die Aufnahme lebt schon in `mikro` |
 
 ## F. Fläche und Schrift
 
@@ -90,9 +92,9 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 |---|---|---|
 | Zeichen-Rasterung + Glyphen-Atlas | ✅ | `re-render::ui` (ab_glyph) |
 | Editor-Panels, Inspektor, Knotengraphen | ✅ | `re-editor` |
-| **Spiel-HUD / Widget-Kasten (Knöpfe, Listen, Ziehen)** | ⬜ | Editor-Fläche ist keine Spieler-Fläche |
-| **Übersetzungs-Tabellen, RTL/CJK-Setzung** | ⬜ | gar keine Übersetzungs-Tür |
-| Reiche Text-Setzung | 🟡 | Läufe für Panels da; kein Umschlag-/Richtungskasten |
+| **Spiel-HUD / Widget-Kasten (Knöpfe, Listen, Ziehen)** | 🔜 | M21 — der Editor-Baukasten (M3) zur Spieler-Laufzeit verkleinert |
+| **Übersetzungs-Tabellen, RTL/CJK-Setzung** | 🔜 | M21 — eingestellt 2026-12-16 (der Lücken-Abgleich) |
+| Reiche Text-Setzung | 🟡 | Läufe für Panels da; der Umschlag-/Richtungs-Kasten reitet in M21 |
 
 ## G. Der Spiel-Kreislauf
 
@@ -103,7 +105,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | **Spielstände: Plätze, Auto-Rettung, Versionierung** | 🔜 | M21 Spiel-Kreislauf-Kasten |
 | Pause / Zeitlupe | 🔜 | M21; die Fester-Schritt-Naht da |
 | Optionen-Menü im Spiel | 🔜 | M21 |
-| geteilte Fläche (Split-Screen) | ⬜ | fehlt |
+| geteilte Fläche (Split-Screen) | 🔜 | M21 — eingestellt 2026-12-16 |
 | Bild-Aufnahme / Foto-Modus | 🔜 | M21 |
 | Erfolge, Statistiken | 🔜 | M21-Nähte |
 | Lade-Bilder | 🟡 | async-Streaming mindert die Not; keins da |
@@ -115,9 +117,9 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Go-Netz-Werk + Interessens-Waltung | ✅ | M9, `services` |
 | Draht-Kodex-Spiegel, UDP, eigener Rechner | ✅ | `re-net` |
 | Bau-Hof + Starter-Werkzeug; Web-Bau + CI-Bildbeweis | ✅ | `buildkit`, Web-Merkmal |
-| Vorhersage / Rückspulung des Clients | ⬜ | fehlt |
-| Paarung / Wartezimmer; Sitzungs-Verschlüsselung | ⬜ | fehlt |
-| Nachspiel-/Wiederholungs-Aufzeichnung des Spiels | ⬜ | Bildbackung deckt nur Schnitte |
+| Vorhersage / Rückspulung des Clients | 🔜 | M29, der Online-Ausbau |
+| Paarung / Wartezimmer; Sitzungs-Verschlüsselung | 🔜 | M29, der Online-Ausbau |
+| Nachspiel-/Wiederholungs-Aufzeichnung des Spiels | 🔜 | M29; die Bildbackung deckt nur Schnitte |
 | Wolken-Spielstände | 🅿️ | Plattform-Arbeit, nicht verplant |
 
 ## I. Skript und Mod-Pflege
@@ -135,20 +137,20 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 |---|---|---|
 | Render-Graph, Profiler-Panel, Bild-Budget | ✅ | M4/M5 |
 | GPU-Zeitstempel je Pass | 🔜 | M19 |
-| Absturz-Meldung / Minidumps | ⬜ | fehlt |
+| Absturz-Meldung / Minidumps | 🔜 | Werkbank — eingestellt 2026-12-16 |
 | Fernmessung / Mitwirkungsauswertung | ⬜ | fehlt — und erst die Datenschutz-Doktrin klären |
 | Beglaubigungs-Helfer, Pack-Straße | ✅ | `re-pack` |
-| Mess-Szene / automatische Lauf-Gänge | 🟡 | Demo-Szenen da; kein Lauf-Rücktritts-Tor |
+| Mess-Szene / automatische Lauf-Gänge | 🟡 | Demo-Szenen da; das Lauf-Rücktritts-Tor reitet auf der Werkbank |
 
 ## K. Plattformen
 
 | Fähigkeit | Marke | Wo / Anmerkung |
 |---|---|---|
 | Linux x86 erstklassig; WebGPU-Browser-Bau | ✅ | CI-bewiesen |
-| Windows-Desktop | 🟡 | winit-Weg da; noch kein CI-Tor |
+| Windows-Desktop | 🟡 | winit-Weg da; ein stehendes CI-Tor reitet auf der Werkbank |
 | Konsolen (NDA-SDKs) | 🟡 | private Zweige, angehängte Merkmale |
 | Mobile (Android/iOS): Touch-Eingabe, Akku-Stufe | ⬜ | Touch-Naht kommt mit M21; die Backends fehlen weiter |
-| VR / XR (OpenXR) | 🔜 | M23 — der LETZTE Meilenstein (Autoren-Urteil 2026-12-10) |
+| VR / XR (OpenXR) | 🔜 | M23 — der Letzte im Urteil 2026-12-10; M24–M29 sind seitdem dahinter gefallen |
 
 ## Nachrüst-Vorschläge — Urteil des Autoren vom 2026-12-10
 
@@ -172,7 +174,15 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 
 *Urteil 2026-12-10: 1 → **M21** (Spiel-Kreislauf-Kasten, läuft nach
 M16); 2 → **M18** (Film-Kästchen-Posten in der Licht-Ära); 4 →
-**M22** (Physik-Stufe II, nach M21); 6 → **M23** (VR/XR, wird als
-letzter angepackt). Noch OHNE Platz: 3 (Sprache und HUD), 5
-(Netz-Folge-Kasten), Split-Screen und angepasste Musik — der Rundgang
-hält sie sichtbar, bis der Kurs des Autoren sie setzt.*
+**M22** (Physik-Stufe II, nach M21); 6 → **M23** (VR/XR). Urteil
+2026-12-16 (der Lücken-Abgleich gegen Game Engine Architecture): der
+Rest fand Häuser — 3 → **M21** (HUD, Widget-Kasten, Übersetzung,
+Wurzelbewegung, Zu-Schichten, geteilte Fläche); Beläge → **M18**;
+Textur-Streaming und virtuelle Texturierung → **M19**; Raumklang
+(Hall, Verdeckung, Tauch-Mix) → **M25**; angepasste Musik → **M28**
+(die Partitur der Tour); 5 → **M29** (der Online-Ausbau, der neue
+Schwanz der Ära); Absturz-Meldung, Lauf-Rücktritts-Tor und
+Windows-CI-Tor → die **Werkbank**; Stoff reitet auf M22s
+Später-Kasten-Posten. Nur die Fernmessung bleibt ohne Platz, bis die
+Datenschutz-Doktrin steht; Wolken-Spielstände und Bewegungsanpassung
+bleiben bewusst geparkt.*

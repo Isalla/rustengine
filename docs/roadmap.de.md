@@ -1223,8 +1223,16 @@ als volle lokale Kette auf dem Pi.*
       x86-bewiesen. Die lokale Kette schrumpft aufs Pi-Eigene:
       ARM-Paritäts-Zwillingsläufe, der Idle-md5-Beweis, GPU-Türen
       am echten Treiber
+- [ ] Absturz-Meldung: Minidumps und eine lesbare Letzte-Bild-Spur
+      auf den geborenen Zielen — ein Sturz, der Spuren hinterlässt
+      (Lücken-Abgleich 2026-12-16)
+- [ ] Lauf-Rücktritts-Tor: die Demo-Szenen tragen ein gemessenes
+      Budget in jeden CI-Lauf, damit eine Verlangsamung ein Tor
+      reißt statt mitzulaufen
+- [ ] Windows-Desktop als stehendes CI-Tor: der winit-Weg existiert
+      und baut — ihn zum zweiten Betriebssystem der Matrix machen
 
-## Phase 2 — die Inhalts-Ära: M16–M30 🟡
+## Phase 2 — die Inhalts-Ära: M16–M29 🟡
 
 *Die Ära des spielbaren Inhalts: was ein Entwickler anfasst und ein
 Spieler spürt. Die Startseite trägt diese Ausliste als die laufende;
@@ -1235,8 +1243,10 @@ Arbeit am fertigen Haus, keine Rohbau-Arbeit. Arbeitsreihenfolge
 nach Beschluss des Autoren vom 2026-12-13: eine Karte nach der
 anderen in Zahlenreihenfolge, M16 → M28, keine Sprünge — die frühere
 Vorrangliste (M26 → M25 → M27) ist am selben Tag erledigt, und die
-Karten unten stehen schon in dieser Ordnung. M29+ bleibt den Riesen
-am Ende dieser Roadmap vorbehalten.*
+Karten unten stehen schon in dieser Ordnung. M29 — der Online-Ausbau —
+ist am 2026-12-16 dazugekommen, dem Tag des Lücken-Abgleichs gegen
+Game Engine Architecture (4. Aufl.); M30+ bleibt den Riesen am Ende
+dieser Roadmap vorbehalten.*
 
 ## M16 — Der Startkasten: Inhalt, den ein Entwickler spürt ✅
 
@@ -1434,6 +1444,9 @@ und Beweise.*
       Farbsäume — dazu ein Web-Boden FXAA-Art für die
       Kantenglättungs-Stufe (Rundgang-Beschluss 2026-12-10: der
       LOOK moderner Spiele gehört in diese Ära)
+- [ ] Beläge/Decals: Blut, Ruß, Graffiti — auf die aufgeschobene
+      Bahn projiziert, durch Türen lesbar und heilbar, von beiden
+      Baustufen redlich geteilt (Lücken-Abgleich 2026-12-16)
 
 ## M19 — Der schwere Geometrie-Pfad: Meshlets, GPU-gezeichnet ⬜
 
@@ -1453,6 +1466,11 @@ eigener Meilenstein, kein Nachrüstsatz.*
       wie jeder andere Kasten
 - [ ] GPU-Zeitstempel im Profiler-Panel — Millisekunden je Pass,
       echte Zahlen, der Profiler der Doktrin
+- [ ] Textur-Streaming und virtuelle Texturierung: seitenweise
+      gelieferte Karten auf dem zentralen VRAM-Haushalt
+      (docs/vram.md) — die andere Hälfte des schweren Pfads, damit
+      große Textursätze nicht resident liegen (Lücken-Abgleich
+      2026-12-16)
 
 ## M20 — Deterministische Fäden ⬜
 
@@ -1490,6 +1508,16 @@ M17.*
       Einstellungs-Dokument, das der Editor editiert
 - [ ] Bild-Aufnahme und Foto-Modus; Erfolgs- und Statistik-Nähte für
       die Beglaubigungs-Nachbarn (M10)
+- [ ] Spieler-HUD und Widget-Kasten: Knöpfe, Listen, Ziehen — der
+      Front-Baukasten des Editors (M3) zum Laufzeit-Kasten für
+      Spieler verkleinert (Lücken-Abgleich 2026-12-16)
+- [ ] Übersetzung: Text-Tabellen, RTL/CJK-Setzung, reiche
+      Text-Umschläge — Anfangsinhalte wollen sprechbar auslaufen
+- [ ] Wurzelbewegung und Zu-Schichten: Clips, die den Körper im
+      Spiel bewegen, zielendes Stehen und Nach-Setzen der Schritte
+      verfahren darüber
+- [ ] Geteilte Fläche: zwei Spieler, eine Maschine — die
+      Kamera-Naht wächst um eine zweite Sicht
 
 ## M22 — Physik-Stufe II: Gelenke, Stepper, Räder ⬜
 
@@ -1605,6 +1633,10 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       Sediment-Fahne, die Trübung steigt, das Wasser klart wieder auf
       wie die Fahne sinkt, eine von Lauf zu Lauf vergleichbare
       Stempel-Kette
+- [ ] Raumklang: Hall- und Verdeckungszonen, dass Höhle und Feld
+      ohne Autor-Glück verschieden klingen, und ein Tauch-Mix, wenn
+      das Ohr unter Wasser geht — `route_reverb` (M8) ist die Naht,
+      auf der das wächst (Lücken-Abgleich 2026-12-16)
 - *Depot-Gedanken, nicht eingeplant:* Perlen und Sprudeln,
       Regen-Tüpfel auf stehendem Wasser, wallende Wasserpflanzen, Eis
       und Zufrieren — jeder wird ein Kasten, wenn der Boden darunter
@@ -1765,6 +1797,29 @@ muss ein Agent Tür für Tür nachbauen können.*
 - [ ] Der Beweis: ein Agent baut die ganze Tour allein über die
       Registry nach, ohne Maus — und die Tour exportiert sich als
       Projektblatt in den Workspace
+- [ ] Die Partitur: angepasste Musik — Schichten und Um-Spielen,
+      dass die Stimmung der Tour dem Spiel folgt (Lücken-Abgleich
+      2026-12-16)
+
+
+## M29 — Der Online-Ausbau: Partien, die das Internet überstehen ⬜
+
+*Lücken-Abgleich vom 2026-12-16 gegen Game Engine Architecture
+(4. Aufl.), Kurs des Autoren: M9 hat Draht und eigenen Rechner
+bewiesen; was der kompetitive Betrieb noch braucht, läuft hinter M28
+als Schwanz dieser Ära — jeder Posten hält die Doktrin:
+deterministische Zwillinge, Registry-Türen.*
+
+- [ ] Vorhersage und Rückspulung des Clients: Latenz verstecken,
+      ohne die Deterministik anzufassen — Zwillingsläufe spielen
+      dieselbe Partie auf beiden Enden zeichengleich nach
+- [ ] Paarung und Wartezimmer: Sitzungs-Suche, Beitritt und
+      Abschied, verschlüsselte Sitzungen
+- [ ] Nachspiele: den Eingabe-Strom aufzeichnen und zeichengleich
+      wieder abspielen — die Statistik-Nähte aus M21 speisen die
+      Tafel
+- [ ] Sprechen unter Spielern (VoIP): Stimme über die Sitzung; die
+      Aufnahme lebt schon in `re-audio` (`mikro`)
 
 
 ## Riesen und geparkte Gedanken — nicht terminiert ⬜
@@ -1776,8 +1831,9 @@ Grund sie trägt.*
 - [ ] Nahtloser Flug von Oberfläche bis Orbit: braucht einen
       Anchoring-Umbau für Millionen-Meter-Koordinaten — groß,
       möglich, später
-- [ ] Zerstörung und Bruch auf der bestehenden Physik — teuer,
-      wartet auf Inhaltsnachfrage
+- [x] Zerstörung und Bruch — die Liste ist verlassen, seit M26
+      gebucht ist (Urteil des Autoren 2026-12-12); ein terminierter
+      Meilenstein, kein Riese mehr
 - [ ] Lippenbewegungen: Visem-Spuren im Sequenzer, gespeist von
       den Stimm-Türen — Autorschaftsarbeit, passt in die M16-Ära
 - [ ] Genre-Gastgeber (von RTS bis MMO, Weltraum-Handelsimperien):

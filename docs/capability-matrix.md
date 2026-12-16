@@ -1,11 +1,12 @@
 # Capability matrix — what a modern game carries, and what RE already has
 
-*Survey of 2026-12-10, requested by the author: walk through the feature
-set a shipped game is expected to have today and mark honestly what
-exists, what is partial, what is missing and what was parked on
-purpose. Inventory from the roadmap card and the crate sources — every
-✅ names where it lives. Status marks only; retrofits enter the roadmap
-only through the author's decisions (see the closing section).*
+*Survey of 2026-12-10, requested by the author; refreshed 2026-12-16
+after M16 closed and the chapter-by-chapter gap audit against Game
+Engine Architecture (4th ed.) was made. The water rows report M14 as
+landed and the starter kit as shipped, and every gap the audit found
+now names the milestone that carries it — the author's course of
+2026-12-16, mirrored in the roadmap. Inventory from the roadmap cards
+and the crate sources — every ✅ names where it lives.*
 
 Legend: ✅ present (proven) · 🟡 partial · ⬜ missing · 🔜 already
 scheduled on the roadmap · 🅿️ parked / rejected deliberately.
@@ -31,8 +32,8 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | **Motion blur** | 🔜 | M18 film kit |
 | **Vignette / grain / chromatic aberration** | 🔜 | M18 film kit |
 | Cheap web-tier AA (FXAA-class) | 🔜 | M18, the web floor of the smoothing tier |
-| Decals (screen/world space) | ⬜ | blood, scorch, graffiti class of features |
-| Texture streaming / virtual texturing | ⬜ | cell streaming exists; texture virtualisation not |
+| Decals (screen/world space) | 🔜 | M18 — slotted 2026-12-16 (the gap audit) |
+| Texture streaming / virtual texturing | 🔜 | M19 — slotted 2026-12-16; cell streaming exists, texture virtualisation not |
 | Meshlet / visibility-buffer path | 🔜 | M19 (desktop tier) |
 
 ## B. World and environment
@@ -42,11 +43,12 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Clipmap streaming, quality tiers T0..T4, async VRAM handoff | ✅ | `re-world`, `handoff` |
 | Terrain relief + clipmap | ✅ | `terrain` |
 | Contours: curves, ribbons, carving, PCG drains | ✅ | M14 boxes 1–3 |
-| FFT ocean, surf, water physics, weather | 🔜 | M14 boxes 4–5 |
+| FFT ocean, breaking waves, water physics (buoyancy, swimmers, boats) | ✅ | M14 boxes 4–5, closed 2026-12-13 |
+| Weather doors on the registry; map→ship drift chain | 🟡 | M14's own follow-ups ride on its card |
 | Deterministic PCG worlds, author deltas | ✅ | M12 |
 | Day/night cycle + seasons (world clock) | 🔜 | M18 |
 | Vegetation wind (field) | 🔜 | M17 |
-| Starter content (props, grass, trees, materials) | 🔜 | M16 |
+| Starter content (props, grass, trees, materials) | ✅ | M16, complete 2026-12-16 |
 | Seamless surface↔orbit flight | 🅿️ | giants list (anchoring rework) |
 
 ## C. Motion and physics
@@ -54,12 +56,12 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Capability | Status | Where / note |
 |---|---|---|
 | Deterministic rigid bodies (spheres, cuboids, planes) | ✅ | `re-physics` box A, twin-run proof |
-| Buoyancy, flow forces, swimmers/boats | 🔜 | M14 post 4 |
+| Buoyancy, flow forces, swimmers/boats | ✅ | M14 post 4 |
 | **Joint articulation (ragdolls, doors, hinges)** | 🔜 | M22 stage II |
 | **Character controller (capsule, slopes, steps)** | 🔜 | M22 stage II |
 | **Vehicles (wheels, raycast car)** | 🔜 | M22 stage II; boats couple to M14 |
-| Cloth / soft bodies | ⬜ | absent |
-| Destruction / fracture | 🅿️ | giants list |
+| Cloth / soft bodies | 🔜 | M22's later box — slotted 2026-12-16 |
+| Destruction / fracture | 🔜 | M26 — booked 2026-12-12, retired from the giants |
 
 ## D. Characters and animation
 
@@ -69,8 +71,8 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Skeletal skinning (deferred + viewport) | ✅ | M8 box B |
 | Sequencer: camera/property/anim/VFX/audio/action tracks | ✅ | M15, text→cutscene, frame bake |
 | Lip-sync curves written back to clips | ✅ | `voice` |
-| **Root motion** | ⬜ | playback only; gameplay movement missing |
-| Additive layers, procedural aim/foot placement | ⬜ | absent |
+| **Root motion** | 🔜 | M21 — slotted 2026-12-16 (the gap audit) |
+| Additive layers, procedural aim/foot placement | 🔜 | M21 — slotted 2026-12-16 |
 | Motion matching | 🅿️ | not scheduled |
 
 ## E. Audio
@@ -80,9 +82,9 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Mixer core: buses, ducking, effects seam | ✅ | `re-audio` |
 | SFX event system, spatial output (multi-layout) | ✅ | M8 |
 | AI-voice streaming source; microphone capture | ✅ | `VoiceStream`, `mikro` |
-| **Reverb / occlusion zones** | ⬜ | cave vs field sound is authoring luck today |
-| Adaptive music (layers, re-sequencing) | ⬜ | absent |
-| VoIP | ⬜ | not scheduled; pairs with the netcode follow-up |
+| **Reverb / occlusion zones** | 🔜 | M25 — room and submerged mix; `route_reverb` (M8) is the seam |
+| Adaptive music (layers, re-sequencing) | 🔜 | M28 — the tour's score — slotted 2026-12-16 |
+| VoIP | 🔜 | M29, the online build-out — capture already lives in `mikro` |
 
 ## F. UI and text
 
@@ -90,9 +92,9 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 |---|---|---|
 | Font glyph raster + atlas | ✅ | `re-render::ui` (ab_glyph) |
 | Editor panels, inspector, node graphs | ✅ | `re-editor` |
-| **Game HUD / widget kit (buttons, lists, drag)** | ⬜ | editor UI is not a player UI |
-| **Localisation tables, RTL/CJK shaping** | ⬜ | no translation facility at all |
-| Rich text layout | 🟡 | runs exist for panels; no wrapping/bidi kit |
+| **Game HUD / widget kit (buttons, lists, drag)** | 🔜 | M21 — the editor toolkit (M3) reduced to a player runtime |
+| **Localisation tables, RTL/CJK shaping** | 🔜 | M21 — slotted 2026-12-16 (the gap audit) |
+| Rich text layout | 🟡 | runs exist for panels; the wrapping/bidi kit rides M21 |
 
 ## G. The play loop
 
@@ -103,7 +105,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | **Save games: slots, autosave, versioning** | 🔜 | M21 play-loop kit |
 | Pause / time scaling | 🔜 | M21; the fixed-step core seam exists |
 | In-game options menu | 🔜 | M21 |
-| Split-screen | ⬜ | absent |
+| Split-screen | 🔜 | M21 — slotted 2026-12-16 |
 | Screenshot / photo mode | 🔜 | M21 |
 | Achievements, statistics | 🔜 | M21 seams |
 | Loading screens | 🟡 | async streaming shrinks the need; none exists |
@@ -115,9 +117,9 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Go netcode service + interest management | ✅ | M9, `services` |
 | Dedicated-server wire codec mirror, UDP | ✅ | `re-net` |
 | Build farm + launcher tooling; web build + CI pixel proof | ✅ | `buildkit`, web feature |
-| Client prediction / rollback | ⬜ | absent |
-| Matchmaking / lobbies; session encryption | ⬜ | absent |
-| Replay/demo recording of gameplay | ⬜ | frame bake covers cinematics only |
+| Client prediction / rollback | 🔜 | M29, the online build-out |
+| Matchmaking / lobbies; session encryption | 🔜 | M29, the online build-out |
+| Replay/demo recording of gameplay | 🔜 | M29; frame bake covers cinematics only |
 | Cloud saves | 🅿️ | platform work, not scheduled |
 
 ## I. Scripting and modding
@@ -135,20 +137,20 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 |---|---|---|
 | Render graph, profiler panel, frame budget | ✅ | M4/M5 |
 | GPU timestamps per pass | 🔜 | M19 |
-| Crash reporting / minidumps | ⬜ | absent |
+| Crash reporting / minidumps | 🔜 | Werkbank — slotted 2026-12-16 |
 | Telemetry / analytics | ⬜ | absent — and privacy doctrine must be settled first |
 | Cert helpers, packaging pipeline | ✅ | `re-pack` |
-| Benchmark scene / automated perf runs | 🟡 | demo scenes exist; no perf-regression gate |
+| Benchmark scene / automated perf runs | 🟡 | demo scenes exist; the perf-regression gate rides the Werkbank |
 
 ## K. Platforms
 
 | Capability | Status | Where / note |
 |---|---|---|
 | Linux x86 first-class; WebGPU browser build | ✅ | CI proven |
-| Windows desktop | 🟡 | winit path exists; not CI-gated yet |
+| Windows desktop | 🟡 | winit path exists; a standing CI gate rides the Werkbank |
 | Consoles (NDA SDKs) | 🟡 | private repos, docked traits |
 | Mobile (Android/iOS): touch input, battery tier | ⬜ | touch seam arrives with M21; the backends remain absent |
-| VR / XR (OpenXR) | 🔜 | M23 — the LAST milestone (author 2026-12-10) |
+| VR / XR (OpenXR) | 🔜 | M23 — the last in the 2026-12-10 verdict; M24–M29 fell behind it since |
 
 ## Retrofit candidates — the author's verdict of 2026-12-10
 
@@ -168,7 +170,14 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 
 *Verdict 2026-12-10: 1 → **M21** (play-loop kit, runs after M16);
 2 → **M18** (film-kit posten in the light era); 4 → **M22** (physics
-stage II, after M21); 6 → **M23** (VR/XR, packed last, after all
-others). Still WITHOUT a slot: 3 (language and HUD), 5 (netcode
-follow-up), split-screen and adaptive music — the survey keeps them
-visible until the author's course sets them.*
+stage II, after M21); 6 → **M23** (VR/XR). Verdict 2026-12-16 (the
+gap audit against Game Engine Architecture): the rest found homes —
+3 → **M21** (HUD, widget kit, localisation, root motion, additive
+layers, split-screen); decals → **M18**; texture streaming and
+virtual texturing → **M19**; room acoustics (reverb, occlusion,
+submerged mix) → **M25**; adaptive music → **M28** (the tour's
+score); 5 → **M29** (the online build-out, the era's new tail);
+crash reporting, the perf-regression gate and the Windows CI gate →
+the **Werkbank**; cloth rides M22's later-box post. Only telemetry
+stays slot-free until the privacy doctrine is settled; cloud saves
+and motion matching remain parked on purpose.*

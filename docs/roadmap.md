@@ -1125,8 +1125,16 @@ day: the same gates run 0.4-2.5 min per job on the x86 CI runners,
       The local chain shrinks to what truly needs the Pi: ARM
       parity twin-runs, the idle-md5 proof, GPU doors on the real
       driver
+- [ ] Crash reporting: minidumps and a readable last-frame trail on
+      the native targets — a fall that leaves evidence (gap audit
+      2026-12-16)
+- [ ] Perf-regression gate: the demo scenes carry a measured budget
+      into every CI run, so a slow-down fails a gate instead of
+      shipping
+- [ ] Windows desktop as a standing CI gate: the winit path exists
+      and builds — make it a second OS in the matrix
 
-## Phase 2 — the content era: M16–M30 🟡
+## Phase 2 — the content era: M16–M29 🟡
 
 *The era of playable content: what a developer touches and a player
 feels. The front page carries this set as the now-running list; the
@@ -1136,7 +1144,9 @@ showcase closes the era as M28 — the tour is finished-house work, not
 raw-build work. Working order per the author's decision of
 2026-12-13: one card after the other in number order, M16 → M28, no
 jumps — the earlier priority list (M26 → M25 → M27) is retired the
-same day, and the cards below already stand in that order. M29+ stays
+same day, and the cards below already stand in that order. M29 — the
+online build-out — joined the era on 2026-12-16, the day of the gap
+audit against Game Engine Architecture (4th ed.); M30+ now stays
 reserved for the giants at the end of this roadmap.*
 
 ## M16 — The starter kit: content a developer can feel ✅
@@ -1321,6 +1331,9 @@ phase; every posten carries its own doors and proofs.*
       field and motion blur, vignette/grain/edge tints — plus an
       FXAA-class web floor for the smoothing tier (survey decision
       2026-12-10: the LOOK of modern games belongs to this era)
+- [ ] Decals: blood, scorch, graffiti — projected onto the deferred
+      path, readable and repairable through doors, shared honestly
+      by both profile tiers (gap audit 2026-12-16)
 
 ## M19 — The heavy geometry path: meshlets, GPU-drawn ⬜
 
@@ -1339,6 +1352,10 @@ of its own, not a bolt-on.*
       other box
 - [ ] GPU timestamps in the profiler panel — milliseconds per
       pass, real numbers, the doctrine's own profiler
+- [ ] Texture streaming and virtual texturing: page-delivered maps
+      on the central VRAM ledger (docs/vram.md) — the heavy path's
+      other half, so huge texture sets stop costing residency
+      (gap audit 2026-12-16)
 
 ## M20 — Deterministic threads ⬜
 
@@ -1371,6 +1388,15 @@ demonstrably PLAYABLE — author's course: after the starter kit,
       settings document the editor edits
 - [ ] Screenshot and photo mode; achievements and statistics seams
       for the certification neighbours (M10)
+- [ ] Player HUD and widget kit: buttons, lists, drag — the editor
+      frontend's toolkit (M3) reduced to a runtime the player can
+      hold (gap audit 2026-12-16)
+- [ ] Localisation: text tables, RTL/CJK shaping, rich-text
+      wrapping — starter content wants to ship talkable
+- [ ] Root motion and additive layers: clips that move the body in
+      gameplay, procedural aim and foot placement on top
+- [ ] Split-screen: two players, one machine — the camera seam
+      grows a second view
 
 ## M22 — Physics stage II: joints, movers, wheels ⬜
 
@@ -1473,6 +1499,10 @@ behind the security phase unless the author decides otherwise.*
       over a sandy shallow raises a sediment plume, the turbidity
       climbs, the water clears again as the plume settles, a
       run-to-run comparable stamp chain
+- [ ] Room acoustics: reverb and occlusion zones so cave and field
+      sound different without authoring luck, and a submerged mix
+      when the ear goes under water — `route_reverb` (M8) is the
+      seam it grows on (gap audit 2026-12-16)
 - *Parked thoughts, not scheduled:* bubbles and fizz, rain dimples on
       still water, waving water plants, ice and freeze-over — each
       becomes a box once the ground under it exists.
@@ -1625,6 +1655,27 @@ agent can rebuild door by door.*
 - [ ] The proof: an agent rebuilds the whole tour over the registry
       alone, no mouse — and the tour exports itself as a project
       sheet from the workspace
+- [ ] The score: adaptive music — layers and re-sequencing so the
+      tour's mood follows the play (gap audit 2026-12-16)
+
+
+## M29 — The online build-out: matches that survive the internet ⬜
+
+*Gap audit of 2026-12-16 against Game Engine Architecture (4th ed.),
+author's course: M9 proved the wire and the dedicated server; what
+competitive play still needs rides behind M28 as this era's tail —
+every post keeps the doctrine, deterministic twins and registry
+doors.*
+
+- [ ] Client prediction and rollback: hide latency without touching
+      determinism — twin runs replay one match byte-identical on
+      both ends
+- [ ] Matchmaking and lobbies: session discovery, join and leave,
+      encrypted sessions
+- [ ] Gameplay replays: record the input stream, replay it
+      byte-identical — M21's statistics seams feed the scoreboard
+- [ ] VoIP: voice over the session; capture already lives in
+      `re-audio` (`mikro`)
 
 
 ## Giants and parked thoughts — not scheduled ⬜
@@ -1635,8 +1686,9 @@ carries it.*
 
 - [ ] Seamless flight from surface to orbit: needs an anchoring
       rework for million-metre coordinates — big, possible, later
-- [ ] Destruction and fracture on top of the existing physics —
-      expensive, waits for content demand
+- [x] Destruction and fracture — left this list when M26 was booked
+      (author's verdict 2026-12-12); a scheduled milestone now, not
+      a giant
 - [ ] Lip sync: viseme tracks in the sequencer fed by the voice
       doors — authoring work, pairs with the M16 era
 - [ ] Genre hosting (RTS to MMO, space trade empires): the
