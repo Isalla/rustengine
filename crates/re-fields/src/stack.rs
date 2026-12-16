@@ -182,6 +182,24 @@ impl FieldStack {
         false
     }
 
+    /// Grundwind für alle Ebenen neu setzen — die Wetter-Tür: Was
+    /// `wetter` an der Kamerastelle an Synoptik meldet, tritt hier
+    /// ein; die Ebenen gleiten über ihre Relaxation hinterher.
+    pub fn set_wind(&mut self, wind: [f32; 2]) {
+        self.cfg.wind = wind;
+        for f in &mut self.fields {
+            f.set_wind(wind);
+        }
+    }
+
+    /// Ein Takt der Wetter-Kopplung: Grundwind setzen, Kamera führen.
+    /// Genau diese Tür wird M14-Wetter pro Takt durchschreiten —
+    /// Rückgabe wie bei [`FieldStack::move_cam`]: Neuaufbauten.
+    pub fn follow(&mut self, cam: [f32; 2], wind: [f32; 2]) -> u64 {
+        self.set_wind(wind);
+        self.move_cam(cam)
+    }
+
     /// Hindernis in Weltmetern — in alle Ebenen gepresst und für
     /// künftige Neuaufbauten gemerkt.
     pub fn add_rect(&mut self, r: Rect) {
@@ -488,5 +506,60 @@ mod tests {
         wander(&mut b, 160);
         assert_eq!(a.trace_bytes(), b.trace_bytes());
         assert!(a.rebuilt() > 0, "die Spur hat kein Raster gekreuzt");
+    }
+
+    /// Wetter-Tür: Nach neuem Grundwind weicht das Feld gleitend um —
+    /// am frischen Einlass steht der Wind eher als im abgewandten
+    /// Schweif (Advektionsverzug), und am Ende steht überall der Zielwert.
+    #[test]
+    fn wetter_tür_schiebt_den_wind_um() {
+        let mut c = cfg();
+        c.turbulence = 0.0;
+        c.vorticity = 0.0;
+        let mut s = FieldStack::new(c, [0.0, 0.0]);
+        for _ in 0..200 {
+            s.step();
+        }
+        assert!((s.sample(0.0, 0.0)[0] - 2.0).abs() < 1e-3);
+        // Windkehre: jetzt weht es nach −X, Einlass ist die Ostseite.
+        s.set_wind([-2.0, 0.0]);
+        for _ in 0..120 {
+            s.step();
+        }
+        let einlass = s.sample(14.0, 0.0)[0];
+        let schweif = s.sample(-14.0, 0.0)[0];
+        assert!(
+            einlass < schweif,
+            "kein Advektionsverzug: Ost {einlass} vs West {schweif}"
+        );
+        // Und es geht ganz herum: nach genug Takten steht überall der Zielwind.
+        for _ in 0..1200 {
+            s.step();
+        }
+        let v = s.sample(-10.0, 0.0)[0];
+        assert!((v + 2.0).abs() < 0.5, "Relaxation konvergiert nicht: {v}");
+    }
+
+    /// follow() — Kamera und Grundwind im Takt der Wetterlage — ist
+    /// stempelfest: zwei Stapel auf gleicher Spur bleiben bitgenau,
+    /// auch über Ebenen-Neuaufbauten mit wechselndem Wind.
+    #[test]
+    fn folgen_ist_stempelfest() {
+        let wind = |i: usize| -> [f32; 2] {
+            [1.5 + 0.5 * (i % 7) as f32, 0.3 * ((i / 3) % 5) as f32 - 0.6]
+        };
+        let mut a = FieldStack::new(cfg(), [0.0, 0.0]);
+        let mut b = FieldStack::new(cfg(), [0.0, 0.0]);
+        for i in 0..240 {
+            let t = i as f32;
+            let cam = [t * 0.13, -t * 0.05];
+            a.follow(cam, wind(i));
+            b.follow(cam, wind(i));
+            a.step();
+            b.step();
+        }
+        assert!(a.rebuilt() > 0, "die Spur hat kein Raster gekreuzt");
+        assert_eq!(a.rebuilt(), b.rebuilt());
+        assert_eq!(a.trace_bytes(), b.trace_bytes());
     }
 }

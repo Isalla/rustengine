@@ -182,6 +182,18 @@ impl Field {
         self.pin();
     }
 
+    /// Grundwind neu setzen — die Tür für die Wetterlage: Der
+    /// Synoptik-Wind aus M14 tritt hier ein. Der Rand wird beim
+    /// nächsten Takt umgeheftet, das Innere gleitet über die
+    /// Relaxation sanft hinterher (kein Sprung ins Bild).
+    pub fn set_wind(&mut self, wind: [f32; 2]) {
+        self.wind = wind;
+    }
+
+    pub fn wind(&self) -> [f32; 2] {
+        self.wind
+    }
+
     /// Bilinear abgetastete Geschwindigkeit in Weltmetern (XZ),
     /// klemmend ans Gitter; Feststoffzellen stehen bei Ruhe.
     pub fn sample(&self, x: f32, z: f32) -> [f32; 2] {

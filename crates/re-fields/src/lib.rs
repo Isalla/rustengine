@@ -6,8 +6,10 @@
 //! Paritäts-Doktrin macht die Felder beweiskräftig, nicht nur hübsch:
 //! feste Schrittfolge, reine IEEE-Grundrechenarten, ein benannter
 //! Zufallsbrunnen — zwei Läufe inselgleich. Über Clipmap-Ebenen
-//! ([`FieldStack`]) wächst das Feld mit der Kamera, und die erste
-//! angezapfte Lese-Tür ist der Tracer-Schwarm ([`Tracers`]).
+//! ([`FieldStack`]) wächst das Feld mit der Kamera, Synoptik-Wind aus
+//! M14-Wetter tritt durch [`FieldStack::follow`] ein, Relief presst
+//! [`Field::mask_by_height`] in die Maske, und die erste angezapfte
+//! Lese-Tür ist der Tracer-Schwarm ([`Tracers`]).
 //!
 //! ## Paritäts-Doktrin
 //!
