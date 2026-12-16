@@ -20,8 +20,8 @@
 
 use crate::rng::Rng;
 
-/// Die eine Lese-Tür: Weltlage rein, Wind raus. [`Field`] und
-/// [`FieldStack`] sind die Träger; Konsumenten binden nur dieses.
+/// Die eine Lese-Tür: Weltlage rein, Wind raus. [`crate::Field`] und
+/// [`crate::FieldStack`] sind die Träger; Konsumenten binden nur dieses.
 pub trait Flow {
     /// Wind in Metern pro Sekunde an der Weltposition (XZ).
     fn flow(&self, x: f32, z: f32) -> [f32; 2];
