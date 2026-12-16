@@ -111,7 +111,11 @@ fn doc_am_eingang(eingang: Szeneingang) -> MaterialDoc {
         },
     ];
     let alpha = match eingang {
-        Szeneingang::Hoehe | Szeneingang::Steigung | Szeneingang::Neigung => verkettet(2),
+        Szeneingang::Hoehe
+        | Szeneingang::Steigung
+        | Szeneingang::Neigung
+        | Szeneingang::Feuchte
+        | Szeneingang::Schaum => verkettet(2),
         Szeneingang::Position | Szeneingang::Uv => {
             knoten.push(KnotenEintrag {
                 knoten: 3,

@@ -60,6 +60,24 @@ impl FelsMatte {
             feuchte: vec![0.0; kanten * kanten],
         })
     }
+
+    /// Die Feuchte-Matte als Wertblatt (M17-B3): der Materialgraph
+    /// zapft sie mit `feuchte` — die CPU im `Taster`, die GPU ueber
+    /// `bind_feuchte`, bitgleich. Die Wertblatt-Texelzentren ruecken
+    /// auf die Zellmitten der Matte (halbe Masche vom Anker) — dieselben
+    /// Punkte, an denen `netzen` und der Wind die Zelle lesen. f64→f32
+    /// exakt gerundet; `netzen` haelt die Werte ohnehin auf 0..=1.
+    pub fn blatt(&self) -> crate::material::Wertblatt {
+        crate::material::Wertblatt {
+            origin: [
+                (self.anker[0] + self.masche * 0.5) as f32,
+                (self.anker[1] + self.masche * 0.5) as f32,
+            ],
+            step: self.masche as f32,
+            seite: self.kanten as u32,
+            werte: self.feuchte.iter().map(|v| *v as f32).collect(),
+        }
+    }
 }
 
 /// Ein Kopplungstakt — nach [`SzenenWind::tick`] rufen: an jeder Zelle

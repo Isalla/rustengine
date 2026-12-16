@@ -161,7 +161,8 @@ pub enum Knoten {
     },
 }
 
-/// Die fuenf Szenen-Eingänge (M16 Kiste 4, Neigung in Kiste 7).
+/// Die sieben Szenen-Eingänge (M16 Kiste 4, Neigung in Kiste 7,
+/// Feuchte und Schaum in M17-B3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Szeneingang {
@@ -178,6 +179,15 @@ pub enum Szeneingang {
     /// Wand 1. Anders als `steigung` zapft sie nicht das Reliefblatt,
     /// sondern die wirkliche Haut des Batches.
     Neigung,
+    /// Feuchte-Matte (M17-B3): Wert der gebundenen Feuchte-Schicht an
+    /// der Weltlage des Punktes — „Nasser Fels" legt damit eine
+    /// Wasser-Ebene ueber die Basis. Die CPU zapft das `Wertblatt` in
+    /// der Abtastvorlage und verweigert ohne es ehrlich; die GPU tappt
+    /// dasselbe Raster bitgleich.
+    Feuchte,
+    /// Schaum-Feld (M17-B3): `duenst`-Schaum der Flachwasserkarte als
+    /// Wertblatt an der Weltlage — Brandung auf dem Bildschirm.
+    Schaum,
 }
 
 impl Szeneingang {
@@ -189,6 +199,8 @@ impl Szeneingang {
             Self::Steigung => "steigung",
             Self::Uv => "uv",
             Self::Neigung => "neigung",
+            Self::Feuchte => "feuchte",
+            Self::Schaum => "schaum",
         }
     }
 }
@@ -328,6 +340,13 @@ pub struct Taster {
     /// liest. `None` ohne Vorlage — dann verweigert der
     /// Neigungs-Eingang ehrlich wie hoehe/steigung ohne Blatt.
     pub neigung: Option<f32>,
+    /// Feuchte-Blatt (M17-B3): der `feuchte`-Eingang zapft diese
+    /// Float-Matte — die GPU tappt dasselbe Raster via `bind_feuchte`.
+    /// `None` ohne Matte: ehrliche Verweigerung wie beim Reliefblatt.
+    pub feuchte: Option<Wertblatt>,
+    /// Schaum-Blatt (M17-B3): der `schaum`-Eingang zapft das
+    /// Flachwasser-Schaumfeld; `None` ohne Matte verweigert ehrlich.
+    pub schaum: Option<Wertblatt>,
 }
 
 /// Eine Splat-Karte als Abtastvorlage (M16 Kiste 6): RGBA8 mit
@@ -382,6 +401,36 @@ impl Reliefblatt {
         let dx = self.texel((ix + 1).min(rand), iz) - self.texel(ix.saturating_sub(1), iz);
         let dz = self.texel(ix, (iz + 1).min(rand)) - self.texel(ix, iz.saturating_sub(1));
         (dx * dx + dz * dz).sqrt() / (2.0 * self.step)
+    }
+}
+
+/// Das Wertblatt (M17-B3): eine einstellige Float-Schicht ueber einem
+/// Texelraster in Weltmetern — wie das Reliefblatt, ohne Gelaende-
+/// semantik; `feuchte` und `schaum` zapfen es. Die Tastregel ist die
+/// Relief-Regel: naechster Texel mit Randklemme, kein Filter — CPU und
+/// GPU (WGSL `wert_achse`/`blatt_wert`) lesen bitgleiche Mattenwerte.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wertblatt {
+    pub origin: [f32; 2],
+    pub step: f32,
+    pub seite: u32,
+    pub werte: Vec<f32>,
+}
+
+impl Wertblatt {
+    /// Texel-Achse: naechster Ganzzahl-Index, gequetscht auf 0..seite-1.
+    /// Wortgleich `Reliefblatt::achse` und der Kette aus `shader.wgsl`
+    /// (`wert_achse`).
+    fn achse(&self, w: f32, ursprung: f32) -> u32 {
+        let t = ((w - ursprung) / self.step + 0.5).floor();
+        (t.clamp(0.0, self.seite as f32 - 1.0)) as u32
+    }
+
+    /// Der Mattenwert an einer Weltlage (x, z) — naechster Texel.
+    pub fn wert(&self, xz: [f32; 2]) -> f32 {
+        let ix = self.achse(xz[0], self.origin[0]);
+        let iz = self.achse(xz[1], self.origin[1]);
+        self.werte[(iz * self.seite + ix) as usize]
     }
 }
 
@@ -743,6 +792,22 @@ impl MaterialDoc {
                         };
                         Wert::Zahl(n)
                     }
+                    Szeneingang::Feuchte => {
+                        let Some(b) = t.feuchte.as_ref() else {
+                            return Err(format!(
+                                "Knoten {id}: feuchte-Eingang braucht ein Feuchte-Blatt"
+                            ));
+                        };
+                        Wert::Zahl(b.wert([t.welt[0], t.welt[2]]))
+                    }
+                    Szeneingang::Schaum => {
+                        let Some(b) = t.schaum.as_ref() else {
+                            return Err(format!(
+                                "Knoten {id}: schaum-Eingang braucht ein Schaum-Blatt"
+                            ));
+                        };
+                        Wert::Zahl(b.wert([t.welt[0], t.welt[2]]))
+                    }
                 }
             }
             Knoten::Band {
@@ -964,7 +1029,11 @@ impl MaterialDoc {
             | Knoten::Schicht { .. } => "Farbe",
             Knoten::Eingang { quelle } => match quelle {
                 Szeneingang::Position | Szeneingang::Uv => "Farbe",
-                Szeneingang::Hoehe | Szeneingang::Steigung | Szeneingang::Neigung => "Zahl",
+                Szeneingang::Hoehe
+                | Szeneingang::Steigung
+                | Szeneingang::Neigung
+                | Szeneingang::Feuchte
+                | Szeneingang::Schaum => "Zahl",
             },
             Knoten::Zahl { .. } | Knoten::MalZahl { .. } | Knoten::Kanal { .. } => "Zahl",
             Knoten::Band { .. } => "Zahl",
@@ -1057,7 +1126,7 @@ const WGSL_KOPF: &str = concat!(
     "    emissiv: vec4<f32>,\n",
     "}\n",
     "\n",
-    "fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32, neigung: f32) -> MaterialAus {\n",
+    "fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32, neigung: f32, feuchte: f32, schaum: f32) -> MaterialAus {\n",
 );
 
 /// Zahl als WGSL-Literal: Rost-Anzeige ist kurz-repraesentativ und
@@ -1173,7 +1242,7 @@ impl Generator<'_> {
                 )
             }
             Knoten::Eingang { quelle } => match quelle {
-                // Die fuenf Szenen-Eingaenge liegen `material_graph` als
+                // Die sieben Szenen-Eingaenge liegen `material_graph` als
                 // Parameter an — die GPU zahlt dafuer nichts nach.
                 Szeneingang::Position => {
                     format!("let wgsl{id}: vec4<f32> = vec4<f32>(welt, 1.0);")
@@ -1184,6 +1253,8 @@ impl Generator<'_> {
                 Szeneingang::Hoehe => format!("let wgsl{id}: f32 = hoehe;"),
                 Szeneingang::Steigung => format!("let wgsl{id}: f32 = steigung;"),
                 Szeneingang::Neigung => format!("let wgsl{id}: f32 = neigung;"),
+                Szeneingang::Feuchte => format!("let wgsl{id}: f32 = feuchte;"),
+                Szeneingang::Schaum => format!("let wgsl{id}: f32 = schaum;"),
             },
             Knoten::Band {
                 wert,
@@ -1680,10 +1751,12 @@ pub fn register_material_tools(
                             "steigung" => Szeneingang::Steigung,
                             "uv" => Szeneingang::Uv,
                             "neigung" => Szeneingang::Neigung,
+                            "feuchte" => Szeneingang::Feuchte,
+                            "schaum" => Szeneingang::Schaum,
                             other => {
                                 return Err(format!(
                                     "unbekannter Szenen-Eingang '{other}' \
-                                     (position|hoehe|steigung|uv|neigung)"
+                                     (position|hoehe|steigung|uv|neigung|feuchte|schaum)"
                                 ))
                             }
                         };
@@ -2056,9 +2129,11 @@ pub fn register_material_tools(
                         | Knoten::Schicht { .. } => "Farbe",
                         Knoten::Eingang { quelle } => match quelle {
                             Szeneingang::Position | Szeneingang::Uv => "Farbe",
-                            Szeneingang::Hoehe | Szeneingang::Steigung | Szeneingang::Neigung => {
-                                "Zahl"
-                            }
+                            Szeneingang::Hoehe
+                            | Szeneingang::Steigung
+                            | Szeneingang::Neigung
+                            | Szeneingang::Feuchte
+                            | Szeneingang::Schaum => "Zahl",
                         },
                         Knoten::Zahl { .. } | Knoten::MalZahl { .. } | Knoten::Kanal { .. } => {
                             "Zahl"
@@ -2243,7 +2318,7 @@ mod tests {
         assert!(text.contains("let wgsl4: f32 = wgsl2 * wgsl2;"), "{text}");
         assert!(!text.contains("mix("), "Generator darf kein mix() nutzen");
         assert!(
-            text.contains("fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32, neigung: f32) -> MaterialAus {"),
+            text.contains("fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32, neigung: f32, feuchte: f32, schaum: f32) -> MaterialAus {"),
             "{text}"
         );
         // Determinismus: zweites Kompilat ist bytegleich.
@@ -2739,7 +2814,7 @@ mod tests {
             },
         };
         let a = doc.wgsl().expect("kompiliert");
-        assert!(a.contains("fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32, neigung: f32) -> MaterialAus {"));
+        assert!(a.contains("fn material_graph(uv: vec2<f32>, welt: vec3<f32>, hoehe: f32, steigung: f32, neigung: f32, feuchte: f32, schaum: f32) -> MaterialAus {"));
         assert_eq!(a, doc.wgsl().unwrap(), "byte-stabil");
     }
 

@@ -152,7 +152,7 @@ struct MaterialAus {
     emissiv : vec4<f32>,
 };
 
-fn material_graph(uv : vec2<f32>, welt : vec3<f32>, hoehe : f32, steigung : f32, neigung : f32) -> MaterialAus {
+fn material_graph(uv : vec2<f32>, welt : vec3<f32>, hoehe : f32, steigung : f32, neigung : f32, feuchte : f32, schaum : f32) -> MaterialAus {
     // Der Neutralwert braucht die Szenen-Eingaenge nicht — ungenutzte
     // Parameter sind in WGSL erlaubt.
     return MaterialAus(
@@ -214,7 +214,15 @@ fn fs_graph(i : VsOut) -> @location(0) vec4<f32> {
     // flach 0, Wand 1. Sie stammt aus derselben Normale, die auch das
     // Licht formt; das Terrain-Programm maskeiert mit ihr die Karten.
     let neigung = 1.0 - abs(dot(normalize(i.nrm), vec3<f32>(0.0, 1.0, 0.0)));
-    let m = material_graph(i.uv, welt, relief_hoehe(i.world_xz), relief_steigung(i.world_xz), neigung);
+    let m = material_graph(
+        i.uv,
+        welt,
+        relief_hoehe(i.world_xz),
+        relief_steigung(i.world_xz),
+        neigung,
+        blatt_wert(feuchte_map, cam.feuchte, i.world_xz),
+        blatt_wert(schaum_map, cam.schaum, i.world_xz),
+    );
     // Die Variante ersetzt das Batch-Material: Basisfarbe aus dem
     // Graph, eine gebundene Albedo-Textur multipliziert wie bisher.
     var c = m.basis;

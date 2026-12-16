@@ -83,6 +83,23 @@ fn zweierpotenz_ok(kanten: usize) -> bool {
 }
 
 impl FlachKarte {
+    /// Das Schaumfeld als Wertblatt (M17-B3): der Materialgraph zapft
+    /// es mit `schaum` — die CPU im `Taster`, die GPU ueber
+    /// `bind_schaum`, bitgleich. `anker` ist die Weltlage der
+    /// Karten-Ecke unten links; die Texelzentren ruecken auf die
+    /// Zellmitten (halbe Masche). f64→f32 exakt gerundet.
+    pub fn schaum_blatt(&self, anker: [f64; 2]) -> crate::material::Wertblatt {
+        crate::material::Wertblatt {
+            origin: [
+                (anker[0] + self.masche * 0.5) as f32,
+                (anker[1] + self.masche * 0.5) as f32,
+            ],
+            step: self.masche as f32,
+            seite: self.kanten as u32,
+            werte: self.schaum.iter().map(|v| *v as f32).collect(),
+        }
+    }
+
     /// Bettherrichtung: Spülrinne mit linearer Tiefenrampe.
     /// Wächter: Kantenlaenge Zweierpotenz 8..=64, Masche 1..=50 m,
     /// Seetiefe 0.2..=200 m, Anlaufstrecke endlich >= 0 (0 = ganze
