@@ -257,6 +257,21 @@ fn wetter_ort(
     Ok((wert, wx, wz, v, ziel_hs_aus_wind(v), gekappt))
 }
 
+/// Der Wind (m/s) an der Weltstelle — die M17-Tür: Der Szenen-Stapel
+/// (`szene`) fragt pro Takt hier ab und führt sein Windfeld hinter der
+/// Synoptik her. Kappung bei WIND_MAX wie im Sturm-Pfad; `zelle`
+/// optional als Tiefdruck-Beitrag der Autoren-Tür.
+pub fn wind(
+    x: f64,
+    z: f64,
+    zeit_s: f64,
+    r: &Rahmen,
+    zelle: Option<&Zelle>,
+) -> Result<(f64, f64), String> {
+    let (_, wx, wz, _, _, _) = wetter_ort(x, z, zeit_s, r, zelle)?;
+    Ok((wx, wz))
+}
+
 /// Die Sturm-Loesung an einer Satzstelle: Ziel-Hs und Wind in den
 /// bestehenden Kern `sturm_setzung` — meldet Phillips-Staerke und
 /// nachgepraegte, nachgemessene Hs.

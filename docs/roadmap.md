@@ -1291,11 +1291,17 @@ parity doctrine (same input, byte-identical output, mouse == agent)
 is exactly what makes it provable, not just pretty. Planned after
 the security-and-bug phase; order within the milestone is set then.*
 
-- [ ] Deterministic flow field (the "wind ray tracing" idea): an
+- [x] Deterministic flow field (the "wind ray tracing" idea): an
       Euler-style velocity field with vorticity confinement flowing
       around world geometry — vegetation, VFX particles, water
       eddies and audio cues all sample the same field; streamer
       budget per clipmap level, seeds and stamps as everywhere
+      (completed 2026-12-16: `re-fields` CPU core + clipmap stack +
+      bit-identical WGSL mirror in `re-wgpu` + the weather-driven
+      scene stack in `re-editor::windfeld`; the field is one shared
+      world state any consumer can sample — wiring each specific
+      consumer (vegetation/VFX/water/audio payloads on screen) is
+      the coupling box below)
 - [ ] Radiance Cascades: compute-based global illumination with
       soft shadows, no hardware ray tracing — the desktop sibling
       of M7's path tracer, streaming around the camera

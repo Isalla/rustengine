@@ -1401,12 +1401,18 @@ Paritäts-Doktrin (gleiche Eingabe, bytegleiches Ergebnis, Maus ==
 Agentin) macht es beweisbar, nicht nur hübsch. Geplant nach der
 Sicherheits-Phase; die Reihenfolge im Meilenstein fällt damals.*
 
-- [ ] Deterministisches Strömungsfeld (der „Raytracing für Wind"-
+- [x] Deterministisches Strömungsfeld (der „Raytracing für Wind"-
       Gedanke): ein Euler-artiges Geschwindigkeitsfeld mit
       Vorticity-Confinement, das um Weltgeometrie strömt —
       Vegetation, VFX-Partikel, Wasserwirbel und Audio anzapfen
       dasselbe Feld; Streaming-Budget je Clipmap-Stufe, Keime und
       Stempel wie überall
+      (completed 2026-12-16: `re-fields`-CPU-Kern + Clipmap-Stapel +
+      bitgenauer WGSL-Spiegel in `re-wgpu` + der wettergetriebene
+      Szenen-Stapel in `re-editor::windfeld`; das Feld ist ein
+      gemeinsamer Weltzustand, den jeder Verbraucher anzapfen kann —
+      das Bestücken der Verbraucher (Vegetation/VFX/Wasser/Audio auf
+      dem Bildschirm) ist die Kopplungs-Kiste unten)
 - [ ] Radiance Cascades: compute-basierte globale Beleuchtung mit
       weichen Schatten, ohne Hardware-Strahlverfolgung — der
       Desktop-Bruder des M7-Pfadverfolgers, um die Kamera gestreamt

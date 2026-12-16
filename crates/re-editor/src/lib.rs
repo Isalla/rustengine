@@ -53,6 +53,7 @@ pub mod vorlage;
 pub mod wasmplug;
 pub mod wasser;
 pub mod wetter;
+pub mod windfeld;
 pub mod workspace;
 
 pub use anim::{

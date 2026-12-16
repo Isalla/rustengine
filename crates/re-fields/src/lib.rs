@@ -31,9 +31,12 @@
 //!   Feststoffmaske. Relief presst [`Field::mask_by_height`] in die
 //!   Maske; der Stapel merkt sich Höhenfunktion und Luftlinie und
 //!   presst sie bei jedem Einrast-Neuaufbau neu ([`FieldStack::set_relief`]).
-//!   Die Anbindung an `re-world`s echten Streamer (Kameraspur aus der
-//!   Welt, Geometrie-Höhen statt Funktionen) wandert mit dem
-//!   Kopplungskasten mit.
+//!   Die erste Hälfte ist geliefert: `re-editor`'s `windfeld` führt
+//!   den Stapel pro Takt über die Wetter-Tür (Synoptik aus der
+//!   M14-Wetterkarte, Kameraspur vom Rufer, Tore in
+//!   `re-editor/tests/windfeld.rs`). Die Anbindung an `re-world`s
+//!   echten Streamer (Kameraspur aus der Welt, Geometrie-Höhen statt
+//!   Funktionen) wandert mit dem Kopplungskasten mit.
 //! * **Box C**: WebGPU-Spiegel in `re-wgpu` — geliefert: `field.wgsl`
 //!   mit `FieldGpu` rechnet den ganzen Takt Zelle für Zelle bitgenau
 //!   nach (Tore in `re-wgpu/tests/field.rs`). Der Brunnen bleibt auf

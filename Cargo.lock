@@ -2466,6 +2466,7 @@ dependencies = [
  "re-audio",
  "re-core",
  "re-ecs",
+ "re-fields",
  "re-io",
  "re-physics",
  "re-platform",

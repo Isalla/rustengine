@@ -35,6 +35,7 @@ re-physics.workspace = true
 re-script.workspace = true
 re-audio.workspace = true
 re-vfx.workspace = true
+re-fields.workspace = true
 re-wgpu = { workspace = true, optional = true }
 re-platform = { workspace = true, optional = true }
 glam.workspace = true
