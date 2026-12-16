@@ -3329,6 +3329,8 @@ impl Deferred {
             inv_view_proj: crate::mat4(vp.inverse()),
             eye: CamUni::eye_of(camera),
             relief: [0.0, 0.0, 1.0, 0.0],
+            feuchte: [0.0, 0.0, 1.0, 0.0],
+            schaum: [0.0, 0.0, 1.0, 0.0],
         };
         // ── Temporaler Upscaler: Jitter in die Kamera, Uniform in den ──
         // Pass. Der Subpixel-Versatz des Halton-Musters (Kern
@@ -3414,6 +3416,8 @@ impl Deferred {
                     inv_view_proj: [[0.0; 4]; 4],
                     eye: [0.0; 4],
                     relief: [0.0, 0.0, 1.0, 0.0],
+                    feuchte: [0.0, 0.0, 1.0, 0.0],
+                    schaum: [0.0, 0.0, 1.0, 0.0],
                 };
                 inner
                     .queue
@@ -3459,6 +3463,8 @@ impl Deferred {
                             inv_view_proj: [[0.0; 4]; 4],
                             eye: [0.0; 4],
                             relief: [0.0, 0.0, 1.0, 0.0],
+                            feuchte: [0.0, 0.0, 1.0, 0.0],
+                            schaum: [0.0, 0.0, 1.0, 0.0],
                         },
                     ));
                 }

@@ -93,6 +93,11 @@ struct CamUni {
     /// Basis-Pipeline `fs` laesst auch diese Zeile liegen. Default:
     /// ein 1×1-Nullblatt mit Schritt 1 — harmless, nie sampeln ohne Grund.
     relief: [f32; 4],
+    /// Wertblaetter (M17-B3): Feuchte- und Schaum-Matte, je
+    /// (origin.x, origin.z, step, seite-1). Defaults sind
+    /// 1×1-Nullblaetter — ohne Bindung lesen die Eingaenge 0.
+    feuchte: [f32; 4],
+    schaum: [f32; 4],
 }
 
 impl CamUni {
@@ -103,6 +108,41 @@ impl CamUni {
         let e = camera.view.inverse().transform_point3(glam::Vec3::ZERO);
         [e.x, e.y, e.z, 1.0]
     }
+}
+
+/// Wertblatt-Default (M17-B3): ein 1×1-R32Float mit 0 — dasselbe
+/// ehrliche Nullblatt-Muster, das der Reliefblatt-Default vorlebte.
+fn null_blatt(device: &wgpu::Device, queue: &wgpu::Queue, label: &'static str) -> wgpu::Texture {
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &tex,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        pod_bytes(&0.0f32),
+        wgpu::TexelCopyBufferLayout::default(),
+        wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+    );
+    tex
 }
 
 #[repr(C)]
@@ -433,6 +473,15 @@ struct Inner {
     relief_tex: wgpu::Texture,
     relief_view: wgpu::TextureView,
     relief_params: [f32; 4],
+    /// Wertblaetter (M17-B3): Feuchte- und Schaum-Matte als je eine
+    /// R32Float-Textur, Params wie beim Reliefblatt. Defaults sind
+    /// 1×1-Nullblaetter; die Basis-Pipeline sampelt sie nie.
+    feuchte_tex: wgpu::Texture,
+    feuchte_view: wgpu::TextureView,
+    feuchte_params: [f32; 4],
+    schaum_tex: wgpu::Texture,
+    schaum_view: wgpu::TextureView,
+    schaum_params: [f32; 4],
     /// Splat-Karten (M16 Kiste 6): gebundenes 2D-Array kachelnder
     /// Materialkarten am Kamera-Binding; Default ist eine weisse
     /// 1×1-Schicht (`splats_fallback`). Die Basis-Pipeline sampelt
@@ -866,33 +915,59 @@ impl WgpuBackend {
             .relief_tex
             .create_view(&wgpu::TextureViewDescriptor::default());
         inner.relief_params = [origin[0], origin[1], step, seite as f32 - 1.0];
-        // Die Kamera-Bindung haelt das Blatt — sie muss die neue Sicht
-        // tragen. Handles vorher klonen, damit keine Leihe nachhaelt.
-        let (device, g0, cam_buf, view, splats) = (
-            inner.device.clone(),
-            inner.g0.clone(),
-            inner.cam_buf.clone(),
-            inner.relief_view.clone(),
-            inner.splats_view.clone(),
-        );
-        inner.cam_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cam-bind"),
-            layout: &g0,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: cam_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&splats),
-                },
-            ],
-        });
+        // Die Kamera-Bindung haelt das Blatt — nachbinden (traegt seit
+        // M17-B3 auch die Wertblaetter).
+        inner.cam_bind_nachbinden();
+        Ok(())
+    }
+
+    /// M17-B3: Bindet die Feuchte-Matte als Quelle des `feuchte`-
+    /// Szenen-Eingangs — dasselbe Raster, dieselbe Randklemme und
+    /// dieselben ehrlichen Absagen wie `bind_relief`; der
+    /// CPU-Interpreter tastet dieselbe Matte als `Wertblatt` im
+    /// `Taster`, bitgleich. Fehler lassen das alte Blatt gebunden.
+    pub fn bind_feuchte(
+        &mut self,
+        origin: [f32; 2],
+        step: f32,
+        seite: u32,
+        werte: &[f32],
+    ) -> Result<(), String> {
+        let inner = self
+            .inner
+            .as_mut()
+            .ok_or_else(|| "Wertblatt erst nach init bindbar".to_string())?;
+        let (tex, params) = inner.blatt_laden("feuchte-blatt", origin, step, seite, werte)?;
+        inner.feuchte_tex = tex;
+        inner.feuchte_view = inner
+            .feuchte_tex
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        inner.feuchte_params = params;
+        inner.cam_bind_nachbinden();
+        Ok(())
+    }
+
+    /// M17-B3: Bindet die Schaum-Matte als Quelle des `schaum`-
+    /// Szenen-Eingangs — wie `bind_feuchte`; die Schaumwerte stammen
+    /// aus der M14-Flachwasserkarte (`duenst` traegt sie).
+    pub fn bind_schaum(
+        &mut self,
+        origin: [f32; 2],
+        step: f32,
+        seite: u32,
+        werte: &[f32],
+    ) -> Result<(), String> {
+        let inner = self
+            .inner
+            .as_mut()
+            .ok_or_else(|| "Wertblatt erst nach init bindbar".to_string())?;
+        let (tex, params) = inner.blatt_laden("schaum-blatt", origin, step, seite, werte)?;
+        inner.schaum_tex = tex;
+        inner.schaum_view = inner
+            .schaum_tex
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        inner.schaum_params = params;
+        inner.cam_bind_nachbinden();
         Ok(())
     }
 
@@ -1159,6 +1234,29 @@ impl WgpuBackend {
                     },
                     count: None,
                 },
+                // Wertblaetter (M17-B3): Feuchte- und Schaum-Matte als
+                // R32Float, nearest per textureLoad — wie das Reliefblatt
+                // ohne Filter, darum ohne FLOAT32_FILTERABLE-Siegel.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let g1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1308,6 +1406,14 @@ impl WgpuBackend {
         );
         let relief_view = relief_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
+        // Wertblatt-Defaults (M17-B3): je ein 1×1-R32Float mit 0 — das
+        // ehrliche Nullblatt, solange keine Matte gebunden ist; die
+        // spaeteren Eingaenge `feuchte`/`schaum` lesen dann 0 ueberall.
+        let feuchte_tex = null_blatt(&device, &queue, "feuchte-blatt");
+        let feuchte_view = feuchte_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let schaum_tex = null_blatt(&device, &queue, "schaum-blatt");
+        let schaum_view = schaum_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
         // Splat-Fallback (M16 Kiste 6): eine weisse 1×1-Schicht im
         // Array-Format — gebunden seit je, gesampelt nur vom
         // `schicht`-Knoten. Ohne gebundenes Set mischt er weiss in
@@ -1369,6 +1475,14 @@ impl WgpuBackend {
                 wgpu::BindGroupEntry {
                     binding: 2,
                     resource: wgpu::BindingResource::TextureView(&splats_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&feuchte_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&schaum_view),
                 },
             ],
         });
@@ -1443,6 +1557,12 @@ impl WgpuBackend {
             relief_tex,
             relief_view,
             relief_params: [0.0, 0.0, 1.0, 0.0],
+            feuchte_tex,
+            feuchte_view,
+            feuchte_params: [0.0, 0.0, 1.0, 0.0],
+            schaum_tex,
+            schaum_view,
+            schaum_params: [0.0, 0.0, 1.0, 0.0],
             splats_view,
             splats_fallback,
             splat_cache: HashMap::new(),
@@ -2375,8 +2495,8 @@ impl Inner {
             })
     }
 
-    /// Die Kamera-Bindung haelt Reliefblatt und Karten-Set — neu bauen;
-    /// Handles vorher klonen, damit keine Leihe nachhaelt.
+    /// Die Kamera-Bindung haelt Reliefblatt, Wertblaetter und Karten-Set —
+    /// neu bauen; Handles vorher klonen, damit keine Leihe nachhaelt.
     fn cam_bind_nachbinden(&mut self) {
         let (device, g0, cam_buf, relief, splats) = (
             self.device.clone(),
@@ -2385,6 +2505,7 @@ impl Inner {
             self.relief_view.clone(),
             self.splats_view.clone(),
         );
+        let (feuchte, schaum) = (self.feuchte_view.clone(), self.schaum_view.clone());
         self.cam_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cam-bind"),
             layout: &g0,
@@ -2401,8 +2522,82 @@ impl Inner {
                     binding: 2,
                     resource: wgpu::BindingResource::TextureView(&splats),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&feuchte),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&schaum),
+                },
             ],
         });
+    }
+
+    /// Wertblatt-Kern (M17-B3): Raster-Eingaben pruefen und als
+    /// R32Float-Textur hochladen; meldet (Textur, Params). Dieselben
+    /// Grenzen und ehrlichen Absagen wie das Reliefblatt.
+    fn blatt_laden(
+        &self,
+        label: &'static str,
+        origin: [f32; 2],
+        step: f32,
+        seite: u32,
+        werte: &[f32],
+    ) -> Result<(wgpu::Texture, [f32; 4]), String> {
+        if !step.is_finite() || step <= 0.0 {
+            return Err("step erwartet endliche, positive Meter pro Texel".to_string());
+        }
+        if !(origin[0].is_finite() && origin[1].is_finite()) {
+            return Err("origin erwartet endliche Weltkoordinaten".to_string());
+        }
+        if seite == 0 || seite > 4096 {
+            return Err("seite erwartet 1..=4096".to_string());
+        }
+        let soll = (seite * seite) as usize;
+        if werte.len() != soll {
+            return Err(format!(
+                "werte erwartet {soll} Werte fuer ein Blatt {seite}x{seite} — gebracht sind {}",
+                werte.len()
+            ));
+        }
+        if werte.iter().any(|h| !h.is_finite()) {
+            return Err("werte traegt einen nicht-endlichen Wert".to_string());
+        }
+        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: seite,
+                height: seite,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            pod_vec_bytes(werte),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(seite * 4),
+                rows_per_image: Some(seite),
+            },
+            wgpu::Extent3d {
+                width: seite,
+                height: seite,
+                depth_or_array_layers: 1,
+            },
+        );
+        Ok((tex, [origin[0], origin[1], step, seite as f32 - 1.0]))
     }
 }
 
@@ -2699,6 +2894,8 @@ impl WgpuBackend {
             inv_view_proj: mat4(camera.view_proj().inverse()),
             eye: CamUni::eye_of(camera),
             relief: inner.relief_params,
+            feuchte: inner.feuchte_params,
+            schaum: inner.schaum_params,
         };
         inner.queue.write_buffer(&inner.cam_buf, 0, pod_bytes(&cam));
 

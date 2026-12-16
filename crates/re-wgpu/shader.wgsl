@@ -10,6 +10,11 @@ struct Camera {
     inv_view_proj : mat4x4<f32>,
     eye : vec4<f32>,
     relief : vec4<f32>, // Reliefblatt: (origin.x, origin.z, step, seite-1)
+    // Wertblaetter (M17-B3): Feuchte- und Schaum-Matte — dieselbe
+    // Rasterregel wie das Reliefblatt, je (origin.x, origin.z, step,
+    // seite-1). Am Ende des Uniforms, damit geteilte Offsets bleiben.
+    feuchte : vec4<f32>,
+    schaum : vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> cam : Camera;
 // Reliefblatt (M16 Kiste 4): das selbe Raster, das der CPU-Interpreter
@@ -22,6 +27,12 @@ struct Camera {
 // sein Karten-Set. Ohne gebundenes Set haelt die weisse 1×1-Fallback-
 // Schicht die Bindung; die Basis-Pipeline (`fs`) ruehrt binding(2) nie an.
 @group(0) @binding(2) var splats : texture_2d_array<f32>;
+// Wertblaetter (M17-B3): Feuchte- und Schaum-Matte als R32Float —
+// nearest per textureLoad wie das Reliefblatt, ohne Filter. Ohne
+// gebundenes Matte haelt ein 1×1-Nullblatt die Bindung (ehrliche
+// Leere); die Basis-Pipeline (`fs`) ruehrt binding(3/4) nie an.
+@group(0) @binding(3) var feuchte_map : texture_2d<f32>;
+@group(0) @binding(4) var schaum_map : texture_2d<f32>;
 
 struct Batch {
     world : mat4x4<f32>,
@@ -181,6 +192,19 @@ fn relief_steigung(xz : vec2<f32>) -> f32 {
     let dz = textureLoad(relief_map, vec2<i32>(ix, min(iz + 1, seite)), 0).r
         - textureLoad(relief_map, vec2<i32>(ix, max(iz - 1, 0)), 0).r;
     return sqrt(dx * dx + dz * dz) / (2.0 * cam.relief.z);
+}
+
+// Wertblatt-Tastwert (M17-B3): naechster Texel mit Randklemme ueber
+// das eigene Raster — wortgleich die CPU-Kette `Wertblatt::achse` in
+// `re_editor::material`. CPU und GPU lesen bitgleiche Mattenwerte.
+fn wert_achse(w : f32, rast : vec4<f32>) -> i32 {
+    let t = floor((w - rast.x) / rast.z + 0.5);
+    return i32(clamp(t, 0.0, rast.w));
+}
+
+fn blatt_wert(map : texture_2d<f32>, rast : vec4<f32>, xz : vec2<f32>) -> f32 {
+    let texel = vec2<i32>(wert_achse(xz.x, rast), wert_achse(xz.y, rast));
+    return textureLoad(map, texel, 0).r;
 }
 
 @fragment
