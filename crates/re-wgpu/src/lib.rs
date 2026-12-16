@@ -34,6 +34,7 @@ use re_render::{Camera, DrawBatch, GfxBackend, GfxError};
 pub mod bake;
 pub mod clipmap;
 pub mod deferred;
+pub mod fieldgpu;
 pub mod fx;
 pub mod meer;
 pub mod meshdf;
@@ -46,6 +47,7 @@ pub mod ui;
 
 pub use bake::BakeGpu;
 pub use clipmap::ClipGpu;
+pub use fieldgpu::{FieldGpu, FieldInit};
 pub use meer::MeerGpu;
 pub use meshdf::MeshDfGpu;
 pub use offline::OfflineGpu;

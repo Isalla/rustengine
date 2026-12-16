@@ -47,6 +47,6 @@ mod rng;
 mod stack;
 mod tracers;
 
-pub use field::{Field, FieldCfg};
+pub use field::{Field, FieldCfg, DRALL_EPS, RELAX};
 pub use stack::{FieldStack, Rect, Relief, StackCfg};
 pub use tracers::{Flow, TracerCfg, Tracers};

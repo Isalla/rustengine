@@ -25,6 +25,7 @@ web = ["dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sy
 
 [dependencies]
 re-core.workspace = true
+re-fields.workspace = true
 re-io.workspace = true
 re-render.workspace = true
 re-vfx.workspace = true

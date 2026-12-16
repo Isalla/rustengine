@@ -2598,6 +2598,7 @@ dependencies = [
  "image",
  "js-sys",
  "re-core",
+ "re-fields",
  "re-io",
  "re-native",
  "re-platform",

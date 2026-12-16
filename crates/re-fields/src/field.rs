@@ -57,10 +57,13 @@ pub struct FieldCfg {
 
 /// Relaxationsrate zum Grundwind pro Takt — fest geschrieben, damit
 /// die Dämpfung nie von einer Konfigurationsänderung mitgeworfen wird.
-const RELAX: f32 = 0.01;
+/// Öffentlich: der GPU-Spiegel (`re-wgpu`, field.wgsl) muss denselben
+/// Wert fahren wie der Kern.
+pub const RELAX: f32 = 0.01;
 
 /// Schwelle der Drall-Normalisierung: unter ihr bleibt die Kraft null.
-const DRALL_EPS: f32 = 1e-12;
+/// Öffentlich — dieselbe Verabredung mit dem GPU-Spiegel.
+pub const DRALL_EPS: f32 = 1e-12;
 
 #[derive(Clone, Debug)]
 pub struct Field {
@@ -241,6 +244,12 @@ impl Field {
 
     pub fn is_solid(&self, x: usize, y: usize) -> bool {
         self.solid[y * self.w + x] != 0
+    }
+
+    /// Die Feststoffmaske als dichte Byte-Zeile (1 = Feststoff),
+    /// Zeilenmajor — der Upload-Stoff für den GPU-Spiegel.
+    pub fn solid_mask(&self) -> &[u8] {
+        &self.solid
     }
 
     /// Summe der |Divergenz| über die inneren Zellen — Diagnose und
