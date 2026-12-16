@@ -77,7 +77,9 @@ pub use gbuffer::{
     ChannelSemantic, GBufferLayout, GBufferTarget, GfxFormat, Surface,
 };
 pub use gdr::{GdrArgs, GdrArgsRow, GdrCullResult, GdrInstance, ScreenWindow};
-pub use gi::{grid_dim, level_count, pixel_size, step_texels, RcCascades, RcConfig, RcScene};
+pub use gi::{
+    fenster_fuer, grid_dim, level_count, pixel_size, step_texels, RcCascades, RcConfig, RcScene,
+};
 pub use graph::{
     Access, AccessKind, CompiledGraph, GraphError, Layout, PassDesc, RenderGraph, ResourceSpan,
 };

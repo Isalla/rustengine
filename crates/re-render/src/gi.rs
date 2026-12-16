@@ -8,6 +8,13 @@
 //! dem Getrieben-Pfad): identische Konventionen, identische
 //! Abtastreihenfolge, damit das GPU-Gate Zug für Zug prüfen kann.
 //!
+//! Seit M17 Kasten 2 rechnet der Kern in **Fenster-Koordinaten**:
+//! [`RcCascades::fenster`] und [`RcCascades::weite`] legen das
+//! Weltrechteck um die Kamera fest, [`fenster_fuer`] rastert den Anker
+//! flimmerfrei, [`RcCascades::set_fenster`] zieht ihn lebend nach.
+//! Das Standardfenster `[0,0]`·`1.0` ist das alte Vollbild — jede
+//! Probe fällt dann bitgenau auf die M6-Koordinaten zurück.
+//!
 //! Konventionen (mit dem Shader geteilt — Änderung nur beidseitig!):
 //! * Level 0 ist die FEINSTE Kaskade (ein Strahlschritt so lang wie
 //!   `start_texels` Texel); jedes weitere Level verdoppelt die
@@ -191,10 +198,32 @@ pub fn level_count(cfg: &RcConfig, max_dim: usize) -> usize {
     l + 1
 }
 
+/// Fenster-Anker der Kamera: untere linke Ecke eines Fensters der
+/// Kantenlänge `weite` um `cam`, gerastert auf die Schrittweite
+/// `snap` (nach unten). Mikrobewegung unterhalb einer Schwelle hält
+/// das Fenster **bitgleich** — der Stream um die Kamera schimmert
+/// nicht, weil jede Fensterlage durch ihre Rasterzahl bestimmt ist.
+/// `snap ≤ 0` wählt das exakte follow ohne Raster.
+pub fn fenster_fuer(cam: [f32; 2], weite: f32, snap: f32) -> [f32; 2] {
+    let ro = [cam[0] - weite * 0.5, cam[1] - weite * 0.5];
+    if snap <= 0.0 || snap.is_nan() {
+        return ro;
+    }
+    [(ro[0] / snap).floor() * snap, (ro[1] / snap).floor() * snap]
+}
+
 /// Die Kaskaden: je Level ein Quadratgitter `g_l × g_l` mit `n_l`
 /// Richtungen. Aktualisiert wird vom grobsten Level abwärts (der
 /// grobe Level speist den feinen) — ein Zug pro Iteration; die
 /// Wiederholung ist die Konvergenz zum Fixpunkt.
+///
+/// Das Gitter rechnet in **Fenster-Koordinaten**: [`Self::fenster`]
+/// (untere linke Ecke) und [`Self::weite`] (Kantenlänge in
+/// Szenen-Norm) legen fest, welches Weltrechteck die Kaskaden
+/// abdecken — M17 Kasten 2, der Stream um die Kamera. Die
+/// Standardwerte (`[0,0]`, `1.0`) sind das alte Vollbild: die
+/// Probe-Rechnung `fenster + k·weite` fällt dann bitgenau auf `k`
+/// zurück, alle M6-Tore bleiben unangetastet.
 #[derive(Clone, Debug)]
 pub struct RcCascades {
     pub cfg: RcConfig,
@@ -202,6 +231,10 @@ pub struct RcCascades {
     pub height: usize,
     /// Längere Bildkante — sie bestimmt Gitter und Schrittweiten.
     pub max_dim: usize,
+    /// Untere linke Ecke des Weltfensters in Szenen-Norm.
+    pub fenster: [f32; 2],
+    /// Kantenlänge des Weltfensters in Szenen-Norm, > 0.
+    pub weite: f32,
     /// `levels[l][((y·g_l + x)·n_l + z)]` — Strahlvektor je Gitterpunkt
     /// und Richtung.
     pub levels: Vec<Vec<[f32; 3]>>,
@@ -209,6 +242,20 @@ pub struct RcCascades {
 
 impl RcCascades {
     pub fn new(cfg: RcConfig, width: usize, height: usize) -> Self {
+        Self::anchored(cfg, width, height, [0.0, 0.0], 1.0)
+    }
+
+    /// Kaskaden mit Weltfenster: das Gitter deckt das Rechteck
+    /// `fenster .. fenster + weite` der Szenen-Karte ab. Für
+    /// Stabilität beim Kamera-Lauf sorgt [`fenster_fuer`] (Raster-Snap).
+    pub fn anchored(
+        cfg: RcConfig,
+        width: usize,
+        height: usize,
+        fenster: [f32; 2],
+        weite: f32,
+    ) -> Self {
+        assert!(weite > 0.0, "Fensterweite muss positiv sein");
         let max_dim = width.max(height).max(1);
         let n = level_count(&cfg, max_dim);
         let levels = (0..n)
@@ -222,8 +269,21 @@ impl RcCascades {
             width,
             height,
             max_dim,
+            fenster,
+            weite,
             levels,
         }
+    }
+
+    /// Fenster neu verankern (Kamera-Lauf): unterscheidet sich die
+    /// neue Lage nicht von der alten, ist der Aufruf folgenlos — so
+    /// hält [`fenster_fuer`]s Raster den Stream flimmerfrei. Die
+    /// Kaskadenwerte bleiben erhalten und werden beim nächsten Zug
+    /// vom grobsten Level abwärts auf das neue Fenster umgeschrieben.
+    pub fn set_fenster(&mut self, fenster: [f32; 2], weite: f32) {
+        assert!(weite > 0.0, "Fensterweite muss positiv sein");
+        self.fenster = fenster;
+        self.weite = weite;
     }
 
     pub fn level_count(&self) -> usize {
@@ -261,6 +321,16 @@ impl RcCascades {
         let n = self.cfg.angles[l].max(1);
         let s = pixel_size(&self.cfg, l, self.max_dim);
         let sl = step_texels(&self.cfg, l) as f32;
+        // Weltfenster-Map: Fenster-Koordinate k → Szene k·weite +
+        // fenster. Bei weite = 1, fenster = 0 fällt jede Probe bitgenau
+        // auf k zurück (Multiplikation mit 1, Addition von 0) — die
+        // M6-Tore bleiben unberührt. `slw` ist die Schrittlänge in
+        // Szenen-Texeln: gezoomt (weite < 1) fliegt ein Kaskadenschritt
+        // weniger Texel weit.
+        let ox = self.fenster[0];
+        let oy = self.fenster[1];
+        let ws = self.weite;
+        let slw = sl * ws;
         let last = l + 1 == self.level_count();
         let amb = self.cfg.ambient;
         let cap = 2.0 * self.max_dim as f32;
@@ -272,20 +342,20 @@ impl RcCascades {
                 let gy = (y as f32 + 0.5) * s;
                 for x in 0..g {
                     let gx = (x as f32 + 0.5) * s;
-                    let e0 = scene.sample_emission(gx, gy);
+                    let e0 = scene.sample_emission(ox + gx * ws, oy + gy * ws);
                     let new = if last {
                         // Ende der Kaskade: nur Emission + Ambient.
                         [e0[0] + amb[0], e0[1] + amb[1], e0[2] + amb[2]]
                     } else {
                         let mx = gx + 0.5 * s * dx;
                         let my = gy + 0.5 * s * dy;
-                        let am = scene.sample_opacity(mx, my);
-                        let em = scene.sample_emission(mx, my);
+                        let am = scene.sample_opacity(ox + mx * ws, oy + my * ws);
+                        let em = scene.sample_emission(ox + mx * ws, oy + my * ws);
                         // Extinktion erster Ordnung; ein voller
                         // Texel-Schritt durch undurchsichtige Mitte
                         // tilgt die Transmittanz komplett.
-                        let mut tau = 1.0 - am * sl;
-                        if sl >= 1.0 && am >= 0.5 {
+                        let mut tau = 1.0 - am * slw;
+                        if slw >= 1.0 && am >= 0.5 {
                             tau = 0.0;
                         }
                         let t0 = tau.max(0.0);
@@ -480,5 +550,105 @@ mod tests {
             assert_eq!(bf as usize % 8, z);
             assert_eq!(bf - bf.floor(), 0.0);
         }
+    }
+
+    #[test]
+    fn anker_rastert_mikrobewegung_bitgleich() {
+        // Snap auf 1/16 (64er-Bild eine Level-0-Zelle): zwei Kameras
+        // innerhalb derselben Schwelle teilen sich bitgenau dasselbe
+        // Fenster — der Stream schimmert nicht. Über eine Schwelle
+        // geschoben, wandert das Fenster exakt eine Schwelle weiter.
+        let a = fenster_fuer([0.40, 0.70], 0.25, 1.0 / 16.0);
+        let b = fenster_fuer([0.42, 0.71], 0.25, 1.0 / 16.0);
+        assert_eq!(a, b);
+        let c = fenster_fuer([0.45, 0.70], 0.25, 1.0 / 16.0);
+        assert!((c[0] - a[0] - 1.0 / 16.0).abs() < 1e-6);
+        assert_eq!(c[1], a[1]);
+        // Snap 0 heißt exakt folgen.
+        assert_eq!(
+            fenster_fuer([0.41, 0.71], 0.25, 0.0),
+            [0.41 - 0.125, 0.71 - 0.125]
+        );
+    }
+
+    #[test]
+    fn gleiche_welt_andere_kamera_bitgenau() {
+        // Der Streaming-Satz: in einer Schwarzhintergrund-Welt sitzt
+        // jede Kaskaden-Antwort bitgleich, wenn Szene und Fenster
+        // gemeinsam um 16 Texel wandern — die Welt bewegt sich nicht
+        // mit der Kamera. (Schwarz außen ist Doktrin: Proben jenseits
+        // der Szenekante lesen 0; mit leuchtendem Himmel gälte die
+        // Identität nur fern aller Kanten.)
+        let mut a = RcScene::new(64, 64);
+        a.fill_rect(20, 20, 12, 12, [255, 255, 255, 0]);
+        let mut b = RcScene::new(64, 64);
+        b.fill_rect(36, 36, 12, 12, [255, 255, 255, 0]);
+        let mut voll = RcCascades::new(cfg(4, 8), 64, 64);
+        voll.run(&a, 12);
+        let mut ank = RcCascades::anchored(cfg(4, 8), 64, 64, [0.25, 0.25], 1.0);
+        ank.run(&b, 12);
+        assert_eq!(
+            ank.levels, voll.levels,
+            "Anker-Lauf != Vollbild derselben Welt"
+        );
+    }
+
+    #[test]
+    fn fenster_ist_blick_nicht_mauer() {
+        // Das Fenster dichtet den Blick nicht ab: Die Kaskade quantisiert
+        // Strahlen auf mitgerechnete Grobzellen bis zur Fensterkante —
+        // aber die Tastrechnung selbst (Mitte und Endsonde eines jeden
+        // Schritts) reicht eine halbe Zelle über die Kante in die Welt
+        // hinaus. Ein Streifen knapp außerhalb des Fensters muss die
+        // Randreihe deshalb nach oben erhellen, innen wie außen schwarz.
+        let mut welt = RcScene::new(64, 64);
+        welt.fill_rect(0, 32, 16, 2, [255, 255, 255, 0]); // links, knapp über Fenster 0.5
+        let mut ank = RcCascades::anchored(cfg(4, 8), 64, 64, [0.0, 0.0], 0.5);
+        ank.run(&welt, 12);
+        // Randreihe 15 (Fenster-Koordinate ~1.0): Ende des halben
+        // Mittelschritts liegt auf Texel 32 — links hell, rechts dunkel.
+        let z_up = 2;
+        assert!(
+            ank.sample(0, 7, 15, z_up)[0] > 0.001,
+            "Streifen jenseits der Fensterkante unsichtbar"
+        );
+        assert!(
+            ank.sample(0, 14, 15, z_up)[0] < 1e-6,
+            "Energie aus schwarzer Welt: {:?}",
+            ank.sample(0, 14, 15, z_up)
+        );
+    }
+
+    #[test]
+    fn snap_haelt_den_stream_flimmerfrei() {
+        // Zwei Kameras innerhalb einer Snap-Schwelle verankern
+        // dasselbe Fenster — ihre Kaskadenfelder sind byteidentisch.
+        // Die Kamera über der Schwelle sieht dieselbe Welt, aber
+        // verschoben gerastert — ein anderes Feld.
+        let mut welt = RcScene::new(64, 64);
+        welt.fill_rect(20, 20, 12, 12, [255, 255, 255, 0]);
+        let w1 = fenster_fuer([0.40, 0.42], 0.25, 1.0 / 16.0);
+        let w2 = fenster_fuer([0.42, 0.43], 0.25, 1.0 / 16.0);
+        assert_eq!(w1, w2, "Snap-Kammern verschieden");
+        let w3 = fenster_fuer([0.47, 0.42], 0.25, 1.0 / 16.0);
+        assert_ne!(w1, w3, "SchwellenSprung ohne Fensterwechsel");
+        let mut rc1 = RcCascades::anchored(cfg(4, 8), 64, 64, w1, 0.25);
+        rc1.run(&welt, 8);
+        let mut rc2 = RcCascades::anchored(cfg(4, 8), 64, 64, w2, 0.25);
+        rc2.run(&welt, 8);
+        assert_eq!(rc1.levels, rc2.levels, "Snap ließe den Stream schimmern");
+        assert!(
+            rc1.levels
+                .iter()
+                .flatten()
+                .any(|v| v.iter().any(|c| *c > 0.0)),
+            "Fenster enthält den Emitter nicht — Test taugt nichts"
+        );
+        let mut rc3 = RcCascades::anchored(cfg(4, 8), 64, 64, w3, 0.25);
+        rc3.run(&welt, 8);
+        assert_ne!(
+            rc1.levels, rc3.levels,
+            "verschiedene Fenster, gleiches Feld?"
+        );
     }
 }
