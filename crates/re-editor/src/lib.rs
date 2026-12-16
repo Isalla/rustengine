@@ -24,6 +24,7 @@ pub mod context;
 pub mod duenst;
 #[cfg(feature = "dynamic")]
 pub mod dynplugin;
+pub mod felsfeuchte;
 pub mod flachwasser;
 pub mod import;
 pub mod layout;

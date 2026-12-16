@@ -60,6 +60,12 @@ pub const HS_FAKTOR: f64 = 0.021;
 pub const HS_MAX: f64 = 20.0;
 /// Vorgegebene Kartendrift (m/s in −x, Mitte-Breiten-Doktrin).
 pub const ZUG_VORGABE: f64 = -8.0;
+/// Druck-Schwelle (Pa): unter ihr fängt die Karte an zu regnen —
+/// die M17-Regenregel der Kopplung (Kiste 3, „Nasser Fels").
+pub const REGEN_SCHWELLE: f64 = DRUCK_GRUND - 600.0;
+/// Spanne von der Schwelle bis zum vollen Regen (Pa) — lineare Rampe
+/// mit Klemmung nach oben und unten.
+pub const REGEN_SPANNE: f64 = 1_200.0;
 /// Sekunden eines Tages — die Zeit der Wetter-Türen läuft in Tagen.
 pub const TAGE_SEK: f64 = 86_400.0;
 /// Ober Grenze der Zeit-Achse (Tage).
@@ -270,6 +276,27 @@ pub fn wind(
 ) -> Result<(f64, f64), String> {
     let (_, wx, wz, _, _, _) = wetter_ort(x, z, zeit_s, r, zelle)?;
     Ok((wx, wz))
+}
+
+/// Die Regen-Staerke (0..=1) an der Weltstelle — die M17-Kopplungs-Tuer
+/// (Kiste 3, „Nasser Fels"): je tiefer der Druck unter REGEN_SCHWELLE
+/// liegt, desto voller der Regen; ueber REGEN_SPANNE Pa hinaus klemmt
+/// die Rampe auf 1. Bewusste Vereinfachung: Regen haengt allein am
+/// Druck — Warme, Luftfeuchte und Wolkenhautchen gibt diese Karte nicht.
+pub fn regen(
+    x: f64,
+    z: f64,
+    zeit_s: f64,
+    r: &Rahmen,
+    zelle: Option<&Zelle>,
+) -> Result<f64, String> {
+    let d = probe(x, z, zeit_s, r, zelle)?;
+    let tiefe = REGEN_SCHWELLE - d;
+    if tiefe <= 0.0 {
+        return Ok(0.0);
+    }
+    let a = tiefe / REGEN_SPANNE;
+    Ok(if a > 1.0 { 1.0 } else { a })
 }
 
 /// Die Sturm-Loesung an einer Satzstelle: Ziel-Hs und Wind in den
