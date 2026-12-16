@@ -11,9 +11,11 @@
 //! Seit M17 Kasten 2 rechnet der Kern in **Fenster-Koordinaten**:
 //! [`RcCascades::fenster`] und [`RcCascades::weite`] legen das
 //! Weltrechteck um die Kamera fest, [`fenster_fuer`] rastert den Anker
-//! flimmerfrei, [`RcCascades::set_fenster`] zieht ihn lebend nach.
-//! Das Standardfenster `[0,0]`·`1.0` ist das alte Vollbild — jede
-//! Probe fällt dann bitgenau auf die M6-Koordinaten zurück.
+//! flimmerfrei, [`RcCascades::set_fenster`] schiebt die Kaskaden
+//! zellgenau mit — das Licht wandert mit, nur die freigelegte Kante
+//! wird neu erlesen. Das Standardfenster `[0,0]`·`1.0` ist das alte
+//! Vollbild — jede Probe fällt dann bitgenau auf die M6-Koordinaten
+//! zurück.
 //!
 //! Konventionen (mit dem Shader geteilt — Änderung nur beidseitig!):
 //! * Level 0 ist die FEINSTE Kaskade (ein Strahlschritt so lang wie
@@ -277,13 +279,61 @@ impl RcCascades {
 
     /// Fenster neu verankern (Kamera-Lauf): unterscheidet sich die
     /// neue Lage nicht von der alten, ist der Aufruf folgenlos — so
-    /// hält [`fenster_fuer`]s Raster den Stream flimmerfrei. Die
-    /// Kaskadenwerte bleiben erhalten und werden beim nächsten Zug
-    /// vom grobsten Level abwärts auf das neue Fenster umgeschrieben.
+    /// hält [`fenster_fuer`]s Raster den Stream flimmerfrei. Bei
+    /// gleicher Weite **schiebt** jedes Level sein Feld um die
+    /// ganzzahligen Zellen, die seine eigene Gitterauflösung aus der
+    /// Ankerdifferenz liest (`round(Δf·g/weite)`) — das konvergierte
+    /// Licht wandert mit, nur die freigelegte Kante startet schwarz
+    /// und wird ab dem nächsten Zug neu erlesen. Eine geänderte Weite
+    /// hat kein Schiebe-Maß: harte Resynchronisation, alle Kaskaden
+    /// leer. Grobe Level runden die Schiebezahl für sich; die
+    /// halb-zeelligen Versätze fangen Trapez und Winkel-Mischung.
     pub fn set_fenster(&mut self, fenster: [f32; 2], weite: f32) {
         assert!(weite > 0.0, "Fensterweite muss positiv sein");
+        if weite != self.weite {
+            // Zoom: Zellgrößen ändern sich — kein erhaltender Schiebeweg.
+            self.fenster = fenster;
+            self.weite = weite;
+            for lv in &mut self.levels {
+                for v in lv.iter_mut() {
+                    *v = [0.0; 3];
+                }
+            }
+            return;
+        }
+        if fenster == self.fenster {
+            return;
+        }
+        for l in 0..self.level_count() {
+            let g = grid_dim(&self.cfg, self.max_dim, l) as i64;
+            let n = self.cfg.angles[l].max(1);
+            let dx = ((fenster[0] - self.fenster[0]) * g as f32 / weite).round() as i64;
+            let dy = ((fenster[1] - self.fenster[1]) * g as f32 / weite).round() as i64;
+            if dx == 0 && dy == 0 {
+                continue; // Mikrobewegung unter einer Zelle — Feld bleibt
+            }
+            let alt = std::mem::replace(
+                &mut self.levels[l],
+                vec![[0.0; 3]; (g * g * n as i64) as usize],
+            );
+            let neu = &mut self.levels[l];
+            for y in 0..g {
+                let qy = y + dy;
+                if qy < 0 || qy >= g {
+                    continue;
+                }
+                for x in 0..g {
+                    let qx = x + dx;
+                    if qx < 0 || qx >= g {
+                        continue;
+                    }
+                    let q = ((qy * g + qx) * n as i64) as usize;
+                    let p = ((y * g + x) * n as i64) as usize;
+                    neu[p..p + n].copy_from_slice(&alt[q..q + n]);
+                }
+            }
+        }
         self.fenster = fenster;
-        self.weite = weite;
     }
 
     pub fn level_count(&self) -> usize {
@@ -650,5 +700,124 @@ mod tests {
             rc1.levels, rc3.levels,
             "verschiedene Fenster, gleiches Feld?"
         );
+    }
+
+    #[test]
+    fn schiebe_gilt_zellgenau_und_frischt_kanten_auf() {
+        // Fenster-Sprung bei gleicher Weite: jedes Level schiebt sein
+        // Feld um die Zellen, die seine Auflösung aus der
+        // Ankerdifferenz liest, und nur die freigelegte Kante
+        // startet schwarz.
+        let mut welt = RcScene::new(64, 64);
+        welt.fill_rect(20, 20, 12, 12, [255, 255, 255, 0]);
+        let mut rc = RcCascades::anchored(cfg(4, 8), 64, 64, [0.0, 0.0], 0.5);
+        rc.run(&welt, 5);
+        let alt = rc.levels.clone();
+        // 3/32 = drei Level-0-Zellen (weite/g0 = 1/32): die Level
+        // [16,8,4,2,1] lesen daraus Schiebezahl [3,2,1,0,0].
+        rc.set_fenster([0.09375, 0.0], 0.5);
+        assert_eq!(rc.fenster, [0.09375, 0.0]);
+        let (g0, n) = (16usize, 8usize);
+        for y in 0..g0 {
+            for x in 0..g0 {
+                let p = (y * g0 + x) * n;
+                if x + 3 < g0 {
+                    assert_eq!(rc.levels[0][p..p + n], alt[0][p + 3 * n..p + 4 * n]);
+                } else {
+                    assert_eq!(rc.levels[0][p..p + n], [[0.0; 3]; 8], "Kante nicht frisch");
+                }
+            }
+        }
+        // Level 1 (g=8) schob zwei Zellen: Kolonne 6 ist die erste freie.
+        let g1 = 8usize;
+        for y in 0..g1 {
+            assert_eq!(
+                rc.levels[1][(y * g1) * n..(y * g1 + 1) * n],
+                alt[1][(y * g1 + 2) * n..(y * g1 + 3) * n]
+            );
+            assert_eq!(
+                rc.levels[1][(y * g1 + 6) * n..(y * g1 + 7) * n],
+                [[0.0; 3]; 8]
+            );
+        }
+        // Level 3 und 4 rundeten auf 0 — ihre Felder bleiben bitgleich.
+        assert_eq!(rc.levels[3], alt[3], "mikroverschobenes Level angefasst");
+        assert_eq!(rc.levels[4], alt[4]);
+    }
+
+    #[test]
+    fn schiebe_unterhalb_einer_zelle_bewegt_nichts() {
+        // Mikrobewegung unter einer Zelle aller Level: der Anker
+        // wandert, das Feld bleibt bitgleich — kein Flimmern, kein
+        // Resync.
+        let mut welt = RcScene::new(64, 64);
+        welt.fill_rect(20, 20, 12, 12, [255, 255, 255, 0]);
+        let mut rc = RcCascades::anchored(cfg(4, 8), 64, 64, [0.0, 0.0], 0.5);
+        rc.run(&welt, 5);
+        let alt = rc.levels.clone();
+        rc.set_fenster([1.0 / 1024.0, 0.0], 0.5);
+        assert_eq!(rc.fenster, [1.0 / 1024.0, 0.0]);
+        assert_eq!(
+            rc.levels, alt,
+            "Unter-Zell-Bewegung durfte das Feld nicht anfassen"
+        );
+    }
+
+    #[test]
+    fn zoom_resync_leert_die_kaskaden() {
+        // Andere Weite, anderes Zellmaß — Schieben hätte kein Maß:
+        // harte Resynchronisation, Licht muss vorher da gewesen sein.
+        let mut welt = RcScene::new(64, 64);
+        welt.fill_rect(20, 20, 12, 12, [255, 255, 255, 0]);
+        let mut rc = RcCascades::anchored(cfg(4, 8), 64, 64, [0.25, 0.25], 0.5);
+        rc.run(&welt, 6);
+        assert!(
+            rc.levels
+                .iter()
+                .flatten()
+                .any(|v| v.iter().any(|c| *c > 0.0)),
+            "vor dem Zoom lag kein Licht im Feld"
+        );
+        rc.set_fenster([0.25, 0.25], 0.25);
+        assert_eq!(rc.weite, 0.25);
+        assert!(
+            rc.levels
+                .iter()
+                .flatten()
+                .all(|v| v.iter().all(|c| *c == 0.0)),
+            "Zoom ließ alte Kaskaden stehen"
+        );
+    }
+
+    #[test]
+    fn geschobenes_feld_holt_den_fixpunkt_wieder_ein() {
+        // Dieselbe Welt, zweimal konvergiert: einmal frisch auf dem
+        // Zielanker, einmal auf dem Anker davor und mit Schiebezug
+        // rübergezogen. Beide müssen auf demselben Fixpunkt landen —
+        // wer Zellzahlen falsch herum schiebt, läuft sichtbar davon.
+        let mut welt = RcScene::new(64, 64);
+        welt.fill_rect(0, 34, 64, 30, [255, 255, 255, 0]); // Himmel
+        welt.fill_rect(10, 30, 30, 2, [0, 0, 0, 255]); // Deckplatte
+        let w_alt = [0.05, 0.1];
+        let w_neu = [0.05 + 0.09375, 0.1];
+        let mut frisch = RcCascades::anchored(cfg(4, 8), 64, 64, w_neu, 0.5);
+        frisch.run(&welt, 80);
+        let mut rc = RcCascades::anchored(cfg(4, 8), 64, 64, w_alt, 0.5);
+        rc.run(&welt, 40);
+        rc.set_fenster(w_neu, 0.5);
+        rc.run(&welt, 80);
+        let mut hell = false;
+        for (l, (a, b)) in frisch.levels.iter().zip(&rc.levels).enumerate() {
+            for (i, (x, y)) in a.iter().zip(b).enumerate() {
+                hell |= x[0] > 1.0;
+                for k in 0..3 {
+                    assert!(
+                        (x[k] - y[k]).abs() <= 1e-3 + 1e-5 * x[k].abs().max(y[k].abs()),
+                        "Level {l} Tap {i} Kanal {k}: frisch {x:?} geschoben {y:?}"
+                    );
+                }
+            }
+        }
+        assert!(hell, "ohne Licht im Ziel wäre der Vergleich vakuös");
     }
 }
