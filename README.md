@@ -111,7 +111,10 @@ crate comments themselves (`cargo doc --workspace`).
   backend.
 - **One capability layer.** Editor tools, console commands and AI calls
   share the same registry with JSON schemas and a permission hook:
-  [docs/ki-integration.md](docs/ki-integration.md).
+  [docs/ki-integration.md](docs/ki-integration.md). On the RosS OS the
+  engine docks to the system AI service (`ai.inference`) as the default
+  `system` provider — capabilities, not model names, inference only:
+  [docs/ross-docking.md](docs/ross-docking.md).
 - **One process, one VRAM budget.** Content generation runs as a module
   of the engine, not as a second program competing for video memory:
   [docs/vram.md](docs/vram.md).

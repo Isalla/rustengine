@@ -7,7 +7,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 ⬜ not started · 🚫 withdrawn. Background on any block:
 [architecture](architecture.md) · [cinema](cinema.md) ·
 [rendering](rendering.md) · [vram](vram.md) ·
-[ki-integration](ki-integration.md).
+[ki-integration](ki-integration.md) · [ross-docking](ross-docking.md).
 
 ## What runs today
 

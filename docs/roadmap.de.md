@@ -7,7 +7,7 @@ mit ehrlichem Haken-Stand. ✅ fertig und testabgedeckt · 🟡 teilweise gebaut
 ⬜ noch nicht begonnen · 🚫 zurückgezogen. Hintergrund zu jedem Block:
 [architecture.de](architecture.de.md) · [cinema.de](cinema.de.md) ·
 [rendering.de](rendering.de.md) · [vram.de](vram.de.md) ·
-[ki-integration.de](ki-integration.de.md).
+[ki-integration.de](ki-integration.de.md) · [ross-docking.de](ross-docking.de.md).
 
 ## Was heute schon läuft
 

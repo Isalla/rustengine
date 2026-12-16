@@ -115,6 +115,10 @@ Crate-Kommentaren selbst (`cargo doc --workspace`).
 - **Eine Fähigkeitsschicht.** Editor-Werkzeuge, Konsolenbefehle und
   KI-Aufrufe teilen sich dieselbe Registry mit JSON-Schemata und
   Berechtigungs-Hook: [docs/ki-integration.de.md](docs/ki-integration.de.md).
+  Auf dem OS RosS dockt die Engine an den System-KI-Dienst
+  (`ai.inference`) als Standard-Provider `system` an — Capabilities
+  statt Modellnamen, nur Inferenz:
+  [docs/ross-docking.de.md](docs/ross-docking.de.md).
 - **Ein Prozess, ein VRAM-Budget.** Inhaltsgenerierung läuft als
   Modul der Engine, nicht als zweites Programm, das um den
   Grafikspeicher konkurriert: [docs/vram.de.md](docs/vram.de.md).
