@@ -21,6 +21,7 @@ pub mod audio;
 pub mod bake;
 pub mod behavior;
 pub mod context;
+pub mod duenst;
 #[cfg(feature = "dynamic")]
 pub mod dynplugin;
 pub mod flachwasser;
