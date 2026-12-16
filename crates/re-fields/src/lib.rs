@@ -50,17 +50,20 @@
 //! * **Box E**: die Kopplung: Strömung treibt Gischt/Sprüher auf
 //!   M14-Wasser, Pollen- und Regen-Advektion im M14-Wetter
 //!   (Kasten 3 — „verdient seinen Unterhalt im bestehenden Land").
-//!   Zwei Türen sind als Ziel gemerkt (Benutzergespräch 2026-12-16):
-//!   **Nasser Fels** — Regen aus der M12-Wetterkarte schreibt eine
-//!   Feuchte-Matte, die der Materialknoten `schicht` (M16) als
-//!   Wasser-Ebene über die Basis legt; Wind aus dem Feld trocknet
-//!   schneller, Hang-Entwässerung folgt dem Relief. **Wirbel im
-//!   Blumenfeld** — der Spieler als wandernder Feststoff-Kreis wirft
-//!   Nachlauf und Drall auf; Pollen und Pusteblumen-Samen sitzen als
-//!   Tracer am Grund und lösen sich bei Strömungsschub oder
-//!   Spielernähe, schweben dann feldwärts (Setzgeschwindigkeit
-//!   plus Advektion — leichte Samen folgen dem Feld fast
-//!   reibungsfrei).
+//!   Beide Ziel-Türen aus dem Benutzergespräch (2026-12-16) stehen
+//!   schon als Konsument im Editor: **Nasser Fels** —
+//!   `re_editor::felsfeuchte` schreibt den Regen der Wetterkarte als
+//!   Feuchte-Matte, der Feldwind trocknet sie aus. **Wirbel im
+//!   Blumenfeld** — `re_editor::pollenflug` lässt Pollen am Grund
+//!   sitzen, Wind über der Abhebe-Schwelle und Spielernähe scheuchen
+//!   sie auf, Advektion trägt sie feldwärts bis zur Schwebezeit oder
+//!   Feststoffwand. Die Gegenkopplung ist jetzt Feld-Tür:
+//!   [`FieldStack::add_wirbel`] und [`FieldStack::add_schub`] schießen
+//!   Wirbel und Nachlauf in alle Ebenen — der Windschatten-Leser zapft
+//!   dieselbe [`FieldStack::sample`]-Tür an (Autorennspiel-Idee).
+//!   Offen: Hang-Entwässerung (folgt dem Relief) und die
+//!   Bildschirm-Verbraucher (Feuchte/Schaum am Materialknoten
+//!   `schicht`).
 
 mod field;
 mod rng;

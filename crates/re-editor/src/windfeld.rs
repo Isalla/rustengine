@@ -98,6 +98,22 @@ impl SzenenWind {
         &mut self.stack
     }
 
+    /// Gegenkopplung (Kiste 3): ein wandernder Körper wirft einen
+    /// Punktwirbel in die Strömung — [`FieldStack::add_wirbel`] durch
+    /// alle Ebenen. `gamma > 0` gegen den Uhrzeigersinn.
+    pub fn wirbel(&mut self, x: f32, z: f32, gamma: f32) {
+        self.stack.add_wirbel(x, z, gamma);
+    }
+
+    /// Gegenkopplung (Kiste 3): gerichteter Schub ins Feld — ein
+    /// wandernder Nachlauf ist ein Schub entlang der Fahrtrichtung
+    /// hinter dem Körper. Die Windschatten-Leser-Tür ist dieselbe wie
+    /// für Vegetation und Partikel: [`FieldStack::sample`] an der
+    /// Folge-Stelle — später auch fürs Auto-Rennspiel.
+    pub fn schub(&mut self, x: f32, z: f32, sx: f32, sz: f32) {
+        self.stack.add_schub(x, z, sx, sz);
+    }
+
     /// Der letzte Synoptikwind (m/s) — worauf das Feld relaxiert.
     pub fn wind(&self) -> [f32; 2] {
         self.wind_sichtbar

@@ -154,6 +154,74 @@ impl Field {
         self.pin();
     }
 
+    /// Gegenkopplungs-Tür (Kiste 3): einen Punktwirbel einschießen. Je
+    /// Strömungszelle mit Abstand d zur Mitte (XZ, Weltmeter) wächst
+    /// der Tangentialstoß mit `g = gamma / (d² + cell²)` — Kern glatt
+    /// bei einer Zelle, keine Division durch null, kein Kappungsrand
+    /// (der Impuls ist nirgends hart abgeschnitten, nur klein).
+    /// `gamma > 0` dreht gegen den Uhrzeigersinn: rechts vom Kern nach
+    /// +z, über dem Kern nach −x. Feststoffzellen bleiben in Ruhe,
+    /// Randzellen heftet `pin` zurück an den Grundwind — ein Einschuss
+    /// am Rand wirft die Randbedingung nicht um.
+    pub fn add_wirbel(&mut self, cx: f32, cz: f32, gamma: f32) {
+        assert!(
+            cx.is_finite() && cz.is_finite() && gamma.is_finite(),
+            "Wirbel-Einschuss verlangt endliche Eingaben"
+        );
+        if gamma == 0.0 {
+            return; // Nichtstun: ein Null-Wirbel fasst nichts an — nicht einmal das Vorzeichen von Null
+        }
+        let e2 = self.cell * self.cell;
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let i = y * self.w + x;
+                if self.solid[i] != 0 {
+                    continue;
+                }
+                let px = self.origin[0] + (x as f32 + 0.5) * self.cell;
+                let pz = self.origin[1] + (y as f32 + 0.5) * self.cell;
+                let dx = px - cx;
+                let dz = pz - cz;
+                let g = gamma / (dx * dx + dz * dz + e2);
+                self.vel[i][0] += -dz * g;
+                self.vel[i][1] += dx * g;
+            }
+        }
+        self.pin();
+    }
+
+    /// Gegenkopplungs-Tür (Kiste 3): gerichteten Schub einschießen. Je
+    /// Strömungszelle zählt der Stoß `(sx, sz)` gewichtet mit
+    /// `k = cell² / (d² + cell²)` — in der Mitte volle Kraft, quadratisch
+    /// abfallend. Ein Nachlauf ist ein Schub gegen die Fahrtrichtung;
+    /// die Windschatten-Tür liest ihn später mit `sample` wieder aus.
+    pub fn add_schub(&mut self, cx: f32, cz: f32, sx: f32, sz: f32) {
+        assert!(
+            cx.is_finite() && cz.is_finite() && sx.is_finite() && sz.is_finite(),
+            "Schub-Einschuss verlangt endliche Eingaben"
+        );
+        if sx == 0.0 && sz == 0.0 {
+            return; // Nichtstun: ein Null-Schub fasst nichts an — auch nicht das Vorzeichen von Null
+        }
+        let e2 = self.cell * self.cell;
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let i = y * self.w + x;
+                if self.solid[i] != 0 {
+                    continue;
+                }
+                let px = self.origin[0] + (x as f32 + 0.5) * self.cell;
+                let pz = self.origin[1] + (y as f32 + 0.5) * self.cell;
+                let dx = px - cx;
+                let dz = pz - cz;
+                let k = e2 / (dx * dx + dz * dz + e2);
+                self.vel[i][0] += sx * k;
+                self.vel[i][1] += sz * k;
+            }
+        }
+        self.pin();
+    }
+
     /// Relief in die Maske pressen: Wo die Höhenfunktion über der
     /// Luftlinie steht, wird die Zelle zu Feststoff. Die Höhenfunktion
     /// bekommt Zellmittelpunkte in Weltmetern — sie darf nur lesen,
@@ -863,5 +931,106 @@ mod tests {
             }
         }
         sum
+    }
+
+    /// Die Einschuss-Türen in Ruhe: eine Null-Injektion (gamma 0,
+    /// Schub 0) muss die Geschwindigkeitsmatrix bitgenau unverändert
+    /// lassen — wer Nichts einschießt, darf Nichts anfassen.
+    #[test]
+    fn einschuss_null_tastet_nichts_an() {
+        let mut a = Field::new(cfg(41));
+        let b = Field::new(cfg(41));
+        a.add_wirbel(20.0, 10.0, 0.0);
+        a.add_schub(21.0, 9.5, 0.0, 0.0);
+        assert_eq!(a.velocity_bytes(), b.velocity_bytes());
+    }
+
+    /// Drehsinn und Abfall des Wirbels: gamma > 0 dreht, wie es die
+    /// Tür dokumentiert — rechts vom Kern nach +z, links nach −z, über
+    /// dem Kern nach −x — und der Stoß fällt mit dem Abstand glatt ab
+    /// (kernnahe Zelle am stärksten, kein Kappungsrand).
+    #[test]
+    fn wirbel_dreht_wie_beschrieben() {
+        let still = FieldCfg {
+            wind: [0.0, 0.0],
+            turbulence: 0.0,
+            vorticity: 0.0,
+            ..cfg(43)
+        };
+        let mut f = Field::new(still);
+        let (cx, cz) = (32.0, 16.0);
+        f.add_wirbel(cx, cz, 4.0);
+        let rechts = f.sample(cx + 4.0, cz);
+        let links = f.sample(cx - 4.0, cz);
+        let oben = f.sample(cx, cz + 4.0);
+        assert!(rechts[1] > 0.5, "rechts dreht nicht nach +z: {rechts:?}");
+        assert!(links[1] < -0.5, "links dreht nicht nach -z: {links:?}");
+        assert!(
+            oben[0] < -0.5,
+            "ueber dem Kern dreht es nicht nach -x: {oben:?}"
+        );
+        let weit = f.sample(cx + 20.0, cz);
+        assert!(
+            weit[1] > 0.0 && weit[1] < rechts[1],
+            "der Wirbel fiele nicht ab: {weit:?} vs {rechts:?}"
+        );
+    }
+
+    /// Der Schub sitzt: volle Kraft am Kern, in Fahrtrichtung,
+    /// quadratischer Abfall ohne Richtungswechsel — und Feststoff
+    /// rührt sich bei beiden Türen nicht, während Randzellen an den
+    /// Grundwind geheftet bleiben (pin nach dem Einschuss).
+    #[test]
+    fn schub_sitzt_feststoff_ruht_rand_heftet() {
+        let still = FieldCfg {
+            wind: [0.0, 0.0],
+            turbulence: 0.0,
+            vorticity: 0.0,
+            ..cfg(45)
+        };
+        let mut f = Field::new(still);
+        // Kern genau auf einen Zellmittelpunkt (32.25,16.25), damit die
+        // volle Kraft am Kern anliegt — an einer Ecke wäre das Maximum
+        // durch den Halbzellen-Versatz auf ~2.0 gedeckelt.
+        f.add_schub(32.25, 16.25, 3.0, 0.0);
+        let kern = f.sample(32.25, 16.25);
+        assert!(
+            kern[0] > 2.5 && kern[0] <= 3.0,
+            "der Kern schiebt schwach: {kern:?}"
+        );
+        let fern = f.sample(36.25, 16.25);
+        assert!(
+            fern[0] > 0.0 && fern[0] < kern[0],
+            "der Schub fiele nicht ab: {fern:?}"
+        );
+        assert_eq!(fern[1], 0.0, "der Schub weichte seitlich aus");
+        // Feststoff-Festtag: Block mitten in den Einschuss.
+        let mut g = Field::new(still);
+        g.add_rect(40, 20, 60, 40);
+        g.add_wirbel(25.0, 12.0, 6.0);
+        g.add_schub(25.0, 12.0, 3.0, -2.0);
+        for y in 20..=40 {
+            for x in 40..=60 {
+                assert_eq!(
+                    g.cell_vel(x, y),
+                    [0.0, 0.0],
+                    "Feststoff ({x},{y}) wurde gestoßen"
+                );
+            }
+        }
+        // Randheftung: links und unten bleibt Grundwind (hier Null).
+        let (w, h) = g.dims();
+        for y in 0..h {
+            assert_eq!(
+                g.cell_vel(0, y),
+                [0.0, 0.0],
+                " linker Rand gerissen bei {y}"
+            );
+            assert_eq!(
+                g.cell_vel(w - 1, y),
+                [0.0, 0.0],
+                "rechter Rand gerissen bei {y}"
+            );
+        }
     }
 }

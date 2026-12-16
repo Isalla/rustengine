@@ -210,6 +210,28 @@ impl FieldStack {
         }
     }
 
+    /// Gegenkopplungs-Tür (Kiste 3): Punktwirbel in Weltmetern in alle
+    /// Ebenen einschießen. Bei gleichem `gamma` trägt jede Ebene die
+    /// gleiche Zirkulation — die feine mahlt den Kern aus, die grobe
+    /// hält den Fernwirbel über ihren Einrast-Neuaufbau hinaus wach.
+    /// Im Gegensatz zu [`FieldStack::add_rect`] kein Merksatz: ein
+    /// Einschuss ist ein Ereignis dieses Takts, kein Bestand der Welt.
+    pub fn add_wirbel(&mut self, cx: f32, cz: f32, gamma: f32) {
+        for k in 0..self.cfg.levels {
+            self.fields[k].add_wirbel(cx, cz, gamma);
+        }
+    }
+
+    /// Gegenkopplungs-Tür (Kiste 3): gerichteten Schub in Weltmetern
+    /// in alle Ebenen einschießen — ein wandernder Nachlauf ist ein
+    /// Schub gegen die Fahrtrichtung. Wer später im Nachlauf liest
+    /// (`sample`), addiert die Vorwärtskomponente: Windschatten.
+    pub fn add_schub(&mut self, cx: f32, cz: f32, sx: f32, sz: f32) {
+        for k in 0..self.cfg.levels {
+            self.fields[k].add_schub(cx, cz, sx, sz);
+        }
+    }
+
     /// Reliefmaske als Höhenfunktion in Weltmetern plus Luftlinie —
     /// auf alle Ebenen gepresst und bei jedem Einrast-Neuaufbau
     /// wieder gepresst. Function-Pointer statt Closure: kopierbar,
@@ -572,5 +594,46 @@ mod tests {
         assert!(a.rebuilt() > 0, "die Spur hat kein Raster gekreuzt");
         assert_eq!(a.rebuilt(), b.rebuilt());
         assert_eq!(a.trace_bytes(), b.trace_bytes());
+    }
+
+    /// Gegenkopplung (Kiste 3): ein Wirbel-Einschuss in den Stapel
+    /// dreht an derselben Weltstelle in jeder Ebene gleichsinnig —
+    /// die feine mahlt den Kern, die grobe hält den Fernwirbel — und
+    /// ein Schub trifft jeden Kern derselben Weltstelle mit voller
+    /// Kraft. Beides ohne einzigen Takt: die Türen wirken sofort.
+    #[test]
+    fn einschuss_gilt_fuer_alle_ebenen() {
+        let still = StackCfg {
+            wind: [0.0, 0.0],
+            turbulence: 0.0,
+            vorticity: 0.0,
+            ..cfg()
+        };
+        let mut s = FieldStack::new(still, [0.0, 0.0]);
+        s.add_wirbel(0.0, 0.0, 4.0);
+        for k in 0..3 {
+            let rechts = s.level(k).sample(4.0, 0.0);
+            assert!(rechts[1] > 0.5, "Ebene {k} dreht nicht mit: {rechts:?}");
+        }
+        // Frischer Stapel: auf dem alten stünde noch der Wirbel, und der
+        // überdeckte am Kernprobe-Punkt die Schub-Spalte.
+        let mut s = FieldStack::new(still, [0.0, 0.0]);
+        s.add_schub(0.0, 0.0, 3.0, 0.0);
+        for k in 0..3 {
+            // Die Weltstelle (0,0) liegt auf einer Gitterecke — der
+            // nächstliegende Zellmittelpunkt steht diagonal um c/2 weg,
+            // dort zählt k = c²/(c²/2 + c²) = 2/3, maßstabsunabhängig.
+            // Vollkraft wäre nur auf einem Kern mitten im Feld messbar.
+            let (o, c) = s.level(k).frame();
+            let ix = ((0.0 - o[0]) / c).floor();
+            let iz = ((0.0 - o[1]) / c).floor();
+            let kern = s
+                .level(k)
+                .sample(o[0] + (ix + 0.5) * c, o[1] + (iz + 0.5) * c);
+            assert!(
+                (kern[0] - 2.0).abs() < 0.1 && kern[1] == 0.0,
+                "Ebene {k} bekommt den Schub verzerrt ab: {kern:?}"
+            );
+        }
     }
 }
