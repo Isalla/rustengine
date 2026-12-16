@@ -38,7 +38,10 @@
 //!   mit `FieldGpu` rechnet den ganzen Takt Zelle für Zelle bitgenau
 //!   nach (Tore in `re-wgpu/tests/field.rs`). Der Brunnen bleibt auf
 //!   der CPU: [`Field::next_noise`] zieht die Rauschmatten, die der
-//!   Spiegel pro Takt hochgeladen bekommt.
+//!   Spiegel pro Takt hochgeladen bekommt. Auch der Stapel ist
+//!   gespiegelt: [`FieldStack::level`] liefert je Ebene das
+//!   Anfangspaket, [`FieldStack::stepped`] die Zahl ihrer Takte —
+//!   die Paritäts-Tore fahren den Clipmap-Stapel ebene für Ebene.
 //! * **Box D**: Radiance Cascades — compute-basierte Global
 //!   Illumination ohne Hardware-Raytracing (Kasten 2 der Meilensteinliste).
 //! * **Box E**: die Kopplung: Strömung treibt Gischt/Sprüher auf

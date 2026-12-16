@@ -1,13 +1,14 @@
 //! Beweis für M17 Kasten 1 (Box C): der WGSL-Spiegel `field.wgsl`
 //! (getrieben von `re_wgpu::FieldGpu`) rechnet denselben Takt wie der
 //! CPU-Kern `re_fields::Field` — Zelle für Zelle über mehrere Takte.
-//! Drei Tore: der Block (Umströmung: Düse, Nachlauf, Wirbel), der
-//! ungerade Jacobi-PingPong (Endregion in Druck-B) und die Turbulenz
+//! Vier Tore: der Block (Umströmung: Düse, Nachlauf, Wirbel), der
+//! ungerade Jacobi-PingPong (Endregion in Druck-B), die Turbulenz
 //! (der Brunnen zieht die Rauschmatten auf der CPU, beide Seiten
-//! verzehren dieselben Frames). Läuft headless auf devki und in der
-//! CI (Software-Adapter llvmpipe).
+//! verzehren dieselben Frames) und der Clipmap-Stapel (jede Ebene
+//! des Welt-Stapels, Takt-Budget 2^k aus `stepped`). Läuft headless
+//! auf devki und in der CI (Software-Adapter llvmpipe).
 
-use re_fields::{Field, FieldCfg};
+use re_fields::{Field, FieldCfg, FieldStack, Rect, StackCfg};
 use re_wgpu::{FieldGpu, FieldInit};
 
 /// Toleranz: FMA-Kontraktion und Sqrt-Ulps auf der GPU kosten
@@ -172,4 +173,68 @@ fn gpu_spiegelt_die_turbulenz() {
     let d = vergleiche("turbulenz", &cpu, &out);
     eprintln!("turbulenz: Maximalabweichung {d:.3e} m/s");
     assert_eq!(d, 0.0, "Turbulenz-Spiegel nicht bitgenau");
+}
+
+/// Der Stapel-Spiegel (Box C an Box B): ein Clipmap-Stapel aus drei
+/// Ebenen mit Hindernis läuft 32 Stapel-Takte — Ebene k taktet dabei
+/// nur in jeder 2^k-ten Runde. Der Spiegel bekommt je Ebene das
+/// Anfangspaket von Takt 0 und genau die Zahl Taktschritte, die der
+/// Stapel selbst meldet (`stepped`, beglichen auf Zellen); Vergleich
+/// bitgenau Zelle für Zelle. Damit ist die Parität nicht nur für den
+/// Einzelblock bewiesen, sondern für jede Ebene des Welt-Stapels.
+#[test]
+fn gpu_spiegelt_den_stapel_ebene_fuer_ebene() {
+    let gpu = match FieldGpu::new() {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("kein Adapter ({e}) — Test übersprungen");
+            return;
+        }
+    };
+    let sc = StackCfg {
+        levels: 3,
+        w: 64,
+        h: 32,
+        base_cell: 0.5,
+        dt: 1.0 / 30.0,
+        wind: [2.0, 0.0],
+        turbulence: 0.0,
+        vorticity: 2.0,
+        iters: 12,
+        seed: 5,
+    };
+    let cam = [12.0, 8.0];
+    let mut stapel = FieldStack::new(sc, cam);
+    stapel.add_rect(Rect {
+        x0: 9.0,
+        z0: 6.0,
+        x1: 12.0,
+        z1: 11.0,
+    });
+    // Anfangspakete von Takt 0 — bevor der Stapel den ersten Schritt tut.
+    let inits: Vec<FieldInit> = (0..sc.levels)
+        .map(|k| FieldInit {
+            w: sc.w,
+            h: sc.h,
+            cell: stapel.cell(k),
+            dt: stapel.dt(k),
+            wind: sc.wind,
+            vorticity: sc.vorticity,
+            turbulence: sc.turbulence,
+            iters: sc.iters,
+            solid: stapel.level(k).solid_mask().to_vec(),
+        })
+        .collect();
+    for _ in 0..32 {
+        stapel.step();
+    }
+    let zellen = (sc.w * sc.h) as u64;
+    for (k, init) in inits.iter().enumerate() {
+        let tret = (stapel.stepped()[k] / zellen) as usize;
+        assert!(tret > 0, "Ebene {k} taktete nie");
+        let out = gpu.run(init, tret).expect("feld-stapel");
+        let d = vergleiche(&format!("stapel/{k}"), stapel.level(k), &out);
+        eprintln!("stapel ebene {k}: {tret} Takte, Maximalabweichung {d:.3e} m/s");
+        assert_eq!(d, 0.0, "Stapel-Ebene {k} nicht bitgenau gespiegelt");
+    }
 }

@@ -280,12 +280,23 @@ impl FieldStack {
             && z < o[1] + self.cfg.h as f32 * cell
     }
 
-    fn cell(&self, k: usize) -> f32 {
+    /// Weltweite der Ebene k in Metern — `base_cell · 2^k`. Tür für
+    /// Spiegel und Konsumenten (der Upload braucht die Zellweite).
+    pub fn cell(&self, k: usize) -> f32 {
         self.cfg.base_cell * (1u32 << k) as f32
     }
 
-    fn dt(&self, k: usize) -> f32 {
+    /// Taktdauer der Ebene k in Sekunden — `dt · 2^k`; grobe Ebenen
+    /// schreiten in größeren Zeitschritten, dafür seltener.
+    pub fn dt(&self, k: usize) -> f32 {
         self.cfg.dt * (1u32 << k) as f32
+    }
+
+    /// Die Ebene selbst — read-only Lese-Tür für den GPU-Spiegel
+    /// (Anfangspaket bauen, Parität prüfen) und für Diagnoseläufe.
+    pub fn level(&self, k: usize) -> &Field {
+        assert!(k < self.cfg.levels, "Ebene außerhalb des Stapels");
+        &self.fields[k]
     }
 
     // --- Diagnosen -----------------------------------------------------
