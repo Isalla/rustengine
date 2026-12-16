@@ -38,6 +38,7 @@ pub mod outliner;
 pub mod panels;
 pub mod pcg;
 pub mod plugin;
+pub mod pollenflug;
 pub mod profile;
 pub mod project;
 pub mod scene_view;
