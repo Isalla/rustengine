@@ -1413,9 +1413,19 @@ Sicherheits-Phase; die Reihenfolge im Meilenstein fällt damals.*
       gemeinsamer Weltzustand, den jeder Verbraucher anzapfen kann —
       das Bestücken der Verbraucher (Vegetation/VFX/Wasser/Audio auf
       dem Bildschirm) ist die Kopplungs-Kiste unten)
-- [ ] Radiance Cascades: compute-basierte globale Beleuchtung mit
+- [x] Radiance Cascades: compute-basierte globale Beleuchtung mit
       weichen Schatten, ohne Hardware-Strahlverfolgung — der
       Desktop-Bruder des M7-Pfadverfolgers, um die Kamera gestreamt
+      (completed 2026-12-16: CPU-Kern `re_render::gi` mit Weltfenster
+      um die Kamera — `anchored`, Snap über `fenster_fuer`,
+      zellgenaue Schiebe-Resynchronisation und Zoom-Resync in
+      `set_fenster` — dazu der bitgenaue WGSL-Spiegel in `re-wgpu`
+      (Fenster-Uniforme inklusive) und der lebende Konsument
+      `re-editor::lichtstrom`: Kameraspurts schieben das Kaskadenfeld
+      ohne Schimmern und Erlöschen mit, freigelegte Kanten erblühen
+      in Takten nach; das Kaskadenfeld in die bestehende Welt zu
+      malen, ist — wie bei den Wind-Verbrauchern — die
+      Kopplungs-Kiste unten)
 - [ ] Die Kopplung: die Strömung treibt Brandung/Sprühnebel am
       M14-Wasser und Pollen-/Regen-Advektion am M14-Wetter — der
       Meilenstein verdient seinen Platz in der bestehenden Welt,

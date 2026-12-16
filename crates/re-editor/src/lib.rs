@@ -27,6 +27,7 @@ pub mod flachwasser;
 pub mod import;
 pub mod layout;
 pub mod level;
+pub mod lichtstrom;
 pub mod material;
 pub mod meer;
 pub mod mikro;

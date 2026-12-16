@@ -1302,9 +1302,18 @@ the security-and-bug phase; order within the milestone is set then.*
       world state any consumer can sample — wiring each specific
       consumer (vegetation/VFX/water/audio payloads on screen) is
       the coupling box below)
-- [ ] Radiance Cascades: compute-based global illumination with
+- [x] Radiance Cascades: compute-based global illumination with
       soft shadows, no hardware ray tracing — the desktop sibling
       of M7's path tracer, streaming around the camera
+      (completed 2026-12-16: `re_render::gi` CPU reference with a
+      world window around the camera — `anchored`, `fenster_fuer`
+      snap, cell-exact `set_fenster` slide and zoom resync — plus
+      the bit-exact WGSL mirror in `re-wgpu` (window uniforms
+      included) and the live consumer `re-editor::lichtstrom`:
+      camera walks slide the cascade field without shimmer or
+      blackout and exposed edges re-converge within a few ticks;
+      painting the cascade field into the existing world — like the
+      wind's on-screen consumers — is the coupling box below)
 - [ ] The coupling: flow drives foam/spray on M14 water, pollen
       and rain advection on M14 weather — the milestone earns its
       keep inside the existing world, not as a demo island
