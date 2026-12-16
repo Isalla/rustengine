@@ -65,8 +65,8 @@
 //!   Spannweitenabstand (Wake Turbulence, vor allem beim Start
 //!   gefürchtet) kostet Nachflieger Auftrieb und Tempo — dieselbe Tür,
 //!   verkehrter Effekt; die Abwind-Komponente fehlt im ebenen Feld noch.
-//!   Offen: Hang-Entwässerung (folgt dem Relief) und die
-//!   Bildschirm-Verbraucher (Feuchte/Schaum am Materialknoten
+//!   Offen (Backlog B-3): Hang-Entwässerung (folgt dem Relief) und
+//!   die Bildschirm-Verbraucher (Feuchte/Schaum am Materialknoten
 //!   `schicht`).
 
 mod field;

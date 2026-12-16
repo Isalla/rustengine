@@ -64,3 +64,51 @@ requirement. A future device-profile box could gain an optional
 
 **Status:** parked — after the engine core is feature-complete and a
 Blackwell card is actually on the bench.
+
+## B-3: Field consumers on screen (rendering, M17 follow-up)
+
+**Wish (user conversation, 2026-12-16):** the coupling modules of M17
+box 3 compute real state — `felsfeuchte`'s wetness mat, `duenst`'s
+foam field — but nothing on screen reads them yet. The original image
+was the M16 material node `schicht`: rain writes a wetness sheet, the
+node lays a water layer over the base where the sheet is wet, and
+field wind dries it back. `SzenenWind::wirbel`/`schub` plus `sample`
+already prove the racing-slipstream and wake-turbulence cases.
+
+**Shape when scheduled:**
+
+- Tap the wetness mat like the relief sheet: one `Feuchte` scene
+  input, CPU template and WGSL mirror on the same integer rule
+  (nearest texel, edge-clamped); the viewport uploads the mat as a
+  float sheet.
+- Hillside drainage: wetness flows down the relief gradient instead
+  of only drying — a few exact steps on the same grid.
+- Foam readout at the shore: `duenst`'s foam field as a mask source
+  for the same `schicht` node.
+
+**Why parked:** every coupling door named in M17 is delivered and
+gated; this is the display side, and it cuts into the GPU binding
+path — a verified increment of its own.
+
+## B-4: AccessKit a11y tree (platform, decision 2026-12-16)
+
+**Wish (user, 2026-12-16):** once the widget tree is published
+through AccessKit, Orca reads the editor "for free" on Linux — and
+the same tree feeds RosS' accessibility bus (spec §21). One
+investment, two harvests.
+
+**Shape when scheduled (three increments):**
+
+1. Plumbing: `accesskit` + `accesskit_winit` behind re-platform's
+   `window` feature (~60–100 lines in the ApplicationHandler);
+   headless and CI stay untouched. Pulling the crates from the
+   registry needs the user's explicit go-ahead first.
+2. Semantic pass: the immediate-mode widget doors in
+   `re-render::ui::widgets` already carry id, text, rect and focus —
+   `Ui` collects a per-frame node list (role/name/value/rect) and it
+   is published as the AccessKit tree. Orca can read from here on.
+3. Keyboard traversal: focus is mouse-driven today; Tab order and
+   focus events are their own follow-up increment.
+
+**Why parked:** the user chose to close M17 first (2026-12-16); this
+starts as a milestone box of its own afterwards.

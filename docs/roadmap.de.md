@@ -1392,7 +1392,7 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       schweißt die Türen der vorigen Kisten, die Prüfung bleibt
       269 / 17 / null.
 
-## M17 — Simulationsfelder: Wind, der Wirbel zieht, Licht, das weicht ⬜
+## M17 — Simulationsfelder: Wind, der Wirbel zieht, Licht, das weicht ✅
 
 *Signaturn-Features aus den Notizen des Autoren
 ([gedanke.txt](gedanke.txt)): ein deterministisches Strömungsfeld
@@ -1426,10 +1426,28 @@ Sicherheits-Phase; die Reihenfolge im Meilenstein fällt damals.*
       in Takten nach; das Kaskadenfeld in die bestehende Welt zu
       malen, ist — wie bei den Wind-Verbrauchern — die
       Kopplungs-Kiste unten)
-- [ ] Die Kopplung: die Strömung treibt Brandung/Sprühnebel am
+- [x] Die Kopplung: die Strömung treibt Brandung/Sprühnebel am
       M14-Wasser und Pollen-/Regen-Advektion am M14-Wetter — der
       Meilenstein verdient seinen Platz in der bestehenden Welt,
       nicht als Demo-Insel
+      (erledigt 2026-12-16: vier Kopplungs-Module in `re-editor`,
+      jedes headless, deterministisch und getort — `duenst` zapft den
+      lebenden Feldwind an jeder Wasserzelle, wandert den Schaum
+      ganzzahlig unterwind und schlägt über einer Einsatzschwelle
+      neue Weißkappen auf den M14-Flachwasserlöser; `felsfeuchte` und
+      `wetter::regen` schreiben den Regen der Wetterkarte in eine
+      Feuchte-Matte, die der Feldwind zellenweise trocknet (Nasser
+      Fels); `pollenflug` lässt Pollen am Grund sitzen, bis Wind über
+      der Abhebe-Schwelle oder Spielernähe sie scheucht, und trägt
+      sie feldwärts bis Schwebezeit oder Feststoffwand; und die
+      Kopplung läuft jetzt in beide Richtungen —
+      `Field::add_wirbel`/`add_schub` schießen über den `FieldStack`
+      in alle Ebenen Wirbel und Nachlauf, ein Nachflieger liest den
+      Windschatten durch dieselbe `sample`-Tür (die
+      Luftfahrt-Wirbelschlepp ist dieselbe Tür, verkehrter Effekt).
+      Bildschirm-Verbraucher — Feuchte/Schaum am Materialknoten
+      `schicht`, Hang-Entwässerung — und die AccessKit-a11y-Brücke
+      liegen im [Backlog](backlog.de.md), nicht vergessen)
 
 ## M18 — Licht und Atmosphäre: die Welt hält Zeit ⬜
 

@@ -1282,7 +1282,7 @@ this kit instead of simulating it.*
       kit needed no new door: the course welds the ones the earlier
       boxes set, and the audit stays 269 / 17 / zero.
 
-## M17 — Simulation fields: wind that eddies, light that bleeds ⬜
+## M17 — Simulation fields: wind that eddies, light that bleeds ✅
 
 *Signature features, born from the author's notes
 ([gedanke.txt](gedanke.txt)): a deterministic flow field is the one
@@ -1314,9 +1314,27 @@ the security-and-bug phase; order within the milestone is set then.*
       blackout and exposed edges re-converge within a few ticks;
       painting the cascade field into the existing world — like the
       wind's on-screen consumers — is the coupling box below)
-- [ ] The coupling: flow drives foam/spray on M14 water, pollen
+- [x] The coupling: flow drives foam/spray on M14 water, pollen
       and rain advection on M14 weather — the milestone earns its
       keep inside the existing world, not as a demo island
+      (completed 2026-12-16: four coupling modules in `re-editor`,
+      each headless, deterministic and gated — `duenst` samples the
+      live field wind at every water cell, walks foam downwind in
+      integer steps and beats new whitecaps above an onset threshold
+      onto the M14 flachwasser solver; `felsfeuchte` and
+      `wetter::regen` write the weather map's rain into a wetness mat
+      that field wind dries cell by cell (wet rock); `pollenflug`
+      keeps pollen at the ground until wind past a lift threshold or
+      the player's nearness startles it, then advects it along the
+      field until hover time ends or a solid wall stops it; and the
+      coupling runs both ways now — `Field::add_wirbel`/`add_schub`,
+      dispatched through `FieldStack` to every level, inject vortices
+      and wake thrust, so a follower reads the leader's slipstream
+      through the same `sample` door (aviation wake turbulence is the
+      same doors, reversed effect). Screen-side consumers —
+      wetness/foam into the material node `schicht`, hillside
+      drainage — and the AccessKit a11y bridge are parked in the
+      [backlog](backlog.md), not forgotten)
 
 ## M18 — Light and atmosphere: the world keeps time ⬜
 

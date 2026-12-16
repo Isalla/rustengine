@@ -72,3 +72,53 @@ bekommen; die portable Pipeline bleibt davon unberuehrt.
 
 **Status:** geparkt — wenn der Engine-Kern funktionsvollstaendig ist
 und eine Blackwell-Karte real auf dem Pruefstand liegt.
+
+## B-3: Feld-Verbraucher auf dem Bildschirm (Rendering, M17-Folge)
+
+**Wunsch (Benutzergespräch, 16.12.2026):** die Kopplungs-Module aus
+M17 Kiste 3 rechnen echten Zustand — die Feuchte-Matte aus
+`felsfeuchte`, das Schaumfeld aus `duenst` — aber nichts auf dem
+Schirm liest sie bisher. Das Originalbild war der M16-Materialknoten
+`schicht`: Regen schreibt ein Feuchte-Blatt, der Knoten legt wo
+feucht eine Wasser-Ebene über die Basis, und der Feldwind trocknet
+sie zurück. `SzenenWind::wirbel`/`schub` plus `sample` beweisen
+Windschatten und Wirbelschlepp schon heute.
+
+**Form, wenn eingeplant:**
+
+- Die Feuchte-Matte zapfen wie das Reliefblatt: ein Szenen-Eingang
+  `Feuchte`, CPU-Vorlage und WGSL-Spiegel nach derselben
+  Integer-Regel (nächster Texel, klemmend); der Viewport lädt die
+  Matte als Float-Blatt hoch.
+- Hang-Entwässerung: Feuchte fließt den Reliefgradienten hinab, statt
+  nur zu trocknen — wenige exakte Schritte auf demselben Raster.
+- Schaum-Lesung an der Brandung: das Schaumfeld aus `duenst` als
+  Masken-Quelle für denselben `schicht`-Knoten.
+
+**Warum geparkt:** alle in M17 genannten Kopplungs-Türen sind
+geliefert und getort; das hier ist die Anzeige-Seite und greift in
+die GPU-Bindungs-Kette — ein eigener verifizierbarer Tritt.
+
+## B-4: AccessKit-a11y-Baum (Plattform, Beschluss 16.12.2026)
+
+**Wunsch (Benutzer, 16.12.2026):** ist der Widget-Baum einmal über
+AccessKit veröffentlicht, liest Orca den Editor unter Linux „gratis" —
+und derselbe Baum speist Ross' a11y-Bus (Spec §21). Einmal tippen,
+zwei Systeme ernten.
+
+**Form, wenn eingeplant (drei Tritte):**
+
+1. Plumbing: `accesskit` + `accesskit_winit` hinter dem
+   `window`-Feature von re-platform (~60–100 Zeilen im
+   ApplicationHandler); Headless und CI bleiben unberührt. Vor dem
+   Holen der Kisten aus der Registry steht die ausdrückliche
+   Erlaubnis des Benutzers.
+2. Semantic-Pass: die Widget-Türen in `re-render::ui::widgets` tragen
+   id, Text, Rechteck und Fokus schon — `Ui` sammelt pro Frame eine
+   Knotenliste (Rolle/Name/Wert/Rechteck) und veröffentlicht sie als
+   AccessKit-Baum. Von hier an liest Orca.
+3. Tastatur-Traversierung: Fokus ist heute mausgetrieben;
+   Tabordnung und Fokus-Ereignisse sind ein eigener Nachtritt.
+
+**Warum geparkt:** der Benutzer wollte zuerst M17 landen
+(16.12.2026); danach beginnt das als eigener Meilenstein-Kasten.

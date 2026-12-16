@@ -30,8 +30,10 @@ Testfelder geplant. Details: [docs/architecture.de.md](docs/architecture.de.md).
 Startkasten, ist durch: Vorlagen-Kasten, Welt-Start, Import-Türen,
 Szenen-Eingänge, Terrain-Splattierung, die Material-Bibliothek,
 anisotropes Bodenfiltern, der Prop-Kasten und der Quickstart-Pfad
-sind alle gelandet — als nächstes folgt M17, die Simulationsfelder.
-Die maschinelle Prüfung steht auf **269 Registry-Tools / 17 Panels /
+sind alle gelandet; M17 ist durch — das deterministische
+Strömungsfeld mit bitgleichem WGSL-Spiegel, die Radiance Cascades und
+die vier Kopplungs-Verbraucher. Als nächstes folgt M18, Licht und
+Atmosphäre. Die maschinelle Prüfung steht auf **269 Registry-Tools / 17 Panels /
 null Probleme** — derselbe Bericht, den die CI als Tor nimmt. Die
 vorige Ära schloss als **v0.3.0** (2026-12-13); ihre volle
 Geschichte — jeder Meilenstein, die Sicherheits-Phase, der
@@ -147,7 +149,7 @@ Karte nach der anderen in Zahlenreihenfolge, M16 → M28, keine Sprünge):
       (Vorlagen-Kasten, Welt-Start, Import-Türen, Szenen-Eingänge,
       Terrain-Splattierung, Material-Bibliothek, anisotropes
       Bodenfiltern, Prop-Kasten und Quickstart-Pfad sind gelandet)
-- **M17** — Simulationsfelder ⬜ *als nächstes* — Wind, der Wirbel
+- **M17** — Simulationsfelder ✅ — Wind, der Wirbel
       zieht, Licht, das weicht
 - **M18** — Licht und Atmosphäre ⬜ — die Welt hält Zeit
 - **M19** — schwere Geometrie ⬜ — Meshlets, GPU-gezeichnet
