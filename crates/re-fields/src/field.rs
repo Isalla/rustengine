@@ -145,6 +145,31 @@ impl Field {
         self.pin();
     }
 
+    /// Relief in die Maske pressen: Wo die Höhenfunktion über der
+    /// Luftlinie steht, wird die Zelle zu Feststoff. Die Höhenfunktion
+    /// bekommt Zellmittelpunkte in Weltmetern — sie darf nur lesen,
+    /// und die Maske ist bijektiv durch Gitter und Funktion bestimmt.
+    /// Anschließend heftet `pin` die Randzellen ohne Gipfel wieder
+    /// auf Grundwind.
+    pub fn mask_by_height<F>(&mut self, luftlinie: f32, mut erhebung: F)
+    where
+        F: FnMut(f32, f32) -> f32,
+    {
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let cx = self.origin[0] + (x as f32 + 0.5) * self.cell;
+                let cz = self.origin[1] + (y as f32 + 0.5) * self.cell;
+                let i = y * self.w + x;
+                if erhebung(cx, cz) > luftlinie {
+                    self.solid[i] = 1;
+                    self.vel[i] = [0.0, 0.0];
+                    self.pressure[i] = 0.0;
+                }
+            }
+        }
+        self.pin();
+    }
+
     /// Ein Zeitschritt in der festen Reihenfolge der Modul-Doku.
     pub fn step(&mut self) {
         self.pin();
@@ -645,6 +670,54 @@ mod tests {
                 println!("nach {k:3}: {}", f.divergence_norm());
             }
         }
+    }
+
+    /// Der Riegel verstopft den Wind, der Pass schluckt ihn: Maske
+    /// bijektiv aus Höhenfunktion, Düse durchs Loch schneller als der
+    /// Grundwind, dahinter Windschatten — und alles stempelfest.
+    #[test]
+    fn wind_fließt_durch_den_pass() {
+        let relief = |x: f32, z: f32| -> f32 {
+            // Riegel über das ganze Feld von X 27,5 bis 36 m;
+            // der Pass liegt bei Z 26 bis 31 m.
+            let riegel = (27.5..=36.0).contains(&x);
+            let pass = (26.0..31.0).contains(&z);
+            if riegel && !pass {
+                1.0
+            } else {
+                0.0
+            }
+        };
+        let mut a = Field::new(cfg(19));
+        a.mask_by_height(0.5, relief);
+        // Zellenauszählung: 17 Spalten × 54 Reihen (64 minus 10 Pass).
+        let fest = (0..64)
+            .map(|y| (0..128).filter(|x| a.is_solid(*x, y)).count())
+            .sum::<usize>();
+        assert_eq!(fest, 17 * 54);
+        for _ in 0..900 {
+            a.step();
+        }
+        // Düse: mitten im Pass muss es schneller rauschen als der Grundwind.
+        let jet = mittleres_u(&a, 56..72, 54..61);
+        assert!(jet > 2.4, "keine Düse im Pass: {jet}");
+        // Windschatten: hinter dem Riegel, aber NICHT hinter dem Pass
+        // (da steht die Abgasfahne) — in Mauerhöhe bleibt es flau.
+        // Der Rundum-Rand schiebt auch von oben und unten herein,
+        // darum schattig hier unter 0,85× Zufluss, nicht bei null.
+        let schatten = mittleres_u(&a, 84..104, 24..44);
+        let zufluss = mittleres_u(&a, 20..40, 24..44);
+        assert!(
+            schatten < zufluss * 0.85,
+            "kein Schatten: {schatten} vs {zufluss}"
+        );
+        // Stempelfest: zweiter Aufbau, gleiche Höhe, gleiche Takte.
+        let mut b = Field::new(cfg(19));
+        b.mask_by_height(0.5, relief);
+        for _ in 0..900 {
+            b.step();
+        }
+        assert_eq!(a.velocity_bytes(), b.velocity_bytes());
     }
 
     fn mittleres_u(f: &Field, xs: std::ops::Range<usize>, ys: std::ops::Range<usize>) -> f32 {

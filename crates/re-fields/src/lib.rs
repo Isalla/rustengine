@@ -26,9 +26,10 @@
 //! * **Box B**: Clipmap-Ebenen mit Streamer-Budget pro Ebene —
 //!   geliefert als [`FieldStack`]: Einrast-Gitter um die Kamera,
 //!   Takt-Budget 2^k, Stempelsamen je Inkarnation, Weltrechtecke als
-//!   Feststoffmaske. Die Anbindung an `re-world`s echten Streamer
-//!   (Kameraspur aus der Welt, Geometrie-Masken statt Rechtecke)
-//!   wandert mit dem Kopplungskasten mit.
+//!   Feststoffmaske. Relief presst [`Field::mask_by_height`] in die
+//!   Maske; der Stapel übernimmt es, wenn die Kopplung an
+//!   `re-world`s echten Streamer (Kameraspur aus der Welt,
+//!   Geometrie-Masken statt Rechtecke) mit dem Kopplungskasten wandert.
 //! * **Box C**: WebGPU-Spiegel in `re-wgpu` (Projektion und Drall
 //!   als Compute-Pässe), Parität gegen den CPU-Kern.
 //! * **Box D**: Radiance Cascades — compute-basierte Global
