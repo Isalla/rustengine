@@ -27,16 +27,16 @@ damit prüft, ist ein Strategiespiel; Shooter und MMO sind als weitere
 Testfelder geplant. Details: [docs/architecture.de.md](docs/architecture.de.md).
 
 **Status:** Phase 2 — die Inhalts-Ära (M16–M30) — läuft. M16, der
-Startkasten, ist fast durch: Vorlagen-Kasten, Welt-Start,
-Import-Türen, Szenen-Eingänge, Terrain-Splattierung, die
-Material-Bibliothek, anisotropes Bodenfiltern und der Prop-Kasten
-sind gelandet; als letzte Karte bleibt der Quickstart-Pfad — „eine
-bespielbare Szene in fünf Minuten". Die maschinelle Prüfung steht auf
-**269 Registry-Tools / 17 Panels / null Probleme** — derselbe
-Bericht, den die CI als Tor nimmt. Die vorige Ära schloss als
-**v0.3.0** (2026-12-13); ihre volle Geschichte — jeder Meilenstein,
-die Sicherheits-Phase, der zurückgezogene M13 — steht in der
-[Roadmap](docs/roadmap.de.md), nicht auf dieser Seite.
+Startkasten, ist durch: Vorlagen-Kasten, Welt-Start, Import-Türen,
+Szenen-Eingänge, Terrain-Splattierung, die Material-Bibliothek,
+anisotropes Bodenfiltern, der Prop-Kasten und der Quickstart-Pfad
+sind alle gelandet — als nächstes folgt M17, die Simulationsfelder.
+Die maschinelle Prüfung steht auf **269 Registry-Tools / 17 Panels /
+null Probleme** — derselbe Bericht, den die CI als Tor nimmt. Die
+vorige Ära schloss als **v0.3.0** (2026-12-13); ihre volle
+Geschichte — jeder Meilenstein, die Sicherheits-Phase, der
+zurückgezogene M13 — steht in der [Roadmap](docs/roadmap.de.md),
+nicht auf dieser Seite.
 
 **Privatsphäre:** keine Telemetrie, kein Phone-Home, keine
 Update-Checks. Engine-Binaries kontaktieren ausschließlich Endpunkte,
@@ -83,6 +83,11 @@ cargo test --workspace
 
 Headless-Builds ohne Fenster-Bibliotheken:
 `cargo build -p re-wgpu --no-default-features`.
+
+Eine bespielbare Szene in fünf Minuten? Das Kapitel Schnellstart des
+Handbuchs geht den Weg — Welt starten, eigene Props stellen — durch
+dieselben Türen, die Maus und Agentin teilen:
+<https://isalla.github.io/rustengine/handbook/de/quickstart.html>.
 
 ## Doku
 
@@ -134,12 +139,12 @@ Geschichte jedes Meilensteins steht in der
 Arbeitsreihenfolge nach Beschluss des Autoren vom 2026-12-13: eine
 Karte nach der anderen in Zahlenreihenfolge, M16 → M28, keine Sprünge):
 
-- **M16** — Startkasten 🟡 *läuft* — Inhalt, den ein Entwickler spürt
+- **M16** — Startkasten ✅ — Inhalt, den ein Entwickler spürt
       (Vorlagen-Kasten, Welt-Start, Import-Türen, Szenen-Eingänge,
       Terrain-Splattierung, Material-Bibliothek, anisotropes
-      Bodenfiltern und der Prop-Kasten sind gelandet; der
-      Quickstart-Pfad ist die letzte Karte)
-- **M17** — Simulationsfelder ⬜ — Wind, der Wirbel zieht, Licht, das weicht
+      Bodenfiltern, Prop-Kasten und Quickstart-Pfad sind gelandet)
+- **M17** — Simulationsfelder ⬜ *als nächstes* — Wind, der Wirbel
+      zieht, Licht, das weicht
 - **M18** — Licht und Atmosphäre ⬜ — die Welt hält Zeit
 - **M19** — schwere Geometrie ⬜ — Meshlets, GPU-gezeichnet
 - **M20** — deterministische Fäden ⬜

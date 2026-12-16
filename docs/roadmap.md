@@ -1139,7 +1139,7 @@ jumps — the earlier priority list (M26 → M25 → M27) is retired the
 same day, and the cards below already stand in that order. M29+ stays
 reserved for the giants at the end of this roadmap.*
 
-## M16 — The starter kit: content a developer can feel 🟡
+## M16 — The starter kit: content a developer can feel ✅
 
 *The tool shelf is full — 17 panels, node graphs, PCG, water, VFX,
 the sequencer — but a fresh boot shows an empty world. This
@@ -1258,8 +1258,19 @@ this kit instead of simulating it.*
       achieved was lost, not even in docs — move, not delete, and
       numbers stayed consecutive (the restart is content, not
       counting)
-- [ ] The quickstart path: "a playable scene in five minutes",
-      bilingual, measured with the usual proof bar
+- [x] The quickstart path: "a playable scene in five minutes",
+      bilingual, measured with the usual proof bar — the handbook
+      gained a Quickstart chapter (EN+DE) whose spine is a list of
+      seven door calls (`project.start`, three `scene.grundform`,
+      `netz.kompose`, `scene.spawn`, `project.save`); a proof test
+      (`quickstart_kur_laeuft_tuer_fuer_tuer`) replays that exact
+      list — ensemble of six, ground rule proven against the relief,
+      the composed monument holding every vertex of its parts, ten
+      nodes in the sheet, save-and-reload carrying the same scene —
+      and the chapter states the door's character honestly (every
+      grundform also spawns, the monument is the tenth node). The
+      kit needed no new door: the course welds the ones the earlier
+      boxes set, and the audit stays 269 / 17 / zero.
 
 ## M17 — Simulation fields: wind that eddies, light that bleeds ⬜
 

@@ -1238,7 +1238,7 @@ Vorrangliste (M26 → M25 → M27) ist am selben Tag erledigt, und die
 Karten unten stehen schon in dieser Ordnung. M29+ bleibt den Riesen
 am Ende dieser Roadmap vorbehalten.*
 
-## M16 — Der Startkasten: Inhalt, den ein Entwickler spürt 🟡
+## M16 — Der Startkasten: Inhalt, den ein Entwickler spürt ✅
 
 *Das Werkzeugregal ist voll — 17 Panels, Knotengraphen, PCG,
 Wasser, VFX, Sequenzer — doch ein frischer Boot zeigt eine leere
@@ -1366,8 +1366,21 @@ dann auf diesem Kasten statt ihn nachzuspielen.*
       verloren, auch nicht in der Doku — Umzug, nicht Löschung,
       und die Nummern blieben fortlaufend (der Neuanfang ist
       Inhalt, nicht Zählung)
-- [ ] Der Quickstart-Pfad: „eine bespielbare Szene in fünf
-      Minuten", zweisprachig, gemessen am üblichen Beweismaßstab
+- [x] Der Quickstart-Pfad: „eine bespielbare Szene in fünf
+      Minuten", zweisprachig, gemessen am üblichen Beweismaßstab —
+      das Handbuch bekam ein Quickstart-Kapitel (EN+DE), dessen Rückgrat
+      eine Liste von sieben Tür-Rufen ist (`project.start`, drei
+      `scene.grundform`, `netz.kompose`, `scene.spawn`,
+      `project.save`); ein Beweis-Test
+      (`quickstart_kur_laeuft_tuer_fuer_tuer`) spielt genau diese
+      Liste nach — Ensemble aus sechsen, die Bodenregel am Relief
+      bewiesen, das komponierte Denkmal hält jeden Vertex seiner
+      Teile, zehn Knoten im Blatt, Speichern und Nachladen trägt
+      dieselbe Szene — und das Kapitel nennt den Charakter der Tür
+      ehrlich (jede Grundform stellt auch, das Denkmal ist der
+      zehnte Knoten). Der Kasten brauchte keine neue Tür: der Kurs
+      schweißt die Türen der vorigen Kisten, die Prüfung bleibt
+      269 / 17 / null.
 
 ## M17 — Simulationsfelder: Wind, der Wirbel zieht, Licht, das weicht ⬜
 

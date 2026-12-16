@@ -27,15 +27,15 @@ the test is a strategy game; a shooter and an MMO are the planned
 follow-ups. Details: [docs/architecture.md](docs/architecture.md).
 
 **Status:** Phase 2 — the content era (M16–M30) — is running. M16,
-the starter kit, is nearly through: template kit, world boot, import
+the starter kit, came through: template kit, world boot, import
 doors, scene inputs, terrain splats, the material library,
-anisotropic ground filtering and the prop kit have landed; the
-quickstart course — "a playable scene in five minutes" — is the
-remaining card. The machine audit stands at **269 registry tools /
-17 panels / zero problems**, the same report CI gates on. The
-previous era closed as **v0.3.0** (2026-12-13); its full record —
-every milestone, the security phase, the withdrawn M13 — lives in
-the [roadmap](docs/roadmap.md), not on this page.
+anisotropic ground filtering, the prop kit and the quickstart course
+all landed — M17, the simulation fields, is next. The machine audit
+stands at **269 registry tools / 17 panels / zero problems**, the
+same report CI gates on. The previous era closed as **v0.3.0**
+(2026-12-13); its full record — every milestone, the security phase,
+the withdrawn M13 — lives in the [roadmap](docs/roadmap.md), not on
+this page.
 
 **Privacy:** no telemetry, no phone-home, no update checks. Engine
 binaries only ever contact endpoints a human explicitly supplied, and
@@ -80,6 +80,11 @@ cargo test --workspace
 
 Headless builds without window libraries:
 `cargo build -p re-wgpu --no-default-features`.
+
+Want a playable scene in five minutes? The handbook's Quickstart
+chapter walks the path — boot a world, place your own props — through
+the same doors the mouse and the agent share:
+<https://isalla.github.io/rustengine/handbook/en/quickstart.html>.
 
 ## Documentation
 
@@ -130,11 +135,12 @@ milestone lives in the [roadmap](docs/roadmap.md) under *Phase 1*.
 working order per the author's decision of 2026-12-13: one card after
 the other in number order, M16 → M28, no jumps):
 
-- **M16** — starter kit 🟡 *running* — content a developer can feel
+- **M16** — starter kit ✅ — content a developer can feel
       (template kit, world boot, import doors, scene inputs, terrain
-      splats, the material library, anisotropic ground filtering and
-      the prop kit landed; the quickstart course is the last card)
-- **M17** — simulation fields ⬜ — wind that eddies, light that bleeds
+      splats, the material library, anisotropic ground filtering, the
+      prop kit and the quickstart course all landed)
+- **M17** — simulation fields ⬜ *next* — wind that eddies, light
+      that bleeds
 - **M18** — light & atmosphere ⬜ — the world keeps time
 - **M19** — heavy geometry ⬜ — meshlets, GPU-drawn
 - **M20** — deterministic threads ⬜

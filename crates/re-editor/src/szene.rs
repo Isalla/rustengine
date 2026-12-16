@@ -1936,4 +1936,107 @@ mod tests {
         assert_ne!(fingerprint(&doc), st);
         let _ = fs::remove_dir_all(&dir);
     }
+
+    /// Kiste 11: Der Quickstart-Pfad des Handbuchs
+    /// (`docs/handbook/{en,de}/src/quickstart.md`) ist eine Ruf-Liste —
+    /// dieser Test spielt sie Tür für Tür wörtlich nach. Kapitel und
+    /// Test teilen dieselbe Folge; drum kann die Liste nicht von der
+    /// Wirklichkeit abdriften.
+    #[test]
+    fn quickstart_kur_laeuft_tuer_fuer_tuer() {
+        re_world::relief::setze_weltgleich(0);
+        let dir = tmp("quickstart");
+        let (reg, doc) = aufbau(&dir);
+        // 1) project.start — die ganze Startwelt in einem Ruf.
+        let start = reg
+            .call(
+                "project.start",
+                json!({ "ziel": "desktop", "name": "Spielwiese", "samen": 7 }),
+            )
+            .unwrap();
+        assert_eq!(start["elemente"].as_array().unwrap().len(), 6, "Ensemble");
+        // 2) Sendemast — Bodenregel prüfen: y wird Abstand über Relief.
+        let mast = reg
+            .call(
+                "scene.grundform",
+                json!({ "art": "capsule", "masse": 0.4, "masse_b": 1.8,
+                        "ort": [-40.0, 0.0, 30.0], "auf_boden": true,
+                        "name": "Sendemast" }),
+            )
+            .unwrap();
+        let grund = re_world::relief::hoehe(-40.0, 30.0) as f32;
+        assert!(
+            (mast["ort"][1].as_f64().unwrap() as f32 - grund).abs() < 1e-4,
+            "auf_boden hebt auf dieselbe Relief-Fläche wie die Maus-Zeile"
+        );
+        // 3) Zwei Denkmal-Teile — jede Grundform baut UND stellt.
+        let sockel = reg
+            .call(
+                "scene.grundform",
+                json!({ "art": "box", "masse": 1.2, "masse_b": 0.6,
+                        "ort": [-30.0, 0.0, -20.0], "auf_boden": true }),
+            )
+            .unwrap();
+        let spitze = reg
+            .call(
+                "scene.grundform",
+                json!({ "art": "cone", "masse": 0.5, "masse_b": 1.6 }),
+            )
+            .unwrap();
+        // 4) netz.kompose — der Verbund hält alle Vertexen beider Teile.
+        let denkmal = reg
+            .call(
+                "netz.kompose",
+                json!({ "name": "Denkmal", "teile": [
+                    { "netz": sockel["netz"] },
+                    { "netz": spitze["netz"], "ort": [0.0, 0.9, 0.0] }
+                ] }),
+            )
+            .unwrap();
+        let d = doc.lock().unwrap();
+        let p = d.project.as_ref().unwrap();
+        let n_teile = p
+            .library
+            .meshes
+            .get(&MeshId(sockel["netz"].as_u64().unwrap() as u32))
+            .unwrap()
+            .positions
+            .len()
+            + p.library
+                .meshes
+                .get(&MeshId(spitze["netz"].as_u64().unwrap() as u32))
+                .unwrap()
+                .positions
+                .len();
+        assert_eq!(denkmal["positionen"].as_u64().unwrap() as usize, n_teile);
+        drop(d);
+        // 5) Denkmal stellen, speichern, wieder laden — der Pfad endet
+        //    in einer Workspace-festen Datei, die dasselbe Blatt trägt.
+        reg.call(
+            "scene.spawn",
+            json!({ "netz": denkmal["netz"], "ort": [-35.0, 0.0, -22.0],
+                    "auf_boden": true }),
+        )
+        .unwrap();
+        // 6) Die ehrliche Arithmetik des Kapitels: 6 Ensemble + 3
+        //    Grundformen + 1 Denkmal = 10 Knoten.
+        assert_eq!(
+            reg.call("project.info", json!({})).unwrap()["knoten"],
+            json!(10)
+        );
+        let save = reg
+            .call("project.save", json!({ "path": "spielwiese.wbproj" }))
+            .unwrap();
+        let pfad = save["pfad"].as_str().unwrap().to_string();
+        assert!(std::path::Path::new(&pfad).exists(), "Speicherung: {pfad}");
+        assert!(!doc.lock().unwrap().dirty, "Speichern wischt die Schuld");
+        reg.call("project.load", json!({ "path": "spielwiese.wbproj" }))
+            .unwrap();
+        assert_eq!(
+            reg.call("project.info", json!({})).unwrap()["knoten"],
+            json!(10),
+            "die Datei trägt dasselbe Blatt"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
