@@ -23,6 +23,12 @@
 //! 6. erneut **Anheften** — das Feld verlässt `step` rand- und
 //!    feststoffrein.
 //!
+//! Die Zufallsstöße sind als Naht ausgeklinkt: [`Field::next_noise`]
+//! zieht die Matte eines Takts, [`Field::step_with_noise`] verzehrt
+//! sie — bitgenau dieselbe Folge wie `step` (Tor: forcing_naht_bitgenau).
+//! Daran zapft der GPU-Spiegel (`re-wgpu`, field.wgsl) denselben
+//! Brunnen, ohne dass die WGSL-Seite u64-Rechnen müsste.
+//!
 //! Das Gitter liegt in der XZ-Ebene (Höhe als Indexachse erst mit den
 //! Clipmap-Kästen); Vegetation, Partikel, Wasserwirbel und Audioproben
 //! lesen dasselbe Feld über [`Field::sample`].
@@ -175,8 +181,41 @@ impl Field {
 
     /// Ein Zeitschritt in der festen Reihenfolge der Modul-Doku.
     pub fn step(&mut self) {
+        let noise = self.next_noise();
+        self.step_with_noise(&noise);
+    }
+
+    /// Den Brunnen einen Takt weit ziehen: je innerer Feststoff-freier
+    /// Zelle zwei vorzeichenbehaftete Stöße in Kraft-Reihenfolge
+    /// (zeilenmajor, erst X, dann Z). Rand- und Feststoffzellen
+    /// stehen bei null — sie werden nie gestoßen. Bei turbulence = 0
+    /// ruht der Brunnen, die Matte ist überall null.
+    pub fn next_noise(&mut self) -> Vec<[f32; 2]> {
+        let mut n = vec![[0.0f32; 2]; self.w * self.h];
+        if self.turbulence > 0.0 {
+            for y in 1..self.h - 1 {
+                for x in 1..self.w - 1 {
+                    let i = y * self.w + x;
+                    if self.solid[i] != 0 {
+                        continue;
+                    }
+                    n[i] = [self.rng.signed(), self.rng.signed()];
+                }
+            }
+        }
+        n
+    }
+
+    /// Ein Takt mit vorgezogenem Kraft-Rauschen — die Naht des
+    /// GPU-Spiegels: Der Spiegel zieht dieselbe Brunnenfolge auf der
+    /// CPU und lädt sie hoch. Schrittfolge und Operationsordnung sind
+    /// mit [`Field::step`] identisch (Tor: forcing_naht_bitgenau); der
+    /// Rufer trägt die Verantwortung, dass Frame und Maskenstand
+    /// zusammenpassen.
+    pub fn step_with_noise(&mut self, noise: &[[f32; 2]]) {
+        assert_eq!(noise.len(), self.w * self.h, "Rausch-Frame falscher Größe");
         self.pin();
-        self.forcing();
+        self.forcing(noise);
         if self.vorticity > 0.0 {
             self.vorticity_force();
         }
@@ -298,8 +337,10 @@ impl Field {
         }
     }
 
-    /// Relaxation zum Grundwind plus je innerer Zelle zwei Zufallsstöße.
-    fn forcing(&mut self) {
+    /// Relaxation zum Grundwind plus je innerer Zelle die zwei Stöße
+    /// aus der Rauschmatte (von [`Field::next_noise`] gezogen — die
+    /// Zugreihenfolge des Brunnens wohnt dort, hier wird nur addiert).
+    fn forcing(&mut self, noise: &[[f32; 2]]) {
         let turb = self.turbulence;
         for y in 1..self.h - 1 {
             for x in 1..self.w - 1 {
@@ -311,10 +352,9 @@ impl Field {
                 v[0] += (self.wind[0] - v[0]) * RELAX;
                 v[1] += (self.wind[1] - v[1]) * RELAX;
                 if turb > 0.0 {
-                    let rx = self.rng.signed();
-                    let rz = self.rng.signed();
-                    v[0] += turb * rx;
-                    v[1] += turb * rz;
+                    let n = noise[i];
+                    v[0] += turb * n[0];
+                    v[1] += turb * n[1];
                 }
             }
         }
@@ -495,6 +535,63 @@ mod tests {
             origin: [0.0, 0.0],
             seed,
         }
+    }
+
+    /// Die Kraft-Naht bitgenau: ein normaler Takt und ein Takt, dem
+    /// man die Rauschmatte zuerst aus dem Brunnen zieht und dann
+    /// reicht, sind nicht zu unterscheiden — 240 Takte lang, mit
+    /// Block im Feld. Ohne diesen Beweis dürfte der GPU-Spiegel den
+    /// Brunnen nicht außerhalb des Kerns nachziehen.
+    #[test]
+    fn forcing_naht_bitgenau() {
+        let mut a = Field::new(cfg(29));
+        let mut b = Field::new(cfg(29));
+        a.add_rect(60, 16, 64, 48);
+        b.add_rect(60, 16, 64, 48);
+        for _ in 0..240 {
+            a.step();
+            let n = b.next_noise();
+            b.step_with_noise(&n);
+        }
+        assert_eq!(a.velocity_bytes(), b.velocity_bytes());
+    }
+
+    /// Die Rauschmatte sitzt: Rand- und Feststoffzellen bleiben null,
+    /// das Innere trägt die vorzeichenbehafteten Brunnenwerte — und
+    /// eine turbulence-Feld mit 0 zieht gar nichts (Brunnen ruht).
+    #[test]
+    fn rauschmatte_sitzt() {
+        let mut f = Field::new(cfg(31));
+        f.add_rect(20, 10, 26, 30);
+        let n = f.next_noise();
+        let (w, h) = f.dims();
+        let mut gestoßen = 0usize;
+        for y in 0..h {
+            for x in 0..w {
+                let i = y * w + x;
+                let rand = x == 0 || y == 0 || x == w - 1 || y == h - 1;
+                if rand || f.is_solid(x, y) {
+                    assert_eq!(n[i], [0.0, 0.0], "Stoß an Rand/Feststoff ({x},{y})");
+                } else {
+                    assert!(n[i][0].abs() <= 1.0 && n[i][1].abs() <= 1.0);
+                    gestoßen += 1;
+                }
+            }
+        }
+        assert!(gestoßen > 0, "das Innere wurde nie gestoßen");
+        // Brunnenruhe: Bei turbulence = 0 zieht next_noise nichts.
+        let mut c = cfg(31);
+        c.turbulence = 0.0;
+        let mut f2 = Field::new(c);
+        let n2 = f2.next_noise();
+        assert!(n2.iter().all(|v| *v == [0.0, 0.0]));
+        // Und der Brunnenstand bewegt sich nicht: ein Schritt-Paar
+        // aus einem ruhenden Feld bleibt willkürfrei.
+        f2.step_with_noise(&n2);
+        assert!(f2.velocity_bytes().chunks(8).all(|c| {
+            let x = f32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+            (x - 2.0).abs() < 1e-6
+        }));
     }
 
     /// Determinismus-Tor: zwei frische Felder, gleicher Same, gleiche

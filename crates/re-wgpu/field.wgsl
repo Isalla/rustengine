@@ -6,9 +6,10 @@
 // prüft das Parity-Tor (tests/field.rs) gegen die CPU-Referenz.
 // Compute-only, downlevel-tauglich (Storage-Buffer statt Texturen).
 //
-// Turbulenz (der Zufallsbrunnen) ist NICHT gespiegelt — der Spiegel
-// läuft bei turbulence = 0; die Brunnen-Aufladung kommt mit einem
-// späteren Kasten-Inkrement als Rausch-Buffer.
+// Die Turbulenz zieht der Brunnen weiterhin auf der CPU: je Takt
+// liegt eine Rauschmatte im Uniform-Vertrag (binding 3), gezogen aus
+// derselben SplitMix64-Folge wie im Kern — der Shader selbst rechnet
+// keinen Zufall (kein u64 unter downlevel-Limits).
 //
 // Puffer-Layout (f32, n = w·h, Zeilenmajor, Zellindex i = y·w + x):
 // Binding 1 (Hauptpaket):
@@ -21,6 +22,9 @@
 // Binding 2 (Advektionsquelle — eigener Buffer, wgpu verbietet
 // Selbstkopien im selben Buffer):
 //   [0·n, 2·n)  src    (XZ wie vel)
+// Binding 3 (Rauschmatte des Takts — vom CPU-Brunnen gezogen und
+// hochgeladen, XZ je Zelle; Rand und Feststoff null):
+//   [0·n, 2·n)  noise
 // Die Jacobi-PingPong-Richtung steckt im Uniform (b_src → b_dst),
 // der Gradientenabzug liest die Endregion des Takts.
 
@@ -35,7 +39,7 @@ struct Uni {
     vort: f32,   // ε der Wirbelstärke-Einschnürung
     eps: f32,    // Drall-Schwelle (DRALL_EPS)
     relax: f32,  // Relaxationsrate zum Grundwind (RELAX)
-    _pad1: f32,
+    turb: f32,   // Stärke der Zufallsstöße (0 = Brunnenruhe)
     b_src: u32, // Druck-Leseregion (Float-Offset)
     b_dst: u32, // Druck-Schreibregion (Float-Offset)
     _pad2: vec2<f32>,
@@ -44,6 +48,7 @@ struct Uni {
 @group(0) @binding(0) var<uniform> uni: Uni;
 @group(0) @binding(1) var<storage, read_write> buf: array<f32>;
 @group(0) @binding(2) var<storage, read_write> srcb: array<f32>;
+@group(0) @binding(3) var<storage, read> noise: array<f32>;
 
 // Regionen im Hauptpaket — dieselben Vervielfacher wie der Treiber.
 fn o_om() -> u32 {
@@ -103,8 +108,14 @@ fn cs_pin_force(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let v = vel_at(i);
-    let vx = v.x + ((uni.wind.x - v.x) * uni.relax);
-    let vy = v.y + ((uni.wind.y - v.y) * uni.relax);
+    var vx = v.x + ((uni.wind.x - v.x) * uni.relax);
+    var vy = v.y + ((uni.wind.y - v.y) * uni.relax);
+    // Zufallsstöße aus der hochgeladenen Rauschmatte — dieselbe
+    // Guard wie im Kern: bei turbulence = 0 bleibt der Brunnen ruhig.
+    if (uni.turb > 0.0) {
+        vx += uni.turb * noise[i * 2u];
+        vy += uni.turb * noise[i * 2u + 1u];
+    }
     set_vel(i, vec2<f32>(vx, vy));
 }
 

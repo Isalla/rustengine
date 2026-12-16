@@ -18,8 +18,8 @@
 //! Division und `sqrt` — kein FMA, kein transzendentes `sin`/`exp`,
 //! feste Schleifenreihenfolge, fester Zeitschritt. Das
 //! Determinismus-Tor ist der bitgenaue Zwillingslauf
-//! ([`Field::velocity_bytes`]); der GPU-Spiegel (Box C) muss ihn
-//! später stempelgleich spiegeln.
+//! ([`Field::velocity_bytes`]); der GPU-Spiegel (Box C) spiegelt ihn
+//! bereits Zelle für Zelle bitgenau (Parity-Tore in `re-wgpu`).
 //!
 //! ## Geplante Boxen (roadmap M17)
 //!
@@ -34,8 +34,11 @@
 //!   Die Anbindung an `re-world`s echten Streamer (Kameraspur aus der
 //!   Welt, Geometrie-Höhen statt Funktionen) wandert mit dem
 //!   Kopplungskasten mit.
-//! * **Box C**: WebGPU-Spiegel in `re-wgpu` (Projektion und Drall
-//!   als Compute-Pässe), Parität gegen den CPU-Kern.
+//! * **Box C**: WebGPU-Spiegel in `re-wgpu` — geliefert: `field.wgsl`
+//!   mit `FieldGpu` rechnet den ganzen Takt Zelle für Zelle bitgenau
+//!   nach (Tore in `re-wgpu/tests/field.rs`). Der Brunnen bleibt auf
+//!   der CPU: [`Field::next_noise`] zieht die Rauschmatten, die der
+//!   Spiegel pro Takt hochgeladen bekommt.
 //! * **Box D**: Radiance Cascades — compute-basierte Global
 //!   Illumination ohne Hardware-Raytracing (Kasten 2 der Meilensteinliste).
 //! * **Box E**: die Kopplung: Strömung treibt Gischt/Sprüher auf

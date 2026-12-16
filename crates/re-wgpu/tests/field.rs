@@ -1,10 +1,11 @@
 //! Beweis für M17 Kasten 1 (Box C): der WGSL-Spiegel `field.wgsl`
 //! (getrieben von `re_wgpu::FieldGpu`) rechnet denselben Takt wie der
 //! CPU-Kern `re_fields::Field` — Zelle für Zelle über mehrere Takte.
-//! Zwei Tore: der Block (Umströmung: Düse, Nachlauf, Wirbel) und der
-//! ungerade Jacobi-PingPong (Endregion in Druck-B). Die Turbulenz des
-//! Kerns ist noch nicht gespiegelt — beide Läufe fahren turbulence = 0.
-//! Läuft headless auf devki und in der CI (Software-Adapter llvmpipe).
+//! Drei Tore: der Block (Umströmung: Düse, Nachlauf, Wirbel), der
+//! ungerade Jacobi-PingPong (Endregion in Druck-B) und die Turbulenz
+//! (der Brunnen zieht die Rauschmatten auf der CPU, beide Seiten
+//! verzehren dieselben Frames). Läuft headless auf devki und in der
+//! CI (Software-Adapter llvmpipe).
 
 use re_fields::{Field, FieldCfg};
 use re_wgpu::{FieldGpu, FieldInit};
@@ -17,19 +18,23 @@ fn within(a: f32, b: f32) -> bool {
     (a - b).abs() <= 2e-3 + 2e-3 * a.abs().max(b.abs())
 }
 
-fn feld_cfg(w: usize, h: usize, iters: u32) -> FieldCfg {
+fn feld_cfg_turb(w: usize, h: usize, iters: u32, turb: f32) -> FieldCfg {
     FieldCfg {
         w,
         h,
         cell: 0.5,
         dt: 1.0 / 30.0,
         wind: [2.0, 0.0],
-        turbulence: 0.0,
+        turbulence: turb,
         vorticity: 2.0,
         iters,
         origin: [0.0, 0.0],
         seed: 3,
     }
+}
+
+fn feld_cfg(w: usize, h: usize, iters: u32) -> FieldCfg {
+    feld_cfg_turb(w, h, iters, 0.0)
 }
 
 fn init_von(f: &Field, cfg: &FieldCfg) -> FieldInit {
@@ -40,6 +45,7 @@ fn init_von(f: &Field, cfg: &FieldCfg) -> FieldInit {
         dt: cfg.dt,
         wind: cfg.wind,
         vorticity: cfg.vorticity,
+        turbulence: cfg.turbulence,
         iters: cfg.iters,
         solid: f.solid_mask().to_vec(),
     }
@@ -134,4 +140,36 @@ fn gpu_pingpongungerade_endregion() {
             }
         }
     }
+}
+
+/// Der Turbulenz-Spiegel: ein Schattenfeld zieht die Rauschmatten
+/// aus dem Brunnen — genau die Folge, die der Kern in step() zöge —
+/// und beide Seiten verzehren Frame für Frame dieselben Werte. Das
+/// Tor verlangt Bitgenauigkeit: der Brunnen wohnt auf der CPU, die
+/// GPU rechnet nur nach.
+#[test]
+fn gpu_spiegelt_die_turbulenz() {
+    let gpu = match FieldGpu::new() {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("kein Adapter ({e}) — Test übersprungen");
+            return;
+        }
+    };
+    let c = feld_cfg_turb(64, 32, 12, 0.15);
+    let mut cpu = Field::new(c);
+    cpu.add_rect(24, 6, 30, 24);
+    let mut schatten = Field::new(c);
+    schatten.add_rect(24, 6, 30, 24);
+    let init = init_von(&cpu, &c);
+    let mut frames = Vec::new();
+    for _ in 0..40 {
+        let n = schatten.next_noise();
+        cpu.step_with_noise(&n);
+        frames.push(n);
+    }
+    let out = gpu.run_with_noise(&init, &frames).expect("feld-turbulenz");
+    let d = vergleiche("turbulenz", &cpu, &out);
+    eprintln!("turbulenz: Maximalabweichung {d:.3e} m/s");
+    assert_eq!(d, 0.0, "Turbulenz-Spiegel nicht bitgenau");
 }

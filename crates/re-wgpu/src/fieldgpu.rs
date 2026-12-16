@@ -50,7 +50,7 @@ struct FieldUni {
     vort: f32,
     eps: f32,
     relax: f32,
-    _pad1: f32,
+    turb: f32,
     b_src: u32,
     b_dst: u32,
     _pad2: [f32; 2],
@@ -60,12 +60,13 @@ struct FieldUni {
 // `Uni` in field.wgsl ab, kompiliert das nicht.
 const _: () = assert!(std::mem::size_of::<FieldUni>() == 64);
 const _: () = assert!(std::mem::offset_of!(FieldUni, wind) == 16);
+const _: () = assert!(std::mem::offset_of!(FieldUni, turb) == 44);
 const _: () = assert!(std::mem::offset_of!(FieldUni, b_src) == 48);
 
 /// Anfangszustand des Spiegellaufs — dieselben Werte, mit denen ein
 /// [`re_fields::Field`] gebaut wird, plus die fertige Feststoffmaske.
-/// Die Turbulenz fehlt bewusst: der Brunnen wohnt noch nicht auf der
-/// GPU, gespiegelte Läufe fahren turbulence = 0.
+/// Turbulenz > 0 verlangt den Lauf über [`FieldGpu::run_with_noise`]:
+/// Der Brunnen wohnt auf der CPU, die Matten kommen von außen.
 #[derive(Clone, Debug)]
 pub struct FieldInit {
     pub w: usize,
@@ -74,6 +75,7 @@ pub struct FieldInit {
     pub dt: f32,
     pub wind: [f32; 2],
     pub vorticity: f32,
+    pub turbulence: f32,
     pub iters: u32,
     /// dichte Maske (1 = Feststoff), Zeilenmajor, Länge w·h.
     pub solid: Vec<u8>,
@@ -154,6 +156,16 @@ impl FieldGpu {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -195,9 +207,31 @@ impl FieldGpu {
     }
 
     /// Den Kern Takt für Takt nachrechnen: `ticks` Schritte über das
-    /// Anfangspaket, Rückgabe der Zellgeschwindigkeiten (Zeilenmajor,
-    /// Länge w·h) — dieselbe Form wie [`re_fields::Field::cell_vel`].
+    /// Anfangspaket bei Brunnenruhe, Rückgabe der Zellgeschwindigkeiten
+    /// (Zeilenmajor, Länge w·h) — dieselbe Form wie
+    /// [`re_fields::Field::cell_vel`]. Mit Turbulenz: [`FieldGpu::run_with_noise`].
     pub fn run(&self, init: &FieldInit, ticks: usize) -> Result<Vec<[f32; 2]>, GfxError> {
+        self.run_inner(init, ticks, None)
+    }
+
+    /// Wie [`FieldGpu::run`], aber Takt für Takt mit vorgezogener
+    /// Rauschmatte — dieselben Frames, die [`re_fields::Field::next_noise`]
+    /// auf der CPU zieht. `ticks` ist die Zahl der Frames; bei
+    /// turbulence = 0 werden sie ignoriert (Brunnenruhe wie im Kern).
+    pub fn run_with_noise(
+        &self,
+        init: &FieldInit,
+        frames: &[Vec<[f32; 2]>],
+    ) -> Result<Vec<[f32; 2]>, GfxError> {
+        self.run_inner(init, frames.len(), Some(frames))
+    }
+
+    fn run_inner(
+        &self,
+        init: &FieldInit,
+        ticks: usize,
+        frames: Option<&[Vec<[f32; 2]>]>,
+    ) -> Result<Vec<[f32; 2]>, GfxError> {
         if init.w < 3 || init.h < 3 {
             return Err(GfxError::Device("Gitter zu klein".into()));
         }
@@ -211,6 +245,11 @@ impl FieldGpu {
         }
         if init.cell <= 0.0 || init.dt <= 0.0 {
             return Err(GfxError::Device("cell und dt müssen positiv sein".into()));
+        }
+        if init.turbulence > 0.0 && frames.is_none() {
+            return Err(GfxError::Device(
+                "Turbulenz braucht Rauschmatten — run_with_noise rufen".into(),
+            ));
         }
 
         // Anfangspaket: vel auf Grundwind (pin im ersten Takt korrigiert
@@ -240,6 +279,16 @@ impl FieldGpu {
         });
         self.queue
             .write_buffer(&src_buf, 0, &vec![0u8; (n * 2 * 4) as usize]);
+        // Rauschmatte des laufenden Takts (binding 3): wird je Takt
+        // neu hochgeladen; ohne Turbulenz bleibt sie null.
+        let noise_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("field-noise"),
+            size: (n * 2 * 4) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.queue
+            .write_buffer(&noise_buf, 0, &vec![0u8; (n * 2 * 4) as usize]);
 
         // Uniforms: Haupt (Regionen gleichgültig), Jacobi vorwärts/rückwärts
         // (PingPong) und Gradient je Leseregion A/B. Der Treiber führt die
@@ -265,7 +314,7 @@ impl FieldGpu {
                 vort: init.vorticity,
                 eps: re_fields::DRALL_EPS,
                 relax: re_fields::RELAX,
-                _pad1: 0.0,
+                turb: init.turbulence,
                 b_src,
                 b_dst,
                 _pad2: [0.0; 2],
@@ -294,6 +343,10 @@ impl FieldGpu {
                             binding: 2,
                             resource: src_buf.as_entire_binding(),
                         },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: noise_buf.as_entire_binding(),
+                        },
                     ],
                 }),
                 ub,
@@ -314,15 +367,30 @@ impl FieldGpu {
 
         let gx = w.div_ceil(WG);
         let gy = h.div_ceil(WG);
-        let mut enc = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("field-ticks"),
-            });
         // Rollen-Zustand: Welche Region die nächste Jacobi-Iteration liest
         // (Takt 0: beide null, A ist Konvention wie self.pressure im Kern).
         let mut read_a = true;
-        for _ in 0..ticks {
+        for t in 0..ticks {
+            // Matte vor dem eigenen Takt hochladen — write_buffer und
+            // submit sind in Aufrufreihenfolge, der Takt sieht genau
+            // seine Zugwerte.
+            if init.turbulence > 0.0 {
+                if let Some(frames) = frames {
+                    let f = &frames[t];
+                    if f.len() != n as usize {
+                        return Err(GfxError::Device(format!(
+                            "Matte {t}: {} != Gitter {n}",
+                            f.len()
+                        )));
+                    }
+                    self.queue.write_buffer(&noise_buf, 0, pod_vec_bytes(f));
+                }
+            }
+            let mut enc = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("field-tick"),
+                });
             // Ein Pass bis zum Kopie-Schnitt: pin+Relaxation, ω, Drall,
             // Divergenz, Jacobi-PingPong, Gradientenabzug.
             {
@@ -361,10 +429,10 @@ impl FieldGpu {
                 pass.set_bind_group(0, bg_main, &[]);
                 pass.dispatch_workgroups(gx, gy, 1);
             }
+            self.queue.submit([enc.finish()]);
         }
         drop(unis);
         drop(binds);
-        self.queue.submit([enc.finish()]);
 
         let raw = readback_buffer(&self.device, &self.queue, &field_buf, (total * 4) as u64)?;
         let mut out = Vec::with_capacity(n as usize);
