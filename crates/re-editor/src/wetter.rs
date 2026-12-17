@@ -68,8 +68,10 @@ pub const REGEN_SCHWELLE: f64 = DRUCK_GRUND - 600.0;
 pub const REGEN_SPANNE: f64 = 1_200.0;
 /// Sekunden eines Tages — die Zeit der Wetter-Türen läuft in Tagen.
 pub const TAGE_SEK: f64 = 86_400.0;
-/// Ober Grenze der Zeit-Achse (Tage).
-pub const ZEIT_MAX_TAGE: f64 = 30.0;
+/// Ober Grenze der Zeit-Achse (Tage). M18 Kiste 1 hob die Kappe von
+/// 30 auf das Schaltjahr: die Weltuhr isst die Wetterkarte über volle
+/// Jahreszeiten — nahtlos, ohne Zeit-Rolluick.
+pub const ZEIT_MAX_TAGE: f64 = 366.0;
 /// Gauß-Sigma der Tiefdruckzelle (Meter); ihre Mitte liegt genau
 /// eine Sigma-Laenge oestlich des Ortes, dort steigt ihr Gradient am
 /// staerksten — dort sitzt auch die Nachlese.
@@ -394,7 +396,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
     seam.register(
         ToolSpec::new(
             "meer.wetterkarte",
-            "Die synthetische Wetterkarte (Kiste 5d, die Bruecke): zwei Oktaven Wert-Rauschen als Luftdruckfeld ('kanten' Zweierpotenz 8..=64 Vorgabe 16, 'laenge' 256..=8192 m Vorgabe 2048, 'samen' Vorgabe 0x5ea1, Hex erlaubt), driftend mit 'zug' m/s in −x (Vorgabe −8, Mitte-Breiten-Doktrin); an der Weltstelle 'x'/'z' zur 'zeit' (Tage, 0..=30) meldet sie 'druck' (Pa), 'wind_x'/'wind_z' aus der geostrophischen Kurzfassung (−K·rot4(grad), Vorzeichen 'halbkugel' +1/−1) mit Kappungsmeldung bei 40 m/s, die Ziel-Hs (Phillips ∝ u²/g) UND den geschlossenen Sturm-Satz an DIESER Stelle: 'staerke' und 'hs_gemessen' aus dem bestehenden Sturm-Kern — die Bruecke von der Karte zum Meer! Dazu 'karten_stempel' ueber das gesampelte Feld und 'feld_hs_min'/'feld_hs_max' ueber die Karte — zweimal gleiche Parameter, zweimal bitgleiche Karte",
+            "Die synthetische Wetterkarte (Kiste 5d, die Bruecke): zwei Oktaven Wert-Rauschen als Luftdruckfeld ('kanten' Zweierpotenz 8..=64 Vorgabe 16, 'laenge' 256..=8192 m Vorgabe 2048, 'samen' Vorgabe 0x5ea1, Hex erlaubt), driftend mit 'zug' m/s in −x (Vorgabe −8, Mitte-Breiten-Doktrin); an der Weltstelle 'x'/'z' zur 'zeit' (Tage, 0..=366) meldet sie 'druck' (Pa), 'wind_x'/'wind_z' aus der geostrophischen Kurzfassung (−K·rot4(grad), Vorzeichen 'halbkugel' +1/−1) mit Kappungsmeldung bei 40 m/s, die Ziel-Hs (Phillips ∝ u²/g) UND den geschlossenen Sturm-Satz an DIESER Stelle: 'staerke' und 'hs_gemessen' aus dem bestehenden Sturm-Kern — die Bruecke von der Karte zum Meer! Dazu 'karten_stempel' ueber das gesampelte Feld und 'feld_hs_min'/'feld_hs_max' ueber die Karte — zweimal gleiche Parameter, zweimal bitgleiche Karte",
             json!({ "typ": "object", "felder": {
                 "kanten": { "typ": "number" },
                 "laenge": { "typ": "number" },
@@ -810,7 +812,7 @@ mod tests {
             .call("meer.wetterkarte", json!({ "samen": "nix16" }))
             .is_err());
         assert!(ctx
-            .call("meer.wetterkarte", json!({ "zeit": 31.0 }))
+            .call("meer.wetterkarte", json!({ "zeit": 367.0 }))
             .is_err());
         assert!(ctx
             .call("meer.wetterkarte", json!({ "x": 2_000_000.0 }))

@@ -40,7 +40,7 @@ Editor, Simulation, Medien, Online-Seite, KI-native Türen,
 prozedurale Welten und Kino — geschlossen von der Sicherheits- und
 Bug-Phase (2026-12-13) und als **v0.3.0** ausgeliefert, bei 259
 geprüften Registry-Tools / 17 Panels; die Zahl läuft in den
-Phase-2-Abschnitten unten weiter (M16 steht bei 269, soweit diese
+Phase-2-Abschnitten unten weiter (M16 steht bei 274, soweit diese
 Zeile schreibt). Die Detailgeschichte jedes Kastens bleibt in
 den Meilenstein-Abschnitten unten; M0 (Repo-Grundstein) gehört auch
 zu dieser Phase.*
@@ -1458,9 +1458,20 @@ Stufen, nichts ans Desktop-Pflichtige gebunden. Die Reihenfolge
 fällt nach der Sicherheits-Phase; jeder Posten trägt eigene Türen
 und Beweise.*
 
-- [ ] Weltuhr: Tag/Nacht-Zyklus und Jahreszeiten mit nahtlosen
+- [x] Weltuhr: Tag/Nacht-Zyklus und Jahreszeiten mit nahtlosen
       Übergängen — eine deterministische Zeitfunktion für Himmel,
       Lichtrichtung, PCG-Farben und den M14-Wetterkasten
+      (completed 2026-12-17: `re-editor::weltuhr` — zustandslose
+      Türen `weltuhr.*` backen Sonnenstrahl, Saison-Zeltgewichte,
+      Himmelsfarbe und ein PCG-Farbkleid aus Weltsekunden auf
+      Haus-Trigonometrie; die Uhr ist Opt-in über den Projekt-
+      schlüssel `weltuhr.stellung`, und der Live-Loop des Editors
+      speist sie: Klarfarbe, Lichtrichtung zur Laufzeit
+      (`re-wgpu::WgpuBackend::set_light_dir`) und das Jahreskleid des
+      Reliefblatts; der Wetterkasten trägt jetzt das ganze Schaltjahr
+      (Kappe 30 → 366 Tage) und meldet ruhige Stunden als Stille
+      statt als Fehler; das Jahr rollt bitgleich um, und alle vier
+      Bild-Pins bleiben bytegleich)
 - [ ] Volumetrischer Nebel mit Lichtschächten (Froxels): volle
       Stufe auf dem Desktop, halbe Auflösung plus Zeitmittelung
       im Browser, billige Screen-Space-God-Rays als Web-Boden —

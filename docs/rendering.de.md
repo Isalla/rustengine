@@ -598,7 +598,34 @@ brechen.*
   Registry-Werkzeug für Menschen und Agenten (doppelte
   Adressierbarkeit).
 
-## 8. Animation und Figur (M8)
+## 8. Weltuhr (M18 Kiste 1) — die Welt hält Zeit
+
+* **Eine Funktion, viele Verbraucher:** `re-editor::weltuhr` backt
+  aus Weltsekunden Sonnenstrahl (Ost/Oben/Nord, einheitslang),
+  Himmelsfarbe, die Zeltgewichte der Jahreszeiten und ein PCG-
+  Farbkleid — Haus-Trigonometrie auf f64, ohne Zustand, ohne libm:
+  zweimal gleiche Parameter, zweimal bitgleiche Welt. Tages- und
+  Jahresphase rollen über `rem_euclid`, darum kehrt das Jahr
+  bitgleich auf sich zurück.
+* **Fünf zustandslose Türen (`weltuhr.*`):** `abfrage` (die ganze
+  Weltlage samt Stempel), `sonnenstand`, `jahreszeit`,
+  `himmelsfarbe`, `farbkleid` — Agentin und Maus lesen dieselbe Uhr,
+  auf der das Editorfenster läuft (doppelte Adressierbarkeit).
+* **Opt-in über das Projekt-Blatt:** der Live-Loop befragt alle 32
+  Takte `weltuhr.stellung`; ohne Schlüssel malt der Frame bitgleich
+  zur Zeit vor M18 (alle vier Bild-Pins unverändert). Mit Satz malt
+  die Uhr die Klarfarbe des Fensters, dreht das Licht
+  (`WgpuBackend::set_light_dir` — Richtung plus Tagesphase im freien
+  `w` des Kamera-Uniforms) und färbt Farbblatt und Streu-Palette des
+  Reliefs im Jahreskleid um, sobald die Jahresphase eine
+  1/128-Stufe übertritt.
+* **Das Wetter fährt mit:** die Zeit-Kappe der M14-Kiste hob von 30
+  Tagen aufs Schaltjahr (366 Tage), darum speist die Uhr ein volles
+  Jahr Druckkarten nahtlos durch die Wetter-Türen; ruhige Stunden
+  melden jetzt Stille — die Sturm-Eichung bricht nicht mehr dort,
+  wo der Wind ins Unterlaufen stirbt.
+
+## 9. Animation und Figur (M8)
 
 * Skelett-Animation (beschleunigt, GPU-Skinning), Blend-Trees und
   State-Machines als Editier-Graphen; „UE5 Character Creation,
@@ -607,7 +634,7 @@ brechen.*
   Spiel-Mesh und Ego-Kamera-Träger existieren — die Stufen teilen sich
   Transform und Zustandsmaschine.
 
-## 9. Web-Pfad (M9, fortlaufend testbar)
+## 10. Web-Pfad (M9, fortlaufend testbar)
 
 * wgpu→WebGPU: Pipeline V2 mit SMAA/TAA und räumlichem Upscale,
   GI-Probes statt Strahlen; Target ist ein spielbarer Strategiespiel-
@@ -615,7 +642,7 @@ brechen.*
 * Go-Dienste bleiben Server-seitig; der Browser ist Client wie jeder
   andere.
 
-## 10. Meilensteine dieser Pipeline
+## 11. Meilensteine dieser Pipeline
 
 | Stufe | Inhalt | Gate |
 |---|---|---|
@@ -625,7 +652,7 @@ brechen.*
 | M8 | GPU-Partikel + Effekt-Graphen, Audio-Mixer + SFX-Events | Testszene: Beschuss mit Licht, Rauch, Sound |
 | M9 | WebGPU-Build des Leitfeatures | Kameraflug Strategie→Ego im Browser |
 
-## 11. Realistische Grenzen
+## 12. Realistische Grenzen
 
 * DLSS/XeSS-SDKs sind Hardware- und Lizenz-abhängig — sie sind Adapter,
   nie Grundvoraussetzung; die Engine funktioniert ohne sie vollständig.

@@ -25,7 +25,7 @@ use re_render::{
 // GI-Sammelkern der Live-Stufe ist derselbe Text wie im Parity-Kernel.
 const DEFERRED_SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/deferred_stitched.wgsl"));
 
-use crate::{pod_bytes, pod_vec_bytes, CamUni, Inner, MeshGpu, Vtx, LIGHT_DIR};
+use crate::{pod_bytes, pod_vec_bytes, CamUni, Inner, MeshGpu, Vtx};
 
 /// IEEE-754-Half (16 Bit) → f32-Bits. Bewusst von Hand statt `f16` —
 /// das ist im aktuellen Toolchain noch instabil, und der Readback-Pfad
@@ -3325,7 +3325,12 @@ impl Deferred {
         let vp = camera.view_proj();
         let mut cam = CamUni {
             view_proj: crate::mat4(vp),
-            light_dir_time: [LIGHT_DIR[0], LIGHT_DIR[1], LIGHT_DIR[2], 0.0],
+            light_dir_time: [
+                inner.licht_dir[0],
+                inner.licht_dir[1],
+                inner.licht_dir[2],
+                inner.licht_phase,
+            ],
             inv_view_proj: crate::mat4(vp.inverse()),
             eye: CamUni::eye_of(camera),
             relief: [0.0, 0.0, 1.0, 0.0],
@@ -3395,8 +3400,11 @@ impl Deferred {
         if let Some(s) = self.shadow {
             let (near, far_cam) = dr.unwrap_or((0.1, 4000.0));
             let setup = CascadeSetup::new(s.cascades, near, far_cam.min(s.range), s.lambda);
-            // LIGHT_DIR zeigt zum Licht — der Kern will die Fallrichtung.
-            let fall = -glam::Vec3::new(LIGHT_DIR[0], LIGHT_DIR[1], LIGHT_DIR[2]).normalize();
+            // Die Lichtrichtung zeigt zum Licht — der Kern will die
+            // Fallrichtung (M18 Kiste 1: zur Laufzeit die Sonne der
+            // Weltuhr, Vorgabe bleibt LIGHT_DIR).
+            let fall = -glam::Vec3::new(inner.licht_dir[0], inner.licht_dir[1], inner.licht_dir[2])
+                .normalize();
             let bounds = setup.boundaries();
             for (i, &v) in bounds.iter().enumerate().take(5) {
                 suni.bounds[i / 4][i % 4] = v;

@@ -236,7 +236,7 @@ Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **269 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **274 Tools / 17 Panels / null Probleme**.
 
 ## Vorlagen-Ziele (M16)
 
@@ -398,6 +398,13 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   Körper schwimmen auf der Kachel oder verdrängen das Flachwasser-Blatt
   — mit ehrlicher Absage, wo kein Löser dahintersteht. `meer.wetter*`
   treibt den Sturm aus einer gesäten synthetischen Druckkarte.
+- **Weltuhr (`weltuhr.*`)** — eine deterministische Zeitfunktion für
+  die ganze Welt: aus Weltsekunden backt sie Sonnenstrahl,
+  Himmelsfarbe, die Zeltgewichte der Jahreszeiten und ein PCG-Farbkleid
+  auf Haus-Trigonometrie — zustandslos und bitgleich; das Jahr rollt
+  auf sich zurück, und die Wetter-Türen tragen die Uhr durch ein volles
+  Schaltjahr. Opt-in über den Projekt-Schlüssel `weltuhr.stellung`;
+  ohne ihn bleibt der Frame exakt, wie er war.
 - **Kino (`seq.*`, `cutscene.*`, `signal.*`)** — eine
   Sequenz-Bibliothek, ein Laufzeit-Spieler, der die Projekt-Intro
   bootet, Text→Zwischensequenz durch die Assistenten-Tür

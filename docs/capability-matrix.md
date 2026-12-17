@@ -46,7 +46,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | FFT ocean, breaking waves, water physics (buoyancy, swimmers, boats) | ✅ | M14 boxes 4–5, closed 2026-12-13 |
 | Weather doors on the registry; map→ship drift chain | 🟡 | M14's own follow-ups ride on its card |
 | Deterministic PCG worlds, author deltas | ✅ | M12 |
-| Day/night cycle + seasons (world clock) | 🔜 | M18 |
+| Day/night cycle + seasons (world clock) | ✅ | M18 box 1, closed 2026-12-17 |
 | Vegetation wind (field) | 🔜 | M17 |
 | Starter content (props, grass, trees, materials) | ✅ | M16, complete 2026-12-16 |
 | Seamless surface↔orbit flight | 🅿️ | giants list (anchoring rework) |

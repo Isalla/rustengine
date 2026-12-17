@@ -960,6 +960,18 @@ pub fn gelaende_mesh(d: &TerrainDoc) -> Option<re_core::mesh::Mesh> {
 /// linear→sRGB-kodiert. Zeilenweise wie das Raster (Index z·seiten+x).
 /// `None` ohne Stützpunkte.
 pub fn gelaende_textur(d: &TerrainDoc) -> Option<Vec<u8>> {
+    gelaende_textur_mit_kleid(d, None)
+}
+
+/// Das Farbblatt der Gelaende-Erzeugung im Jahreskleid (M18 Kiste 1):
+/// dieselben Texel wie [`gelaende_textur`], doch jeder Punkt zieht vor
+/// der sRGB-Kodierung das Kleid der Weltuhr an ([`crate::weltuhr`]).
+/// `None`-Kleid malt bitgleich wie zuvor — [`gelaende_textur`]
+/// delegiert genau so, die Türen bleiben unbewegt.
+pub fn gelaende_textur_mit_kleid(
+    d: &TerrainDoc,
+    k: Option<&crate::weltuhr::Kleid>,
+) -> Option<Vec<u8>> {
     let s = d.seiten as usize;
     if s == 0 || d.stoetzpunkte.len() < s * s {
         return None;
@@ -967,6 +979,10 @@ pub fn gelaende_textur(d: &TerrainDoc) -> Option<Vec<u8>> {
     let mut blatt = Vec::with_capacity(s * s * 4);
     for punkt in 0..s * s {
         let [r, g, b, _] = d.mische_farbe(punkt)?;
+        let [r, g, b, _] = match k {
+            Some(k) => crate::weltuhr::farbe_kleiden([r, g, b, 1.0], k),
+            None => [r, g, b, 1.0],
+        };
         blatt.extend_from_slice(&[
             linear_nach_srgb(r),
             linear_nach_srgb(g),
@@ -2782,6 +2798,31 @@ mod tests {
             &bm[0..4]
         );
         assert!(gelaende_textur(&TerrainDoc::default()).is_none());
+    }
+
+    #[test]
+    fn kleid_blaettert_nur_mit_uhr() {
+        // M18 Kiste 1: die Kleid-Delegation ohne Uhr malt bitgleich zum
+        // alten Blatt (die Türen bleiben unberührt); das Winterkleid
+        // ändert Texel, nicht Format.
+        let d = demo_doc();
+        let blanko = gelaende_textur(&d).unwrap();
+        let delegiert = gelaende_textur_mit_kleid(&d, None).unwrap();
+        assert_eq!(
+            blanko, delegiert,
+            "Delegation ohne Kleid muss bitgleich sein"
+        );
+        let winter = crate::weltuhr::Kleid {
+            gewichte: [0.0, 0.0, 0.0, 1.0],
+            waerme: -1.0,
+            index: 3,
+        };
+        let gekleidet = gelaende_textur_mit_kleid(&d, Some(&winter)).unwrap();
+        assert_eq!(gekleidet.len(), blanko.len());
+        assert_ne!(gekleidet, blanko, "der Winter muss sichtbar ausbleichen");
+        for i in (3..gekleidet.len()).step_by(4) {
+            assert_eq!(gekleidet[i], 255, "Alpha bleibt fest bei 255");
+        }
     }
 
     fn regel(name: &str, ri: u64) -> StreuRegel {

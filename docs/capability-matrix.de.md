@@ -46,7 +46,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | FFT-Meer, Brandung, Wasser-Physik (Auftrieb, Schwimmer, Boote) | ✅ | M14 Kästen 4–5, geschlossen 2026-12-13 |
 | Wetter-Türen in der Registry; Karten→Schiff-Driftkette | 🟡 | M14s eigene Folge-Arbeiten reiten auf seiner Karte |
 | Determinische PCG-Welten, Autorkorrekturen | ✅ | M12 |
-| Tag/Nacht + Jahreszeiten (Weltuhr) | 🔜 | M18 |
+| Tag/Nacht + Jahreszeiten (Weltuhr) | ✅ | M18 Kiste 1, geschlossen 2026-12-17 |
 | Vegetations-Wind (Feld) | 🔜 | M17 |
 | Anfangsinhalte (Requisiten, Gras, Bäume, Materialien) | ✅ | M16, vollständig 2026-12-16 |
 | Nahtloser Flug Oberfläche↔Orbit | 🅿️ | Riesen-Liste (Anchoring-Umbau) |

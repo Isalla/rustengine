@@ -38,7 +38,7 @@ simulation, media, online side, AI-native doors, procedural worlds
 and cinema — closed by the security & bug phase (2026-12-13) and
 shipped as **v0.3.0**, at 259 audited registry tools / 17 panels;
 the count runs on, box by box, in the Phase 2 sections below (M16
-stands at 269 as this line is written). The detailed history of
+stands at 274 as this line is written). The detailed history of
 every box stays in the milestone sections below; M0 (repo bootstrap)
 belongs to this phase as well.*
 
@@ -1344,9 +1344,19 @@ on plain WebGPU — browser-friendly, tiered through the M16
 profiles, none desktop-bound. Order falls after the security
 phase; every posten carries its own doors and proofs.*
 
-- [ ] World clock: day/night cycle and seasons with seamless
+- [x] World clock: day/night cycle and seasons with seamless
       transitions — one deterministic time function feeding sky,
       light angle, PCG colours and the M14 weather box
+      (completed 2026-12-17: `re-editor::weltuhr` — stateless doors
+      `weltuhr.*` bake sun ray, seasonal tent weights, sky colour and
+      a PCG colour dress from world seconds on house trigonometry; the
+      clock is opt-in through the project key `weltuhr.stellung`, and
+      the editor's live loop feeds it: clear colour, runtime light
+      direction (`re-wgpu::WgpuBackend::set_light_dir`) and the
+      terrain's seasonal sheet; the weather box now takes the whole
+      leap year (cap 30 → 366 days) and reports calm hours as calm
+      instead of erroring; the year wraps bit-identically and all
+      four image pins stay byte-identical)
 - [ ] Volumetric fog with light shafts (froxels): full tier on
       desktop, half-resolution plus temporal accumulation in the
       browser, cheap screen-space god rays as the web floor —

@@ -217,7 +217,7 @@ The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**269 tools / 17 panels / zero problems**.
+**274 tools / 17 panels / zero problems**.
 
 ## Template targets (M16)
 
@@ -373,6 +373,13 @@ Four eras joined the registry after the basics above:
   the shallow-water sheet — with honest refusal where no solver
   stands behind. `meer.wetter*` drives the storm from a seeded
   synthetic pressure map.
+- **World clock (`weltuhr.*`)** — one deterministic time function for
+  the whole world: world seconds bake the sun ray, the sky colour, the
+  season's tent weights and a PCG colour dress on house trigonometry,
+  stateless and bit-identical — the year rolls back onto itself, and
+  the weather doors carry the clock through a full leap year. Opt-in
+  through the project key `weltuhr.stellung`; without it the frame
+  stays exactly as it was.
 - **Cinema (`seq.*`, `cutscene.*`, `signal.*`)** — a sequence
   library, a runtime player that boots the project's intro,
   text→cutscene through the assistant door (`seq.ai.direct`),

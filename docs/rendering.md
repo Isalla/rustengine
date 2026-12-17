@@ -558,7 +558,33 @@ that piles up swell when the weather turns bad.*
   set a storm — every water edit is a registry tool for humans and
   agents alike (double addressability).
 
-## 8. Animation and character (M8)
+## 8. World clock (M18 box 1) — the world keeps time
+
+* **One function, many consumers:** `re-editor::weltuhr` bakes a sun
+  ray (east/up/north, unit length), a sky colour, the season's tent
+  weights and a PCG colour dress from world seconds — house
+  trigonometry on f64, no state, no libm: twice the same parameters,
+  twice the bit-identical world. Day and year phases roll over
+  `rem_euclid`, so the year turns bit-identically onto itself.
+* **Five stateless doors (`weltuhr.*`):** `abfrage` (the whole world
+  situation plus a stamp), `sonnenstand`, `jahreszeit`,
+  `himmelsfarbe`, `farbkleid` — the agent and the mouse read the same
+  clock the editor window runs on (double addressability).
+* **Opt-in through the project sheet:** the live loop asks
+  `weltuhr.stellung` every 32 ticks; without the key the frame stays
+  bit-identical to the pre-M18 pipeline (all four image pins
+  unchanged). With a Satz the clock paints the window's clear colour,
+  turns the light (`WgpuBackend::set_light_dir` — direction plus day
+  phase in the camera uniform's free `w`) and re-tints the terrain's
+  colour sheet and scatter palette in the seasonal dress whenever the
+  year phase crosses a 1/128 step.
+* **Weather rides along:** the M14 box's time cap rose from 30 days
+  to the leap year (366 days), so the clock feeds a full year of
+  pressure maps through the weather doors without a wrap; calm hours
+  now report calm — the storm calibration no longer breaks where the
+  wind dies down into underflow.
+
+## 9. Animation and character (M8)
 
 * Skeletal animation (accelerated, GPU skinning), blend trees and state
   machines as editable graphs; "UE5 Character Creation, Animation and
@@ -567,14 +593,14 @@ that piles up swell when the weather turns bad.*
   billboard, game mesh and first-person camera carrier — the tiers
   share transform and state machine.
 
-## 9. Web path (M9, continuously testable)
+## 10. Web path (M9, continuously testable)
 
 * wgpu→WebGPU: pipeline V2 with SMAA/TAA and spatial upscale, GI probes
   instead of rays; the target is a playable strategy-game prototype
   including the camera flight (quality tiers work there too).
 * Go services stay server-side; the browser is a client like any other.
 
-## 10. Milestones of this pipeline
+## 11. Milestones of this pipeline
 
 | Stage | Content | Gate |
 |---|---|---|
@@ -584,7 +610,7 @@ that piles up swell when the weather turns bad.*
 | M8 | GPU particles + effect graphs, audio mixer + SFX events | test scene: gunfire with light, smoke, sound |
 | M9 | WebGPU build of the signature feature | strategy→first-person camera flight in the browser |
 
-## 11. Realistic limits
+## 12. Realistic limits
 
 * The DLSS/XeSS SDKs are hardware- and license-dependent — they are
   adapters, never a precondition; the engine works fully without them.

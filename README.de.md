@@ -33,7 +33,7 @@ anisotropes Bodenfiltern, der Prop-Kasten und der Quickstart-Pfad
 sind alle gelandet; M17 ist durch — das deterministische
 Strömungsfeld mit bitgleichem WGSL-Spiegel, die Radiance Cascades und
 die vier Kopplungs-Verbraucher. Als nächstes folgt M18, Licht und
-Atmosphäre. Die maschinelle Prüfung steht auf **269 Registry-Tools / 17 Panels /
+Atmosphäre. Die maschinelle Prüfung steht auf **274 Registry-Tools / 17 Panels /
 null Probleme** — derselbe Bericht, den die CI als Tor nimmt. Die
 vorige Ära schloss als **v0.3.0** (2026-12-13); ihre volle
 Geschichte — jeder Meilenstein, die Sicherheits-Phase, der
@@ -60,7 +60,7 @@ Push fährt dieselben Tore:
 - **Feindliches Tür-Fuzz** (`tueren_fuzz`): Tausende feindliche
   Aufrufe pro Lauf halten jede Registry-Tür im Antworten oder
   Ablehnen — nie im Paniken.
-- **Registry-Prüfung als CI-Tor** (`editor.registry.audit`): 269
+- **Registry-Prüfung als CI-Tor** (`editor.registry.audit`): 274
   Tools / 17 Panels / null Probleme — jedes lebende Panel hat eine
   aufrufbare Tür, jedes Preset bindet nur vorhandene Fähigkeiten.
 - **Goldstempel:** vier Referenzbilder des Renderers und eine

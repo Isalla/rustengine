@@ -75,6 +75,23 @@ const COPY_ROW_ALIGN: u32 = 256;
 /// dieselbe Sonne sehen.
 pub const LIGHT_DIR: [f32; 3] = [0.45, 0.82, 0.35];
 
+/// M18 Kiste 1: die Lichtrichtung der Weltuhr eichen — auf die
+/// Nennrichtung normieren (Grundrechenarten plus `sqrt`) und die
+/// Tagesphase auf 0..=1 klemmen. Nicht endliche oder entartete
+/// Richtungen sagen ehrlich ab; die Sonne darf nicht verschwinden.
+pub fn licht_eichen(dir: [f32; 3], phase: f32) -> Result<([f32; 3], f32), String> {
+    let [x, y, z] = dir;
+    if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+        return Err("licht: Richtung ist nicht endlich".into());
+    }
+    let norm = (x * x + y * y + z * z).sqrt();
+    if !norm.is_finite() || norm <= 0.0 {
+        return Err("licht: Richtung ist entartet (Laenge 0)".into());
+    }
+    let s = 1.0 / norm;
+    Ok(([x * s, y * s, z * s], phase.clamp(0.0, 1.0)))
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct CamUni {
@@ -482,6 +499,11 @@ struct Inner {
     schaum_tex: wgpu::Texture,
     schaum_view: wgpu::TextureView,
     schaum_params: [f32; 4],
+    /// M18 Kiste 1: Lichtrichtung zur Laufzeit (zum Licht hin) und die
+    /// Tagesphase der Weltuhr in `light_dir_time.w`. Vorgaben sind
+    /// `LIGHT_DIR` und 0 — ohne Weltuhr malt der Frame bitgleich weiter.
+    licht_dir: [f32; 3],
+    licht_phase: f32,
     /// Splat-Karten (M16 Kiste 6): gebundenes 2D-Array kachelnder
     /// Materialkarten am Kamera-Binding; Default ist eine weisse
     /// 1×1-Schicht (`splats_fallback`). Die Basis-Pipeline sampelt
@@ -761,6 +783,9 @@ pub struct WgpuBackend {
     graph_pending: Option<String>,
     /// M16 Kiste 7: vor `init` gesetztes Terrain-Programm (init baut es).
     terrain_pending: Option<String>,
+    /// M18 Kiste 1: vor/seit `init` gesetztes Licht der Weltuhr
+    /// (Richtung + Tagesphase); Vorgabe bleibt `LIGHT_DIR`/0.
+    licht_pending: Option<([f32; 3], f32)>,
     /// Der echte Backend-Pfad nach init (z. B. `webgpu`/`webgl`), als
     /// owneder String fürs Browser-Boot-Log; nativ `None`.
     #[cfg(feature = "web")]
@@ -778,6 +803,20 @@ pub struct WgpuBackend {
 }
 
 impl WgpuBackend {
+    /// M18 Kiste 1: bindet die Lichtrichtung der Weltuhr (zum Licht hin,
+    /// wird normiert) und ihre Tagesphase (0..=1, landet im freien `w`
+    /// des Kamera-Uniforms). Vor `init` gesetztes Licht baut der init;
+    /// ohne jeden Ruf malt der Frame bitgleich mit [`LIGHT_DIR`] weiter.
+    pub fn set_light_dir(&mut self, dir: [f32; 3], tag_phase: f32) -> Result<(), String> {
+        let (d, p) = licht_eichen(dir, tag_phase)?;
+        self.licht_pending = Some((d, p));
+        if let Some(inner) = self.inner.as_mut() {
+            inner.licht_dir = d;
+            inner.licht_phase = p;
+        }
+        Ok(())
+    }
+
     /// Box AC: Bietet dieser Treiber Pass-Timestamps?
     pub fn gpu_timing_supported(&self) -> bool {
         self.inner.as_ref().is_some_and(|i| i.clock.enabled)
@@ -1563,6 +1602,8 @@ impl WgpuBackend {
             schaum_tex,
             schaum_view,
             schaum_params: [0.0, 0.0, 1.0, 0.0],
+            licht_dir: LIGHT_DIR,
+            licht_phase: 0.0,
             splats_view,
             splats_fallback,
             splat_cache: HashMap::new(),
@@ -1599,6 +1640,12 @@ impl WgpuBackend {
         // M16 Kiste 7: dasselbe gilt fuer das Terrain-Programm.
         if let Some(text) = self.terrain_pending.take() {
             inner.set_terrain_graph(Some(&text));
+        }
+        // M18 Kiste 1: ein vor `init` gesetztes Licht der Weltuhr greift
+        // jetzt — und bleibt gesetzt, weil die Welt nicht umzieht.
+        if let Some((d, p)) = self.licht_pending {
+            inner.licht_dir = d;
+            inner.licht_phase = p;
         }
         inner.make_target(1280, 720);
         self.inner = Some(inner);
@@ -2890,7 +2937,12 @@ impl WgpuBackend {
 
         let cam = CamUni {
             view_proj: mat4(camera.view_proj()),
-            light_dir_time: [LIGHT_DIR[0], LIGHT_DIR[1], LIGHT_DIR[2], 0.0],
+            light_dir_time: [
+                inner.licht_dir[0],
+                inner.licht_dir[1],
+                inner.licht_dir[2],
+                inner.licht_phase,
+            ],
             inv_view_proj: mat4(camera.view_proj().inverse()),
             eye: CamUni::eye_of(camera),
             relief: inner.relief_params,
@@ -3244,7 +3296,24 @@ impl WgpuBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::{fnv64, graph_quelle, ticks_nach_ms, SHADER};
+    use super::{fnv64, graph_quelle, licht_eichen, ticks_nach_ms, LIGHT_DIR, SHADER};
+
+    #[test]
+    fn licht_eichen_normiert_und_wehrt() {
+        // M18 Kiste 1: die Sonne kommt als Einheitsvektor an — der Eicher
+        // laesst sie unveraendert (bis auf die Norm-Rundung), ruestet aber
+        // einen scharfen Vektor auf Laenge 1 und klemmt die Phase.
+        let (d, p) = licht_eichen([3.0, 4.0, 0.0], 1.7).unwrap();
+        assert!((d[0] - 0.6).abs() < 1e-6 && (d[1] - 0.8).abs() < 1e-6);
+        assert_eq!(p, 1.0);
+        let e = licht_eichen([0.0, 0.0, 0.0], 0.5).unwrap_err();
+        assert!(e.contains("entartet"));
+        assert!(licht_eichen([f32::NAN, 1.0, 0.0], 0.0).is_err());
+        // Die Vorgabe-Richtung ist bereits einheitsnah und ueberlebt.
+        let (n, _) = licht_eichen(LIGHT_DIR, 0.0).unwrap();
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        assert!((len - 1.0).abs() < 1e-5);
+    }
 
     #[test]
     fn graphsplice_setzt_kompilat_zwischen_die_marken() {

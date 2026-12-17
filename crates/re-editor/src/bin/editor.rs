@@ -1035,6 +1035,18 @@ mod live {
         /// Box AB: Stempel des Terrain-Dokuments, den die Anzeige
         /// zuletzt spiegelt — ändert er sich, wird neu gebaut.
         terrain_stempel: Option<u64>,
+        /// M18 Kiste 1: Weltuhr-Stellung aus dem Projekt-Blatt
+        /// (`weltuhr.stellung`) — `None` ohne Schlüssel malt den Frame
+        /// bitgleich zur Zeit vor M18 (kein Pin rührt dann).
+        weltuhr_satz: Option<re_editor::weltuhr::Satz>,
+        /// M18 Kiste 1: Taktzaehler der Blatt-Nachlese (alle 32 Takte).
+        weltuhr_takt: u32,
+        /// M18 Kiste 1: quantifizierte Jahresphase (1/128 Jahr) — wandert
+        /// sie, baut das Relief-Spiegel im neuen Kleid um.
+        weltuhr_stufe: u32,
+        /// M18 Kiste 1: Himmelsklarfarbe der Uhr fuer das Fenster
+        /// (`Some` nur mit Uhr).
+        weltuhr_himmel: Option<[f32; 4]>,
         /// Box AB: gespiegeltes Relief (Kantenlänge, Mesh, Streu-Bündel);
         /// `None`, solange das Dokument kein Raster trägt.
         terrain_anzeige: Option<(u32, Mesh, Vec<re_editor::terrain::StreuBuendel>)>,
@@ -1159,6 +1171,10 @@ mod live {
                 material_text: None,
                 relief_samen: None,
                 terrain_stempel: None,
+                weltuhr_satz: None,
+                weltuhr_takt: 0,
+                weltuhr_stufe: u32::MAX,
+                weltuhr_himmel: None,
                 terrain_anzeige: None,
                 terrain_text: None,
                 splats_aktiv: false,
@@ -1168,6 +1184,15 @@ mod live {
 
         fn held(&self, k: Key) -> bool {
             self.keys.contains(&k)
+        }
+
+        /// M18 Kiste 1: das Kleid der Weltuhr jetzt — `None` ohne
+        /// Blatt-Schluessel (dann malt das Relief bitgleich zur Zeit
+        /// vor M18).
+        fn weltuhr_kleid(&self) -> Option<re_editor::weltuhr::Kleid> {
+            let s = self.weltuhr_satz?;
+            let zeit = re_editor::weltuhr::weltzeit(self.now, &s).ok()?;
+            re_editor::weltuhr::kleid(zeit, &s).ok()
         }
 
         /// Passt ein gerade gedrückter Key zu einem Manifest-Shortcut?
@@ -1548,22 +1573,84 @@ mod live {
                     }
                     self.handoff.tick(&mut self.exec);
 
+                    // M18 Kiste 1: die Weltuhr — das Projekt-Blatt wird
+                    // alle 32 Takte nach `weltuhr.stellung` befragt. Ohne
+                    // Schluessel bleibt alles, wie es war (die Bild-Pins
+                    // ruehren sich nicht). Mit ihr speist die Uhr:
+                    // Himmelsfarbe ins Fenster, Sonnenstrahl in den
+                    // Lichtwinkel, Jahreskleid in das Relief-Spiegel.
+                    self.weltuhr_takt += 1;
+                    if self.weltuhr_takt.is_multiple_of(32) {
+                        let satz = {
+                            let doc = self.ui.ctx.project.lock().expect("Projekt-Sperre");
+                            doc.project
+                                .as_ref()
+                                .and_then(|p| p.einstellungen.get(re_editor::weltuhr::SCHLUESSEL))
+                                .and_then(|v| re_editor::weltuhr::Satz::aus_wert(v).ok())
+                        };
+                        if satz != self.weltuhr_satz {
+                            if satz.is_none() {
+                                // Uhr aus — das Licht kehrt auf die
+                                // Nennrichtung zurueck, der Himmel auf Blau.
+                                let _ = self.exec.backend.set_light_dir(re_wgpu::LIGHT_DIR, 0.0);
+                            }
+                            self.weltuhr_satz = satz;
+                            self.weltuhr_himmel = None;
+                            self.weltuhr_stufe = u32::MAX;
+                            self.terrain_stempel = None;
+                        }
+                    }
+                    if let Some(s) = self.weltuhr_satz {
+                        if let Ok(zeit) = re_editor::weltuhr::weltzeit(self.now, &s) {
+                            if let Ok(h) = re_editor::weltuhr::himmelsfarbe(zeit, &s) {
+                                self.weltuhr_himmel =
+                                    Some([h[0] as f32, h[1] as f32, h[2] as f32, 1.0]);
+                            }
+                            if let Ok(so) = re_editor::weltuhr::sonne(zeit, &s) {
+                                let _ = self.exec.backend.set_light_dir(
+                                    [
+                                        so.richtung[0] as f32,
+                                        so.richtung[1] as f32,
+                                        so.richtung[2] as f32,
+                                    ],
+                                    so.tag_phase as f32,
+                                );
+                            }
+                            let stufe = re_editor::weltuhr::phasen(zeit, &s)
+                                .map(|(_, jp)| (jp * 128.0).floor() as u32)
+                                .unwrap_or(u32::MAX);
+                            if stufe != self.weltuhr_stufe {
+                                self.weltuhr_stufe = stufe;
+                                self.terrain_stempel = None; // Spiegel im neuen Kleid
+                            }
+                        }
+                    }
                     // Box AB: Spiegel des Terrain-Dokuments — dieselben
                     // Kerne, aus denen `terrain.mesh` misst (Paritaets-
                     // Doktrin: was die Agentin abliest, steht auf der
                     // Karte). Gebaut wird nur, wenn der Stempel wandert.
                     {
+                        let kleid = self.weltuhr_kleid();
                         let spiegel = {
                             let d = self.ui.ctx.terrain.lock().expect("Terrain-Sperre");
                             let stempel = re_editor::terrain::dokumente_stempel(&d);
                             if self.terrain_stempel == Some(stempel) {
                                 None
                             } else {
+                                let mut bundel = re_editor::terrain::streu_buendel(&d);
+                                if let Some(k) = &kleid {
+                                    for b in bundel.iter_mut() {
+                                        b.farbe = re_editor::weltuhr::farbe_kleiden(b.farbe, k);
+                                    }
+                                }
                                 Some((
                                     stempel,
                                     re_editor::terrain::gelaende_mesh(&d),
-                                    re_editor::terrain::streu_buendel(&d),
-                                    re_editor::terrain::gelaende_textur(&d),
+                                    bundel,
+                                    re_editor::terrain::gelaende_textur_mit_kleid(
+                                        &d,
+                                        kleid.as_ref(),
+                                    ),
                                     d.seiten,
                                 ))
                             }
@@ -1710,7 +1797,13 @@ mod live {
                     let hlod_material = &HLOD_MATERIAL;
                     let meer_material = &MEER_MATERIAL;
                     let schaum_material = &SCHAUM_MATERIAL;
-                    let camera = self.camera.camera(self.size.0, self.size.1);
+                    let mut camera = self.camera.camera(self.size.0, self.size.1);
+                    // M18 Kiste 1: traegt das Projekt eine Weltuhr, malt
+                    // sie die Himmel klarfarbe — ohne Uhr bleibt der
+                    // Vorgabe-Wert bitgleich stehen.
+                    if let Some(h) = self.weltuhr_himmel {
+                        camera.clear_color = h;
+                    }
                     let mut batches: Vec<DrawBatch> = Vec::new();
                     for cell in self.handoff.resident_cells() {
                         let (Some(ids), Some(chunk)) =

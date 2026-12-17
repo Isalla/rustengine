@@ -668,8 +668,22 @@ pub fn sturm_setzung(
     }
     let eichung = spektral_kachel(kanten, laenge, wind_x, wind_z, 1.0, samen, 0.0)?;
     let hs_eins = wellen_hs(&eichung)?;
-    if !hs_eins.is_finite() || hs_eins <= 0.0 {
+    if !hs_eins.is_finite() {
         return Err("Sturm: Eichung bei Staerke 1 liefert keinen Seegang".into());
+    }
+    // M18 Kiste 1: Windstille-Nahe — bei winziger Windenergie unterläuft
+    // die Eichung der Staerke-1-Kachel zu glatt (hs_eins == 0). Dort ist
+    // der Seegang bereits Null, und die Ziel-Hs des ruhigen Windes ist
+    // es auch: ehrliche Stille melden statt die Wetter-Bruecke ueber die
+    // ruhige Stunde zu brechen. Jeder frueher gelungene Fall laeuft
+    // unangetastet weiter (Pin-sicher).
+    if hs_eins <= 0.0 {
+        return Ok(json!({
+            "staerke": 0.0,
+            "hs_ziel": ziel_hs,
+            "hs_gemessen": 0.0,
+            "grundlaenge": grund,
+        }));
     }
     let verhaeltnis = ziel_hs / hs_eins;
     let staerke = verhaeltnis * verhaeltnis;
