@@ -411,6 +411,23 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   (`glanz.*`) auf einer kanonischen Szene — Boden plus Kugel,
   analytisch in Sichtkoordinaten, damit Tür, Kern und GPU dieselbe
   Welt betreten.
+* Clustered Forward+ in der Skala (M18): der Compute-Cull (`cs_cull`)
+  hält sieben Lichter je Cluster — `re_render::clustered` holt diese
+  Kappe aus einem Test-Trick in den Kern: `cull_lichter` kappt zug um
+  zug wie der Pass (die ersten sieben in Index-Reihenfolge) und
+  protokolliert den Schnitt (`gekappte` Cluster, `verworfene` Lichter)
+  statt ihn zu verschlucken, `dichte` staffelt die Belegung, und
+  `bedeckung` beweist: Das Culling verschiebt nur die Kosten, nie das
+  Bild — jedes erreichende Licht steht in der Rohliste, jedes
+  gelistete Nicht-Bedecker-Licht steuert exakt null bei. Beide
+  Baustufen teilen sich einen Kernel: `faktoren_fuer` antwortet
+  Desktop wie Browser Kachel 16 / Scheiben 4 / Kappe 7. Das
+  Hunderte-Tor (`re-wgpu/tests/deferred.rs`) treibt 200
+  deterministische Lichter durch den Produktionspass und vergleicht
+  die GPU-Listen Cluster für Cluster mit dem gekappten CPU-Beleg,
+  die geschnittenen Zellen eingeschlossen. Fünf zustandslose Türen
+  (`cluster.*`) adressieren Faktoren, Schar, Belegung, Kapp-Protokoll
+  und das Pixel-Urteil.
 * WebGPU-Stufe: Probes + SSAO/SSR, keine Strahlen; identische
   Materialien, weniger Auflösung der Effekte.
 * Referenzen: „Unreal Engine 5 Best Practices“ und

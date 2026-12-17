@@ -387,6 +387,21 @@ Two paths sharing one hookup to the surface data:
   five stateless doors (`glanz.*`) over one canonical scene — floor
   plus sphere, analytic in view coordinates, so door, core and GPU
   all walk the identical world.
+* Clustered Forward+ at scale (M18): the compute cull (`cs_cull`)
+  keeps seven lights per cluster — `re_render::clustered` moves that
+  cap from a test-side trick into the core: `cull_lichter` truncates
+  tap-for-tap like the pass (first seven in index order) and logs
+  what it cut (`gekappte` clusters, `verworfene` lights) instead of
+  swallowing it, `dichte` grades occupancy, and `bedeckung` proves
+  culling only shifts cost, never the image — every reaching light is
+  in the raw list, every listed non-covering light adds exactly zero.
+  Both profile tiers share one kernel: `faktoren_fuer` answers tile
+  16 / slice 4 / cap 7 for desktop and browser alike. The hundreds
+  gate (`re-wgpu/tests/deferred.rs`) runs 200 deterministic lights
+  through the production pass and compares GPU lists with the capped
+  CPU reference cluster by cluster, cut cells included. Five
+  stateless doors (`cluster.*`) address factors, swarm, occupancy,
+  the cap protocol and the per-pixel verdict.
 * WebGPU tier: probes + SSAO/SSR, no rays; identical materials, lower
   effect resolution.
 * References: "Unreal Engine 5 Best Practices" and the "UE5

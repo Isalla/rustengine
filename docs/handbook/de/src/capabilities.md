@@ -236,7 +236,7 @@ Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **284 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **289 Tools / 17 Panels / null Probleme**.
 
 ## Vorlagen-Ziele (M16)
 
@@ -425,6 +425,17 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   und meldet ihr Energie-Verhältnis zur Spiegelung, `glanz.dampf`
   tastet die Dämpfungs-Scheiben — alle Zug für Zug gespiegelt von
   `cs_glantz` und `cs_daempfen`.
+- **Clustered Forward+ (`cluster.*`)** — hunderte dynamische Lichter
+  durch den Produktions-Compute-Cull, von beiden Baustufen redlich
+  geteilt: `cluster.stufe` meldet die Rasterfaktoren (Kachel 16 /
+  Scheiben 4 / Kappe 7 — für Desktop und Browser gleich, und sie
+  sagt es über `geteilt`); `cluster.schwarm` echoed die kanonische
+  Schar deterministischer Lichter; `cluster.aufnahme` staffelt die
+  Belegung (belegt, voll, mittlere, höchste) und zählt die rohe
+  Kugel-Prüfungs-Währung; `cluster.ueberlauf` legt offen, was die
+  Sieben-Lichter-Kappe schnitt — gekappte Cluster und verworfene
+  Lichter; `cluster.pixel` spricht das Pixel-Urteil (Liste,
+  Bedeckung, gestutzt), das `cs_cull` in dieselben Zellen schreibt.
 - **Kino (`seq.*`, `cutscene.*`, `signal.*`)** — eine
   Sequenz-Bibliothek, ein Laufzeit-Spieler, der die Projekt-Intro
   bootet, Text→Zwischensequenz durch die Assistenten-Tür

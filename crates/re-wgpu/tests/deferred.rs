@@ -417,3 +417,83 @@ fn hiz_kette_laeuft_in_nicht_potenz_formaten() {
         );
     }
 }
+
+/// M18 Kiste 4: hunderte Lichter durch denselben Compute-Cull — die
+/// CPU-Referenz `re_render::clustered::cull_lichter` kappt wie der Pass
+/// (erste sieben in Index-Reihenfolge) und meldet den Rest redlich. Der
+/// Vergleich laeuft uiber alle Cluster und beweist: Kappung, Anzahlen und
+/// Indizes sind Zug-fuer-Zug dieselben — auch in den uiberfuellten
+/// Zellen, wo das Kapp-Protokoll greift.
+#[test]
+fn hunderte_lichter_geteilte_listen() {
+    let mut be = WgpuBackend::new();
+    if be.init().is_err() {
+        eprintln!("kein Adapter — Test uebersprungen");
+        return;
+    }
+    be.resize(64, 64);
+    // Identitaets-Sicht: die Kamera sitzt im Ursprung und blickt die
+    // −Z entlang — look_at_rh(0, −Z, Y) ist exakt die Identitaet, also
+    // sind Welt- und View-Raum wortgleich und die Schar liegt unverfelscht.
+    let cam = Camera::perspective(
+        glam::Vec3::ZERO,
+        glam::Vec3::new(0.0, 0.0, -1.0),
+        glam::Vec3::Y,
+        std::f32::consts::FRAC_PI_3,
+        1.0,
+    );
+    let lichter: Vec<DeferredLight> = re_render::clustered::schwarm(200)
+        .iter()
+        .map(|s| DeferredLight {
+            position: [s.position.x, s.position.y, s.position.z],
+            range: s.radius,
+            color: [1.0, 1.0, 1.0],
+            intensity: 1.0,
+            cast_shadow: false,
+        })
+        .collect();
+    be.render_deferred(
+        &cam,
+        &[],
+        DeferredHdr {
+            exposure: 1.0,
+            light_intensity: 1.0,
+            curve: ToneCurve::Aces,
+        },
+        &lichter,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    .expect("render_deferred mit 200 Lichtern");
+
+    // Dieselbe Entscheidung auf der CPU: gleiches Raster, gleicher Kern,
+    // dieselbe Kappe.
+    let (nah, fern) = cam.depth_range().expect("Perspektivkamera");
+    let grid = ClusterGrid::for_render_size([64, 64], CLUSTER_TILE, CLUSTER_SLICES, nah, fern);
+    let kernen = re_render::clustered::cull_lichter(
+        &grid,
+        &cam.view,
+        &cam.proj,
+        &re_render::clustered::schwarm(200),
+    );
+    assert!(
+        kernen.gekappte > 0 && kernen.groesste_rohliste > re_render::clustered::KAPPE,
+        "die Schar muss Überlauf-Zellen treiben: {:?}",
+        (kernen.gekappte, kernen.groesste_rohliste)
+    );
+    let gpu = be.read_cluster_lights().expect("read_cluster_lights");
+    for (c, liste) in kernen.listen.iter().enumerate() {
+        let base = c * CLUSTER_CAP as usize;
+        assert_eq!(gpu[base] as usize, liste.len(), "cluster {c}: Anzahl");
+        assert_eq!(
+            &gpu[base + 1..base + 1 + liste.len()],
+            liste.as_slice(),
+            "cluster {c}: Indizes"
+        );
+    }
+}

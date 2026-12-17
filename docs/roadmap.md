@@ -38,7 +38,7 @@ simulation, media, online side, AI-native doors, procedural worlds
 and cinema — closed by the security & bug phase (2026-12-13) and
 shipped as **v0.3.0**, at 259 audited registry tools / 17 panels;
 the count runs on, box by box, in the Phase 2 sections below (M16
-stands at 284 as this line is written). The detailed history of
+stands at 289 as this line is written). The detailed history of
 every box stays in the milestone sections below; M0 (repo bootstrap)
 belongs to this phase as well.*
 
@@ -1403,9 +1403,37 @@ phase; every posten carries its own doors and proofs.*
       15.3 ms — a ceiling, not the GPU number; the GPU runs both
       as one parallel dispatch each, and per-pass GPU timestamps
       remain an M19 item; all four image pins byte-identical)
-- [ ] Clustered Forward+ lighting: hundreds of dynamic lights
+- [x] Clustered Forward+ lighting: hundreds of dynamic lights
       through compute clusters, shared honestly by both profile
       tiers
+      (completed 2026-12-17: the production cull already existed —
+      `re_render::cluster` plus the compute pass `cs_cull` in
+      `deferred.wgsl` — but its CPU reference carried no cap while
+      the GPU keeps seven lights per cluster, so parity at scale
+      held only through a test-side hand-trim. `re_render::clustered`
+      makes the cap core-owned: `cull_lichter` truncates exactly as
+      the pass does (first seven in index order) and reports the
+      loss instead of swallowing it (`gekappte` clusters,
+      `verworfene` lights); `dichte` grades occupancy; `bedeckung`
+      plus a two-resolution proof show culling changes cost, never
+      the image — every light reaching a point is in its raw
+      cluster list, every listed non-covering light adds exactly
+      zero. The sharing is asserted, not assumed: `faktoren_fuer`
+      answers tile 16 / slice 4 / cap 7 for both tiers — one
+      kernel, no hidden browser half — and the new hundreds gate
+      runs 200 deterministic lights through the production pass
+      (software adapter) with GPU lists equal to the capped CPU
+      reference cluster by cluster, cut cells included. Five
+      stateless doors (`cluster.stufe/.schwarm/.aufnahme/
+      .ueberlauf/.pixel`) address factors, the canonical swarm,
+      occupancy, the cap protocol and the per-pixel verdict;
+      twin bit-equality, door==core parity and five gold stamps
+      pinned. Cost by technique: the CPU reference (single core,
+      release) culls 200 lights in 127 ms at 1280×720 and 291 ms
+      at 1920×1080 per frame — a ceiling, not the GPU number; the
+      GPU spreads the same sphere tests over one parallel dispatch
+      and per-pass GPU timestamps remain an M19 item; all four
+      image pins byte-identical)
 - [ ] Virtual shadow maps as successors of the cascaded shadows;
       probe volumes for baked indirect light — siblings of the
       M7 path tracer's offline modes

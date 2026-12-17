@@ -96,6 +96,12 @@ impl ClusterGrid {
         }
     }
 
+    /// Alle Tiefen-Anker (Länge `slices + 1`) — die GPU übernimmt diese
+    /// fertigen Worte 1:1 (keine Transzendenten auf der Spiegel-Seite).
+    pub fn bounds(&self) -> &[f32] {
+        &self.z_bounds
+    }
+
     /// Linearer Cluster-Index: x am schnellsten, dann y, dann Scheibe —
     /// benachbarte Kacheln liegen also beieinander (gutmütig für
     /// Speicherzugriff-Muster auf der GPU).

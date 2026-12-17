@@ -16,7 +16,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Fähigkeit | Marke | Wo / Anmerkung |
 |---|---|---|
 | Aufgeschobene Pipeline (G-Puffer) | ✅ | `re-render` V2, Pixelvergleich gegen CPU-Referenz |
-| Gebündelte Lichter + GPU-Lichtkegeln | ✅ | `re-render::cluster`, `gdr` |
+| Gebündelte Lichter + GPU-Lichtkegeln (hunderte, von beiden Baustufen geteilt, Kappe 7 je Cluster) | ✅ | `re-render::cluster`, `clustered`, `gdr` |
 | Kaskadenschatten; gebündelte Punktlicht-Schatten | ✅ | Schatten 2.0, gespiegelte Pässe |
 | HDR + Tonemapping | ✅ | `re-render::hdr` |
 | Hochskalierung: räumlich (FSR1) + zeitlich (FSR2-Art) | ✅ | `re-render::fsr`, `tupscale` |

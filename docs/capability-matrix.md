@@ -16,7 +16,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Capability | Status | Where / note |
 |---|---|---|
 | Deferred pipeline (G-buffer) | ✅ | `re-render` V2 chain, pixel-diff vs CPU reference |
-| Clustered lights + GPU light culling | ✅ | `re-render::cluster`, `gdr` |
+| Clustered lights + GPU light culling (hundreds shared by both tiers, cap 7/cluster) | ✅ | `re-render::cluster`, `clustered`, `gdr` |
 | Cascaded shadows; clustered point-light shadows | ✅ | Shadow 2.0, mirrored passes |
 | HDR + tone mapping | ✅ | `re-render::hdr` |
 | Upscaling: spatial (FSR1) + temporal (FSR2-style) | ✅ | `re-render::fsr`, `tupscale` |

@@ -40,7 +40,7 @@ Editor, Simulation, Medien, Online-Seite, KI-native Türen,
 prozedurale Welten und Kino — geschlossen von der Sicherheits- und
 Bug-Phase (2026-12-13) und als **v0.3.0** ausgeliefert, bei 259
 geprüften Registry-Tools / 17 Panels; die Zahl läuft in den
-Phase-2-Abschnitten unten weiter (M16 steht bei 284, soweit diese
+Phase-2-Abschnitten unten weiter (M16 steht bei 289, soweit diese
 Zeile schreibt). Die Detailgeschichte jedes Kastens bleibt in
 den Meilenstein-Abschnitten unten; M0 (Repo-Grundstein) gehört auch
 zu dieser Phase.*
@@ -1519,8 +1519,37 @@ und Beweise.*
       Decke, nicht die GPU-Zahl; die GPU läuft beide als je ein
       paralleler Dispatch, und Zeitstempel je Pass bleiben M19-Punkt;
       alle vier Bild-Pins bytegleich)
-- [ ] Clustered-Forward+-Beleuchtung: hunderte dynamische Lichter
+- [x] Clustered-Forward+-Beleuchtung: hunderte dynamische Lichter
       über Compute-Cluster, von beiden Baustufen redlich geteilt
+      (completed 2026-12-17: der Produktions-Cull stand schon —
+      `re_render::cluster` samt Compute-Pass `cs_cull` in
+      `deferred.wgsl` — doch die CPU-Referenz kannte keine Kappe,
+      während die GPU je Cluster sieben Lichter hält; Parity in der
+      Skala hielt nur durch manuelles Nachschneiden im Test.
+      `re_render::clustered` macht die Kappe zum Kernbestandteil:
+      `cull_lichter` kappt zug um zug wie der Pass (die ersten
+      sieben in Index-Reihenfolge) und meldet den Verlust stattdessen
+      offen (`gekappte` Cluster, `verworfene` Lichter); `dichte`
+      staffelt die Belegung; `bedeckung` samt Zwei-Auflösungs-Beweis
+      zeigen: Culling ändert nur die Kosten, nie das Bild — jedes
+      erreichende Licht steht in der Rohliste seines Clusters, jedes
+      gelistete Nicht-Bedecker-Licht steuert exakt null bei. Die
+      Teilung ist behauptet und bewiesen: `faktoren_fuer` antwortet
+      beiden Baustufen Kachel 16 / Scheiben 4 / Kappe 7 — ein Kernel,
+      keine versteckte Browser-Hälfte — und das neue Hunderte-Tor
+      treibt 200 deterministische Lichter durch den Produktionspass
+      (Software-Adapter): die GPU-Listen stimmen Wort für Wort mit
+      dem gekappten CPU-Beleg, die geschnittenen Zellen
+      eingeschlossen. Fünf zustandslose Türen (`cluster.stufe/
+      .schwarm/.aufnahme/.ueberlauf/.pixel`) adressieren Faktoren,
+      die kanonische Schar, Belegungsdichte, Kapp-Protokoll und das
+      Pixel-Urteil; Zwillinge bitgleich, Tür==Kern geprüft, fünf
+      Goldstempel genagelt. Die Kost, per Technik: die CPU-Referenz
+      (ein Kern, Release) cullt 200 Lichter in 127 ms bei 1280×720
+      und 291 ms bei 1920×1080 je Rahmen — eine Decke, nicht die
+      GPU-Zahl; die GPU verteilt dieselben Kugel-Prüfungen auf einen
+      parallelen Dispatch, und Zeitstempel je Pass bleiben M19-Punkt;
+      alle vier Bild-Pins bytegleich)
 - [ ] Virtual Shadow Maps als Nachfolger der Kaskadenschatten;
       Sondenvolumina für gebackenes Streulicht — Geschwister der
       Offline-Modi des M7-Pfadverfolgers

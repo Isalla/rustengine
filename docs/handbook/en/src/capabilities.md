@@ -217,7 +217,7 @@ The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**284 tools / 17 panels / zero problems**.
+**289 tools / 17 panels / zero problems**.
 
 ## Template targets (M16)
 
@@ -398,6 +398,17 @@ Four eras joined the registry after the basics above:
   reports its energy ratio against the mirror, `glanz.dampf` taps
   the AO discs — all mirrored tap-for-tap by `cs_glantz` and
   `cs_daempfen`.
+- **Clustered Forward+ (`cluster.*`)** — hundreds of dynamic lights
+  through the production compute cull, shared honestly by both
+  profile tiers: `cluster.stufe` reports the grid factors (tile 16 /
+  slice 4 / cap 7 — equal for desktop and browser, and it says so
+  via `geteilt`); `cluster.schwarm` echoes the canonical swarm of
+  deterministic lights; `cluster.aufnahme` grades occupancy (belegt,
+  voll, mittlere, höchste) and the raw sphere-test currency;
+  `cluster.ueberlauf` logs what the seven-light cap cut — cut cells
+  and dropped lights, in the open; `cluster.pixel` gives the
+  per-pixel verdict (list, coverage, throttled) that `cs_cull`
+  writes into the very same cells.
 - **Cinema (`seq.*`, `cutscene.*`, `signal.*`)** — a sequence
   library, a runtime player that boots the project's intro,
   text→cutscene through the assistant door (`seq.ai.direct`),
