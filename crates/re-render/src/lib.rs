@@ -45,6 +45,7 @@ pub mod clouds;
 pub mod cluster;
 pub mod clustered;
 pub mod cull;
+pub mod film;
 pub mod froxel;
 pub mod fsr;
 pub mod gbuffer;

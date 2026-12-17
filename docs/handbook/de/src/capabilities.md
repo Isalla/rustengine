@@ -236,7 +236,7 @@ Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **294 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **300 Tools / 17 Panels / null Probleme**.
 
 ## Vorlagen-Ziele (M16)
 
@@ -452,6 +452,20 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   Energie-Statistik; `sonde.abfrage` meldet die dreifach-linear
   gewichtete, in die Richtung ausgewertete Farbe an einem Punkt —
   und sagt außerhalb `innen: false`, ohne jedes Raten.
+- **Film-Kästchen (`film.*`)** — der Look der Nach-Kette, adressiert
+  von sechs zustandslosen Türen: `film.stufe` meldet die redliche
+  Stufenleiter (Desktop das volle Kästchen, der Browser schmalen
+  Bloom plus FXAA-Boden — ein geteilter Kernel, `geteilt` bezeugt
+  ihn); `film.bloom` geht das Leucht-Zeltkreuz über dem
+  kanonischen Nachtgrund mit Energie-Statistik; `film.schaerfe`
+  rundet die Tiefenrampe (die Fokalebene bleibt bitgleich);
+  `film.zug` verschmiert das Scherfeld entlang der Geschwindigkeit;
+  `film.korn` mischt Vignette, das bijektive Kornwort und
+  Farbsäume; und `film.fxaa` spricht das Urteil über der
+  Schwarz-Weiß-Treppe — wo nur Schwarz und Weiß war, entstehen
+  Zwischenwerte, und glatter Grund bleibt unberührt. Jeder Pass hat
+  einen Zug-für-Zug-WGSL-Spiegel in `re-wgpu::FilmGpu`; der
+  Korn-Hash sitzt auf der GPU wortgetreu.
 - **Kino (`seq.*`, `cutscene.*`, `signal.*`)** — eine
   Sequenz-Bibliothek, ein Laufzeit-Spieler, der die Projekt-Intro
   bootet, Text→Zwischensequenz durch die Assistenten-Tür

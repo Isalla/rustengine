@@ -425,6 +425,27 @@ Two paths sharing one hookup to the surface data:
   and like the offline modes it carries no WGSL mirror: baking is
   not per-frame work. Doors `sonde.feld/.abfrage` report the baked
   field's energy statistics and the value at a point.
+* The film kit (M18): the look of the post chain lives in
+  `re_render::film` — five stateless pixel passes over a canonical
+  HDR image. The bloom is a bright-pass (luma against a threshold)
+  through a separable tent cross, strengthened onto the original;
+  depth of field floors `|tiefe − fokus| · skala` to an integer
+  disc radius and box-averages it — inside the focal plane every
+  texel stays bit-identical. Motion blur walks `steps + 1` equal
+  bilinear taps back along the velocity; the edge treatment
+  resamples the channels radially apart (chromatic aberration),
+  dims the corners (vignette) and adds a bijective `hash32` grain
+  the GPU replays word for word. The web floor is a console-class
+  FXAA: five luma neighbours measure the edge span, and wherever
+  it sleeps the pass answers bit-identically — smoothed, never
+  smeared. `stufe_fuer` is the honest ladder: desktop runs the
+  full kit without FXAA, the browser the narrow bloom plus the
+  floor — one kernel, two settings. Every path has a Zug-für-Zug
+  WGSL mirror (`film.wgsl`, `re-wgpu::FilmGpu`; parity gate
+  `re-wgpu/tests/film.rs` green on the software adapter, the
+  grain hash and both passthroughs word-exact). Doors `film.stufe/
+  .bloom/.schaerfe/.zug/.korn/.fxaa` address the ladder, the four
+  passes and the staircase verdict.
 * WebGPU tier: probes + SSAO/SSR, no rays; identical materials, lower
   effect resolution.
 * References: "Unreal Engine 5 Best Practices" and the "UE5

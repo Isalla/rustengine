@@ -29,11 +29,11 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Screen-Space-Reflexionen, SSGI, weiche SSAO-Stufe (mit Browser-Treppe) | ✅ | `re-render::glanz`; Türen `glanz.*` |
 | Virtual Shadow Maps | ✅ | `re-render::vsm`; GPU-Spiegel `cs_vsm`; Türen `vsm.*` |
 | Sondenvolumina für gebackenes Streulicht | ✅ | `re-render::sonde` (Offline-Geschwister); Türen `sonde.*` |
-| **Bloom** | 🔜 | M18 Film-Kästchen — Nachrüst-Beschluss 2026-12-10 |
-| **Schärfe-Tiefe (DOF)** | 🔜 | M18 Film-Kästchen |
-| **Bewegungsunschärfe** | 🔜 | M18 Film-Kästchen |
-| **Randabdunklung / Korn / Farbsäume** | 🔜 | M18 Film-Kästchen |
-| Billige Web-AA-Stufe (FXAA-Art) | 🔜 | M18, der Web-Boden der Glättungs-Stufe |
+| **Bloom** | ✅ | `re-render::film`; GPU-Spiegel `cs_bloomh`/`cs_bloomv`; Türen `film.*` |
+| **Schärfe-Tiefe (DOF)** | ✅ | `re-render::film`; GPU-Spiegel `cs_schaerfe`; Türen `film.*` |
+| **Bewegungsunschärfe** | ✅ | `re-render::film`; GPU-Spiegel `cs_zug`; Türen `film.*` |
+| **Randabdunklung / Korn / Farbsäume** | ✅ | `re-render::film`; GPU-Spiegel `cs_korn`; Türen `film.*` |
+| Billige Web-AA-Stufe (FXAA-Art) | ✅ | `re-render::film`; GPU-Spiegel `cs_fxaa`; Türen `film.fxaa` |
 | Beläge/Decals (Bild-/Weltraumfest) | 🔜 | M18 — eingestellt 2026-12-16 (der Lücken-Abgleich) |
 | Textur-Streaming / virtuelle Texturierung | 🔜 | M19 — eingestellt 2026-12-16; Zellen streamen ja, Textur-Virtualisierung nein |
 | Meshlet-/Sichtpuffer-Pfad | 🔜 | M19 (Desktop-Stufe) |

@@ -38,7 +38,7 @@ simulation, media, online side, AI-native doors, procedural worlds
 and cinema — closed by the security & bug phase (2026-12-13) and
 shipped as **v0.3.0**, at 259 audited registry tools / 17 panels;
 the count runs on, box by box, in the Phase 2 sections below (M16
-stands at 294 as this line is written). The detailed history of
+stands at 300 as this line is written). The detailed history of
 every box stays in the milestone sections below; M0 (repo bootstrap)
 belongs to this phase as well.*
 
@@ -1466,10 +1466,38 @@ phase; every posten carries its own doors and proofs.*
       one parallel dispatch per request batch and per-pass GPU
       timestamps remain an M19 item; all four image pins
       byte-identical)
-- [ ] The film kit on the post chain: bloom first, then depth of
+- [x] The film kit on the post chain: bloom first, then depth of
       field and motion blur, vignette/grain/edge tints — plus an
       FXAA-class web floor for the smoothing tier (survey decision
       2026-12-10: the LOOK of modern games belongs to this era)
+      (completed 2026-12-17: `re_render::film` carries five
+      stateless pixel passes over a canonical HDR image — a
+      bright-pass tent-cross bloom, depth of field as an integer
+      circle of confusion over a box mean (the focal plane stays
+      bit-identical), motion blur as `steps + 1` equal bilinear
+      taps along the velocity, and the edge treatment — chromatic
+      aberration, vignette, then a bijective hash32 grain the GPU
+      replays word for word — with a console-class FXAA floor that
+      answers bit-identically wherever its five-luma span test
+      sleeps. `stufe_fuer` is the honest tier ladder: desktop runs
+      the full kit without FXAA, the browser the narrow bloom plus
+      the floor — one kernel, two settings, no hidden second
+      kernel. All six paths have a Zug-für-Zug WGSL mirror
+      (`film.wgsl`, `re-wgpu::FilmGpu`): parity green on the
+      software adapter, word-exact on the integer paths (grain
+      hash, both passthroughs). Six stateless doors (`film.stufe/
+      .bloom/.schaerfe/.zug/.korn/.fxaa`) address the ladder, the
+      four passes and the staircase verdict; twin bit-equality,
+      door==core parity and six gold stamps pinned; registry
+      294 → 300. Cost by technique: the CPU reference (single
+      core, release) walks a 320×180 frame in 2.83 ms for the
+      bloom tent cross at radius 5, 0.94 ms for depth of field at
+      radius 4, 6.38 ms for four motion taps, 3.90 ms for the
+      combined edge treatment and 4.72 ms for the FXAA floor —
+      ceilings, not the GPU number; every pass is one or two
+      parallel dispatches on the mirror and per-pass GPU
+      timestamps remain an M19 item; all four image pins
+      byte-identical)
 - [ ] Decals: blood, scorch, graffiti — projected onto the deferred
       path, readable and repairable through doors, shared honestly
       by both profile tiers (gap audit 2026-12-16)

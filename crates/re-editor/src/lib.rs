@@ -26,6 +26,7 @@ pub mod duenst;
 #[cfg(feature = "dynamic")]
 pub mod dynplugin;
 pub mod felsfeuchte;
+pub mod film;
 pub mod flachwasser;
 pub mod glanz;
 pub mod sonde;

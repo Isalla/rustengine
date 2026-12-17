@@ -40,7 +40,7 @@ Editor, Simulation, Medien, Online-Seite, KI-native Türen,
 prozedurale Welten und Kino — geschlossen von der Sicherheits- und
 Bug-Phase (2026-12-13) und als **v0.3.0** ausgeliefert, bei 259
 geprüften Registry-Tools / 17 Panels; die Zahl läuft in den
-Phase-2-Abschnitten unten weiter (M16 steht bei 294, soweit diese
+Phase-2-Abschnitten unten weiter (M16 steht bei 300, soweit diese
 Zeile schreibt). Die Detailgeschichte jedes Kastens bleibt in
 den Meilenstein-Abschnitten unten; M0 (Repo-Grundstein) gehört auch
 zu dieser Phase.*
@@ -1584,11 +1584,40 @@ und Beweise.*
       der GPU-Spiegel läuft als eine parallele Group je
       Anfrageblock, GPU-Zeit je Pass bleibt M19-Punkt; alle vier
       Bild-Pins byte-identisch)
-- [ ] Das Film-Kästchen auf der Nach-Kette: zuerst Bloom, dann
+- [x] Das Film-Kästchen auf der Nach-Kette: zuerst Bloom, dann
       Schärfentiefe und Bewegungsunschärfe, Randabdunklung/Korn/
       Farbsäume — dazu ein Web-Boden FXAA-Art für die
       Kantenglättungs-Stufe (Rundgang-Beschluss 2026-12-10: der
       LOOK moderner Spiele gehört in diese Ära)
+      (fertig 2026-12-17: `re_render::film` trägt fünf zustandslose
+      Pixel-Pässe über einem kanonischen HDR-Bild — ein Leucht-
+      Zeltkreuz-Bloom, Schärfentiefe als ganzzahliger Kreis der
+      Unschärfe über einem Kasten-Mittel (die Fokalebene bleibt
+      bitgleich), Bewegungsunschärfe als `Schritte + 1` gleich
+      schwere bilineare Taps entlang der Geschwindigkeit, und der
+      Kantenauftritt — chromatische Aberration, Vignette, dann das
+      bijektive hash32-Korn, das die GPU wortgetreu nachspielt —
+      samt einem FXAA-Boden der Konsolenklasse, der überall
+      bitgleich antwortet, wo sein Fünf-Luma-Spanntest schläft.
+      `stufe_fuer` ist die redliche Stufenleiter: Desktop fährt das
+      volle Kästchen ohne FXAA, der Browser den schmalen Bloom mit
+      Boden — ein Kernel, zwei Stellungen, kein versteckter
+      Zweitkernel. Alle sechs Pässe haben einen Zug-für-Zug-
+      WGSL-Spiegel (`film.wgsl`, `re-wgpu::FilmGpu`): Parität grün
+      auf dem Software-Adapter, wortgetreu auf den Ganzzahl-Pfaden
+      (Korn-Hash, beide Durchgriffe). Sechs zustandslose Türen
+      (`film.stufe/.bloom/.schaerfe/.zug/.korn/.fxaa`) adressieren
+      die Leiter, die vier Pässe und das Treppen-Urteil;
+      Zwillinge bitgleich, Tür==Kern-Parität und sechs
+      Goldstempel genagelt; Registry 294 → 300. Kost nach
+      Technik: die CPU-Referenz (Einzelkern, Release) geht ein
+      320×180-Bild in 2,83 ms für das Zeltkreuz bei Radius 5,
+      0,94 ms für Schärfentiefe bei Radius 4, 6,38 ms für vier
+      Zug-Taps, 3,90 ms für den kombinierten Kantenauftritt und
+      4,72 ms für den FXAA-Boden — Obergrenzen, nicht die
+      GPU-Zahl; jeder Pass ist ein oder zwei parallele Dispatches
+      im Spiegel, GPU-Zeit je Pass bleibt M19-Punkt; alle vier
+      Bild-Pins byte-identisch)
 - [ ] Beläge/Decals: Blut, Ruß, Graffiti — auf die aufgeschobene
       Bahn projiziert, durch Türen lesbar und heilbar, von beiden
       Baustufen redlich geteilt (Lücken-Abgleich 2026-12-16)

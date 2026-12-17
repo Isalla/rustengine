@@ -454,6 +454,29 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   WGSL-Spiegel: Backen ist keine Frame-Arbeit. Die Türen
   `sonde.feld/.abfrage` melden die Energie-Statistik des Feldes und
   den Wert an einem Punkt.
+* Das Film-Kästchen (M18): der Look der Nach-Kette lebt in
+  `re_render::film` — fünf zustandslose Pixel-Pässe über einem
+  kanonischen HDR-Bild. Der Bloom ist ein Leuchtpass (Luma gegen
+  eine Schwelle) durch ein separables Zeltkreuz, verstärkt aufs
+  Original; Schärfentiefe stufelt `|tiefe − fokus| · skala` auf
+  einen ganzzahligen Scheibenradius und mittelt ihn im Kasten —
+  innerhalb der Fokalebene bleibt jedes Texel bitgleich.
+  Bewegungsunschärfe geht `Schritte + 1` gleich schwere bilineare
+  Taps entlang der Geschwindigkeit zurück; der Kantenauftritt
+  verschiebt die Kanäle radial auseinander (chromatische
+  Aberration), dunkelt die Ecken ab (Vignette) und legt ein
+  bijektives `hash32`-Korn darüber, das die GPU wortgetreu
+  nachspielt. Der Web-Boden ist ein FXAA der Konsolenklasse: fünf
+  Luma-Nachbarn messen die Kantenspanne, und wo sie schläft,
+  antwortet der Pass bitgleich — geglättet, nie zerflossen.
+  `stufe_fuer` ist die redliche Leiter: Desktop fährt das volle
+  Kästchen ohne FXAA, der Browser den schmalen Bloom plus den
+  Boden — ein Kernel, zwei Stellungen. Jeder Pass hat einen
+  Zug-für-Zug-WGSL-Spiegel (`film.wgsl`, `re-wgpu::FilmGpu`;
+  Parität-Tor `re-wgpu/tests/film.rs` grün auf dem
+  Software-Adapter, Korn-Hash und beide Durchgriffe wortgetreu).
+  Die Türen `film.stufe/.bloom/.schaerfe/.zug/.korn/.fxaa`
+  adressieren die Leiter, die vier Pässe und das Treppen-Urteil.
 * WebGPU-Stufe: Probes + SSAO/SSR, keine Strahlen; identische
   Materialien, weniger Auflösung der Effekte.
 * Referenzen: „Unreal Engine 5 Best Practices“ und

@@ -93,7 +93,7 @@ course papering over anything.
 The doctrine of this engine: every panel click ends as a capability
 call — the Grundformen row calls `scene.grundform`, the *Neu: desktop*
 menu item calls `project.start`, nothing is hand-wired beside the
-doors. The audit (`editor.registry.audit`) counts 294 such doors,
+doors. The audit (`editor.registry.audit`) counts 300 such doors,
 every live panel among them, and CI gates on that report. So the
 five-minute scene you just clicked is the same ten-node project an
 agent can rebuild door by door — byte for byte, on any machine that

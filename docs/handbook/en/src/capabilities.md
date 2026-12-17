@@ -217,7 +217,7 @@ The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**294 tools / 17 panels / zero problems**.
+**300 tools / 17 panels / zero problems**.
 
 ## Template targets (M16)
 
@@ -424,6 +424,19 @@ Four eras joined the registry after the basics above:
   on the offline SDF ray) with energy statistics; `sonde.abfrage`
   answers the trilinearly weighted, directionally evaluated colour
   at a point — and says `innen: false` outside, never guessing.
+- **Film kit (`film.*`)** — the look of the post chain, addressed
+  by six stateless doors: `film.stufe` reports the honest tier
+  ladder (desktop the full kit, the browser a narrow bloom plus an
+  FXAA floor — one shared kernel, `geteilt` begets the lie);
+  `film.bloom` walks the bright-pass tent cross on the canonical
+  night ground with energy statistics; `film.schaerfe` rounds the
+  depth ramp (the focal plane stays bit-identical); `film.zug`
+  smears the shear field along the velocity; `film.korn` mixes
+  vignette, the bijective grain word and chromatic fringing; and
+  `film.fxaa` pronounces on the black-white staircase — where only
+  black and white were, mid-tones appear, and smooth ground stays
+  untouched. Each pass has a Zug-für-Zug WGSL mirror in
+  `re-wgpu::FilmGpu`; the grain hash is word-exact on the GPU.
 - **Cinema (`seq.*`, `cutscene.*`, `signal.*`)** — a sequence
   library, a runtime player that boots the project's intro,
   text→cutscene through the assistant door (`seq.ai.direct`),

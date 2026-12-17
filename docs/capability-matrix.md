@@ -29,11 +29,11 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Screen-space reflections, SSGI, soft SSAO tier (with a browser stair) | ✅ | `re-render::glanz`; doors `glanz.*` |
 | Virtual shadow maps | ✅ | `re-render::vsm`; GPU mirror `cs_vsm`; doors `vsm.*` |
 | Probe volumes for baked indirect light | ✅ | `re-render::sonde` (offline sibling); doors `sonde.*` |
-| **Bloom** | 🔜 | M18 film kit — retrofit decision 2026-12-10 |
-| **Depth of field** | 🔜 | M18 film kit |
-| **Motion blur** | 🔜 | M18 film kit |
-| **Vignette / grain / chromatic aberration** | 🔜 | M18 film kit |
-| Cheap web-tier AA (FXAA-class) | 🔜 | M18, the web floor of the smoothing tier |
+| **Bloom** | ✅ | `re-render::film`; GPU mirror `cs_bloomh`/`cs_bloomv`; doors `film.*` |
+| **Depth of field** | ✅ | `re-render::film`; GPU mirror `cs_schaerfe`; doors `film.*` |
+| **Motion blur** | ✅ | `re-render::film`; GPU mirror `cs_zug`; doors `film.*` |
+| **Vignette / grain / chromatic aberration** | ✅ | `re-render::film`; GPU mirror `cs_korn`; doors `film.*` |
+| Cheap web-tier AA (FXAA-class) | ✅ | `re-render::film`; GPU mirror `cs_fxaa`; doors `film.fxaa` |
 | Decals (screen/world space) | 🔜 | M18 — slotted 2026-12-16 (the gap audit) |
 | Texture streaming / virtual texturing | 🔜 | M19 — slotted 2026-12-16; cell streaming exists, texture virtualisation not |
 | Meshlet / visibility-buffer path | 🔜 | M19 (desktop tier) |
