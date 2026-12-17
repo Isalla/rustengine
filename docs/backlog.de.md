@@ -134,3 +134,16 @@ zwei Systeme ernten.
 
 **Warum geparkt:** der Benutzer wollte zuerst M17 landen
 (16.12.2026); danach beginnt das als eigener Meilenstein-Kasten.
+
+**Status: erledigt (17.12.2026)** — in drei Tritten nach
+Benutzerauftrag gebaut: a79bc30 das Plumbing (`accesskit` 0.25 +
+`accesskit_winit` 0.34 hinter dem `window`-Feature, Adapter am
+Fenster, `TreeUpdate` pro Frame, Headless und CI unberührt),
+e3bdfc6 der Semantic-Pass (`Ui` sammelt `SemNode` an den
+Widget-Türen — Knöpfe, Kästen, Reiter, Zeilen, Köpfe, Eingabefelder;
+ohne Lesegerät bleibt der Pass zu, ein Sprung ins Leere) und 875f843
+die Tastatur-Traversierung (Tab/Shift-Tab ringern den Fokus durch
+den Frame-Ring, Enter/Leertaste zindet die fokusierte Tür, und
+Aktionen des Lesegeräts landen über die Knotenliste auf genau der
+Tür, die sie vorliest). Von hier an liest Orca den Editor — und
+derselbe Baum steht Ross' a11y-Bus offen.

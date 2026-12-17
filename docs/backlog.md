@@ -123,3 +123,16 @@ investment, two harvests.
 
 **Why parked:** the user chose to close M17 first (2026-12-16); this
 starts as a milestone box of its own afterwards.
+
+**Status: done (2026-12-17)** — built in three increments on user
+order: a79bc30 the plumbing (`accesskit` 0.25 + `accesskit_winit`
+0.34 behind the `window` feature, an adapter on the window, a full
+`TreeUpdate` per frame, headless and CI untouched), e3bdfc6 the
+semantic pass (`Ui` collects a `SemNode` at each widget door —
+buttons, boxes, tabs, rows, headers, text fields; with no reader
+attached the pass stays shut, one branch into the void) and 875f843
+keyboard traversal (Tab/Shift-Tab ring the focus through the
+frame's door ring, Enter/Space fires the focused door, and reader
+actions are mapped back through the node list onto exactly the door
+the reader announces). Orca reads the editor from here on — and the
+same tree stands open for RosS' accessibility bus.
