@@ -38,7 +38,7 @@ simulation, media, online side, AI-native doors, procedural worlds
 and cinema — closed by the security & bug phase (2026-12-13) and
 shipped as **v0.3.0**, at 259 audited registry tools / 17 panels;
 the count runs on, box by box, in the Phase 2 sections below (M16
-stands at 279 as this line is written). The detailed history of
+stands at 284 as this line is written). The detailed history of
 every box stays in the milestone sections below; M0 (repo bootstrap)
 belongs to this phase as well.*
 
@@ -1380,8 +1380,29 @@ phase; every posten carries its own doors and proofs.*
       (injection) plus a march folded into the existing light pass
       with 255:1 optical-depth cutoff — per-pass GPU timestamps
       remain an M19 item; all four image pins byte-identical)
-- [ ] Screen-space reflections and global illumination, plus a
+- [x] Screen-space reflections and global illumination, plus a
       soft ambient-occlusion tier
+      (completed 2026-12-17: `re_render::glanz` carries the three
+      cores on one march — `spiegelung` traces the reflection ray
+      through the projection (nearest texel, four-step binary
+      refinement, angle/edge/distance masks), `ausleuchtung` reuses
+      the same trace as one-bounce screen-space GI (PCG-spread ray,
+      half weight), and `dmpfen` is the soft tier: PCG disc taps on
+      the depth track, linear falloff, no transcendentals at all.
+      The stair is codified (`stufe_fuer`): full march on desktop,
+      SSGI + AO up to one browser megapixel, AO-only below that —
+      the floor needs nothing but the depth buffer. Tap-for-tap
+      mirrors `cs_glantz`/`cs_daempfen` (`re-wgpu::GlanzGpu`,
+      parity green on the software adapter). Five stateless doors
+      (`glanz.stufe/.kabinett/.spiegel/.streu/.dampf`) address the
+      stair and the cores on one canonical scene (floor + sphere,
+      analytic in view coordinates); twin bit-equality, door==core
+      parity and gold stamps pinned. Cost, by technique: CPU
+      reference (single core, release) marches a quarter-HD screen
+      (320×180×32 taps) in 16.6 ms and damps it (16 taps) in
+      15.3 ms — a ceiling, not the GPU number; the GPU runs both
+      as one parallel dispatch each, and per-pass GPU timestamps
+      remain an M19 item; all four image pins byte-identical)
 - [ ] Clustered Forward+ lighting: hundreds of dynamic lights
       through compute clusters, shared honestly by both profile
       tiers

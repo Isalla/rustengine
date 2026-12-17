@@ -47,6 +47,7 @@ pub mod cull;
 pub mod froxel;
 pub mod fsr;
 pub mod gbuffer;
+pub mod glanz;
 pub mod gdr;
 pub mod gi;
 pub mod graph;

@@ -217,7 +217,7 @@ The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**279 tools / 17 panels / zero problems**.
+**284 tools / 17 panels / zero problems**.
 
 ## Template targets (M16)
 
@@ -388,6 +388,16 @@ Four eras joined the registry after the basics above:
   and report a light shaft's gain, borrowing the sun from the world
   clock when given world seconds; `nebel.godrays` runs the floor's
   radial march, which `cs_glow` mirrors tap-for-tap.
+- **Screen-space glare (`glanz.*`)** — reflections, GI and the soft
+  AO tier on one canonical scene: `glanz.stufe` codifies the stair
+  (full march on desktop, SSGI + AO up to a browser megapixel, AO
+  alone as the floor — it needs nothing but the depth buffer);
+  `glanz.kabinett` echoes the reference scene (floor plus sphere,
+  analytic in view coordinates); `glanz.spiegel` marches the
+  reflection ray, `glanz.streu` the PCG-spread one-bounce GI and
+  reports its energy ratio against the mirror, `glanz.dampf` taps
+  the AO discs — all mirrored tap-for-tap by `cs_glantz` and
+  `cs_daempfen`.
 - **Cinema (`seq.*`, `cutscene.*`, `signal.*`)** — a sequence
   library, a runtime player that boots the project's intro,
   text→cutscene through the assistant door (`seq.ai.direct`),

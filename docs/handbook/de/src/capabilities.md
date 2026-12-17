@@ -236,7 +236,7 @@ Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **279 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **284 Tools / 17 Panels / null Probleme**.
 
 ## Vorlagen-Ziele (M16)
 
@@ -414,6 +414,17 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   — mit Weltsekunden leiht sich der Strahl die Sonne von der Weltuhr;
   `nebel.godrays` rechnet den Radial-Tritt des Bodens, den `cs_glow`
   Zug für Zug spiegelt.
+- **Screen-Space-Glanz (`glanz.*`)** — Reflexion, Beleuchtung und die
+  weiche Umgebungsverdeckung auf einer kanonischen Szene:
+  `glanz.stufe` kodifiziert die Treppe (voller Marsch auf dem
+  Desktop, SSGI + Dämpfung bis ein Browser-Megapixel, darüber nur
+  Dämpfung — der Boden braucht allein das Tiefenfeld);
+  `glanz.kabinett` echoed die Referenz-Szene (Boden plus Kugel,
+  analytisch in Sichtkoordinaten); `glanz.spiegel` marschiert den
+  Reflexionsstrahl, `glanz.streu` die PCG-gespreizte Ein-Abstrahlung
+  und meldet ihr Energie-Verhältnis zur Spiegelung, `glanz.dampf`
+  tastet die Dämpfungs-Scheiben — alle Zug für Zug gespiegelt von
+  `cs_glantz` und `cs_daempfen`.
 - **Kino (`seq.*`, `cutscene.*`, `signal.*`)** — eine
   Sequenz-Bibliothek, ein Laufzeit-Spieler, der die Projekt-Intro
   bootet, Text→Zwischensequenz durch die Assistenten-Tür

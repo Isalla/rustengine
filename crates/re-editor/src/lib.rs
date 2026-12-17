@@ -56,6 +56,7 @@ pub mod voice;
 pub mod vorlage;
 pub mod wasmplug;
 pub mod wasser;
+pub mod glanz;
 pub mod nebel;
 pub mod weltuhr;
 pub mod wetter;

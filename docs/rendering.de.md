@@ -393,6 +393,24 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Eine geplante Abweichung: Die GPU hält ein gemeinsames flaches
   Kaskadenfeld mit Basis-Offsets je Level, der CPU-Kern je Level einen
   eigenen Vektor. 3D-Welt-GI deckt der Lumen-Pfad oben ab.
+* Screen-Space-Glanz (M18): die in `re_render::glanz::stufe_fuer`
+  kodifizierte Treppe — der Desktop marschiert Reflexion und
+  Ein-Abstrahlung-SSGI über den ganzen Schirm, der Browser behält
+  SSGI + Dämpfung bis ein Megapixel und fällt darüber auf die reine
+  Dämpfung (der Boden braucht allein das Tiefenfeld). `spiegelung`
+  wirft den Reflexionsstrahl durchs Projektionsbild mit Tasten des
+  nächsten Texels, vierstufiger binärer Nachlesung am Treffer und
+  Winkel-/Rand-/Abstandsblende; `ausleuchtung` nimmt denselben Marsch
+  als PCG-gespreizte Abstrahlung mit halbem Gewicht; `dmpfen` ist die
+  weiche Stufe — PCG-Scheibentaster auf der Tiefenpur, linearer Rand,
+  kein einziger Transzendenter. Alle drei laufen f32 in festgelegter
+  Auswertungs-Reihenfolge und werden Zug für Zug von
+  `cs_glantz`/`cs_daempfen` gespiegelt (`re-wgpu::GlanzGpu`,
+  puffernur, Downlevel-Limits; Parity auf dem Software-Adapter grün,
+  `re-wgpu/tests/glanz.rs`), adressiert von fünf zustandslosen Türen
+  (`glanz.*`) auf einer kanonischen Szene — Boden plus Kugel,
+  analytisch in Sichtkoordinaten, damit Tür, Kern und GPU dieselbe
+  Welt betreten.
 * WebGPU-Stufe: Probes + SSAO/SSR, keine Strahlen; identische
   Materialien, weniger Auflösung der Effekte.
 * Referenzen: „Unreal Engine 5 Best Practices“ und

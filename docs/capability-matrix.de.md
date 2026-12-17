@@ -26,7 +26,8 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Durchfliegbare Volumenwolken | ✅ | `re-render::clouds` |
 | GI-Stufen: SDFGI, Radiance-Kaskaden, gebackene Bestrahlung | ✅ | `gi`, `rr`, `bake` |
 | Pfadverfolger + Ray-Reconstruction | ✅ | M7 |
-| Screen-Space-Reflexionen, SSAO-Stufe, Virtual Shadow Maps | 🔜 | M18-Posten |
+| Screen-Space-Reflexionen, SSGI, weiche SSAO-Stufe (mit Browser-Treppe) | ✅ | `re-render::glanz`; Türen `glanz.*` |
+| Virtual Shadow Maps | 🔜 | M18-Posten |
 | **Bloom** | 🔜 | M18 Film-Kästchen — Nachrüst-Beschluss 2026-12-10 |
 | **Schärfe-Tiefe (DOF)** | 🔜 | M18 Film-Kästchen |
 | **Bewegungsunschärfe** | 🔜 | M18 Film-Kästchen |

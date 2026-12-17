@@ -40,7 +40,7 @@ Editor, Simulation, Medien, Online-Seite, KI-native Türen,
 prozedurale Welten und Kino — geschlossen von der Sicherheits- und
 Bug-Phase (2026-12-13) und als **v0.3.0** ausgeliefert, bei 259
 geprüften Registry-Tools / 17 Panels; die Zahl läuft in den
-Phase-2-Abschnitten unten weiter (M16 steht bei 279, soweit diese
+Phase-2-Abschnitten unten weiter (M16 steht bei 284, soweit diese
 Zeile schreibt). Die Detailgeschichte jedes Kastens bleibt in
 den Meilenstein-Abschnitten unten; M0 (Repo-Grundstein) gehört auch
 zu dieser Phase.*
@@ -1496,8 +1496,29 @@ und Beweise.*
       Injektions-Dispatch ist plus ein in den Licht-Pass
       eingekettelter Marsch mit 255:1-Abbruch; Zeitstempel je Pass
       bleiben M19-Punkt; alle vier Bild-Pins bytegleich)
-- [ ] Screen-Space-Reflexionen und -Beleuchtung dazu eine weiche
+- [x] Screen-Space-Reflexionen und -Beleuchtung dazu eine weiche
       Umgebungsverdeckungs-Stufe
+      (completed 2026-12-17: `re_render::glanz` trägt die drei Kerne
+      auf einem Marsch — `spiegelung` wirft den Reflexionsstrahl durchs
+      Projektionsbild (nächster Texel, vierstufige binäre Nachlesung,
+      Winkel-/Rand-/Abstandsblende), `ausleuchtung` nimmt denselben Tritt
+      als Screen-Space-GI mit einer Abstrahlung (PCG-gespreizter Strahl,
+      halbes Gewicht), und `dmpfen` ist die weiche Stufe: PCG-Scheiben-
+      taster auf der Tiefenpur, linearer Rand, ohne einen einzigen
+      Transzendenten. Die Treppe ist kodifiziert (`stufe_fuer`): voller
+      Marsch auf dem Desktop, SSGI + Dämpfung bis ein Browser-Megapixel,
+      darunter nur Dämpfung — der Boden braucht allein das Tiefenfeld.
+      Zug-für-Zug-Spiegel `cs_glantz`/`cs_daempfen` (`re-wgpu::GlanzGpu`,
+      Parity auf dem Software-Adapter grün). Fünf zustandslose Türen
+      (`glanz.stufe/.kabinett/.spiegel/.streu/.dampf`) adressieren Treppe
+      und Kerne auf einer kanonischen Szene (Boden + Kugel, analytisch in
+      Sichtkoordinaten); Zwillinge bitgleich, Tür==Kern geprüft,
+      Goldstempel genagelt. Die Kost, per Technik: die CPU-Referenz
+      (ein Kern, Release) marschiert ein Achtel-HD-Fenster (320×180,
+      32 Tritte) in 16,6 ms und dämpft es (16 Taster) in 15,3 ms — eine
+      Decke, nicht die GPU-Zahl; die GPU läuft beide als je ein
+      paralleler Dispatch, und Zeitstempel je Pass bleiben M19-Punkt;
+      alle vier Bild-Pins bytegleich)
 - [ ] Clustered-Forward+-Beleuchtung: hunderte dynamische Lichter
       über Compute-Cluster, von beiden Baustufen redlich geteilt
 - [ ] Virtual Shadow Maps als Nachfolger der Kaskadenschatten;

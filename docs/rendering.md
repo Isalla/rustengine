@@ -370,6 +370,23 @@ Two paths sharing one hookup to the surface data:
   design: the GPU keeps one flat cascade buffer with per-level base
   offsets while the CPU core holds a vector per level. 3D world GI is
   covered by the Lumen path above.
+* Screen-space glare (M18): the stair codified in
+  `re_render::glanz::stufe_fuer` — desktop marches reflections and
+  one-bounce SSGI over the full screen, the browser keeps SSGI + AO
+  up to one megapixel and drops to AO alone above it (the floor
+  needs nothing but the depth buffer). `spiegelung` traces the
+  reflection ray through the projection with nearest-texel taps, a
+  four-step binary refinement at the hit and angle/edge/distance
+  masks; `ausleuchtung` reuses the same march as a PCG-spread
+  bounce at half weight; `dmpfen` is the soft tier — PCG disc taps
+  on the depth track with a linear falloff and not a single
+  transcendental. All three run f32 in a fixed evaluation order and
+  are mirrored tap-for-tap by `cs_glantz`/`cs_daempfen`
+  (`re-wgpu::GlanzGpu`, buffer-only, downlevel limits; parity green
+  on the software adapter, `re-wgpu/tests/glanz.rs`), addressed by
+  five stateless doors (`glanz.*`) over one canonical scene — floor
+  plus sphere, analytic in view coordinates, so door, core and GPU
+  all walk the identical world.
 * WebGPU tier: probes + SSAO/SSR, no rays; identical materials, lower
   effect resolution.
 * References: "Unreal Engine 5 Best Practices" and the "UE5

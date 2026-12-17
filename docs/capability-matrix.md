@@ -26,7 +26,8 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Traversable volumetric clouds | ✅ | `re-render::clouds` |
 | GI tiers: SDFGI, radiance cascades, baked irradiance | ✅ | `gi`, `rr`, `bake` |
 | Path tracer + ray reconstruction | ✅ | M7 |
-| Screen-space reflections, SSAO tier, virtual shadow maps | 🔜 | M18 posts |
+| Screen-space reflections, SSGI, soft SSAO tier (with a browser stair) | ✅ | `re-render::glanz`; doors `glanz.*` |
+| Virtual shadow maps | 🔜 | M18 posts |
 | **Bloom** | 🔜 | M18 film kit — retrofit decision 2026-12-10 |
 | **Depth of field** | 🔜 | M18 film kit |
 | **Motion blur** | 🔜 | M18 film kit |
