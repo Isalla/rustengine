@@ -16,8 +16,15 @@
 //! * **Zwillingfels bleibt bitgleich** — gleiches Skript (Regen-,
 //!   Rast-, Trockenphase, Kameraspur): beide Matten Felde für Felde
 //!   bitgleich — die Kopplung ist deterministisch wie beide Kerne.
+//!
+//! M17-B3 legt die Hang-Entwässerung [`re_editor::felsfeuchte::
+//! entwaessern`] darauf: ein Pfützhügel breitet sich auf flachem
+//! Grund gleichmäßig aus, eine Rampe sammelt das Wasser im tiefsten
+//! Winkel, kopfgleiche Matten rührt der Takt kein Bit an, die Masse
+//! bleibt (ohne Klemme) erhalten, und Zwillinge auf gestuftem Relief
+//! bleiben bitgleich.
 
-use re_editor::felsfeuchte::{netzen, FelsCfg, FelsMatte};
+use re_editor::felsfeuchte::{entwaessern, netzen, FelsCfg, FelsMatte};
 use re_editor::wetter::{self, Rahmen, Zelle};
 use re_editor::windfeld::{SzenenCfg, SzenenWind};
 use re_fields::StackCfg;
@@ -252,4 +259,154 @@ fn zwillingsfels_bleibt_bitgleich() {
         "beide Zwillinge blieben nach der Flut staubig"
     );
     assert_eq!(ma.feuchte, mb.feuchte, "Zwillingfels divergierte");
+}
+
+// ————— M17-B3: Hang-Entwässerung —————
+
+/// Flachgrund: Höhe 0 ueberall.
+fn flach(n: usize) -> Vec<f64> {
+    vec![0.0; n * n]
+}
+
+/// Rampe: hoehe = x (gefaellt nach westen ab), letzte Spalte am hoechsten.
+fn rampe(n: usize) -> Vec<f64> {
+    (0..n * n).map(|i| (i % n) as f64).collect()
+}
+
+/// Deterministischer LCG — derselbe Nässe-Teppich für Zwillinge.
+struct Wuerfel(u64);
+
+impl Wuerfel {
+    fn zahl(&mut self) -> f64 {
+        let mut s = self.0;
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        self.0 = s;
+        (s % 1000) as f64 / 1000.0
+    }
+}
+
+#[test]
+fn pfuetzhuegel_breitet_sich_gleichmuessig_aus() {
+    let n = 16;
+    let mut m = FelsMatte::trocken(n, 1.0, [0.0, 0.0]).expect("Matte");
+    let mitte = 7 * n + 7;
+    m.feuchte[mitte] = 1.0;
+    // Leitfaehigkeit 0,25, Takt 1 s: vier Nachbarn à Abzug 1,0 —
+    // die Zelle entleert sich in einem Takt auf exakt 0, jede der
+    // vier Nachbarzellen traegt exakt 0,25 (Potenzen von zwei, bitgenau).
+    entwaessern(0.25, &mut m, &flach(n), 1.0).expect("entwaessern");
+    assert_eq!(m.feuchte[mitte], 0.0);
+    for nachbar in [mitte + 1, mitte - 1, mitte + n, mitte - n] {
+        assert_eq!(m.feuchte[nachbar], 0.25, "Zelle {nachbar} verzerrt");
+    }
+    let masse: f64 = m.feuchte.iter().sum();
+    assert!((masse - 1.0).abs() < 1e-12, "Masse verronnen: {masse}");
+    // Naechster Takt: der Ring drueckt zurueck in die leere Mitte —
+    // Diffusion, keine Geister-Asymmetrie.
+    entwaessern(0.25, &mut m, &flach(n), 1.0).expect("zweiter Takt");
+    assert!(m.feuchte[mitte] > 0.0, "die Mitte blieb leer");
+    let masse2: f64 = m.feuchte.iter().sum();
+    assert!(
+        (masse2 - masse).abs() < 1e-12,
+        "Masse im zweiten Takt: {masse2}"
+    );
+}
+
+#[test]
+fn rampe_sammelt_im_tiefsten_winkel() {
+    let n = 16;
+    let mut m = FelsMatte::trocken(n, 1.0, [0.0, 0.0]).expect("Matte");
+    m.feuchte.iter_mut().for_each(|f| *f = 0.05);
+    let masse0: f64 = m.feuchte.iter().sum();
+    // Die Front wandert Takt fuer Takt eine Spalte westwaerts; am Fuss
+    // sinkt die Abflussrate mit dem steigenden Druck. Nach 60 Takten
+    // liegt der Rest der Welle unter dem Rundungsrauschen.
+    for _ in 0..60 {
+        entwaessern(0.5, &mut m, &rampe(n), 1.0).expect("Hangtakt");
+    }
+    let spalte = |x: usize| -> f64 { (0..n).map(|z| m.feuchte[z * n + x]).sum() };
+    let (fuss, kam) = (spalte(0), spalte(n - 1));
+    assert!(fuss > 0.99 * masse0, "am Fuss fehlt das Meiste: {fuss}");
+    assert!(kam < 0.001 * masse0, "auf dem Kamm steht noch was: {kam}");
+    assert!(m.feuchte.iter().all(|f| *f <= 1.0), "eine Zelle ueberlief");
+    let masse: f64 = m.feuchte.iter().sum();
+    assert!(
+        (masse - masse0).abs() < 1e-9,
+        "Masse auf der Rampe nicht erhalten: {masse} vs {masse0}"
+    );
+}
+
+#[test]
+fn kopfgleiche_matte_ruehrt_sich_nicht() {
+    let n = 8;
+    // Nasser Flachgrund: gleiche Koepfe — nirgends Abzug, kein Bit
+    // wird angefasst (Nichtstun-Doktrin).
+    let mut m = FelsMatte::trocken(n, 1.0, [0.0, 0.0]).expect("Matte");
+    m.feuchte.iter_mut().for_each(|f| *f = 0.3);
+    let vorher = m.feuchte.clone();
+    entwaessern(0.9, &mut m, &flach(n), 1.0).expect("Takt");
+    assert_eq!(m.feuchte, vorher, "die kopfgleiche Matte lief trotzdem");
+    // Staubtrocken auf schroffem Relief: die duere Wache frueh raus.
+    let m2 = FelsMatte::trocken(n, 1.0, [0.0, 0.0]).expect("duerre Matte");
+    let stufen: Vec<f64> = (0..n * n).map(|i| ((i * 7) % 11) as f64).collect();
+    let mut m3 = m2;
+    let vorher3 = m3.feuchte.clone();
+    entwaessern(1.0, &mut m3, &stufen, 2.0).expect("duerrer Takt");
+    assert_eq!(m3.feuchte, vorher3, "die duerre Matte wurde angefasst");
+}
+
+#[test]
+fn entwasserungs_zwillinge_bleiben_bitgleich() {
+    let n = 16;
+    let stufen: Vec<f64> = (0..n * n)
+        .map(|i| ((i % n) as f64) * 0.5 + ((i / n * 3) % 5) as f64)
+        .collect();
+    let teppich = |seed: u64| -> Vec<f64> {
+        let mut w = Wuerfel(seed);
+        (0..n * n).map(|_| w.zahl() * 0.8).collect()
+    };
+    let (mut ma, mut mb) = (
+        FelsMatte::trocken(n, 1.0, [0.0, 0.0]).expect("Matte a"),
+        FelsMatte::trocken(n, 1.0, [0.0, 0.0]).expect("Matte b"),
+    );
+    ma.feuchte = teppich(0x2545_F491_4BBF_41A5);
+    mb.feuchte = teppich(0x2545_F491_4BBF_41A5);
+    for _ in 0..25 {
+        entwaessern(0.4, &mut ma, &stufen, 0.5).expect("Takt a");
+        entwaessern(0.4, &mut mb, &stufen, 0.5).expect("Takt b");
+    }
+    assert!(
+        ma.feuchte.iter().any(|f| *f > 0.3),
+        "beiden Zwillingen fehlte nach 25 Takten jegliche Nässe"
+    );
+    assert_eq!(
+        ma.feuchte, mb.feuchte,
+        "Entwässerungs-Zwillinge divergierten"
+    );
+}
+
+#[test]
+fn entwaesserung_waechter_melden_ehrlich() {
+    let n = 4;
+    let mut m = FelsMatte::trocken(n, 1.0, [0.0, 0.0]).expect("Matte");
+    m.feuchte[0] = 0.5;
+    assert!(
+        entwaessern(-0.1, &mut m, &flach(n), 1.0).is_err(),
+        "negativer Abfluss"
+    );
+    assert!(
+        entwaessern(0.5, &mut m, &flach(n), 0.0).is_err(),
+        "Takt 0 s"
+    );
+    assert!(
+        entwaessern(0.5, &mut m, &flach(n + 1), 1.0).is_err(),
+        "Relief-Groesse"
+    );
+    let mut schief = flach(n);
+    schief[3] = f64::NAN;
+    assert!(entwaessern(0.5, &mut m, &schief, 1.0).is_err(), "NaN-Hoehe");
+    // Danach arbeitet die saubere Matte weiter.
+    entwaessern(0.5, &mut m, &flach(n), 1.0).expect("sauberer Takt nach Absagen");
 }

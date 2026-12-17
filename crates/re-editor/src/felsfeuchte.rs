@@ -11,11 +11,12 @@
 //! staubtrockene Zelle bleibt unter jedem Wind bitgenau bei exakt 0.0,
 //! eine gesättigte unter jedem Regen bei exakt 1.0.
 //!
-//! Bewusst noch nicht drin (als Folgeschritte gemerkt): die
-//! Hang-Entwässerung, die der Relief folgt, und der Verbraucher — der
-//! Materialknoten `schicht` (M16) soll die Matte als Wasser-Ebene über
-//! die Basis legen. Headless und deterministisch wie die Kerne: nur
-//! `+ - * /` und `sqrt`; Tore in `tests/felsfeuchte.rs`.
+//! Seit M17-B3 auch drin: [`entwaessern`] — die Hang-Entwässerung, die
+//! dem Relief folgt (Kopf = Geländehöhe + Feuchte, 4-Nachbarn-Fluss im
+//! Jacobi-Schritt), und als Verbraucher der Szenen-Eingang `feuchte`
+//! im Materialgraph, den die Matte über [`FelsMatte::blatt`] zapft.
+//! Headless und deterministisch wie die Kerne: nur `+ - * /` und
+//! `sqrt`; Tore in `tests/felsfeuchte.rs`.
 
 use crate::wetter::{self, Rahmen, Zelle};
 use crate::windfeld::SzenenWind;
@@ -123,6 +124,135 @@ pub fn netzen(
             f = f.min(1.0);
             matte.feuchte[i] = f;
         }
+    }
+    Ok(())
+}
+
+/// Hang-Entwässerung (M17-B3): das Wasser sucht talwärts die tiefste
+/// Pfütze. jeder Takt vergleicht an jeder Zelle den hydraulischen Kopf
+/// — Geländehöhe plus Feuchte als Druck — mit den vier Nachbarn und
+/// verteilt den Abzug im Jacobi-Schritt über einen Delta-Puffer (wie
+/// der Wind: die Zell-Reihenfolge ändert das Ergebnis nicht).
+/// `abfluss` ist die Leitfähigkeit je Sekunde und Kopf-Absenkung
+/// (0 = stille Matte), `dt` die Taktdauer, `hoehe` das Relief auf
+/// demselben Raster (row-major, Zeile = +z). Ränder sind dicht —
+/// nichts läuft von der Matte. Volle Zellen geben weiter ab, nehmen
+/// aber über 1 hinaus nichts an (Klemme); sonst bleibt die Masse
+/// erhalten. Eine staubtrockene oder kopfgleiche Matte verlässt die
+/// Funktion ohne jede Schreiboperation — bitgenau wie zuvor.
+pub fn entwaessern(
+    abfluss: f64,
+    matte: &mut FelsMatte,
+    hoehe: &[f64],
+    dt: f64,
+) -> Result<(), String> {
+    if !(abfluss.is_finite() && abfluss >= 0.0) {
+        return Err("Felsfeuchte: Abfluss muss endlich und >= 0 sein".into());
+    }
+    if !(dt.is_finite() && dt > 0.0) {
+        return Err("Felsfeuchte: Taktdauer muss endlich und positiv sein".into());
+    }
+    let n = matte.kanten;
+    if hoehe.len() != n * n {
+        return Err(format!(
+            "Felsfeuchte: Relief erwartet {} Höhen für die Matte {n}x{n} — gebracht sind {}",
+            n * n,
+            hoehe.len()
+        ));
+    }
+    if hoehe.iter().any(|h| !h.is_finite()) {
+        return Err("Felsfeuchte: Relief trägt eine nicht-endliche Höhe".into());
+    }
+    if abfluss == 0.0 {
+        return Ok(());
+    }
+    // Nichtstun-Wache: eine staubtrockene Matte hat nirgends Wasser zu
+    // verlieren — kein Relief-Sturm bewegt dann auch keinen Tropfen.
+    if matte.feuchte.iter().all(|f| *f == 0.0) {
+        return Ok(());
+    }
+    let kopf: Vec<f64> = matte
+        .feuchte
+        .iter()
+        .zip(hoehe)
+        .map(|(f, h)| h + f)
+        .collect();
+    let rate = abfluss * dt;
+    let mut delta = vec![0.0f64; n * n];
+    let mut floss = false;
+    for z in 0..n {
+        for x in 0..n {
+            let i = z * n + x;
+            let f = matte.feuchte[i];
+            if f <= 0.0 {
+                continue;
+            }
+            // Die vier Hangabzüge in fester Reihenfolge (ost, west,
+            // nord, sud) — nur gesenkte Köpfe ziehen Wasser.
+            let mut abzug = [0.0f64; 4];
+            let mut summe = 0.0;
+            if x + 1 < n {
+                let d = kopf[i] - kopf[i + 1];
+                if d > 0.0 {
+                    abzug[0] = d;
+                    summe += d;
+                }
+            }
+            if x > 0 {
+                let d = kopf[i] - kopf[i - 1];
+                if d > 0.0 {
+                    abzug[1] = d;
+                    summe += d;
+                }
+            }
+            if z + 1 < n {
+                let d = kopf[i] - kopf[i + n];
+                if d > 0.0 {
+                    abzug[2] = d;
+                    summe += d;
+                }
+            }
+            if z > 0 {
+                let d = kopf[i] - kopf[i - n];
+                if d > 0.0 {
+                    abzug[3] = d;
+                    summe += d;
+                }
+            }
+            if summe <= 0.0 {
+                continue;
+            }
+            // Der Abfluss wächst mit dem Abzug, kann aber nie mehr
+            // führen, als die Zelle selbst an Feuchte trägt.
+            let total = f * rate * summe;
+            let scale = if total > f { f / total } else { 1.0 };
+            // Gueltige Nachbarn stehen schon fest (ihr Abzug > 0 wurde
+            // nur innerhalb der Matte berechnet) — hier nach Ort.
+            let ran = [x + 1 < n, x > 0, z + 1 < n, z > 0];
+            let nachbar = [i + 1, i.wrapping_sub(1), i + n, i.wrapping_sub(n)];
+            for k in 0..4 {
+                if abzug[k] <= 0.0 || !ran[k] {
+                    continue;
+                }
+                let menge = f * rate * abzug[k] * scale;
+                delta[i] -= menge;
+                delta[nachbar[k]] += menge;
+                floss = true;
+            }
+        }
+    }
+    if !floss {
+        // Kopfgleiche Matte (z. B. flaches Grund mit gleicher Nässe):
+        // dieser Takt hat nirgends geflossen — nichts anfassen.
+        return Ok(());
+    }
+    for (f, d) in matte.feuchte.iter_mut().zip(&delta) {
+        // Dieselbe Zwei-Stufen-Klemme wie `netzen`: ein fremdgesetztes
+        // NaN heiligt auf 0, ein Ueberlauf auf 1 — clamp wuerre NaN durch.
+        let mut neu = *f + d;
+        neu = neu.max(0.0);
+        neu = neu.min(1.0);
+        *f = neu;
     }
     Ok(())
 }
