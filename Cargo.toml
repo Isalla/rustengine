@@ -97,6 +97,11 @@ thiserror = "2"
 tracing = "0.1"
 winit = "0.30"
 raw-window-handle = "0.6"
+# AccessKit-a11y-Baum (M17-B4, nur re-platform hinter `window`): der
+# winit-Adapter spricht AT-SPI unter Linux — Orca liest den Editor,
+# und Ross' a11y-Bus (Spec §21) zapft denselben Baum.
+accesskit = "0.25"
+accesskit_winit = "0.34"
 # Native Vulkan path (re-native, feature `rt`): ash loads libvulkan at
 # runtime (system loader via `loaded`, ADR-0004 allows this), no linked
 # Vulkan SDK; `debug` off — no validation-layer plumbing needed here.

@@ -10,10 +10,14 @@ license.workspace = true
 # werden analog als austauschbare Module eingeklinkt.
 winit = { workspace = true, optional = true }
 raw-window-handle = { workspace = true, optional = true }
+# a11y-Baum (M17-B4 Tritt 1): AccessKit-Adapter, gekoppelt an dasselbe
+# `window`-Feature — Headless und CI ohne Fensterpfad bleiben unberührt.
+accesskit = { workspace = true, optional = true }
+accesskit_winit = { workspace = true, optional = true }
 
 [features]
 default = ["window"]
-window = ["dep:winit", "dep:raw-window-handle"]
+window = ["dep:winit", "dep:raw-window-handle", "dep:accesskit", "dep:accesskit_winit"]
 
 [lints]
 workspace = true

@@ -77,6 +77,15 @@ pub trait App: Send {
     /// `WgpuBackend::new_for_surface`). Headless-Treiber rufen das nie auf.
     #[cfg(feature = "window")]
     fn attach_window(&mut self, _window: crate::WindowHandleSource) {}
+
+    /// Der a11y-Baum (M17-B4): die App beschreibt pro Frame ihre
+    /// sichtbaren Türen als flache Knotenliste; der Desktop-Treiber
+    /// veröffentlicht sie als AccessKit-Baum, bevor die nächste Runde
+    /// beginnt. Default leer — Apps ohne UI (und der Headless-Treiber,
+    /// der diese Tür nie durchschreitet) senden nichts.
+    fn access_nodes(&mut self) -> Vec<crate::AccessNode> {
+        Vec::new()
+    }
 }
 
 /// Minimaler block_on (Identisches Muster wie re-sc/re-wgpu — kein tokio).

@@ -5,22 +5,31 @@
 //! Surface-Lebensdauer koppelt sich dadurch an [`WindowHandleSource`]
 //! (wgpu sichert das Handle-Source-Feld selbst).
 //!
+//! Seit M17-B4 hängt am selben Fenster ein AccessKit-Adapter
+//! ([`accesskit_winit::Adapter`]): nach jedem Takt baut die Treiberseite
+//! aus [`App::access_nodes`] den vollständigen `accesskit::TreeUpdate` und schiebt
+//! ihn in den Adapter, solange ein Lesegerät aktiv ist. Headless bleibt
+//! die Tür unbenutzt; ohne Bildschirm-Adapter passiert nichts.
+//!
 //! Timing: `ControlFlow::Poll` + `Instant`-Differenzen (winit liefert kein
 //! Frame-Budget; vsync-artige Drossel kommt später über Present-Modes).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
+use accesskit::{Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate};
+use accesskit_winit::Adapter;
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, MouseButton as WMouseButton, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WKey, KeyCode, PhysicalKey};
 use winit::window::{Icon, Window, WindowId};
 
+use crate::a11y::{AccessNode, AccessRole};
 use crate::app::{App, AppResponse, PlatformEvent, WindowOptions};
 use crate::input::{InputEvent, Key, MouseButton};
 
@@ -192,6 +201,69 @@ fn map_key(code: KeyCode) -> Option<Key> {
     Some(k)
 }
 
+/// Knoten-Nummer der Fensterswurzel; App-Knoten nummerieren ab 2.
+const WURZEL: NodeId = NodeId(1);
+
+/// Die neutrale Rolle in AccessKit-Sprache (M17-B4 Tritt 1).
+fn rolle(r: AccessRole) -> Role {
+    match r {
+        AccessRole::Group => Role::Group,
+        AccessRole::Label => Role::Label,
+        AccessRole::Button => Role::Button,
+        AccessRole::CheckBox => Role::CheckBox,
+        AccessRole::RadioButton => Role::RadioButton,
+        AccessRole::TextInput => Role::TextInput,
+        AccessRole::Slider => Role::Slider,
+        AccessRole::Tab => Role::Tab,
+        AccessRole::ScrollArea => Role::ScrollView,
+    }
+}
+
+/// Den Frame-Baum bauen: Wurzel (Rolle Fenster, Name = Titel) trägt die
+/// App-Knoten als flache Kinder, Id-Reihenfolge nummeriert stabil ab 2.
+/// Ein vollstaendiger Update — der Proxy-Adapter kennt keinen Diff-Anfang.
+fn baum_bauen(knoten: &[AccessNode], titel: &str) -> TreeUpdate {
+    let mut netz = Vec::with_capacity(knoten.len() + 1);
+    let mut kinder = Vec::with_capacity(knoten.len());
+    for i in 0..knoten.len() {
+        kinder.push(NodeId(i as u64 + 2));
+    }
+    let mut wurzel = Node::new(Role::Window);
+    wurzel.set_label(titel.to_string());
+    wurzel.set_children(kinder.clone());
+    netz.push((WURZEL, wurzel));
+    let mut fokus = WURZEL;
+    for (k, id) in knoten.iter().zip(kinder) {
+        let mut n = Node::new(rolle(k.role));
+        if !k.name.is_empty() {
+            n.set_label(k.name.clone());
+        }
+        if let Some(v) = k.value {
+            n.set_numeric_value(v);
+        }
+        if let Some(c) = k.checked {
+            n.set_toggled(Toggled::from(c));
+        }
+        n.set_bounds(Rect::new(k.rect[0], k.rect[1], k.rect[2], k.rect[3]));
+        if k.focused {
+            fokus = id;
+        }
+        netz.push((id, n));
+    }
+    TreeUpdate {
+        nodes: netz,
+        tree: Some(TreeInfo::new(WURZEL)),
+        tree_id: TreeId::ROOT,
+        focus: fokus,
+    }
+}
+
+/// Die zuletzt gebauten App-Knoten — Giftigkeit ignorieren: ein Paniker
+/// hinterlaesst eine valide Liste (nur `Vec::push` steht unter dem Schloss).
+fn feste(g: &Mutex<Vec<AccessNode>>) -> MutexGuard<'_, Vec<AccessNode>> {
+    g.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// winit-Session, die eine [`App`] antreibt.
 struct Session<'a> {
     app: &'a mut dyn App,
@@ -201,6 +273,12 @@ struct Session<'a> {
     start: Instant,
     last: Option<Instant>,
     exit: bool,
+    /// AccessKit-Adapter am Fenster (M17-B4); entsteht in `resumed`.
+    access: Option<Adapter>,
+    /// Schleifen-Proxy, mit dem der Adapter seine Anfragen einwirft.
+    proxy: EventLoopProxy<accesskit_winit::Event>,
+    /// Die aktuellsten App-Knoten — der Adapter-Leser holt sie hier.
+    knoten: Arc<Mutex<Vec<AccessNode>>>,
 }
 
 /// Programm-Icon (RGBA, bei der Kompilierung aus `media/icons/` eingebettet).
@@ -225,7 +303,7 @@ impl Session<'_> {
     }
 }
 
-impl ApplicationHandler for Session<'_> {
+impl ApplicationHandler<accesskit_winit::Event> for Session<'_> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         // Nach suspend/resume (mobil/Displaywechsel) nicht zweites Fenster.
         if self.window.is_some() || self.exit {
@@ -234,6 +312,7 @@ impl ApplicationHandler for Session<'_> {
         let attrs = Window::default_attributes()
             .with_title(&self.options.title)
             .with_window_icon(app_icon())
+            .with_visible(false)
             .with_inner_size(PhysicalSize::new(
                 self.options.width.max(1),
                 self.options.height.max(1),
@@ -247,6 +326,14 @@ impl ApplicationHandler for Session<'_> {
                 return;
             }
         };
+        // AccessKit-Adapter vor dem ersten Sichtbarwerden anhaengen —
+        // ohne Lesegerat bleibt er taetigkeitslos (update_if_active).
+        self.access = Some(Adapter::with_event_loop_proxy(
+            el,
+            &window,
+            self.proxy.clone(),
+        ));
+        window.set_visible(true);
         self.scale = window.scale_factor();
         let size = window.inner_size();
         el.set_control_flow(ControlFlow::Poll);
@@ -267,6 +354,12 @@ impl ApplicationHandler for Session<'_> {
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if self.exit {
             return;
+        }
+        // Der Adapter sieht jedes Fenster-Ereignis zuerst (Fokus, Tastatur
+        // für die a11y-Schicht) — die App-Übersetzung unten läuft davon
+        // unberührt weiter.
+        if let (Some(access), Some(w)) = (self.access.as_mut(), self.window.clone()) {
+            access.process_event(&w, &event);
         }
         match event {
             WindowEvent::Resized(size) => {
@@ -372,8 +465,35 @@ impl ApplicationHandler for Session<'_> {
         if self.dispatch(el, PlatformEvent::Tick { dt, elapsed }) == AppResponse::Exit {
             return; // dispatch hat el.exit() schon gerufen
         }
+        // a11y-Baum fuellen (M17-B4): die App beschreibt ihre Tueren,
+        // der Adapter nimmt sie nur, wenn ein Lesegeraet aktiv ist.
+        let knoten = self.app.access_nodes();
+        *feste(&self.knoten) = knoten;
+        if let Some(access) = self.access.as_mut() {
+            let baum = Arc::clone(&self.knoten);
+            let titel = self.options.title.clone();
+            access.update_if_active(move || baum_bauen(&feste(&baum), &titel));
+        }
         if let Some(w) = &self.window {
             w.request_redraw();
+        }
+    }
+
+    /// AccessKit-Anfragen laufen ueber den Event-Loop-Proxy ein
+    /// (M17-B4): das Lesegeraet verlangt den Anfangsbaum — wir liefern
+    /// den letzten Frame. Aktions- und Deaktivierungs-Meldungen
+    /// beantwortet Tritt 3 (Tastatur-Traversierung); sie stoeren hier
+    /// nicht, der Adapter fuehrt seinen Zustand selbst.
+    fn user_event(&mut self, _el: &ActiveEventLoop, ev: accesskit_winit::Event) {
+        if matches!(
+            ev.window_event,
+            accesskit_winit::WindowEvent::InitialTreeRequested
+        ) {
+            if let Some(access) = self.access.as_mut() {
+                let baum = Arc::clone(&self.knoten);
+                let titel = self.options.title.clone();
+                access.update_if_active(move || baum_bauen(&feste(&baum), &titel));
+            }
         }
     }
 
@@ -383,8 +503,13 @@ impl ApplicationHandler for Session<'_> {
 }
 
 /// Fenster-Event-Loop ausführen; Fehler als String (App-Code ist sync).
+/// Der Loop traegt den AccessKit-Event-Typ mit (M17-B4) — ohne
+/// Lesegeraet liefert er nie einen solchen Event.
 pub fn run(app: &mut dyn App, options: WindowOptions) -> Result<(), String> {
-    let event_loop = EventLoop::new().map_err(|e| format!("EventLoop: {e}"))?;
+    let event_loop = EventLoop::<accesskit_winit::Event>::with_user_event()
+        .build()
+        .map_err(|e| format!("EventLoop: {e}"))?;
+    let proxy = event_loop.create_proxy();
     let mut session = Session {
         app,
         options,
@@ -393,6 +518,9 @@ pub fn run(app: &mut dyn App, options: WindowOptions) -> Result<(), String> {
         start: Instant::now(),
         last: None,
         exit: false,
+        access: None,
+        proxy,
+        knoten: Arc::new(Mutex::new(Vec::new())),
     };
     event_loop
         .run_app(&mut session)
@@ -416,5 +544,53 @@ mod tests {
         assert_eq!(map_key(KeyCode::NumpadEnter), Some(Key::NumpadEnter));
         assert_eq!(map_key(KeyCode::Quote), Some(Key::Apostrophe));
         assert_eq!(map_key(KeyCode::MediaPlayPause), None);
+    }
+
+    #[test]
+    fn a11y_baum_traegt_knoten_unter_der_fensterwurzel() {
+        let knoten = vec![
+            AccessNode::new("k", AccessRole::Button, "Speichern", [0.0, 0.0, 8.0, 4.0]),
+            AccessNode::new("c", AccessRole::CheckBox, "Raster", [0.0, 6.0, 4.0, 10.0])
+                .checked(true),
+            AccessNode::new("s", AccessRole::Slider, "Zeit", [0.0, 12.0, 20.0, 14.0])
+                .value(3.5)
+                .focused(true),
+            AccessNode::new(
+                "b",
+                AccessRole::ScrollArea,
+                "Ansicht",
+                [24.0, 0.0, 300.0, 200.0],
+            ),
+        ];
+        let update = baum_bauen(&knoten, "RE-Editor");
+        assert_eq!(update.nodes.len(), 5);
+        assert_eq!(update.nodes[0].0, WURZEL);
+        assert_eq!(update.nodes[0].1.role(), Role::Window);
+        assert_eq!(update.nodes[0].1.label(), Some("RE-Editor"));
+        assert_eq!(
+            update.nodes[0].1.children(),
+            &[NodeId(2), NodeId(3), NodeId(4), NodeId(5)]
+        );
+        assert_eq!(update.nodes[1].1.role(), Role::Button);
+        assert_eq!(update.nodes[1].1.label(), Some("Speichern"));
+        assert_eq!(update.nodes[2].1.toggled(), Some(Toggled::True));
+        assert_eq!(update.nodes[3].1.numeric_value(), Some(3.5));
+        assert_eq!(update.nodes[4].1.role(), Role::ScrollView);
+        assert_eq!(
+            update.nodes[1].1.bounds(),
+            Some(Rect::new(0.0, 0.0, 8.0, 4.0))
+        );
+        // Der Fokus wandert zum markierten Knoten, nicht zur Wurzel.
+        assert_eq!(update.focus, NodeId(4));
+    }
+
+    #[test]
+    fn leerer_frame_haelt_nur_wurzel_und_wurzelfokus() {
+        let update = baum_bauen(&[], "Kahl");
+        assert_eq!(update.nodes.len(), 1);
+        assert_eq!(update.nodes[0].0, WURZEL);
+        assert!(update.nodes[0].1.children().is_empty());
+        assert_eq!(update.focus, WURZEL);
+        assert_eq!(update.tree_id, TreeId::ROOT);
     }
 }

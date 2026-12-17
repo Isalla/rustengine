@@ -15,9 +15,11 @@
 //! `re-render`. So bleibt der Kern veröffentlicht, während private
 //! Konsolen-Module eingeklinkt werden koennen.
 
+pub mod a11y;
 pub mod app;
 pub mod input;
 
+pub use a11y::{AccessNode, AccessRole};
 pub use app::{
     block_on, run_app, run_headless, App, AppResponse, Clock, PlatformEvent, SyntheticClock,
     TickTime, WallClock, WindowOptions,
