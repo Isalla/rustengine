@@ -43,7 +43,7 @@ bekommt.
 | `re-platform` | Fenster, Eingabe, Event-Loop, Zeit (winit; headless für Tests) | fertig |
 | `re-agent` | Capability-Registry + KI-Provider-Anbindung über Std-only-HTTP (Ollama, llama.cpp, OpenAI-kompatibel) + Assistenten-Schleife + Budget | in Arbeit |
 | `re-plugin` | Plug-in-Naht (ADR-0007): Stufen-1-Plug-ins; dynamisches Laden hinter Feature `dynamic` (Beispiel: `re-plugin-hello`); Fremd-Sandkiste Wasm hinter Feature `wasm` | fertig (alle drei Stufen) |
-| `re-editor` | Der Editor: alle Panels (Level, Sequenzer, Audio, Verhalten, Nav, Terrain, Profiler, Material, Stimmen …), die Wasser-Türen (`wasser.*`, `meer.*`, `schwimmen.*`), die Weltuhr-Türen (`weltuhr.*`), die Nebel-Türen (`nebel.*`), die Screen-Space-Glanz-Türen (`glanz.*`), die Cluster-Licht-Türen (`cluster.*`), die Zwischensequenz- und Signal-Türen, deterministischer Rahmen-Back — geprüft 289 Tools / 17 Panels (`re-editor --registry-audit`); die feindliche Türen-Fuzz-Batterie (`tueren_fuzz`) hält jede Tür zum Antworten oder Ablehnen, nie zum Paniken | fertig (M4); Breite wächst |
+| `re-editor` | Der Editor: alle Panels (Level, Sequenzer, Audio, Verhalten, Nav, Terrain, Profiler, Material, Stimmen …), die Wasser-Türen (`wasser.*`, `meer.*`, `schwimmen.*`), die Weltuhr-Türen (`weltuhr.*`), die Nebel-Türen (`nebel.*`), die Screen-Space-Glanz-Türen (`glanz.*`), die Cluster-Licht-Türen (`cluster.*`), die Türen der virtuellen Schattenkarte (`vsm.*`), die Sonden-Türen (`sonde.*`), die Zwischensequenz- und Signal-Türen, deterministischer Rahmen-Back — geprüft 294 Tools / 17 Panels (`re-editor --registry-audit`); die feindliche Türen-Fuzz-Batterie (`tueren_fuzz`) hält jede Tür zum Antworten oder Ablehnen, nie zum Paniken | fertig (M4); Breite wächst |
 
 ## Online & Auslieferung
 

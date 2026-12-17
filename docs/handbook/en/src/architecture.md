@@ -18,7 +18,7 @@
 | `re-script` | Lua seam (ADR-0008): one door, vendored interpreter |
 | `re-plugin` | Plugin seam (ADR-0007): static / dynamic / Wasm tiers, all opt-in |
 | `re-agent` | Capability registry, AI providers, agent-facing world tools |
-| `re-editor` | Editor frontend: all panels, the water/cinema/terrain/PCG doors, the assistant — audited 289 tools / 17 panels |
+| `re-editor` | Editor frontend: all panels, the water/cinema/terrain/PCG doors, the assistant — audited 294 tools / 17 panels |
 | `re-net` | Netcode mirror of the Go `netd`, byte-identical; headless dedicated server |
 | `re-pack` | Package filesystem `RPAK1`, sealed releases, certification helpers |
 

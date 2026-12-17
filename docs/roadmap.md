@@ -38,7 +38,7 @@ simulation, media, online side, AI-native doors, procedural worlds
 and cinema — closed by the security & bug phase (2026-12-13) and
 shipped as **v0.3.0**, at 259 audited registry tools / 17 panels;
 the count runs on, box by box, in the Phase 2 sections below (M16
-stands at 289 as this line is written). The detailed history of
+stands at 294 as this line is written). The detailed history of
 every box stays in the milestone sections below; M0 (repo bootstrap)
 belongs to this phase as well.*
 
@@ -1434,9 +1434,38 @@ phase; every posten carries its own doors and proofs.*
       GPU spreads the same sphere tests over one parallel dispatch
       and per-pass GPU timestamps remain an M19 item; all four
       image pins byte-identical)
-- [ ] Virtual shadow maps as successors of the cascaded shadows;
+- [x] Virtual shadow maps as successors of the cascaded shadows;
       probe volumes for baked indirect light — siblings of the
       M7 path tracer's offline modes
+      (completed 2026-12-17: `re_render::vsm` carries the virtual
+      map — a page table over a physical tile pool, a deterministic
+      LRU draw (`einziehen` reports every eviction instead of
+      swallowing it), tile-clamped 3×3 page PCF and the successor
+      measure itself: pages are drawn per object, so texel density
+      stays constant where a cascade's falls with the square. An
+      unplaced page answers full brightness — no shadow, honestly
+      reported. The addressless half has a Zug-für-Zug WGSL mirror
+      (`cs_vsm`, `re-wgpu::VsmGpu`): addressing words equal exactly,
+      PCF taps within doctrine tolerance, parity green on the
+      software adapter; the draw itself stays core-side, the GPU
+      only renders what the core placed. `re_render::sonde` bakes
+      probe volumes — L1 probes over the canonical hall, one
+      Fibonacci fan per probe through the same SDF ray the M7
+      offline modes ride, trilinear weighted directional query;
+      inference offline, three mul per pixel at runtime, and —
+      like the offline modes — no WGSL mirror: baking is not
+      per-frame work. Five stateless doors (`vsm.stufe/.einzug/
+      .sicht`, `sonde.feld/.abfrage`) address measures, the draw
+      protocol, the per-pixel verdict, the baked field and the
+      point query; twin bit-equality, door==core parity and five
+      gold stamps pinned; registry 289 → 294. Cost by technique:
+      the CPU reference (single core, release) bakes a 4×4×4 field
+      at 64 directions in 1.34 ms and a 6×6×6 at 128 in 8.69 ms,
+      and drives 1024 pages through 48 tiles for eight rounds in
+      2.34 ms — ceilings, not the GPU number; the GPU mirror runs
+      one parallel dispatch per request batch and per-pass GPU
+      timestamps remain an M19 item; all four image pins
+      byte-identical)
 - [ ] The film kit on the post chain: bloom first, then depth of
       field and motion blur, vignette/grain/edge tints — plus an
       FXAA-class web floor for the smoothing tier (survey decision

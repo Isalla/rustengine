@@ -428,6 +428,32 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   die geschnittenen Zellen eingeschlossen. Fünf zustandslose Türen
   (`cluster.*`) adressieren Faktoren, Schar, Belegung, Kapp-Protokoll
   und das Pixel-Urteil.
+* Virtuelle Schattenkarte (M18): die Nachfolgerin der Kaskaden lebt
+  in `re_render::vsm` — eine Seitentabelle über einem physischen
+  Kachel-Pool mit deterministischem LRU-Einzug (`einziehen`
+  protokolliert jede Vertreibung), kacheladressierter Abruf und
+  kachelbegrenzter 3×3-Seiten-PCF. Seiten werden je Objekt gezogen,
+  darum bleibt die Texeldichte konstant, wo eine Kaskade mit dem
+  Quadrat fällt (`dichte_karte` gegen `dichte_kaskade`); eine
+  ungestellte Seite antwortet volle Helligkeit — kein Schatten,
+  ehrlich gemeldet. Die zustandslose Hälfte (Adressierung,
+  Seiten-PCF) hat einen Zug-für-Zug-WGSL-Spiegel (`cs_vsm`,
+  `re-wgpu::VsmGpu`, Parität-Tor `re-wgpu/tests/vsm.rs` grün auf dem
+  Software-Adapter: Adressworte wortgetreu gleich, Sicht innerhalb
+  der Doktrin-Toleranz); der Einzug bleibt Kern-Sache — die GPU
+  malt nur, was der Kern gestellt hat. Die Türen `vsm.stufe/.einzug/
+  .sicht` adressieren Maße, das Einzug-Protokoll und das
+  Pixel-Urteil.
+* Sondenvolumina (M18): das gebackene Geschwister der Offline-Modi
+  des M7, `re_render::sonde` — L1-Sonden in einem Raster über der
+  kanonischen Halle, je Sonde mit einem Fibonacci-Fächer durch
+  denselben SDF-Strahl (`re_render::sdf::trace`) gebacken, den die
+  Offline-Modi reiten; die Abfrage gewichtet die acht Nachbarn
+  dreifach-linear und wertet L1 in Blickrichtung. Inferenz offline,
+  drei Mul je Pixel zur Laufzeit — und wie die Offline-Modi ohne
+  WGSL-Spiegel: Backen ist keine Frame-Arbeit. Die Türen
+  `sonde.feld/.abfrage` melden die Energie-Statistik des Feldes und
+  den Wert an einem Punkt.
 * WebGPU-Stufe: Probes + SSAO/SSR, keine Strahlen; identische
   Materialien, weniger Auflösung der Effekte.
 * Referenzen: „Unreal Engine 5 Best Practices“ und

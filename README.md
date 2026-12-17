@@ -34,7 +34,7 @@ all landed; M17 followed — the deterministic flow field with its
 bit-identical WGSL mirror, Radiance Cascades and the four on-screen
 coupling consumers. M18, light and atmosphere, is next. The machine
 audit
-stands at **289 registry tools / 17 panels / zero problems**, the
+stands at **294 registry tools / 17 panels / zero problems**, the
 same report CI gates on. The previous era closed as **v0.3.0**
 (2026-12-13); its full record — every milestone, the security phase,
 the withdrawn M13 — lives in the [roadmap](docs/roadmap.md), not on
@@ -58,7 +58,7 @@ the same gates:
 - **Adversarial door fuzz** (`tueren_fuzz`): thousands of hostile
   calls per run keep every registry door answering or refusing —
   never panicking.
-- **Registry audit as CI gate** (`editor.registry.audit`): 289 tools /
+- **Registry audit as CI gate** (`editor.registry.audit`): 294 tools /
   17 panels / zero problems — every live panel has a callable door,
   every preset binds only existing capabilities.
 - **Golden stamps**: four render reference images and a nine-target

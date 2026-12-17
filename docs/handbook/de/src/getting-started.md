@@ -69,7 +69,7 @@ cargo run -p re-editor --bin re-editor -- --registry-audit
 
 druckt die lebende Capability-Auslage als JSON — jedes Tool, jedes
 Panel und die Problemen-Liste des Audits (leer, Dezember 2026:
-289 Tools / 17 Panels) — derselbe Bericht, den die CI als Tor nimmt.
+294 Tools / 17 Panels) — derselbe Bericht, den die CI als Tor nimmt.
 Ohne irgendwo ein Fenster malt der Editor echte Frames:
 `--headless 60 out.png`.
 

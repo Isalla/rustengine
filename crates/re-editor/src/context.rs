@@ -942,6 +942,8 @@ impl EditorContext {
                 .with_plugin(crate::nebel::NebelPlugin::new())
                 .with_plugin(crate::glanz::GlanzPlugin::new())
                 .with_plugin(crate::cluster::ClusterPlugin::new())
+                .with_plugin(crate::vsm::VsmPlugin::new())
+                .with_plugin(crate::sonde::SondePlugin::new())
                 .with_plugin(crate::weltuhr::WeltuhrPlugin::new())
                 .with_plugin(crate::schwimmen::SchwimmPlugin::new())
                 .with_plugin(crate::script::ScriptPlugin::new(

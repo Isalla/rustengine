@@ -40,7 +40,7 @@ Editor, Simulation, Medien, Online-Seite, KI-native Türen,
 prozedurale Welten und Kino — geschlossen von der Sicherheits- und
 Bug-Phase (2026-12-13) und als **v0.3.0** ausgeliefert, bei 259
 geprüften Registry-Tools / 17 Panels; die Zahl läuft in den
-Phase-2-Abschnitten unten weiter (M16 steht bei 289, soweit diese
+Phase-2-Abschnitten unten weiter (M16 steht bei 294, soweit diese
 Zeile schreibt). Die Detailgeschichte jedes Kastens bleibt in
 den Meilenstein-Abschnitten unten; M0 (Repo-Grundstein) gehört auch
 zu dieser Phase.*
@@ -1550,9 +1550,40 @@ und Beweise.*
       GPU-Zahl; die GPU verteilt dieselben Kugel-Prüfungen auf einen
       parallelen Dispatch, und Zeitstempel je Pass bleiben M19-Punkt;
       alle vier Bild-Pins bytegleich)
-- [ ] Virtual Shadow Maps als Nachfolger der Kaskadenschatten;
+- [x] Virtual Shadow Maps als Nachfolger der Kaskadenschatten;
       Sondenvolumina für gebackenes Streulicht — Geschwister der
       Offline-Modi des M7-Pfadverfolgers
+      (abgeschlossen 2026-12-17: `re_render::vsm` trägt die
+      virtuelle Schattenkarte — eine Seitentabelle über einem
+      physischen Kachel-Pool, ein deterministischer LRU-Einzug
+      (`einziehen` meldet jede Vertreibung statt sie zu schlucken),
+      kachelbegrenzter 3×3-Seiten-PCF und das Nachfolger-Maß
+      selbst: Seiten werden je Objekt gezogen, die Texeldichte
+      bleibt konstant, wo eine Kaskade mit dem Quadrat fällt. Eine
+      ungestellte Seite antwortet volle Helligkeit — kein Schatten,
+      ehrlich gemeldet. Die zustandslose Hälfte hat einen
+      Zug-für-Zug-WGSL-Spiegel (`cs_vsm`, `re-wgpu::VsmGpu`):
+      Adressworte wortgetreu gleich, PCF-Züge innerhalb der
+      Doktrin-Toleranz, Parität grün auf dem Software-Adapter; der
+      Einzug selbst bleibt Kern-Sache, die GPU malt nur, was der
+      Kern gestellt hat. `re_render::sonde` backt Sondenvolumina —
+      L1-Sonden über der kanonischen Halle, je Sonde ein
+      Fibonacci-Fächer durch denselben SDF-Strahl, den die
+      Offline-Modi des M7 reiten, dreifach-linear gewichtete
+      Richter-Abfrage; Inferenz offline, drei Mul pro Pixel zur
+      Laufzeit, und — wie die Offline-Modi — ohne WGSL-Spiegel:
+      Backen ist keine Frame-Arbeit. Fünf zustandslose Türen
+      (`vsm.stufe/.einzug/.sicht`, `sonde.feld/.abfrage`) adressieren
+      Maße, Einzug-Protokoll, Pixel-Urteil, gebackenes Feld und
+      Punkt-Abfrage; Zwillinge bitgleich, Tür==Kern-Parität und
+      fünf Goldstempel genagelt; Registry 289 → 294. Kost nach
+      Technik: die CPU-Referenz (ein Kern, Release) backt ein
+      4×4×4-Feld mit 64 Richtungen in 1,34 ms und ein 6×6×6 mit
+      128 in 8,69 ms, und treibt 1024 Seiten durch 48 Kacheln in
+      acht Runden über 2,34 ms — Obergrenzen, nicht die GPU-Zahl;
+      der GPU-Spiegel läuft als eine parallele Group je
+      Anfrageblock, GPU-Zeit je Pass bleibt M19-Punkt; alle vier
+      Bild-Pins byte-identisch)
 - [ ] Das Film-Kästchen auf der Nach-Kette: zuerst Bloom, dann
       Schärfentiefe und Bewegungsunschärfe, Randabdunklung/Korn/
       Farbsäume — dazu ein Web-Boden FXAA-Art für die

@@ -236,7 +236,7 @@ Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **289 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **294 Tools / 17 Panels / null Probleme**.
 
 ## Vorlagen-Ziele (M16)
 
@@ -436,6 +436,22 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   Sieben-Lichter-Kappe schnitt — gekappte Cluster und verworfene
   Lichter; `cluster.pixel` spricht das Pixel-Urteil (Liste,
   Bedeckung, gestutzt), das `cs_cull` in dieselben Zellen schreibt.
+- **Virtuelle Schattenkarte (`vsm.*`)** — die Nachfolgerin der
+  Kaskaden, adressierbar: `vsm.stufe` meldet die Maße der Karte und
+  das Nachfolger-Maß selbst (konstante Texel/m² der Seiten gegen
+  die quadratisch fallende Kaskade); `vsm.einzug` treibt die volle
+  Seiten-Schar durch den LRU-Einzug und meldet jeden Nachzug und
+  jede Vertreibung offen; `vsm.sicht` spricht das Pixel-Urteil
+  (gestellt oder verletzt, welcher Kachel-Texel, wie viel Sicht) —
+  Zug für Zug dieselbe Rechnung, die der GPU-Spiegel `cs_vsm` in
+  dieselben Zellen schreibt.
+- **Sondenvolumina (`sonde.*`)** — gebackenes Streulicht, das
+  laufzeitbillige Geschwister des Offline-Pfadverfolgers:
+  `sonde.feld` backt das L1-Sondenfeld über der kanonischen Halle
+  (Fibonacci-Fächer auf dem Offline-SDF-Strahl) mit
+  Energie-Statistik; `sonde.abfrage` meldet die dreifach-linear
+  gewichtete, in die Richtung ausgewertete Farbe an einem Punkt —
+  und sagt außerhalb `innen: false`, ohne jedes Raten.
 - **Kino (`seq.*`, `cutscene.*`, `signal.*`)** — eine
   Sequenz-Bibliothek, ein Laufzeit-Spieler, der die Projekt-Intro
   bootet, Text→Zwischensequenz durch die Assistenten-Tür

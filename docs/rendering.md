@@ -402,6 +402,29 @@ Two paths sharing one hookup to the surface data:
   CPU reference cluster by cluster, cut cells included. Five
   stateless doors (`cluster.*`) address factors, swarm, occupancy,
   the cap protocol and the per-pixel verdict.
+* Virtual shadow maps (M18): the successor of the cascades lives in
+  `re_render::vsm` — a page table over a physical tile pool with a
+  deterministic LRU draw (`einziehen` logs every eviction),
+  tile-addressed fetches and a tile-clamped 3×3 page PCF. Pages are
+  drawn per object, so texel density stays constant where a
+  cascade's falls with the square (`dichte_karte` against
+  `dichte_kaskade`); an unplaced page answers full brightness — no
+  shadow, honestly reported. The stateless half (addressing, page
+  PCF) has a tap-for-tap WGSL mirror (`cs_vsm`, `re-wgpu::VsmGpu`,
+  parity gate `re-wgpu/tests/vsm.rs` green on the software adapter:
+  address words equal exactly, visibility within doctrine
+  tolerance); the draw itself stays core-side — the GPU renders
+  only what the core placed. Doors `vsm.stufe/.einzug/.sicht`
+  address measures, the draw protocol and the per-pixel verdict.
+* Probe volumes (M18): the baked sibling of the M7 offline modes,
+  `re_render::sonde` — L1 probes on a grid over the canonical hall,
+  each baked with one Fibonacci fan through the very SDF ray
+  (`re_render::sdf::trace`) the offline modes ride; query weights
+  the eight neighbours trilinearly and evaluates L1 in the view
+  direction. Inference offline, three mul per pixel at runtime —
+  and like the offline modes it carries no WGSL mirror: baking is
+  not per-frame work. Doors `sonde.feld/.abfrage` report the baked
+  field's energy statistics and the value at a point.
 * WebGPU tier: probes + SSAO/SSR, no rays; identical materials, lower
   effect resolution.
 * References: "Unreal Engine 5 Best Practices" and the "UE5

@@ -63,8 +63,10 @@ pub mod pt;
 pub mod rr;
 pub mod sdf;
 pub mod shadow;
+pub mod sonde;
 pub mod temporal;
 pub mod tupscale;
+pub mod vsm;
 pub mod ui;
 
 pub use backend::{DrawBatch, GfxBackend, GfxBackendSend, GfxError, NullBackend, Sprite};

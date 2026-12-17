@@ -217,7 +217,7 @@ The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**289 tools / 17 panels / zero problems**.
+**294 tools / 17 panels / zero problems**.
 
 ## Template targets (M16)
 
@@ -409,6 +409,21 @@ Four eras joined the registry after the basics above:
   and dropped lights, in the open; `cluster.pixel` gives the
   per-pixel verdict (list, coverage, throttled) that `cs_cull`
   writes into the very same cells.
+- **Virtual shadow maps (`vsm.*`)** — the cascade's successor,
+  addressable: `vsm.stufe` reports the map's measures and the
+  successor measure itself (constant texel/m² of per-object pages
+  against the quadratically falling cascade); `vsm.einzug` drives
+  the full page army through the LRU draw and reports every load
+  and eviction openly; `vsm.sicht` answers the per-pixel verdict
+  (placed or violated, which tile texel, how much visibility) —
+  the very computation the `cs_vsm` GPU mirror writes into the same
+  cells.
+- **Probe volumes (`sonde.*`)** — baked indirect light, the
+  runtime-cheap sibling of the offline path tracer: `sonde.feld`
+  bakes the L1 probe field over the canonical hall (Fibonacci fans
+  on the offline SDF ray) with energy statistics; `sonde.abfrage`
+  answers the trilinearly weighted, directionally evaluated colour
+  at a point — and says `innen: false` outside, never guessing.
 - **Cinema (`seq.*`, `cutscene.*`, `signal.*`)** — a sequence
   library, a runtime player that boots the project's intro,
   text→cutscene through the assistant door (`seq.ai.direct`),

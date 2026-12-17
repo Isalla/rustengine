@@ -46,6 +46,7 @@ pub mod rc;
 pub mod rr;
 pub mod sdf;
 pub mod ui;
+pub mod vsm;
 
 pub use bake::BakeGpu;
 pub use clipmap::ClipGpu;
@@ -59,6 +60,7 @@ pub use pt::PtGpu;
 pub use rc::RcGpu;
 pub use rr::RrGpu;
 pub use sdf::SdfGpu;
+pub use vsm::VsmGpu;
 
 use deferred::Deferred;
 pub use deferred::{
