@@ -99,6 +99,18 @@ Windschatten und Wirbelschlepp schon heute.
 geliefert und getort; das hier ist die Anzeige-Seite und greift in
 die GPU-Bindungs-Kette — ein eigener verifizierbarer Tritt.
 
+**Status: erledigt (17.12.2026)** — in drei Tritten nach
+Benutzerauftrag gebaut: 85aa2f3 GPU-Plumbing (feuchte/schaum-Uniforms,
+R32Float-Blätter, gemeinsamer nächster Tastwert), d097851 die
+Szenen-Eingänge `feuchte` und `schaum` mit `Wertblatt` — CPU-Tastung
+und GPU-Tap bitgleich, getort in `tests/material_feuchte_gpu.rs` —
+und b13777e `felsfeuchte::entwaessern` (kopfgetriebener
+Vier-Nachbarn-Abfluss, Delta-Puffer, träge im Nichtstun,
+massetreu). Verbraucher sind nun die Szenen-Eingänge selbst:
+`band` + `mischung` (oder eine künftige `schicht`-Variante) lesen
+Feuchte und Schaum direkt aus dem Graphen, der Viewport lädt die
+Matten über `bind_feuchte`/`bind_schaum` hoch.
+
 ## B-4: AccessKit-a11y-Baum (Plattform, Beschluss 16.12.2026)
 
 **Wunsch (Benutzer, 16.12.2026):** ist der Widget-Baum einmal über

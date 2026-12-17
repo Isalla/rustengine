@@ -90,6 +90,17 @@ already prove the racing-slipstream and wake-turbulence cases.
 gated; this is the display side, and it cuts into the GPU binding
 path — a verified increment of its own.
 
+**Status: done (2026-12-17)** — built in three increments on the
+user's order: 85aa2f3 GPU plumbing (feuchte/schaum uniforms, R32Float
+sheets, shared nearest-texel tap), d097851 the `feuchte` and `schaum`
+scene inputs with `Wertblatt` — CPU probe and GPU tap bit-identical,
+gated in `tests/material_feuchte_gpu.rs` — and b13777e
+`felsfeuchte::entwaessern` (head-driven four-neighbour drainage,
+delta buffer, inert when idle, mass-holding). The consumer is the
+scene inputs themselves: `band` + `mischung` (or a future `schicht`
+variant) read wetness and foam straight from the graph, and the
+viewport uploads the mats through `bind_feuchte`/`bind_schaum`.
+
 ## B-4: AccessKit a11y tree (platform, decision 2026-12-16)
 
 **Wish (user, 2026-12-16):** once the widget tree is published
