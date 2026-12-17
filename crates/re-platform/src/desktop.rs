@@ -29,7 +29,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}
 use winit::keyboard::{Key as WKey, KeyCode, PhysicalKey};
 use winit::window::{Icon, Window, WindowId};
 
-use crate::a11y::{AccessNode, AccessRole};
+use crate::a11y::{AccessAction, AccessNode, AccessRole};
 use crate::app::{App, AppResponse, PlatformEvent, WindowOptions};
 use crate::input::{InputEvent, Key, MouseButton};
 
@@ -275,6 +275,14 @@ fn feste(g: &Mutex<Vec<AccessNode>>) -> MutexGuard<'_, Vec<AccessNode>> {
     g.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// Einem AccessKit-Knoten (`NodeId(i+2)` aus `baum_bauen`) die
+/// Widget-Id zuordnen — Rueckweg fuer Aktionen des Lesegeraets
+/// (M17-B4 Tritt 3).
+fn knoten_id(knoten: &[AccessNode], ziel: NodeId) -> Option<&str> {
+    let idx = ziel.0.checked_sub(2)? as usize;
+    knoten.get(idx).map(|k| k.id.as_str())
+}
+
 /// winit-Session, die eine [`App`] antreibt.
 struct Session<'a> {
     app: &'a mut dyn App,
@@ -499,8 +507,10 @@ impl ApplicationHandler<accesskit_winit::Event> for Session<'_> {
     /// AccessKit-Anfragen laufen ueber den Event-Loop-Proxy ein
     /// (M17-B4): das Lesegeraet verlangt den Anfangsbaum — wir liefern
     /// den letzten Frame und merken uns, dass jetzt einer zuhoert
-    /// (`a11y_an`, M17-B4 Tritt 2); beim Abschalten endet das.
-    /// Aktions-Meldungen beantwortet Tritt 3 (Tastatur-Traversierung).
+    /// (`a11y_an`, Tritt 2); beim Abschalten endet das. Aktionen
+    /// (Tritt 3) werden auf die Widget-Id des letzten Frames rueck-
+    /// uebersetzt und der App gemeldet; Increment/Decrement und
+    /// Co. zaehlen als Aktivierung, Feinheiten folgen mit echten Skalen.
     fn user_event(&mut self, _el: &ActiveEventLoop, ev: accesskit_winit::Event) {
         match ev.window_event {
             accesskit_winit::WindowEvent::InitialTreeRequested => {
@@ -514,7 +524,20 @@ impl ApplicationHandler<accesskit_winit::Event> for Session<'_> {
             accesskit_winit::WindowEvent::AccessibilityDeactivated => {
                 self.a11y_an = false;
             }
-            accesskit_winit::WindowEvent::ActionRequested(_) => {}
+            accesskit_winit::WindowEvent::ActionRequested(req) => {
+                // Das Lesegeraet hat eine Tuer gewaehlt: Knoten-Nummer
+                // auf die Widget-Id des letzten Frames rueckuebersetzen
+                // und der App melden (M17-B4 Tritt 3).
+                let id = knoten_id(&feste(&self.knoten), req.target_node).map(str::to_string);
+                if let Some(id) = id {
+                    let aktion = if matches!(req.action, accesskit::Action::Focus) {
+                        AccessAction::Focus
+                    } else {
+                        AccessAction::Activate
+                    };
+                    self.app.access_action(&id, aktion);
+                }
+            }
         }
     }
 
@@ -604,6 +627,26 @@ mod tests {
         );
         // Der Fokus wandert zum markierten Knoten, nicht zur Wurzel.
         assert_eq!(update.focus, NodeId(4));
+    }
+
+    #[test]
+    fn aktion_findet_die_widget_id_ihres_knotens() {
+        let knoten = vec![
+            AccessNode::new("a", AccessRole::Button, "A", [0.0, 0.0, 1.0, 1.0]),
+            AccessNode::new("b", AccessRole::Button, "B", [0.0, 0.0, 1.0, 1.0]),
+        ];
+        assert_eq!(knoten_id(&knoten, NodeId(2)), Some("a"));
+        assert_eq!(knoten_id(&knoten, NodeId(3)), Some("b"));
+        assert_eq!(
+            knoten_id(&knoten, WURZEL),
+            None,
+            "die Wurzel hat keine Tuer"
+        );
+        assert_eq!(
+            knoten_id(&knoten, NodeId(9)),
+            None,
+            "ueber dem Ring ist Ruhe"
+        );
     }
 
     #[test]

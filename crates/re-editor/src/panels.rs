@@ -3652,6 +3652,8 @@ mod tests {
             enter: false,
             shift: false,
             ctrl: false,
+            tab: false,
+            space: false,
         }
     }
 

@@ -19,7 +19,7 @@ pub mod a11y;
 pub mod app;
 pub mod input;
 
-pub use a11y::{AccessNode, AccessRole};
+pub use a11y::{AccessAction, AccessNode, AccessRole};
 pub use app::{
     block_on, run_app, run_headless, App, AppResponse, Clock, PlatformEvent, SyntheticClock,
     TickTime, WallClock, WindowOptions,

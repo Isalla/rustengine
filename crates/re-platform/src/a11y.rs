@@ -35,6 +35,16 @@ pub enum AccessRole {
     ScrollArea,
 }
 
+/// Was das Lesegeraet (oder ein anderer Zugriffiger) von einer Tuer
+/// will — die Kurzfassung der AccessKit-Aktionen (M17-B4 Tritt 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessAction {
+    /// Wie ein Klick: ausloesen, umschalten, aktivieren.
+    Activate,
+    /// Nur den Fokus auf die Tuer stellen.
+    Focus,
+}
+
 /// Ein Knoten des Frames: Rolle, sprechender Name, optionaler Wert,
 /// Bildschirmrechteck in logischen Pixeln (x0, y0, x1, y1) und das
 /// Fokus-Siegel. `id` ist der Widget-Id-String der UI — der Treiber

@@ -81,6 +81,12 @@ pub struct UiInput {
     pub pressed: bool,
     /// Linke Maustaste in diesem Frame losgelassen worden.
     pub released: bool,
+    /// Tab-Taste in diesem Frame gedrückt worden (Fokus-Ringern,
+    /// M17-B4 Tritt 3; `shift` kehrt die Richtung um).
+    pub tab: bool,
+    /// Leertaste in diesem Frame gedrückt worden — aktiviert die
+    /// fokusierte Tuer wie ein Klick (Enter tut das ebenfalls).
+    pub space: bool,
     /// Scroll-Rad in Pixeln (positiv = Inhalt nach unten schieben).
     pub scroll: f32,
     /// Getippte Zeichen dieses Frames (bereits decoded).
@@ -104,6 +110,18 @@ pub struct UiState {
     /// Rechteck des fokusierten Eingabefelds — Griffe außerhalb
     /// dürfen es entlassen, Griffe innerhalb nicht.
     focus_rect: Option<Rect>,
+    /// Tastatur-Fokus (M17-B4 Tritt 3): die per Tab-ringern ausgewählte
+    /// Tuer — getrennt vom textfeld-getriebenen `focus`, damit ein
+    /// Tastatur-Fokus auf einem Knopf die Maus-Interaktion nicht blockiert.
+    kbd_focus: Option<u64>,
+    /// Reihenfolge der fokussierbaren Tueren des vorigen Frames
+    /// (Tab-Ring). Wird waehrend des Zeichnens neu aufgebaut und am
+    /// Frame-Ende aus dem Ui hierher uebernommen; naechsten Frame
+    /// ringert Tab darin.
+    tab_ring: Vec<u64>,
+    /// Von extern angeforderte Aktion (Lesegeraet-Druck): die Hash-Id
+    /// der Tuer, die naechsten Frame einmal zindet (M17-B4 Tritt 3).
+    pending_action: Option<u64>,
 }
 
 impl UiState {
@@ -113,11 +131,36 @@ impl UiState {
         self.focus.is_some()
     }
 
+    /// Traegt gerade eine Tuer den Tastatur-Fokus (Tab-Ring, M17-B4
+    /// Tritt 3)? App-Code leitet dann Aktivierungs-Tasten an die UI.
+    pub fn has_kbd_focus(&self) -> bool {
+        self.kbd_focus.is_some()
+    }
+
     /// Hält gerade ein Widget die Maus (laufender Klick/Zug)? App-Code
     /// prüft das nach dem Frame, um Viewport-Klicks hinter Widgets
     /// (Tabs, Scrollbalken, Popups) verhungern zu lassen.
     pub fn claimed(&self) -> bool {
         self.active.is_some()
+    }
+
+    /// Setzt den Tastatur-Fokus auf eine benannte Tuer (Tab-Anker oder
+    /// Zugriffen vom Lesegeraet, M17-B4 Tritt 3).
+    pub fn focus_named(&mut self, id: &str) {
+        self.kbd_focus = Some(hash_id(id));
+    }
+
+    /// Traegt die benannte Tuer gerade den Tastatur-Fokus?
+    pub fn holds_kbd_focus(&self, id: &str) -> bool {
+        self.kbd_focus == Some(hash_id(id))
+    }
+
+    /// Verlangt eine Aktion von extern (Lesegeraet drueckt die Tuer):
+    /// naechsten Frame zindet sie einmal und uebernimmt den Fokus.
+    pub fn request_action(&mut self, id: &str) {
+        let hid = hash_id(id);
+        self.pending_action = Some(hid);
+        self.kbd_focus = Some(hid);
     }
 }
 
@@ -212,6 +255,10 @@ pub struct Ui<'a> {
     /// Semantic-Pass (M17-B4): `None` = zu (kein Lesegeraet — die
     /// Tueren schieben nichts an), `Some` = Knotenliste dieses Frames.
     sem: Option<Vec<SemNode>>,
+    /// Tab-Ring dieses Frames: von den fokussierbaren Tueren in
+    /// Zeichenreihenfolge gefuellt, am Frame-Ende in den Zustand
+    /// uebernommen.
+    ring: Vec<u64>,
 }
 
 impl<'a> Ui<'a> {
@@ -223,7 +270,7 @@ impl<'a> Ui<'a> {
         state: &'a mut UiState,
         input: &'a UiInput,
     ) -> Self {
-        Self {
+        let mut ui = Self {
             draw: DrawList::new(area),
             theme,
             atlas,
@@ -235,16 +282,77 @@ impl<'a> Ui<'a> {
             w: area.w,
             indent: 0.0,
             sem: None,
+            ring: Vec::new(),
+        };
+        // Tab (M17-B4 Tritt 3): der Ring kommt aus dem Vorframe —
+        // Zeichnen kann ihn erst spaeter fuellen, also vorab ringern.
+        if input.tab {
+            ui.advance_kbd_focus(input.shift);
         }
+        ui
     }
 
-    /// Frame beenden: Loslassen gibt die aktive Taste frei.
+    /// Frame beenden: Loslassen gibt die aktive Taste frei; der
+    /// ausgefüllte Tab-Ring wandert in den Zustand (M17-B4 Tritt 3).
     pub fn end(&mut self) {
         if self.input.released {
             self.state.active = None;
             self.state.drag_origin = None;
             self.state.drag_last = None;
         }
+        self.state.tab_ring = std::mem::take(&mut self.ring);
+    }
+
+    /// Tab-Ringern (M17-B4 Tritt 3): Vorwaerts/Rueckwaerts durch die
+    /// Tueren des Vorframes; ohne Ring (erster Frame) bleibt allesruhig.
+    fn advance_kbd_focus(&mut self, reverse: bool) {
+        let n = self.state.tab_ring.len();
+        if n == 0 {
+            return;
+        }
+        let cur = self.state.kbd_focus;
+        let idx = cur.and_then(|c| self.state.tab_ring.iter().position(|&h| h == c));
+        let next = match idx {
+            None => {
+                if reverse {
+                    n - 1
+                } else {
+                    0
+                }
+            }
+            Some(i) => {
+                if reverse {
+                    (i + n - 1) % n
+                } else {
+                    (i + 1) % n
+                }
+            }
+        };
+        let hid = self.state.tab_ring[next];
+        self.state.kbd_focus = Some(hid);
+        self.state.focus_rect = None;
+    }
+
+    /// Meldet eine fokussierbare Tuer im Tab-Ring und sagt, ob sie
+    /// gerade den Tastatur-Fokus traegt.
+    fn focusable(&mut self, id: &str) -> bool {
+        let hid = hash_id(id);
+        if !self.ring.contains(&hid) {
+            self.ring.push(hid);
+        }
+        self.state.kbd_focus == Some(hid)
+    }
+
+    /// Zindet diese Tuer gerade per Tastatur (fokusiert + Enter/Space)
+    /// oder auf Zuruf von extern (Lesegeraet-Aktion, M17-B4 Tritt 3)?
+    fn kbd_fire(&mut self, id: &str) -> bool {
+        let hid = hash_id(id);
+        let tastatur = self.state.kbd_focus == Some(hid) && (self.input.enter || self.input.space);
+        if self.state.pending_action == Some(hid) {
+            self.state.pending_action = None;
+            return true;
+        }
+        tastatur
     }
 
     // ── Semantic-Pass (M17-B4) ───────────────────────────────────────
@@ -278,7 +386,8 @@ impl<'a> Ui<'a> {
             value: None,
             checked: None,
             rect: r,
-            focused: self.state.focus == Some(hash_id(id)),
+            focused: self.state.focus == Some(hash_id(id))
+                || self.state.kbd_focus == Some(hash_id(id)),
         });
     }
 
@@ -532,6 +641,8 @@ impl<'a> Ui<'a> {
     pub fn button(&mut self, id: &str, r: Rect, text: &str) -> bool {
         let r = snap(r);
         let (hovered, clicked) = self.interact(id, r);
+        let focused = self.focusable(id);
+        let clicked = clicked || self.kbd_fire(id);
         self.sem(SemRole::Button, id, text, r);
         let th = self.theme;
         let bg = if self.is_active(id) && hovered {
@@ -543,6 +654,10 @@ impl<'a> Ui<'a> {
         };
         self.draw.rect(r, bg);
         self.draw.stroke(r, 1.0, th.colors.border);
+        if focused {
+            // Tastatur-Fokus: Akzent-Rand, damit man ihn auch sieht.
+            self.draw.stroke(r, 1.0, th.colors.accent);
+        }
         self.text_centered(r, text, th.colors.text, false, false);
         clicked
     }
@@ -551,6 +666,8 @@ impl<'a> Ui<'a> {
     pub fn selectable(&mut self, id: &str, r: Rect, text: &str, selected: bool) -> bool {
         let r = snap(r);
         let (hovered, clicked) = self.interact(id, r);
+        let focused = self.focusable(id);
+        let clicked = clicked || self.kbd_fire(id);
         self.sem(SemRole::ListItem, id, text, r);
         self.sem_last(|n| n.checked = Some(selected));
         let th = self.theme;
@@ -558,6 +675,9 @@ impl<'a> Ui<'a> {
             self.draw.rect(r, th.colors.select);
         } else if hovered {
             self.draw.rect(r, th.colors.hover);
+        }
+        if focused {
+            self.draw.stroke(r, 1.0, th.colors.accent);
         }
         let p = th.metrics.pad;
         self.text_left(
@@ -604,6 +724,8 @@ impl<'a> Ui<'a> {
         }
         let (hovered, clicked) =
             self.interact(id, Rect::new(row_x, r.y, (r.right() - row_x).max(0.0), r.h));
+        let fokus = self.focusable(id);
+        let clicked = clicked || self.kbd_fire(id);
         self.sem(SemRole::ListItem, id, text, r);
         self.sem_last(|n| n.checked = Some(selected));
         let mut tx = x0 + th.metrics.pad;
@@ -616,6 +738,9 @@ impl<'a> Ui<'a> {
             self.draw.rect(r, th.colors.select);
         } else if hovered {
             self.draw.rect(r, th.colors.hover);
+        }
+        if fokus {
+            self.draw.stroke(r, 1.0, th.colors.accent);
         }
         if let Some((a, ah, open)) = arrow {
             let color = if ah || hovered {
@@ -655,6 +780,8 @@ impl<'a> Ui<'a> {
     pub fn header(&mut self, id: &str, r: Rect, text: &str) -> bool {
         let r = snap(r);
         let (hovered, clicked) = self.interact(id, r);
+        let fokus = self.focusable(id);
+        let clicked = clicked || self.kbd_fire(id);
         if clicked {
             self.toggle(id, true);
         }
@@ -662,6 +789,9 @@ impl<'a> Ui<'a> {
         self.draw.rect(r, th.colors.header);
         if hovered {
             self.draw.rect(r, th.colors.hover);
+        }
+        if fokus {
+            self.draw.stroke(r, 1.0, th.colors.accent);
         }
         let open = self.is_open(id, true);
         self.sem(SemRole::Button, id, text, r);
@@ -687,6 +817,8 @@ impl<'a> Ui<'a> {
     pub fn tab(&mut self, id: &str, r: Rect, text: &str, active: bool) -> bool {
         let r = snap(r);
         let (hovered, clicked) = self.interact(id, r);
+        let fokus = self.focusable(id);
+        let clicked = clicked || self.kbd_fire(id);
         self.sem(SemRole::Tab, id, text, r);
         self.sem_last(|n| n.checked = Some(active));
         let th = self.theme;
@@ -698,7 +830,7 @@ impl<'a> Ui<'a> {
                 th.colors.background
             },
         );
-        if hovered && !active {
+        if (hovered || fokus) && !active {
             self.draw.rect(r, th.colors.hover);
         }
         if active {
@@ -735,7 +867,9 @@ impl<'a> Ui<'a> {
         let r = snap(r);
         let d = self.drag(id, r, min_px);
         let under = self.input.pointer.is_some_and(|p| r.contains(p[0], p[1]));
-        let clicked = d.claimed && d.ended && !d.moved && under;
+        let fokus = self.focusable(id);
+        let fired = self.kbd_fire(id);
+        let clicked = (d.claimed && d.ended && !d.moved && under) || fired;
         self.sem(SemRole::Tab, id, text, r);
         self.sem_last(|n| n.checked = Some(active));
         let th = self.theme;
@@ -747,7 +881,7 @@ impl<'a> Ui<'a> {
                 th.colors.background
             },
         );
-        if under && !d.moved && !active {
+        if (under || fokus) && !d.moved && !active {
             self.draw.rect(r, th.colors.hover);
         }
         if active {
@@ -773,6 +907,8 @@ impl<'a> Ui<'a> {
     pub fn checkbox(&mut self, id: &str, r: Rect, checked: bool, text: &str) -> bool {
         let r = snap(r);
         let (hovered, clicked) = self.interact(id, r);
+        let fokus = self.focusable(id);
+        let clicked = clicked || self.kbd_fire(id);
         self.sem(SemRole::CheckBox, id, text, r);
         self.sem_last(|n| n.checked = Some(checked));
         let th = self.theme;
@@ -783,6 +919,9 @@ impl<'a> Ui<'a> {
         let bx = snap(Rect::new(r.x + th.metrics.pad, r.y + (r.h - s) * 0.5, s, s));
         self.draw.rect(bx, th.colors.input);
         self.draw.stroke(bx, 1.0, th.colors.border);
+        if fokus {
+            self.draw.stroke(r, 1.0, th.colors.accent);
+        }
         if checked {
             self.draw.rect(
                 Rect::new(
@@ -817,6 +956,17 @@ impl<'a> Ui<'a> {
         } else if self.input.pressed && self.state.focus == Some(hid) {
             self.state.focus = None;
             self.state.focus_rect = None;
+            if self.state.kbd_focus == Some(hid) {
+                // Klick weg vom Feld: auch der Tastatur-Fokus geht.
+                self.state.kbd_focus = None;
+            }
+        }
+        // M17-B4 Tritt 3: hat der Tab-Ring die Tastatur auf dieses Feld
+        // gestellt, uebernimmt es die Texteingabe wie per Klick.
+        let hergerickt = self.focusable(id);
+        if hergerickt && self.state.focus != Some(hid) {
+            self.state.focus = Some(hid);
+            self.state.focus_rect = Some(r);
         }
         let focused = self.state.focus == Some(hid);
         if focused {
@@ -837,6 +987,9 @@ impl<'a> Ui<'a> {
             if self.input.enter {
                 self.state.focus = None;
                 self.state.focus_rect = None;
+                if self.state.kbd_focus == Some(hid) {
+                    self.state.kbd_focus = None;
+                }
             }
         }
         self.sem(SemRole::TextInput, id, "", r);
@@ -1465,6 +1618,125 @@ mod tests {
             let knoten = ui.take_semantics();
             assert!(knoten[0].focused);
             assert!(!knoten[1].focused, "der Knopf teilt den Fokus nicht");
+        }
+    }
+
+    #[test]
+    fn tab_ringert_fokus_durch_die_tueren() {
+        let a = atlas();
+        let t = Theme::default();
+        let mut st = UiState::default();
+        let kn = Rect::new(0.0, 0.0, 40.0, 18.0);
+        let kz = Rect::new(0.0, 20.0, 40.0, 18.0);
+        // Frame 1: baut den Tab-Ring (zwei Knopfe), noch kein Fokus.
+        {
+            let i = inp(None, false, false);
+            let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+            ui.button("eins", kn, "Eins");
+            ui.button("zwei", kz, "Zwei");
+            ui.end();
+        }
+        assert!(!st.holds_kbd_focus("eins"), "ohne Tab kein Fokus");
+        // Frame 2: Tab — der Fokus wandert auf die erste Tuer im Ring.
+        {
+            let mut i = inp(None, false, false);
+            i.tab = true;
+            let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+            ui.button("eins", kn, "Eins");
+            ui.button("zwei", kz, "Zwei");
+            ui.end();
+        }
+        assert!(st.holds_kbd_focus("eins"), "Tab setzt Fokus auf erste Tuer");
+        // Frame 3: abermals Tab — weiter zur zweiten.
+        {
+            let mut i = inp(None, false, false);
+            i.tab = true;
+            let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+            ui.button("eins", kn, "Eins");
+            ui.button("zwei", kz, "Zwei");
+            ui.end();
+        }
+        assert!(st.holds_kbd_focus("zwei"), "zweiter Tab rueckt weiter");
+        // Frame 4: Shift+Tab — zurueck.
+        {
+            let mut i = inp(None, false, false);
+            i.tab = true;
+            i.shift = true;
+            let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+            ui.button("eins", kn, "Eins");
+            ui.button("zwei", kz, "Zwei");
+            ui.end();
+        }
+        assert!(st.holds_kbd_focus("eins"), "Shift+Tab ringert rueckwaerts");
+    }
+
+    #[test]
+    fn enter_und_leertaste_zuenden_die_fokusierte_tuer() {
+        let a = atlas();
+        let t = Theme::default();
+        let mut st = UiState::default();
+        let kn = Rect::new(0.0, 0.0, 40.0, 18.0);
+        // Vorrahmen baut den Ring, dann Tab auf "eins".
+        {
+            let i = inp(None, false, false);
+            let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+            ui.button("eins", kn, "Eins");
+            ui.end();
+        }
+        {
+            let mut i = inp(None, false, false);
+            i.tab = true;
+            let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+            ui.button("eins", kn, "Eins");
+            ui.end();
+        }
+        // Enter feuert die fokusierte Tuer — ohne jeden Mausklick.
+        {
+            let mut i = inp(None, false, false);
+            i.enter = true;
+            let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+            assert!(
+                ui.button("eins", kn, "Eins"),
+                "Enter zindet fokusierte Tuer"
+            );
+            ui.end();
+        }
+        // Leertaste ebenfalls.
+        {
+            let mut i = inp(None, false, false);
+            i.space = true;
+            let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+            assert!(
+                ui.button("eins", kn, "Eins"),
+                "Leertaste zindet fokusierte Tuer"
+            );
+            ui.end();
+        }
+    }
+
+    #[test]
+    fn lesegeraet_aktion_zuendet_einmal_und_setzt_fokus() {
+        let a = atlas();
+        let t = Theme::default();
+        let mut st = UiState::default();
+        let kn = Rect::new(0.0, 0.0, 40.0, 18.0);
+        st.request_action("eins");
+        {
+            let i = inp(None, false, false);
+            let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+            assert!(
+                ui.button("eins", kn, "Eins"),
+                "externe Aktion zindet die Tuer"
+            );
+            ui.end();
+        }
+        assert!(st.holds_kbd_focus("eins"), "Aktion uebernimmt den Fokus");
+        // Dieselbe Aktion zindet nicht zweimal — sie ist verbraucht.
+        {
+            let i = inp(None, false, false);
+            let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+            assert!(!ui.button("eins", kn, "Eins"), "Aktion brennt nur einmal");
+            ui.end();
         }
     }
 }

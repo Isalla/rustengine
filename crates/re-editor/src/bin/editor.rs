@@ -1008,6 +1008,10 @@ mod live {
         ui_chars: String,
         ui_backspace: bool,
         ui_enter: bool,
+        /// M17-B4 Tritt 3: Tab-/Leertastenkanten für den UI-Rahmen
+        /// (Fokus-Ringern und Aktivierung).
+        ui_tab: bool,
+        ui_space: bool,
         /// Box Z: zuletzt gespiiegelte Zustands-Kamera (Spiegel-Pfeiler).
         last_mirror: Option<EditorCamera>,
         /// Box Z: linkes Druck-Dreieck fuer Durchklick-Picking.
@@ -1143,6 +1147,8 @@ mod live {
                 ui_chars: String::new(),
                 ui_backspace: false,
                 ui_enter: false,
+                ui_tab: false,
+                ui_space: false,
                 last_mirror: None,
                 drueck_punkt: None,
                 drueck_bewegt: false,
@@ -1272,6 +1278,17 @@ mod live {
             self.ui.spuer = on;
         }
 
+        /// M17-B4 Tritt 3: Das Lesegeraet waehlt eine Tuer an. Fokus
+        /// setzt den Tastatur-Ring, Aktivierung zindet sie naechsten
+        /// Frame genau einmal (verbraucht sich).
+        fn access_action(&mut self, id: &str, aktion: re_platform::AccessAction) {
+            use re_platform::AccessAction;
+            match aktion {
+                AccessAction::Activate => self.ui.state.request_action(id),
+                AccessAction::Focus => self.ui.state.focus_named(id),
+            }
+        }
+
         /// Die im letzten Frame gesammelten Tueren in die neutrale
         /// a11y-Sprache des Treibers heben (Rollen + Rechtecke).
         fn access_nodes(&mut self) -> Vec<re_platform::AccessNode> {
@@ -1368,6 +1385,12 @@ mod live {
                                 }
                                 if key == Key::Enter {
                                     self.ui_enter = true;
+                                }
+                                if key == Key::Tab {
+                                    self.ui_tab = true;
+                                }
+                                if key == Key::Space {
+                                    self.ui_space = true;
                                 }
                                 if key == Key::Backspace {
                                     self.ui_backspace = true;
@@ -1736,6 +1759,8 @@ mod live {
                     // Overlay rendern, Kanten für nächsten Frame leeren.
                     let drueck_kante = self.ui_pressed;
                     let loslass_kante = self.ui_released;
+                    let tastatur_hier = self.ui.state.has_kbd_focus();
+                    let space_kante = std::mem::replace(&mut self.ui_space, false);
                     let ui_input = UiInput {
                         pointer: self.ui_pointer,
                         pressed: std::mem::replace(&mut self.ui_pressed, false),
@@ -1744,6 +1769,11 @@ mod live {
                         chars: std::mem::take(&mut self.ui_chars),
                         backspace: std::mem::replace(&mut self.ui_backspace, false),
                         enter: std::mem::replace(&mut self.ui_enter, false),
+                        // Tab reicht immer durch (ringert den Fokus). Space nur,
+                        // wenn die Tastatur einer UI-Tuer gehoert — sonst fliegt
+                        // der Nutzer weiter, statt Knopfe zu zinden.
+                        tab: std::mem::replace(&mut self.ui_tab, false),
+                        space: tastatur_hier && space_kante,
                         shift: self.held(Key::ShiftLeft) || self.held(Key::ShiftRight),
                         ctrl: self.held(Key::ControlLeft) || self.held(Key::ControlRight),
                     };

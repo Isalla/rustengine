@@ -92,6 +92,12 @@ pub trait App: Send {
     /// — ohne Lesegeraet sammelt sie nichts (Nichtstun-Doktrin). Der
     /// Headless-Treiber ruft das nie auf, die App bleibt per Default aus.
     fn access_enabled(&mut self, _on: bool) {}
+
+    /// Zugriff von extern (M17-B4 Tritt 3): das Lesegeraet hat eine
+    /// Tuer angewaehlt und verlangt Aktion oder Fokus. `id` ist die
+    /// Widget-Id aus [`App::access_nodes`]; Apps ohne a11y-Behandlung
+    /// ignorieren den Zuruf.
+    fn access_action(&mut self, _id: &str, _aktion: crate::AccessAction) {}
 }
 
 /// Minimaler block_on (Identisches Muster wie re-sc/re-wgpu — kein tokio).
