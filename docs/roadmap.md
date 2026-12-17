@@ -38,7 +38,7 @@ simulation, media, online side, AI-native doors, procedural worlds
 and cinema — closed by the security & bug phase (2026-12-13) and
 shipped as **v0.3.0**, at 259 audited registry tools / 17 panels;
 the count runs on, box by box, in the Phase 2 sections below (M16
-stands at 274 as this line is written). The detailed history of
+stands at 279 as this line is written). The detailed history of
 every box stays in the milestone sections below; M0 (repo bootstrap)
 belongs to this phase as well.*
 
@@ -1357,11 +1357,29 @@ phase; every posten carries its own doors and proofs.*
       leap year (cap 30 → 366 days) and reports calm hours as calm
       instead of erroring; the year wraps bit-identically and all
       four image pins stay byte-identical)
-- [ ] Volumetric fog with light shafts (froxels): full tier on
+- [x] Volumetric fog with light shafts (froxels): full tier on
       desktop, half-resolution plus temporal accumulation in the
       browser, cheap screen-space god rays as the web floor —
       the 1-3 ms class on common desktop GPUs, measured by
       technique, not a ray-tracing problem
+      (completed 2026-12-17: the froxel core and its live stage
+      landed back in M6; this box codifies the stair —
+      `re_render::froxel::stufe_fuer` answers full grid on desktop,
+      half grid with quarter-weight temporal accumulation in the
+      browser, raster-free god-ray floor without storage textures —
+      and lands the floor itself: `re_render::godrays` (radial
+      march, f32 trace) with its Zug-für-Zug WGSL mirror `cs_glow`
+      (`re-wgpu::GlowGpu`), parity gate green on the software
+      adapter; five stateless doors `nebel.stufe/.feld/.strahl/
+      .schacht/.godrays` address field, ray march, light shaft and
+      glow — the shaft measurably brightens the beam and the M18
+      world clock dims the sun's inscatter to bit-exact zero at
+      midnight; cost class measured by technique: the CPU reference
+      runs a full desktop grid (120×68×32) in 8.0 ms single-core
+      while the GPU mirror is one 261k-thread compute dispatch
+      (injection) plus a march folded into the existing light pass
+      with 255:1 optical-depth cutoff — per-pass GPU timestamps
+      remain an M19 item; all four image pins byte-identical)
 - [ ] Screen-space reflections and global illumination, plus a
       soft ambient-occlusion tier
 - [ ] Clustered Forward+ lighting: hundreds of dynamic lights

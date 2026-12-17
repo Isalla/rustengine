@@ -339,7 +339,26 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Volumetrics-Kern (Dichte-Injektion, ein Ray-Integrator, der temporale
   Accumulator — dieselbe Doktrin wie beim Upscaler: Viertelauflösung,
   die optische Dicke bestimmt die Schritte, nicht die Pixel); die
-  Produzenten unterscheiden sich je Merkmal.
+  Produzenten unterscheiden sich je Merkmal. Die M18-Treppe ist
+  jetzt kodifiziert (`re_render::froxel::stufe_fuer`): der Desktop
+  erhält das volle Raster, der Browser das halbe mit Vierteldicht-
+  Zeitmittelung, und wo Speicher-Textur-Raster nicht erreichbar sind,
+  fällt der Boden auf den billigen Screen-Space-God-Rays-Tritt —
+  `re_render::godrays` wandert einen Sonnen-Sichtbarkeits-Schirm
+  radial (nächster Texel, geometrische Abblendung, nur `+ - * /`),
+  Zug für Zug gespiegelt von `cs_glow` (`re-wgpu::GlowGpu`, Parity
+  auf dem Software-Adapter grün, darum bleibt auch der Boden
+  bit-referenziert). Fünf zustandslose Türen (`nebel.stufe/.feld/
+  .strahl/.schacht/.godrays`) adressieren Treppe, Feld, einen
+  einzelnen Strahlmarsch, Kegel-Schächte (jeder meldet seinen Gewinn
+  gegen das leere Feld) und das Leuchten — und ein Strahl mit
+  Weltsekunden leiht sich seine Sonne von der Weltuhr, darum stirbt
+  die Sonnen-In-Streuung um Mitternacht auf bitexakte Null. Die
+  Kost, per Technik: Injektion ist ein Compute-Dispatch über das
+  Raster (Desktop-Stufe 120×68×32; die CPU-Referenz auf einem Kern
+  braucht dort 8,0 ms — eine Decke, nicht die GPU-Zahl), der Marsch
+  hängt im Licht-Pass, und das Boden-Leuchten ist ein Dispatch mit
+  ≤65 Tasten je Pixel; Zeitstempel je Pass bleiben M19-Punkt.
 * Wolken als begehbares Volumen (Produzent auf dem geteilten Kern) —
   *live in der Deferred-Kette:* der CPU-Kern `re_render::clouds`
   liefert eine globale Hülle (`CloudLayer`) zwischen `base_y` und

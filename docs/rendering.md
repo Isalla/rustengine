@@ -320,6 +320,24 @@ Two paths sharing one hookup to the surface data:
   injection, a single ray integrator, the temporal accumulator —
   same doctrine as the upscaler: quarter resolution, optical depth
   decides the steps, not pixels); producers differ per feature.
+  The M18 stair is now codified (`re_render::froxel::stufe_fuer`):
+  desktop gets the full grid, the browser the half grid with a
+  quarter-weight temporal blend, and where storage texture arrays
+  are out of reach the floor drops to a cheap screen-space god-ray
+  march — `re_render::godrays` walks a sun visibility mask radially
+  (nearest texel, geometric falloff, only `+ - * /`), mirrored
+  tap-for-tap by `cs_glow` (`re-wgpu::GlowGpu`, parity green on the
+  software adapter, so the floor keeps a bit-referenced core). Five
+  stateless doors (`nebel.stufe/.feld/.strahl/.schacht/.godrays`)
+  address stair, field, a single ray march, cone shafts (each
+  reports its gain against the bare field) and the glow — and a
+  strahl given world seconds borrows its sun from the world clock,
+  so inscatter from the sun dies to bit-exact zero at midnight.
+  Cost, by technique: injection is one compute dispatch over the
+  grid (the desktop tier is 120×68×32; the single-core CPU reference
+  needs 8.0 ms there — a ceiling, not the GPU number), the march is
+  folded into the light pass, and the floor glow is one dispatch of
+  ≤65 taps per pixel; per-pass GPU timestamps stay an M19 item.
 * Clouds as a traversable volume (producer on the shared core) —
   *live in the deferred chain:* the CPU core `re_render::clouds`
   provides a global shell (`CloudLayer`) between `base_y` and `top_y`

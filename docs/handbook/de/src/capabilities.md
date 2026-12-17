@@ -236,7 +236,7 @@ Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **274 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **279 Tools / 17 Panels / null Probleme**.
 
 ## Vorlagen-Ziele (M16)
 
@@ -405,6 +405,15 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   auf sich zurück, und die Wetter-Türen tragen die Uhr durch ein volles
   Schaltjahr. Opt-in über den Projekt-Schlüssel `weltuhr.stellung`;
   ohne ihn bleibt der Frame exakt, wie er war.
+- **Nebel-Treppe (`nebel.*`)** — die Volumetrics-Treppe in einer
+  Antwort: `nebel.stufe` kodifiziert volles Raster auf dem Desktop,
+  halbes Raster mit Zeitmittelung im Browser, Screen-Space-God-Rays
+  als Boden; `nebel.strahl` und `nebel.schacht` marschieren die
+  CPU-Referenz des Foxel-Rasters (der Spiegel `cs_froxel` läuft
+  dieselbe Spur auf der GPU) und melden den Gewinn eines Lichtschachts
+  — mit Weltsekunden leiht sich der Strahl die Sonne von der Weltuhr;
+  `nebel.godrays` rechnet den Radial-Tritt des Bodens, den `cs_glow`
+  Zug für Zug spiegelt.
 - **Kino (`seq.*`, `cutscene.*`, `signal.*`)** — eine
   Sequenz-Bibliothek, ein Laufzeit-Spieler, der die Projekt-Intro
   bootet, Text→Zwischensequenz durch die Assistenten-Tür

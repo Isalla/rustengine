@@ -939,6 +939,7 @@ impl EditorContext {
                     undo.clone(),
                 ))
                 .with_plugin(crate::meer::MeerPlugin::new())
+                .with_plugin(crate::nebel::NebelPlugin::new())
                 .with_plugin(crate::weltuhr::WeltuhrPlugin::new())
                 .with_plugin(crate::schwimmen::SchwimmPlugin::new())
                 .with_plugin(crate::script::ScriptPlugin::new(

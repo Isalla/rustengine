@@ -32,7 +32,7 @@ bekommt.
 
 | Crate | Was es trägt | Zustand |
 |---|---|---|
-| `re-render` | Backend-neutrale Render-Schicht: CPU-Referenz der Deferred-Pipeline, Render-Graph, UI-Toolkit, GI-Kerne, der deterministische Ozean-Kern (Spektral-Kacheln, Schaum-Sampler, Flachwasser-Löser), Offline-Stills | in Arbeit |
+| `re-render` | Backend-neutrale Render-Schicht: CPU-Referenz der Deferred-Pipeline, Render-Graph, UI-Toolkit, GI-Kerne, der deterministische Ozean-Kern (Spektral-Kacheln, Schaum-Sampler, Flachwasser-Löser), die Nebel- und Lichtschacht-Kerne (Foxel-Raster, Screen-Space-God-Rays), Offline-Stills | in Arbeit |
 | `re-wgpu` | wgpu-Backend (Vulkan/Metal/WebGPU), pixelgleich gegen die CPU-Referenz; das Geräte-Spiegelmeer (`MeerGpu`); liefert `re-demo`, `stream-demo`, `web-demo` | in Arbeit |
 | `re-native` | Natives Vulkan-Backend (ash): Hardware-Raytracing als optionaler Qualitätsschalter; geplant: DLSS-Upscaler | in Arbeit |
 
@@ -43,7 +43,7 @@ bekommt.
 | `re-platform` | Fenster, Eingabe, Event-Loop, Zeit (winit; headless für Tests) | fertig |
 | `re-agent` | Capability-Registry + KI-Provider-Anbindung über Std-only-HTTP (Ollama, llama.cpp, OpenAI-kompatibel) + Assistenten-Schleife + Budget | in Arbeit |
 | `re-plugin` | Plug-in-Naht (ADR-0007): Stufen-1-Plug-ins; dynamisches Laden hinter Feature `dynamic` (Beispiel: `re-plugin-hello`); Fremd-Sandkiste Wasm hinter Feature `wasm` | fertig (alle drei Stufen) |
-| `re-editor` | Der Editor: alle Panels (Level, Sequenzer, Audio, Verhalten, Nav, Terrain, Profiler, Material, Stimmen …), die Wasser-Türen (`wasser.*`, `meer.*`, `schwimmen.*`), die Weltuhr-Türen (`weltuhr.*`), die Zwischensequenz- und Signal-Türen, deterministischer Rahmen-Back — geprüft 274 Tools / 17 Panels (`re-editor --registry-audit`); die feindliche Türen-Fuzz-Batterie (`tueren_fuzz`) hält jede Tür zum Antworten oder Ablehnen, nie zum Paniken | fertig (M4); Breite wächst |
+| `re-editor` | Der Editor: alle Panels (Level, Sequenzer, Audio, Verhalten, Nav, Terrain, Profiler, Material, Stimmen …), die Wasser-Türen (`wasser.*`, `meer.*`, `schwimmen.*`), die Weltuhr-Türen (`weltuhr.*`), die Nebel-Türen (`nebel.*`), die Zwischensequenz- und Signal-Türen, deterministischer Rahmen-Back — geprüft 279 Tools / 17 Panels (`re-editor --registry-audit`); die feindliche Türen-Fuzz-Batterie (`tueren_fuzz`) hält jede Tür zum Antworten oder Ablehnen, nie zum Paniken | fertig (M4); Breite wächst |
 
 ## Online & Auslieferung
 

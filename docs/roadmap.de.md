@@ -40,7 +40,7 @@ Editor, Simulation, Medien, Online-Seite, KI-native Türen,
 prozedurale Welten und Kino — geschlossen von der Sicherheits- und
 Bug-Phase (2026-12-13) und als **v0.3.0** ausgeliefert, bei 259
 geprüften Registry-Tools / 17 Panels; die Zahl läuft in den
-Phase-2-Abschnitten unten weiter (M16 steht bei 274, soweit diese
+Phase-2-Abschnitten unten weiter (M16 steht bei 279, soweit diese
 Zeile schreibt). Die Detailgeschichte jedes Kastens bleibt in
 den Meilenstein-Abschnitten unten; M0 (Repo-Grundstein) gehört auch
 zu dieser Phase.*
@@ -1472,11 +1472,30 @@ und Beweise.*
       (Kappe 30 → 366 Tage) und meldet ruhige Stunden als Stille
       statt als Fehler; das Jahr rollt bitgleich um, und alle vier
       Bild-Pins bleiben bytegleich)
-- [ ] Volumetrischer Nebel mit Lichtschächten (Froxels): volle
+- [x] Volumetrischer Nebel mit Lichtschächten (Froxels): volle
       Stufe auf dem Desktop, halbe Auflösung plus Zeitmittelung
       im Browser, billige Screen-Space-God-Rays als Web-Boden —
       1-3-ms-Klasse auf gängigen Desktop-Grafikkarten, per
       Technik gemessen, kein Raytracing-Problem
+      (completed 2026-12-17: Kern und Live-Stufe der Foxel-Kette
+      landeten schon in M6; diese Kiste kodifiziert die Treppe —
+      `re_render::froxel::stufe_fuer` antwortet volles Raster auf
+      dem Desktop, halbes Raster mit Vierteldicht-Zeitmittelung im
+      Browser, rasterfreier God-Rays-Boden ohne Speicher-Texturen —
+      und landet den Boden selbst: `re_render::godrays`
+      (Radial-Tritt, f32-Spur) mit seinem Zug-für-Zug-Spiegel
+      `cs_glow` (`re-wgpu::GlowGpu`), Parity-Tor auf dem
+      Software-Adapter grün; fünf zustandslose Türen `nebel.stufe/
+      .feld/.strahl/.schacht/.godrays` adressieren Feld,
+      Strahlmarsch, Lichtschacht und Leuchten — der Schacht mehrt
+      das Streulicht messbar, und die Weltuhr aus Kiste 1 dimmt
+      die Sonnenglut um Mitternacht auf bitexakte Null;
+      Kostklasse per Technik gemessen: die CPU-Referenz bewältigt
+      das desktop-große Raster (120×68×32) in 8,0 ms auf einem
+      Kern, während der GPU-Spiegel eine einzige 261k-Fäden-
+      Injektions-Dispatch ist plus ein in den Licht-Pass
+      eingekettelter Marsch mit 255:1-Abbruch; Zeitstempel je Pass
+      bleiben M19-Punkt; alle vier Bild-Pins bytegleich)
 - [ ] Screen-Space-Reflexionen und -Beleuchtung dazu eine weiche
       Umgebungsverdeckungs-Stufe
 - [ ] Clustered-Forward+-Beleuchtung: hunderte dynamische Lichter

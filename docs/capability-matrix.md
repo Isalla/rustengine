@@ -22,7 +22,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Upscaling: spatial (FSR1) + temporal (FSR2-style) | ✅ | `re-render::fsr`, `tupscale` |
 | GPU-driven draws, frustum + Hi-Z occlusion culling | ✅ | `re-render::gdr`, `cull` |
 | Software ray tracing (Lumen-style SDF), hardware RT optional | ✅ | `re-render::sdf`, `pt`; `re-native` (ash) |
-| Volumetric fog + light shafts (froxels) | ✅ | `re-render::froxel` |
+| Volumetric fog + light shafts (froxels), tier stair + god-ray web floor | ✅ | `re-render::froxel`, `godrays` |
 | Traversable volumetric clouds | ✅ | `re-render::clouds` |
 | GI tiers: SDFGI, radiance cascades, baked irradiance | ✅ | `gi`, `rr`, `bake` |
 | Path tracer + ray reconstruction | ✅ | M7 |

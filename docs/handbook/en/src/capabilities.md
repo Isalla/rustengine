@@ -217,7 +217,7 @@ The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**274 tools / 17 panels / zero problems**.
+**279 tools / 17 panels / zero problems**.
 
 ## Template targets (M16)
 
@@ -380,6 +380,14 @@ Four eras joined the registry after the basics above:
   the weather doors carry the clock through a full leap year. Opt-in
   through the project key `weltuhr.stellung`; without it the frame
   stays exactly as it was.
+- **Fog stair (`nebel.*`)** — the volumetric stair on one answer:
+  `nebel.stufe` codifies full grid on desktop, half grid with temporal
+  accumulation in the browser, screen-space god rays as the floor;
+  `nebel.strahl` and `nebel.schacht` march the CPU reference of the
+  froxel grid (the mirror `cs_froxel` runs the same trace on the GPU)
+  and report a light shaft's gain, borrowing the sun from the world
+  clock when given world seconds; `nebel.godrays` runs the floor's
+  radial march, which `cs_glow` mirrors tap-for-tap.
 - **Cinema (`seq.*`, `cutscene.*`, `signal.*`)** — a sequence
   library, a runtime player that boots the project's intro,
   text→cutscene through the assistant door (`seq.ai.direct`),

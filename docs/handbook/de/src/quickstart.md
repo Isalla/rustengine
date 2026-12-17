@@ -95,7 +95,7 @@ das kaschiert nichts.
 Die Doktrin dieser Engine: jeder Panel-Klick endet als Capability-Ruf
 — die Grundformen-Zeile ruft `scene.grundform`, der Menüpunkt *Neu:
 desktop* ruft `project.start`, nichts ist neben den Türen
-handverdrahtet. Die Prüfung (`editor.registry.audit`) zählt 274 dieser
+handverdrahtet. Die Prüfung (`editor.registry.audit`) zählt 279 dieser
 Türen, jede lebende Panel unter ihnen, und die CI nimmt genau diesen
 Bericht als Tor. Die geklickte Fünf-Minuten-Szene ist darum dasselbe
 Zehn-Knoten-Projekt, das die Agentin Tür für Tür nachbauen kann —

@@ -31,7 +31,7 @@ that it never receives another feature.
 
 | Crate | What it carries | State |
 |---|---|---|
-| `re-render` | Backend-neutral render layer: deferred pipeline CPU reference, render graph, UI toolkit, GI cores, the deterministic ocean core (spectral tiles, foam sampler, shallow-water solver), offline stills | active |
+| `re-render` | Backend-neutral render layer: deferred pipeline CPU reference, render graph, UI toolkit, GI cores, the deterministic ocean core (spectral tiles, foam sampler, shallow-water solver), the fog and light-shaft cores (froxel grid, screen-space god rays), offline stills | active |
 | `re-wgpu` | wgpu backend (Vulkan/Metal/WebGPU), pixel-verified against the CPU reference; the on-device sea mirror (`MeerGpu`); ships `re-demo`, `stream-demo`, `web-demo` | active |
 | `re-native` | Native Vulkan path (ash): hardware ray tracing as an optional quality switch; planned: DLSS upscaler | active |
 
@@ -42,7 +42,7 @@ that it never receives another feature.
 | `re-platform` | Windows, input, event loop, time (winit; headless for tests) | done |
 | `re-agent` | Capability registry + AI provider bindings over std-only HTTP (Ollama, llama.cpp, OpenAI-compatible) + assistant loop + budget | active |
 | `re-plugin` | Plugin seam (ADR-0007): tier-1 static plugins; dynamic `.so`/`.dll` loading behind feature `dynamic` (example: `re-plugin-hello`); third-party Wasm sandbox behind feature `wasm` | done (all three tiers) |
-| `re-editor` | The editor: all panels (level, sequencer, audio, behavior, nav, terrain, profiler, material, voice …), the water doors (`wasser.*`, `meer.*`, `schwimmen.*`), the world clock doors (`weltuhr.*`), the cutscene & signal doors, deterministic frame bake — audited 274 tools / 17 panels (`re-editor --registry-audit`); the adversarial door fuzz battery (`tueren_fuzz`) keeps every door answering or refusing, never panicking | done (M4); breadth grows |
+| `re-editor` | The editor: all panels (level, sequencer, audio, behavior, nav, terrain, profiler, material, voice …), the water doors (`wasser.*`, `meer.*`, `schwimmen.*`), the world clock doors (`weltuhr.*`), the fog-tier doors (`nebel.*`), the cutscene & signal doors, deterministic frame bake — audited 279 tools / 17 panels (`re-editor --registry-audit`); the adversarial door fuzz battery (`tueren_fuzz`) keeps every door answering or refusing, never panicking | done (M4); breadth grows |
 
 ## Online & shipping
 

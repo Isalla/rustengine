@@ -22,7 +22,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Hochskalierung: räumlich (FSR1) + zeitlich (FSR2-Art) | ✅ | `re-render::fsr`, `tupscale` |
 | GPU-gezeichnete Aufrufe, Frustum- + Hi-Z-Verdeckungskegeln | ✅ | `re-render::gdr`, `cull` |
 | Software-Raytracing (Lumen-Art, SDF), Hardware-RT wählbar | ✅ | `re-render::sdf`, `pt`; `re-native` (ash) |
-| Volumetrischer Nebel + Lichtschächte (Froxels) | ✅ | `re-render::froxel` |
+| Volumetrischer Nebel + Lichtschächte (Froxels), Treppen-Stufe + God-Rays-Web-Boden | ✅ | `re-render::froxel`, `godrays` |
 | Durchfliegbare Volumenwolken | ✅ | `re-render::clouds` |
 | GI-Stufen: SDFGI, Radiance-Kaskaden, gebackene Bestrahlung | ✅ | `gi`, `rr`, `bake` |
 | Pfadverfolger + Ray-Reconstruction | ✅ | M7 |

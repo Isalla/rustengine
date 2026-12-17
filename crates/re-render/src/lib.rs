@@ -50,6 +50,7 @@ pub mod gbuffer;
 pub mod gdr;
 pub mod gi;
 pub mod graph;
+pub mod godrays;
 pub mod hdr;
 pub mod jitter;
 pub mod meshdf;

@@ -440,6 +440,85 @@ fn fog_cone(cos_v: f32, cos_inner: f32, cos_outer: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+// ── Treppen-Stufe (M18, Kiste 2) ──────────────────────────────────────
+
+/// Eine Stufe der Nebel-Treppe: volle Volumetrics auf dem Desktop,
+/// halbes Raster mit Zeitmittelung im Browser, Screen-Space-God-Rays
+/// als billiger Web-Boden. Die Regel ist eine reine Funktion —
+/// dieselben Knöpfe, zweimal aufgerufen, zweimal dasselbe Wort.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stufe {
+    /// Desktop: Raster in Grundauflösung, 32 Schichten, ohne
+    /// Zeitmittelung (die volle Stufe braucht sie nicht).
+    Voll,
+    /// Browser: halbes Raster (nach oben aufgerundet), 24 Schichten,
+    /// Zeitmittelung an — sie bügelt die gröbere Zelle weich.
+    Halb,
+    /// Web-Boden: kein Raster überhaupt, nur der Radial-Tritt
+    /// ([`crate::godrays`]) — ein Compute-Pass auf Puffern, läuft
+    /// überall, wo Compute läuft.
+    Boden,
+}
+
+/// Was die Treppe dem Frame-Schaltbrett vorgibt: Raster-Achsen
+/// (`[0,0,0]` = kein Raster), Zeitmittelung mit Gewicht und der
+/// Schalter für den God-Rays-Boden.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NebelStufe {
+    /// Die errungene Stufe.
+    pub stufe: Stufe,
+    /// Foxel-Raster (X, Y, Z-Schichten).
+    pub grid: [u32; 3],
+    /// Zeitmittelung der Injektion an?
+    pub zeit: bool,
+    /// Mischungsgewicht der frischen Injektion (nur bei `zeit`).
+    pub alpha: f32,
+    /// Screen-Space-God-Rays als Leuchten obendrauf?
+    pub godrays: bool,
+}
+
+/// Grundkante des Rasters: eine Zelle je 16 Pixel, in jede Achse,
+/// geklemmt auf 8..=128 — dieselbe Ganzzahl-Spur auf jeder Maschine.
+fn zellen(kante: u32) -> u32 {
+    let kante = kante.clamp(16, 16384);
+    kante.div_ceil(16).clamp(8, 128)
+}
+
+/// Die Treppen-Regel (M18, Kiste 2): `browser` sagt, ob WebGPU die
+/// Plattform ist, `volumen` ob Speicher-Textur-Raster erreichbar sind
+/// (Downlevel ohne Storage-Arrays verneint das). Aus Fenstermaß und
+/// zwei Schaltern fällt die Stufe eindeutig — der Editor, die Back-
+/// stube und die Tür sehen dieselbe Tabelle.
+pub fn stufe_fuer(browser: bool, volumen: bool, breit: u32, hoch: u32) -> NebelStufe {
+    match (browser, volumen) {
+        (false, _) => NebelStufe {
+            stufe: Stufe::Voll,
+            grid: [zellen(breit), zellen(hoch), 32],
+            zeit: false,
+            alpha: 0.0,
+            godrays: false,
+        },
+        (true, true) => NebelStufe {
+            stufe: Stufe::Halb,
+            grid: [
+                zellen(breit).div_ceil(2),
+                zellen(hoch).div_ceil(2),
+                24,
+            ],
+            zeit: true,
+            alpha: 0.25,
+            godrays: false,
+        },
+        (true, false) => NebelStufe {
+            stufe: Stufe::Boden,
+            grid: [0, 0, 0],
+            zeit: false,
+            alpha: 0.0,
+            godrays: true,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -746,5 +825,44 @@ mod tests {
         let mut inplace = prev.clone();
         inplace.accumulate(&fresh, 0.5);
         assert_eq!(inplace.cells, halb.cells, "in-place != rein");
+    }
+
+    #[test]
+    fn treppe_faellt_voll_halb_boden() {
+        // Desktop: volles Raster, keine Zeitmittelung, kein Boden-Leuchten.
+        let desktop = stufe_fuer(false, true, 1920, 1080);
+        assert_eq!(desktop.stufe, Stufe::Voll);
+        assert_eq!(desktop.grid, [120, 68, 32]);
+        assert!(!desktop.zeit && !desktop.godrays);
+        // Browser: exakt die halbe Kante (aufgerundet), 24 Schichten,
+        // Zeitmittelung mit exaktem Viertel-Gewicht.
+        let browser = stufe_fuer(true, true, 1920, 1080);
+        assert_eq!(browser.stufe, Stufe::Halb);
+        assert_eq!(browser.grid, [60, 34, 24]);
+        assert!(browser.zeit && !browser.godrays);
+        assert_eq!(browser.alpha.to_bits(), 0.25f32.to_bits());
+        // Web-Boden: kein Raster, nur der Radial-Tritt.
+        let boden = stufe_fuer(true, false, 1920, 1080);
+        assert_eq!(boden.stufe, Stufe::Boden);
+        assert_eq!(boden.grid, [0, 0, 0]);
+        assert!(boden.godrays && !boden.zeit);
+    }
+
+    #[test]
+    fn treppe_klemmt_und_ordnet_sich() {
+        // Zwerg-Fenster klemmen auf die Unter- 8, Riese auf die Ober-128.
+        let zwerg = stufe_fuer(false, true, 1, 1);
+        assert_eq!(zwerg.grid, [8, 8, 32]);
+        let riese = stufe_fuer(false, true, 100_000, 100_000);
+        assert_eq!(riese.grid, [128, 128, 32]);
+        // Groesseres Fenster nie kleinere Stufe im Raster.
+        let klein = stufe_fuer(true, true, 640, 360);
+        let gross = stufe_fuer(true, true, 1280, 720);
+        assert!(gross.grid[0] >= klein.grid[0] && gross.grid[1] >= klein.grid[1]);
+        // Dieselben Knöpfe, zweimal gerufen, Zug für Zug dasselbe Wort.
+        let a = stufe_fuer(true, true, 800, 600);
+        let b = stufe_fuer(true, true, 800, 600);
+        assert_eq!(a.grid, b.grid);
+        assert_eq!(a.alpha.to_bits(), b.alpha.to_bits());
     }
 }
