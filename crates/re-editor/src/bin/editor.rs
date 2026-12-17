@@ -203,6 +203,11 @@ struct EditorUi {
     /// M15-5: laeuft der Player — so lange gehoert ihm die Esc-Taste
     /// (Skip), erst danach schliesst Esc wieder die Sitzung.
     cutlief: bool,
+    /// M17-B4 Tritt 2: haengt ein Lesegeraet am Fenster? Der Treiber
+    /// meldet es vor jedem Takt; nur dann sammelt der Frame Knoten.
+    spuer: bool,
+    /// Semantic-Fundus des letzten Frames — `access_nodes` leert ihn.
+    zugriff: Vec<re_render::ui::widgets::SemNode>,
 }
 
 impl EditorUi {
@@ -239,6 +244,8 @@ impl EditorUi {
             cutsperre: false,
             schnitt_ui: false,
             cutlief: false,
+            spuer: false,
+            zugriff: Vec::new(),
         })
     }
 
@@ -285,6 +292,9 @@ impl EditorUi {
         };
 
         let mut ui = Ui::new(area, &self.theme, &self.atlas, None, &mut self.state, input);
+        // M17-B4 Tritt 2: Lesegeraet an? Dann meldet jede Widget-Tuer
+        // ihren Knoten — sonst bleibt der Pass zu (kein Aufbau).
+        ui.track_semantics(self.spuer);
         // Splitter ZUERST: der Druck gehört dem Greifband, nicht den
         // Panels; das Verhältnis kommt direkt aus Zeiger→Track (absolut
         // — kein Drift über Frames).
@@ -430,6 +440,9 @@ impl EditorUi {
             re_editor::panels::draw_drag_ghost(&mut ui, &self.theme, &self.atlas, &txt, pt);
         }
         ui.end();
+        // M17-B4 Tritt 2: die im Frame gemeldeten Knoten in den Fundus
+        // umbetten — `access_nodes` holt sie nach dem Takt ab.
+        self.zugriff = ui.take_semantics();
         if let Some(id) = self.panels.tab_pick.take() {
             activate_tab(&mut self.dock, &id);
         }
@@ -1250,6 +1263,52 @@ mod live {
     impl App for EditorApp {
         fn attach_window(&mut self, window: WindowHandleSource) {
             self.window_src = Some(window);
+        }
+
+        /// M17-B4 Tritt 2: Der Desktop-Treiber meldet, ob ein Lesegeraet
+        /// am Fenster haengt. Nur dann sammelt der naechste UI-Frame
+        /// Semantic-Knoten; ohne Lesegeraet bleibt der Pass zu.
+        fn access_enabled(&mut self, on: bool) {
+            self.ui.spuer = on;
+        }
+
+        /// Die im letzten Frame gesammelten Tueren in die neutrale
+        /// a11y-Sprache des Treibers heben (Rollen + Rechtecke).
+        fn access_nodes(&mut self) -> Vec<re_platform::AccessNode> {
+            use re_platform::{AccessNode, AccessRole};
+            use re_render::ui::widgets::SemRole;
+            self.ui
+                .zugriff
+                .drain(..)
+                .map(|n| {
+                    let role = match n.role {
+                        SemRole::Group => AccessRole::Group,
+                        SemRole::Label => AccessRole::Label,
+                        SemRole::Button => AccessRole::Button,
+                        SemRole::CheckBox => AccessRole::CheckBox,
+                        SemRole::RadioButton => AccessRole::RadioButton,
+                        SemRole::TextInput => AccessRole::TextInput,
+                        SemRole::Slider => AccessRole::Slider,
+                        SemRole::Tab => AccessRole::Tab,
+                        SemRole::ListItem => AccessRole::ListItem,
+                        SemRole::ScrollArea => AccessRole::ScrollArea,
+                    };
+                    let r = n.rect;
+                    let rect = [r.x as f64, r.y as f64, r.right() as f64, r.bottom() as f64];
+                    let mut node = AccessNode::new(&n.id, role, &n.name, rect);
+                    if let Some(v) = n.value {
+                        node = node.value(v);
+                    }
+                    if let Some(t) = &n.text {
+                        node = node.text(t);
+                    }
+                    if let Some(c) = n.checked {
+                        node = node.checked(c);
+                    }
+                    node.focused = n.focused;
+                    node
+                })
+                .collect()
         }
 
         fn on_event(&mut self, event: PlatformEvent) -> AppResponse {

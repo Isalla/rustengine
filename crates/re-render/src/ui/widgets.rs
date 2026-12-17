@@ -128,6 +128,44 @@ pub struct TreeResponse {
     pub toggled: bool,
 }
 
+// ── Semantic-Pass (M17-B4) ───────────────────────────────────────────
+
+/// Rolle in der a11y-Sprache des UI-Rahmens. Wie [`UiInput`] kennt das
+/// Widget keine Plattform: der Editor mappt diese Liste pro Frame auf
+/// `re_platform::AccessNode`, der Desktop-Treiber auf AccessKit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SemRole {
+    Group,
+    Label,
+    Button,
+    CheckBox,
+    RadioButton,
+    TextInput,
+    Slider,
+    Tab,
+    ScrollArea,
+    ListItem,
+}
+
+/// Ein Knoten des Semantic-Passes: was ein Lesegerät über diese Tür
+/// wissen muss — Rolle, sprechender Name, Zustand, Rechteck, Fokus.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SemNode {
+    /// Widget-Id (`""` bei Id-losen Türen wie Labels).
+    pub id: String,
+    pub role: SemRole,
+    pub name: String,
+    /// Textinhalt (TextInput) — `None` ohne Text.
+    pub text: Option<String>,
+    /// Zahlenwert (Slider) — `None` ohne Wert.
+    pub value: Option<f64>,
+    /// Ausgewählt/gedrückt (Checkbox, Tab, Zeile, Kopf).
+    pub checked: Option<bool>,
+    pub rect: Rect,
+    /// Traegt diese Tür gerade den Tastaturfokus?
+    pub focused: bool,
+}
+
 /// FNV-1a über die Widget-ID — stabil über Frames und Prozesse.
 fn hash_id(key: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -171,6 +209,9 @@ pub struct Ui<'a> {
     y: f32,
     w: f32,
     indent: f32,
+    /// Semantic-Pass (M17-B4): `None` = zu (kein Lesegeraet — die
+    /// Tueren schieben nichts an), `Some` = Knotenliste dieses Frames.
+    sem: Option<Vec<SemNode>>,
 }
 
 impl<'a> Ui<'a> {
@@ -193,6 +234,7 @@ impl<'a> Ui<'a> {
             y: area.y,
             w: area.w,
             indent: 0.0,
+            sem: None,
         }
     }
 
@@ -203,6 +245,56 @@ impl<'a> Ui<'a> {
             self.state.drag_origin = None;
             self.state.drag_last = None;
         }
+    }
+
+    // ── Semantic-Pass (M17-B4) ───────────────────────────────────────
+
+    /// Sammelt ab jetzt einen [`SemNode`] je Widget-Tuer — nur scharf
+    /// stellen, wenn ein Lesegeraet am Fenster haengt; sonst bleibt
+    /// der Pfad ein einziger Sprung ins Leere (Nichtstun-Doktrin).
+    pub fn track_semantics(&mut self, on: bool) {
+        if on {
+            self.sem.get_or_insert_with(Vec::new);
+        } else {
+            self.sem = None;
+        }
+    }
+
+    /// Die gesammelten Knoten abholen (und dem Frame entreißen).
+    pub fn take_semantics(&mut self) -> Vec<SemNode> {
+        self.sem.take().unwrap_or_default()
+    }
+
+    /// Eine Tuer melden; bleibt folgenlos, solange der Pass zu ist.
+    fn sem(&mut self, role: SemRole, id: &str, name: &str, r: Rect) {
+        let Some(list) = &mut self.sem else {
+            return;
+        };
+        list.push(SemNode {
+            id: id.to_string(),
+            role,
+            name: name.to_string(),
+            text: None,
+            value: None,
+            checked: None,
+            rect: r,
+            focused: self.state.focus == Some(hash_id(id)),
+        });
+    }
+
+    /// Letzten gemeldeten Knoten mit Zustand/a11y-Text/Zahlenwert
+    /// nachruesten (die Tuer weiß sie spaetestens nach der Interaktion).
+    fn sem_last<F: FnOnce(&mut SemNode)>(&mut self, f: F) {
+        if let Some(n) = self.sem.as_mut().and_then(|v| v.last_mut()) {
+            f(n);
+        }
+    }
+
+    /// Tuer meldet sich als Zahlen-Slider mit Wert — die Skalen-Widgets
+    /// (`scrub`) kennen ihren Wert selbst nicht, ihre Aufrufer schon.
+    pub fn sem_slider(&mut self, id: &str, r: Rect, name: &str, value: f64) {
+        self.sem(SemRole::Slider, id, name, snap(r));
+        self.sem_last(|n| n.value = Some(value));
     }
 
     // ── Fluss ────────────────────────────────────────────────────────
@@ -424,6 +516,7 @@ impl<'a> Ui<'a> {
 
     /// Statischer Text, linksbündig, gekürzt — keine Interaktion.
     pub fn label(&mut self, r: Rect, text: &str) {
+        self.sem(SemRole::Label, "", text, snap(r));
         let p = self.theme.metrics.pad;
         let c = self.theme.colors.text;
         self.text_left(
@@ -439,6 +532,7 @@ impl<'a> Ui<'a> {
     pub fn button(&mut self, id: &str, r: Rect, text: &str) -> bool {
         let r = snap(r);
         let (hovered, clicked) = self.interact(id, r);
+        self.sem(SemRole::Button, id, text, r);
         let th = self.theme;
         let bg = if self.is_active(id) && hovered {
             th.colors.select
@@ -457,6 +551,8 @@ impl<'a> Ui<'a> {
     pub fn selectable(&mut self, id: &str, r: Rect, text: &str, selected: bool) -> bool {
         let r = snap(r);
         let (hovered, clicked) = self.interact(id, r);
+        self.sem(SemRole::ListItem, id, text, r);
+        self.sem_last(|n| n.checked = Some(selected));
         let th = self.theme;
         if selected {
             self.draw.rect(r, th.colors.select);
@@ -508,6 +604,8 @@ impl<'a> Ui<'a> {
         }
         let (hovered, clicked) =
             self.interact(id, Rect::new(row_x, r.y, (r.right() - row_x).max(0.0), r.h));
+        self.sem(SemRole::ListItem, id, text, r);
+        self.sem_last(|n| n.checked = Some(selected));
         let mut tx = x0 + th.metrics.pad;
         if let Some((a, _, _)) = arrow {
             tx = a.right();
@@ -566,6 +664,8 @@ impl<'a> Ui<'a> {
             self.draw.rect(r, th.colors.hover);
         }
         let open = self.is_open(id, true);
+        self.sem(SemRole::Button, id, text, r);
+        self.sem_last(|n| n.checked = Some(open));
         self.triangle(
             Rect::new(r.x + th.metrics.pad, r.y + r.h * 0.5 - 4.0, 8.0, 8.0),
             open,
@@ -587,6 +687,8 @@ impl<'a> Ui<'a> {
     pub fn tab(&mut self, id: &str, r: Rect, text: &str, active: bool) -> bool {
         let r = snap(r);
         let (hovered, clicked) = self.interact(id, r);
+        self.sem(SemRole::Tab, id, text, r);
+        self.sem_last(|n| n.checked = Some(active));
         let th = self.theme;
         self.draw.rect(
             r,
@@ -634,6 +736,8 @@ impl<'a> Ui<'a> {
         let d = self.drag(id, r, min_px);
         let under = self.input.pointer.is_some_and(|p| r.contains(p[0], p[1]));
         let clicked = d.claimed && d.ended && !d.moved && under;
+        self.sem(SemRole::Tab, id, text, r);
+        self.sem_last(|n| n.checked = Some(active));
         let th = self.theme;
         self.draw.rect(
             r,
@@ -669,6 +773,8 @@ impl<'a> Ui<'a> {
     pub fn checkbox(&mut self, id: &str, r: Rect, checked: bool, text: &str) -> bool {
         let r = snap(r);
         let (hovered, clicked) = self.interact(id, r);
+        self.sem(SemRole::CheckBox, id, text, r);
+        self.sem_last(|n| n.checked = Some(checked));
         let th = self.theme;
         if hovered {
             self.draw.rect(r, th.colors.hover);
@@ -733,6 +839,8 @@ impl<'a> Ui<'a> {
                 self.state.focus_rect = None;
             }
         }
+        self.sem(SemRole::TextInput, id, "", r);
+        self.sem_last(|n| n.text = Some(value.clone()));
         let th = self.theme;
         self.draw.rect(r, th.colors.input);
         self.draw.stroke(
@@ -1267,6 +1375,96 @@ mod tests {
             assert!(ui.is_held("wert"), "Zieh-Fläche hält trotz Feld-Fokus");
             assert!(!ui.state().has_focus(), "Feld verliert den Fokus");
             assert!(!s.dragging, "ohne Weg wird nicht geschrubbt");
+        }
+    }
+
+    #[test]
+    fn semantic_pass_zu_sammelt_nichts() {
+        let a = atlas();
+        let t = Theme::default();
+        let mut st = UiState::default();
+        let i = inp(None, false, false);
+        let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+        ui.button("ok", Rect::new(0.0, 0.0, 50.0, 20.0), "OK");
+        ui.label(Rect::new(0.0, 20.0, 50.0, 20.0), "Text");
+        assert!(
+            ui.take_semantics().is_empty(),
+            "ohne Lesegeraet null Aufbau"
+        );
+    }
+
+    #[test]
+    fn semantic_pass_meldet_tueren_mit_zustand_und_rechteck() {
+        let a = atlas();
+        let t = Theme::default();
+        let mut st = UiState::default();
+        let i = inp(None, false, false);
+        let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+        ui.track_semantics(true);
+        ui.button("ok", Rect::new(0.0, 0.0, 50.0, 20.0), "Speichern");
+        ui.checkbox("raster", Rect::new(0.0, 24.0, 60.0, 20.0), true, "Raster");
+        ui.tab("datei", Rect::new(0.0, 48.0, 40.0, 20.0), "Datei", true);
+        ui.selectable(
+            "entitaet/3",
+            Rect::new(0.0, 72.0, 90.0, 18.0),
+            "Entity 3",
+            true,
+        );
+        ui.label(Rect::new(0.0, 92.0, 40.0, 16.0), "Hinweis");
+        ui.sem_slider(
+            "blende",
+            Rect::new(0.0, 108.0, 80.0, 12.0),
+            "Blendung",
+            0.25,
+        );
+        let knoten = ui.take_semantics();
+        assert_eq!(knoten.len(), 6);
+        assert_eq!(knoten[0].role, SemRole::Button);
+        assert_eq!(knoten[0].name, "Speichern");
+        assert_eq!(knoten[0].rect, Rect::new(0.0, 0.0, 50.0, 20.0));
+        assert_eq!(knoten[1].role, SemRole::CheckBox);
+        assert_eq!(knoten[1].checked, Some(true));
+        assert_eq!(knoten[2].role, SemRole::Tab);
+        assert_eq!(knoten[2].checked, Some(true));
+        assert_eq!(knoten[3].role, SemRole::ListItem);
+        assert_eq!(knoten[3].checked, Some(true));
+        assert_eq!(knoten[4].role, SemRole::Label);
+        assert_eq!(knoten[4].id, "");
+        assert_eq!(knoten[5].role, SemRole::Slider);
+        assert_eq!(knoten[5].value, Some(0.25));
+        // Der take entreißt die Liste — der naechste Frame beginnt leer.
+        assert!(ui.take_semantics().is_empty());
+    }
+
+    #[test]
+    fn semantic_pass_traegt_fokus_mit_dem_eingabefeld() {
+        let a = atlas();
+        let t = Theme::default();
+        let mut st = UiState::default();
+        let feld = Rect::new(10.0, 10.0, 100.0, 20.0);
+        {
+            let i = inp(Some([20.0, 20.0]), true, false);
+            let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+            ui.track_semantics(true);
+            let mut text = String::from("hallo");
+            ui.text_field("name", feld, &mut text);
+            let knoten = ui.take_semantics();
+            assert_eq!(knoten.len(), 1);
+            assert_eq!(knoten[0].role, SemRole::TextInput);
+            assert_eq!(knoten[0].text.as_deref(), Some("hallo"));
+            assert!(knoten[0].focused, "Klick ins Feld setzt das Fokus-Siegel");
+        }
+        {
+            // Fokus gehalten: naechster Frame meldet wieder fokussiert.
+            let i = inp(Some([20.0, 20.0]), false, false);
+            let mut ui = Ui::new(area(), &t, &a, None, &mut st, &i);
+            ui.track_semantics(true);
+            let mut text = String::from("hallo");
+            ui.text_field("name", feld, &mut text);
+            ui.button("ok", Rect::new(0.0, 40.0, 40.0, 20.0), "OK");
+            let knoten = ui.take_semantics();
+            assert!(knoten[0].focused);
+            assert!(!knoten[1].focused, "der Knopf teilt den Fokus nicht");
         }
     }
 }

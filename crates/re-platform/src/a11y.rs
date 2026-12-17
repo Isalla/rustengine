@@ -29,6 +29,8 @@ pub enum AccessRole {
     Slider,
     /// Sprungmarke in einer Sammlung (Tabstreifen, Liste).
     Tab,
+    /// Eintrag in einer Liste/Baum (Outliner-Zeile).
+    ListItem,
     /// Scrollblattleiste — Rahmen um scrollbaren Inhalt.
     ScrollArea,
 }
@@ -46,11 +48,15 @@ pub struct AccessNode {
     pub name: String,
     /// Zustand als Zahl (Slider-Stand, Fortschritt) — `None` ohne Wert.
     pub value: Option<f64>,
-    /// Ausgefüllt/aktiv-Zustand (Checkbox, Radio, Tab).
+    /// Textinhalt (Editierfeld) — `None` ohne Text.
+    pub text: Option<String>,
+    /// Ausgefüllt/aktiv-Zustand. Der Treiber deutet ihn nach Rolle:
+    /// Kästen/Radios als geprüft, Tabs/Listenzeilen als ausgewählt,
+    /// Knöpfe (Sektionsköpfe) als gedrückt.
     pub checked: Option<bool>,
     /// Rechteck in logischen Pixeln, relativ zum Fenster.
     pub rect: [f64; 4],
-    /// Traegt diese Knoten gerade den Tastaturfokus?
+    /// Traegt dieser Knoten gerade den Tastaturfokus?
     pub focused: bool,
 }
 
@@ -62,6 +68,7 @@ impl AccessNode {
             role,
             name: name.to_string(),
             value: None,
+            text: None,
             checked: None,
             rect,
             focused: false,
@@ -70,6 +77,11 @@ impl AccessNode {
 
     pub fn value(mut self, v: f64) -> Self {
         self.value = Some(v);
+        self
+    }
+
+    pub fn text(mut self, t: &str) -> Self {
+        self.text = Some(t.to_string());
         self
     }
 
@@ -104,5 +116,8 @@ mod tests {
         assert_eq!(s.value, Some(0.75));
         assert_eq!(s.checked, Some(false));
         assert!(!s.focused);
+        let f =
+            AccessNode::new("tf", AccessRole::TextInput, "", [0.0, 0.0, 1.0, 1.0]).text("hallo");
+        assert_eq!(f.text.as_deref(), Some("hallo"));
     }
 }

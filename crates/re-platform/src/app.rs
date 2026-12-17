@@ -86,6 +86,12 @@ pub trait App: Send {
     fn access_nodes(&mut self) -> Vec<crate::AccessNode> {
         Vec::new()
     }
+
+    /// Signal des Treibers (M17-B4 Tritt 2): haengt gerade ein
+    /// Lesegeraet am Fenster? Nur dann lohnt der Semantic-Pass der App
+    /// — ohne Lesegeraet sammelt sie nichts (Nichtstun-Doktrin). Der
+    /// Headless-Treiber ruft das nie auf, die App bleibt per Default aus.
+    fn access_enabled(&mut self, _on: bool) {}
 }
 
 /// Minimaler block_on (Identisches Muster wie re-sc/re-wgpu — kein tokio).

@@ -215,6 +215,7 @@ fn rolle(r: AccessRole) -> Role {
         AccessRole::TextInput => Role::TextInput,
         AccessRole::Slider => Role::Slider,
         AccessRole::Tab => Role::Tab,
+        AccessRole::ListItem => Role::ListItem,
         AccessRole::ScrollArea => Role::ScrollView,
     }
 }
@@ -241,8 +242,18 @@ fn baum_bauen(knoten: &[AccessNode], titel: &str) -> TreeUpdate {
         if let Some(v) = k.value {
             n.set_numeric_value(v);
         }
+        if let Some(t) = &k.text {
+            n.set_value(t.clone());
+        }
         if let Some(c) = k.checked {
-            n.set_toggled(Toggled::from(c));
+            // Der ausgefuellt-Zustand heißt am Lesegeraet je Rolle anders:
+            // Tabs und Listenzeilen sind ausgewaehlt, Schalter und
+            // Sektionskoepfe geprueft/gedrueckt.
+            match k.role {
+                AccessRole::Tab | AccessRole::ListItem if c => n.set_selected(true),
+                AccessRole::Tab | AccessRole::ListItem => {}
+                _ => n.set_toggled(Toggled::from(c)),
+            }
         }
         n.set_bounds(Rect::new(k.rect[0], k.rect[1], k.rect[2], k.rect[3]));
         if k.focused {
@@ -275,6 +286,9 @@ struct Session<'a> {
     exit: bool,
     /// AccessKit-Adapter am Fenster (M17-B4); entsteht in `resumed`.
     access: Option<Adapter>,
+    /// Haengt gerade ein Lesegeraet am Fenster (M17-B4 Tritt 2)? Aus
+    /// den Adapter-Events abgeleitet; steuert `App::access_enabled`.
+    a11y_an: bool,
     /// Schleifen-Proxy, mit dem der Adapter seine Anfragen einwirft.
     proxy: EventLoopProxy<accesskit_winit::Event>,
     /// Die aktuellsten App-Knoten — der Adapter-Leser holt sie hier.
@@ -462,6 +476,9 @@ impl ApplicationHandler<accesskit_winit::Event> for Session<'_> {
         let dt = now.duration_since(last).as_secs_f32().max(0.0);
         self.last = Some(now);
         let elapsed = now.duration_since(self.start).as_secs_f32();
+        // Der App vor dem Takt melden, ob sich ihr Semantic-Pass lohnt
+        // (M17-B4 Tritt 2) — sie stellt ihre UI-Sammlung darauf ein.
+        self.app.access_enabled(self.a11y_an);
         if self.dispatch(el, PlatformEvent::Tick { dt, elapsed }) == AppResponse::Exit {
             return; // dispatch hat el.exit() schon gerufen
         }
@@ -481,19 +498,23 @@ impl ApplicationHandler<accesskit_winit::Event> for Session<'_> {
 
     /// AccessKit-Anfragen laufen ueber den Event-Loop-Proxy ein
     /// (M17-B4): das Lesegeraet verlangt den Anfangsbaum — wir liefern
-    /// den letzten Frame. Aktions- und Deaktivierungs-Meldungen
-    /// beantwortet Tritt 3 (Tastatur-Traversierung); sie stoeren hier
-    /// nicht, der Adapter fuehrt seinen Zustand selbst.
+    /// den letzten Frame und merken uns, dass jetzt einer zuhoert
+    /// (`a11y_an`, M17-B4 Tritt 2); beim Abschalten endet das.
+    /// Aktions-Meldungen beantwortet Tritt 3 (Tastatur-Traversierung).
     fn user_event(&mut self, _el: &ActiveEventLoop, ev: accesskit_winit::Event) {
-        if matches!(
-            ev.window_event,
-            accesskit_winit::WindowEvent::InitialTreeRequested
-        ) {
-            if let Some(access) = self.access.as_mut() {
-                let baum = Arc::clone(&self.knoten);
-                let titel = self.options.title.clone();
-                access.update_if_active(move || baum_bauen(&feste(&baum), &titel));
+        match ev.window_event {
+            accesskit_winit::WindowEvent::InitialTreeRequested => {
+                self.a11y_an = true;
+                if let Some(access) = self.access.as_mut() {
+                    let baum = Arc::clone(&self.knoten);
+                    let titel = self.options.title.clone();
+                    access.update_if_active(move || baum_bauen(&feste(&baum), &titel));
+                }
             }
+            accesskit_winit::WindowEvent::AccessibilityDeactivated => {
+                self.a11y_an = false;
+            }
+            accesskit_winit::WindowEvent::ActionRequested(_) => {}
         }
     }
 
@@ -519,6 +540,7 @@ pub fn run(app: &mut dyn App, options: WindowOptions) -> Result<(), String> {
         last: None,
         exit: false,
         access: None,
+        a11y_an: false,
         proxy,
         knoten: Arc::new(Mutex::new(Vec::new())),
     };
@@ -592,5 +614,29 @@ mod tests {
         assert!(update.nodes[0].1.children().is_empty());
         assert_eq!(update.focus, WURZEL);
         assert_eq!(update.tree_id, TreeId::ROOT);
+    }
+
+    #[test]
+    fn checked_heisst_bei_tabs_und_zeilen_ausgewaehlt() {
+        let knoten = vec![
+            AccessNode::new("t", AccessRole::Tab, "Datei", [0.0, 0.0, 4.0, 2.0]).checked(true),
+            AccessNode::new(
+                "z",
+                AccessRole::ListItem,
+                "Entitaet 3",
+                [0.0, 3.0, 9.0, 5.0],
+            )
+            .checked(true),
+            AccessNode::new("f", AccessRole::TextInput, "", [0.0, 6.0, 20.0, 9.0]).text("hallo"),
+        ];
+        let update = baum_bauen(&knoten, "T");
+        assert_eq!(update.nodes[1].1.role(), Role::Tab);
+        assert_eq!(update.nodes[1].1.is_selected(), Some(true));
+        assert_eq!(update.nodes[1].1.toggled(), None);
+        assert_eq!(update.nodes[2].1.role(), Role::ListItem);
+        assert_eq!(update.nodes[2].1.is_selected(), Some(true));
+        // Der Textinhalt eines Editierfelds landet im Wert, nicht im Namen.
+        assert_eq!(update.nodes[3].1.role(), Role::TextInput);
+        assert_eq!(update.nodes[3].1.value(), Some("hallo"));
     }
 }
