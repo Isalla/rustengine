@@ -20,6 +20,7 @@ members = [
     "crates/re-plugin",
     "crates/re-plugin-hello",
     "crates/re-script",
+    "crates/re-tasks",
 ]
 
 [workspace.package]
@@ -52,6 +53,7 @@ re-plugin = { path = "crates/re-plugin" }
 re-physics = { path = "crates/re-physics" }
 re-fields = { path = "crates/re-fields" }
 re-script = { path = "crates/re-script" }
+re-tasks = { path = "crates/re-tasks" }
 # mlua: die eingebettete Lua-VM (ADR-0008). `vendored` baut die
 # Lua-5.4-C-Quellen im Build mit ein — keine Systempakete, Pi und CI
 # bleiben kopflos baubar. Nur erklaert; benutzt sie das

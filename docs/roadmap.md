@@ -1687,7 +1687,7 @@ of its own, not a bolt-on.*
 must keep every machine byte-identical. Planned as its own
 careful milestone once the content era runs.*
 
-- [ ] A task model with fixed join order: work splits across
+- [x] A task model with fixed join order: work splits across
       cores, results merge in the same sequence on every machine,
       no float regrouping — proof: twin runs, byte compare
 - [ ] First consumer candidates: a bake farm inside the editor,

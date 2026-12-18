@@ -1,0 +1,11 @@
+[package]
+name = "re-tasks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Deterministisches Task-Modell (M20): Arbeit teilt sich über Kerne, Ergebnisse joined in fester Reihenfolge — maschinenunabhängig"
+
+[dependencies]
+
+[lints]
+workspace = true

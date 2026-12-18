@@ -1822,7 +1822,7 @@ Doktrin-Frage: Parallelität muss jede Maschine bytegleich halten.
 Geplant als eigener sorgfältiger Meilenstein, sobald die
 Inhalts-Ära läuft.*
 
-- [ ] Ein Task-Modell mit fester Join-Reihenfolge: Arbeit teilt
+- [x] Ein Task-Modell mit fester Join-Reihenfolge: Arbeit teilt
       sich über Kerne, Ergebnisse verschmelzen auf jeder Maschine
       in derselben Reihenfolge, keine Fließkomma-Umgruppierung —
       Beweis: Zwillingsläufe, Bytevergleich
