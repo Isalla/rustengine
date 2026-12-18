@@ -36,7 +36,10 @@ die vier Kopplungs-Verbraucher. M18 ist ebenfalls durch — die
 Weltuhr, die Froxel-Lichtschächte, der Screen-Space-Glanz, das
 gekappte Cluster-Forward+ über Hundertschaften, die virtuelle
 Schattenkarte, die Sondenvolumina, das Film-Kästchen und die
-Beläge. Als nächstes folgt M19, der schwere Geometrie-Pfad. Die maschinelle Prüfung steht auf **306 Registry-Tools / 17 Panels /
+Beläge. M19 ist ebenfalls durch — die Meshlet-Pipeline, die
+Sichtpuffer-Stufe, die Zwei-Pfad-Parität, die GPU-Zeitstempel
+im Profiler und das seitenweise Textur-Streaming. Als nächstes
+folgt M20, die deterministischen Fäden. Die maschinelle Prüfung steht auf **306 Registry-Tools / 17 Panels /
 null Probleme** — derselbe Bericht, den die CI als Tor nimmt. Die
 vorige Ära schloss als **v0.3.0** (2026-12-13); ihre volle
 Geschichte — jeder Meilenstein, die Sicherheits-Phase, der
@@ -158,10 +161,11 @@ Karte nach der anderen in Zahlenreihenfolge, M16 → M28, keine Sprünge):
       (Weltuhr, Froxel-Schächte, Screen-Space-Glanz, Cluster-
       Forward+, virtuelle Schattenkarte, Sondenvolumina, das
       Film-Kästchen und die Beläge sind gelandet)
-- **M19** — schwere Geometrie ⬜ — Meshlets, GPU-gezeichnet (die
-      Meshlet-Pipeline — clustern, GPU-Culling, Indirect-Ruf — und
-      die Sichtpuffer-Stufe mit Material-Platte, Palette-Array und
-      Knotengraph-Abruf sind gelandet)
+- **M19** — schwere Geometrie ✅ — Meshlets, GPU-gezeichnet (die
+      Meshlet-Pipeline, die Sichtpuffer-Stufe mit Material-Platte,
+      Palette-Array und Knotengraph-Abruf, der Zwei-Pfad-
+      Paritätsbeweis, die Millisekunden je Pass und das
+      seitenweise Textur-Streaming sind gelandet)
 - **M20** — deterministische Fäden ⬜
 - **M21** — Spiel-Kreislauf-Kasten ⬜ — Spiele, die man in der Hand hält
 - **M22** — Physik-Stufe II ⬜ — Gelenke, Stepper, Räder

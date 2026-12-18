@@ -1651,7 +1651,7 @@ und Beweise.*
       die kanonische Türen-Szene) bleiben M19-Punkte; alle vier
       Bild-Pins byte-identisch)
 
-## M19 — Der schwere Geometrie-Pfad: Meshlets, GPU-gezeichnet ⬜
+## M19 — Der schwere Geometrie-Pfad: Meshlets, GPU-gezeichnet ✅
 
 *Nur Desktop-Profil, redlicher Browser-Fallback Pflicht (wgpu
 kennt keine Mesh-Shader — die Nanite-Idee rettet sich als

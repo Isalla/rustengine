@@ -35,7 +35,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | **Vignette / grain / chromatic aberration** | ✅ | `re-render::film`; GPU mirror `cs_korn`; doors `film.*` |
 | Cheap web-tier AA (FXAA-class) | ✅ | `re-render::film`; GPU mirror `cs_fxaa`; doors `film.fxaa` |
 | Decals (screen/world space) | ✅ | `re-render::belag`; GPU mirror `cs_deckung`/`cs_abzug`; doors `belag.*` |
-| Texture streaming / virtual texturing | 🔜 | M19 — slotted 2026-12-16; cell streaming exists, texture virtualisation not |
+| Texture streaming / virtual texturing | ✅ | `re-render::kachelstrom` plus page-delivered maps on the deferred path (desktop tier) |
 | Meshlet path (cluster, GPU culling, indirect draw) | ✅ | `re-render::meshlet`, `d-msl` / `cs_msl` (desktop tier) |
 | Visibility-buffer path | ✅ | `re-render::sichtpuffer`, `d-vis` / `cs_vis`; palette array + material plate (desktop tier) |
 
@@ -139,7 +139,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Capability | Status | Where / note |
 |---|---|---|
 | Render graph, profiler panel, frame budget | ✅ | M4/M5 |
-| GPU timestamps per pass | 🔜 | M19 |
+| GPU timestamps per pass | ✅ | `re-wgpu::passclock` — named milliseconds per pass, panel and agent read the same numbers |
 | Crash reporting / minidumps | 🔜 | Werkbank — slotted 2026-12-16 |
 | Telemetry / analytics | ⬜ | absent — and privacy doctrine must be settled first |
 | Cert helpers, packaging pipeline | ✅ | `re-pack` |

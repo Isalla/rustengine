@@ -1529,7 +1529,7 @@ phase; every posten carries its own doors and proofs.*
       here is the canonical door scene) remain M19 items; all four
       image pins byte-identical)
 
-## M19 — The heavy geometry path: meshlets, GPU-drawn ⬜
+## M19 — The heavy geometry path: meshlets, GPU-drawn ✅
 
 *Desktop profile only, honest browser fallback required (wgpu
 ships no mesh shaders — the Nanite idea survives as compute

@@ -35,7 +35,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | **Randabdunklung / Korn / Farbsäume** | ✅ | `re-render::film`; GPU-Spiegel `cs_korn`; Türen `film.*` |
 | Billige Web-AA-Stufe (FXAA-Art) | ✅ | `re-render::film`; GPU-Spiegel `cs_fxaa`; Türen `film.fxaa` |
 | Beläge/Decals (Bild-/Weltraumfest) | ✅ | `re-render::belag`; GPU-Spiegel `cs_deckung`/`cs_abzug`; Türen `belag.*` |
-| Textur-Streaming / virtuelle Texturierung | 🔜 | M19 — eingestellt 2026-12-16; Zellen streamen ja, Textur-Virtualisierung nein |
+| Textur-Streaming / virtuelle Texturierung | ✅ | `re-render::kachelstrom` plus seitenweise gelieferte Karten auf dem Deferred-Pfad (Desktop-Stufe) |
 | Meshlet-Pfad (Clustern, GPU-Culling, Indirect-Ruf) | ✅ | `re-render::meshlet`, `d-msl` / `cs_msl` (Desktop-Stufe) |
 | Sichtpuffer-Pfad | ✅ | `re-render::sichtpuffer`, `d-vis` / `cs_vis`; Palette-Array + Material-Platte (Desktop-Stufe) |
 
@@ -139,7 +139,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Fähigkeit | Marke | Wo / Anmerkung |
 |---|---|---|
 | Render-Graph, Profiler-Panel, Bild-Budget | ✅ | M4/M5 |
-| GPU-Zeitstempel je Pass | 🔜 | M19 |
+| GPU-Zeitstempel je Pass | ✅ | `re-wgpu::passclock` — benannte Millisekunden je Pass, Panel und Agent lesen dieselben Zahlen |
 | Absturz-Meldung / Minidumps | 🔜 | Werkbank — eingestellt 2026-12-16 |
 | Fernmessung / Mitwirkungsauswertung | ⬜ | fehlt — und erst die Datenschutz-Doktrin klären |
 | Beglaubigungs-Helfer, Pack-Straße | ✅ | `re-pack` |

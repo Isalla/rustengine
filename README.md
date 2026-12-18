@@ -35,7 +35,10 @@ bit-identical WGSL mirror, Radiance Cascades and the four on-screen
 coupling consumers. M18 came through too — the world clock,
 froxel light shafts, screen-space glare, clustered Forward+ at scale,
 virtual shadow maps, probe volumes, the film kit and the decals.
-M19, the heavy geometry path, is next. The machine
+M19 came through too — the meshlet pipeline, the
+visibility-buffer tier, two-path parity, per-pass GPU
+timestamps and page-delivered texture streaming. M20,
+deterministic threads, is next. The machine
 audit
 stands at **306 registry tools / 17 panels / zero problems**, the
 same report CI gates on. The previous era closed as **v0.3.0**
@@ -154,10 +157,11 @@ the other in number order, M16 → M28, no jumps):
       (world clock, froxel shafts, screen-space glare, clustered
       Forward+, virtual shadow maps, probe volumes, the film kit
       and the decals all landed)
-- **M19** — heavy geometry ⬜ — meshlets, GPU-drawn (the meshlet
-      pipeline — cluster, GPU cull, indirect draw — and the
-      visibility-buffer tier with its material plate, palette array
-      and node-graph lookups landed)
+- **M19** — heavy geometry ✅ — meshlets, GPU-drawn (the meshlet
+      pipeline, the visibility-buffer tier with its material
+      plate, palette array and node-graph lookups, the two-path
+      parity proof, per-pass GPU milliseconds and page-delivered
+      texture streaming all landed)
 - **M20** — deterministic threads ⬜
 - **M21** — play-loop kit ⬜ — games you can hold
 - **M22** — physics stage II ⬜ — joints, movers, wheels
