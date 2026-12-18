@@ -248,9 +248,11 @@ impl Quelle {
         self.karten[lage as usize].prob(ebene, uv)
     }
 
-    /// Alle Seiten einer Mip-Ebene, die ein UV-Rechteck (achsenalignment,
-    /// höchstens ein Repeat pro Achse) streift — Meldehelfer der
-    /// Konsumenten.
+    /// Alle Seiten einer Mip-Ebene, die ein UV-Rechteck streift —
+    /// Meldehelfer der Konsumenten. Spannt die Achse eine ganze
+    /// Wiederholung (>= 1.0), ist die Lage in dieser Achse voll im
+    /// Bedarf; kuerzere Rechtecke werden auf eine Wiederholung
+    /// gewickelt (wrap_floor beider Enden).
     pub fn bedarf_rechteck(
         &self,
         lage: u32,
@@ -260,14 +262,25 @@ impl Quelle {
     ) -> Vec<Seite> {
         let k = &self.karten[lage as usize];
         let (kx, ky) = k.ebenen_kante(ebene);
+        let (gx, gy) = self.seitenraster(lage, ebene);
         // Die Oberkante soll noch ins letzte Texel fallen: ein ULP nach
         // innen, dann floor-Wrap.
-        let tx1 = wrap_floor(ulp_einwaerts(uv_max[0]), kx);
-        let ty1 = wrap_floor(ulp_einwaerts(uv_max[1]), ky);
-        let sx0 = wrap_floor(uv_min[0], kx) / KACHELKANTE;
-        let sy0 = wrap_floor(uv_min[1], ky) / KACHELKANTE;
-        let sx1 = tx1 / KACHELKANTE;
-        let sy1 = ty1 / KACHELKANTE;
+        let (sx0, sx1) = if uv_max[0] - uv_min[0] >= 1.0 {
+            (0, gx - 1)
+        } else {
+            (
+                wrap_floor(uv_min[0], kx) / KACHELKANTE,
+                wrap_floor(ulp_einwaerts(uv_max[0]), kx) / KACHELKANTE,
+            )
+        };
+        let (sy0, sy1) = if uv_max[1] - uv_min[1] >= 1.0 {
+            (0, gy - 1)
+        } else {
+            (
+                wrap_floor(uv_min[1], ky) / KACHELKANTE,
+                wrap_floor(ulp_einwaerts(uv_max[1]), ky) / KACHELKANTE,
+            )
+        };
         let mut out = Vec::new();
         for sy in sy0..=sy1 {
             for sx in sx0..=sx1 {
@@ -280,6 +293,12 @@ impl Quelle {
             }
         }
         out
+    }
+
+    /// Seitenraster (x, y) einer Schicht auf einer Mip-Ebene.
+    pub fn seitenraster(&self, lage: u32, ebene: u32) -> (u32, u32) {
+        let k = &self.karten[lage as usize];
+        k.seitenraster(ebene)
     }
 }
 
@@ -308,6 +327,9 @@ pub struct Strom {
     budget_bytes: u64,
     /// Bestellungen je Rahmen (Decke).
     ladegrenze: usize,
+    /// Hoechstzahl residenter + unterwegs-Seiten (Slot-Decke der
+    /// Graphikseite; Standard: unbegrenzt).
+    kapazitaet: usize,
     /// Seiten, die der laufende Rahmen gemeldet hat.
     gemeldet: HashSet<Seite>,
     /// resident: Seite → letzter Rahmen ihrer Meldung.
@@ -330,6 +352,7 @@ impl Strom {
             quelle,
             budget_bytes,
             ladegrenze: ladegrenze.max(1),
+            kapazitaet: usize::MAX,
             gemeldet: HashSet::new(),
             resident: HashMap::new(),
             bytes_resident: 0,
@@ -345,6 +368,47 @@ impl Strom {
         &self.quelle
     }
 
+    /// Slot-Decke: hochstens n Seiten zugleich resident oder
+    /// unterwegs — die Graphikseite hat nur n Slots. Bedarf jenseits
+    /// der Decke wird nicht bestellt (und verdraengt niemanden):
+    /// Ueberforderung bleibt stabil, statt zu schaukeln.
+    pub fn mit_kapazitaet(mut self, n: usize) -> Self {
+        self.kapazitaet = n.max(1);
+        self
+    }
+
+    /// Vorbelegung: alle Seiten aller Schichten der Grundebene sofort
+    /// resident buchen — der Vollvorrat, wenn das Budget die ganze
+    /// Palette traegt. Der Aufrufer laedt die returneden Seiten
+    /// synchron hoch (kein Rahmenverzug); die Buchfuehrung fuehrt sie
+    /// ab diesem Rahmen als resident. Rueckgabe in Bestellreihenfolge.
+    pub fn vorbelegung_voll(&mut self, rahmen: u32) -> Vec<Seite> {
+        let mut alle = Vec::new();
+        for lage in 0..self.quelle.karten.len() as u32 {
+            let (gx, gy) = self.quelle.karten[lage as usize].seitenraster(0);
+            for sy in 0..gy {
+                for sx in 0..gx {
+                    alle.push(Seite {
+                        lage,
+                        ebene: 0,
+                        sx,
+                        sy,
+                    });
+                }
+            }
+        }
+        alle.sort();
+        for s in &alle {
+            if !self.resident.contains_key(s) && !self.unterwegs.contains_key(s) {
+                let b = self.quelle.seiten_bytes(s);
+                self.resident.insert(*s, rahmen);
+                self.bytes_resident += b;
+                self.hochgeladen += 1;
+            }
+        }
+        alle
+    }
+
     /// Der Rahmen meldet: diese Seite wird (voraussichtlich) getastet.
     pub fn melde(&mut self, s: Seite) {
         self.gemeldet.insert(s);
@@ -358,6 +422,11 @@ impl Strom {
     /// Der Stand der Dinge (Beweise, Panel).
     pub fn bytes_resident(&self) -> u64 {
         self.bytes_resident
+    }
+
+    /// Zahl der residenten Seiten (Panel, Tore).
+    pub fn resident_seiten(&self) -> u64 {
+        self.resident.len() as u64
     }
 
     pub fn ist_resident(&self, s: &Seite) -> bool {
@@ -415,6 +484,9 @@ impl Strom {
             if grenze == 0 {
                 break;
             }
+            if self.resident.len() + self.unterwegs.len() >= self.kapazitaet {
+                break; // Slot-Decke erreicht — Ueberforderung schaukelt nicht
+            }
             let b = self.quelle.seiten_bytes(&s);
             if self.bytes_resident + self.bytes_unterwegs + b > self.budget_bytes {
                 continue; // paßt nicht — kleinere Seiten könnten noch passen
@@ -440,7 +512,10 @@ impl Strom {
         let frei = self
             .budget_bytes
             .saturating_sub(self.bytes_resident + self.bytes_unterwegs);
-        if fehlt.is_empty() || need_bytes <= frei {
+        let platz = self
+            .kapazitaet
+            .saturating_sub(self.resident.len() + self.unterwegs.len());
+        if fehlt.is_empty() || (need_bytes <= frei && fehlt.len() <= platz) {
             return Vec::new();
         }
         let mut opfer: Vec<(u32, u32, Seite)> = self
@@ -452,11 +527,12 @@ impl Strom {
         // (last aufsteigend, Komplement der Ebene aufsteigend — also
         // ebene ABSTEIGEND: grobe zuerst —, Seite).
         opfer.sort();
-        let zu_freien = need_bytes - frei;
+        let zu_freien = need_bytes.saturating_sub(frei);
+        let zahl_not = fehlt.len().saturating_sub(platz);
         let mut freigeworden = 0u64;
         let mut entlassen = Vec::new();
         for (_, _, s) in opfer {
-            if freigeworden >= zu_freien {
+            if freigeworden >= zu_freien && entlassen.len() >= zahl_not {
                 break;
             }
             self.resident.remove(&s);
@@ -771,6 +847,72 @@ mod tests {
             out
         };
         assert_eq!(laeufe(), laeufe(), "derselbe Film, derselbe Strom");
+    }
+
+    #[test]
+    fn slotdecke_begrenzt_trotz_byte_spielraum() {
+        // Kante-Seiten sind kleiner als 16384 — das Byte-Budget
+        // allein ließe mehr Seiten durch als Slots existieren. Die
+        // Kapazitaetsdecke haelt dagegen, ohne zu schaukeln.
+        let texel = rampinette(128, 128);
+        let q = Quelle::aus_karte(&texel, 128, 128).expect("Quelle");
+        let mut st = Strom::neu(q, 64 * 16384, 8).mit_kapazitaet(2);
+        let s: Vec<Seite> = (0..2)
+            .flat_map(|sy| {
+                (0..2).map(move |sx| Seite {
+                    lage: 0,
+                    ebene: 0,
+                    sx,
+                    sy,
+                })
+            })
+            .collect();
+        st.melde_all(&s);
+        st.sorge(0);
+        let lauf = st.sorge(1);
+        assert_eq!(lauf.laden.len(), 2, "nur zwei Slots");
+        // Weiterer Bedarf, gleiche Meldung: niemand wird verdraengt,
+        // die Ueberzahl bleibt unbestellt (stabil, kein Schaukeln).
+        for r in 2..5 {
+            st.melde_all(&s);
+            let lauf = st.sorge(r);
+            assert!(lauf.laden.is_empty() && lauf.entlassen.is_empty());
+        }
+        assert_eq!(st.bytes_resident(), 2 * 16384);
+    }
+
+    #[test]
+    fn vollspanne_meldet_ganze_lage() {
+        let texel = rampinette(256, 256);
+        let q = Quelle::aus_karte(&texel, 256, 256).expect("Quelle");
+        // Spanne > 1 Repeat in x: alle vier Spalten, Zeile 0.
+        let b = q.bedarf_rechteck(0, 0, [-0.2, 0.0], [0.9, 0.01]);
+        assert_eq!(b.len(), 4, "volle Breite, eine Seite hoch");
+        assert!(b.iter().all(|s| s.sy == 0));
+        // Volle Spanne in beiden Achsen = alle 16 Seiten.
+        assert_eq!(q.bedarf_rechteck(0, 0, [-3.0, -3.0], [9.0, 9.0]).len(), 16);
+        assert_eq!(q.seitenraster(0, 0), (4, 4));
+    }
+
+    #[test]
+    fn vollvorrat_bucht_synchron_und_haelt() {
+        // Vorbelegung bucht alle Grundebenen-Seiten sofort resident —
+        // der Modus hinter dem Vollvorrat der Graphikseite.
+        let texel = rampinette(128, 128);
+        let q = Quelle::aus_karte(&texel, 128, 128).expect("Quelle");
+        let total = 4 * 16384;
+        let mut st = Strom::neu(q.clone(), total, 8).mit_kapazitaet(4);
+        let alle = st.vorbelegung_voll(0);
+        assert_eq!(alle.len(), 4);
+        assert_eq!(st.bytes_resident(), total);
+        assert!(alle.iter().all(|s| st.ist_resident(s)));
+        // Gleicher Bedarf, weitere Rahmen: kein Upload, keine Entlaesstnis.
+        for r in 1..4 {
+            st.melde_all(&alle);
+            let lauf = st.sorge(r);
+            assert!(lauf.laden.is_empty() && lauf.entlassen.is_empty());
+        }
+        assert_eq!(st.hochgeladen, 4);
     }
 
     #[test]
