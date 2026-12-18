@@ -1788,11 +1788,32 @@ eigener Meilenstein, kein Nachrüstsatz.*
       malt weiter die Vorwärtsstufe, darum zeigt sein Panel Box ACs
       `gpu:szene`/`gpu:overlay`; die Stufen-Zeilen reiten dieselbe
       Tür, sobald ein Prozess die Kette fährt)
-- [ ] Textur-Streaming und virtuelle Texturierung: seitenweise
+- [x] Textur-Streaming und virtuelle Texturierung: seitenweise
       gelieferte Karten auf dem zentralen VRAM-Haushalt
       (docs/vram.md) — die andere Hälfte des schweren Pfads, damit
       große Textursätze nicht resident liegen (Lücken-Abgleich
       2026-12-16)
+      (fertig 2026-12-18: `re_render::kachelstrom` ist der CPU-Kern —
+      eine Seitentabelle über der Mip-Pyramide der RGBA8-Ebenen und
+      ein LRU-Strom, der Nachbestellungen bis zum Byte-Budget unter
+      einer Slot-Decke befiehlt und die unbeliebtesten Seiten entlässt;
+      deterministisch und GPU-frei, 14 Einheiten-Türen. Der
+      Materialisierungs-Pass `cs_vis` in `re-wgpu` tastet nun
+      seitenvermittelt: ein 128×128-Slot-Arrangement (je vier
+      64er-Seiten pro Ebene, unter dem Ebenen-Limit gehalten) plus ein
+      Seiten→Slot-Speicherpuffer an Bindung 16, Nächster-Texel per
+      Ganzzahl-Rechnerei — `pal_wrap` folgt dem CPU-Spiegel
+      `wrap_floor` (Klemmung inklusive), darum bleiben Sichtpuffer-,
+      Zwei-Pfad- und Graph-Tor bytegleich. `GdrFrame::with_vis_budget`
+      gibt die Residenz an den Strom; ohne ihn bucht der Vollvorrat
+      alles synchron — ein Sample-Pfad, die alten Türen unberührt. Das
+      Tor `re-wgpu/tests/kachelstrom.rs` beweist Parität (Strom gleich
+      dem Vollvorrat nach dem Einlaufen, nur die nötigen 32 von 256
+      Seiten resident), Wirksamkeit (ein 4-Seiten-Budget schreibt
+      tausende Bytes weiß, darum ist das Paritätstor nicht hohl) und
+      Wanderung (zieht der Bedarf aus einer Ecke ab, entlässt der Strom
+      und füllt neu — der eingelaufene Frame wieder bytegleich zum
+      Vollvorrat))
 
 ## M20 — Deterministische Fäden ⬜
 

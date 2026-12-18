@@ -2062,6 +2062,13 @@ impl WgpuBackend {
         Ok((w.max(1), h.max(1), d.read_final(inner)?))
     }
 
+    /// Bilanz des Seiten-Palasts (hochgeladen, entlassen, resident);
+    /// `None`, solange keine Palette ueber den Kachelstrom laeuft
+    /// (M19, Kiste 5). Fuer Tore und Panel.
+    pub fn vis_palast_bilanz(&self) -> Option<(u64, u64, u64)> {
+        self.deferred.as_ref()?.vis_palast_bilanz()
+    }
+
     /// Die Shadow-Map der Kaskade `cascade` als f32-Tiefen (quadratisch,
     /// Zeilen ohne Padding) — fuer den Beweis gegen die CPU-Referenz.
     /// Groesse (Kantenlaenge) und Tiefen 0..1; 1.0 = nichts gezeichnet.

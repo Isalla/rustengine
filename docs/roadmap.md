@@ -1657,10 +1657,29 @@ of its own, not a bolt-on.*
       draws the forward tier, so its panel shows Box AC's
       `gpu:szene`/`gpu:overlay`; the per-stage rows ride the same door
       in every process that runs the chain)
-- [ ] Texture streaming and virtual texturing: page-delivered maps
+- [x] Texture streaming and virtual texturing: page-delivered maps
       on the central VRAM ledger (docs/vram.md) — the heavy path's
       other half, so huge texture sets stop costing residency
       (gap audit 2026-12-16)
+      (done 2026-12-18: `re_render::kachelstrom` is the CPU core — a
+      page table over the mip pyramid of the RGBA8 layers, and an LRU
+      stream that orders uploads to a byte budget held under a slot
+      ceiling and evicts the least-loved pages; deterministic and
+      GPU-free, 14 unit doors. `re-wgpu`'s materialising pass `cs_vis`
+      now samples through that table: a 128x128 slot array (four
+      64-texel pages per layer, kept under the array-layer limit) plus
+      a page-to-slot storage buffer at binding 16, nearest-texel by
+      integer arithmetic — `pal_wrap` follows the CPU mirror's
+      `wrap_floor` (clamp included), so the sight-buffer, two-path and
+      graph gates stay byte-identical. `GdrFrame::with_vis_budget`
+      hands residency to the stream; without it the full stock
+      pre-loads synchronously — one sample path, the old doors
+      untouched. The gate `re-wgpu/tests/kachelstrom.rs` proves parity
+      (stream equals the full stock once settled, with only the needed
+      32 of 256 pages resident), efficacy (a 4-page budget rewrites
+      thousands of bytes to white, so the parity door is not hollow)
+      and migration (demand walking off one corner evicts and re-parks
+      a page, the settled frame byte-equal to the full stock again))
 
 ## M20 — Deterministic threads ⬜
 

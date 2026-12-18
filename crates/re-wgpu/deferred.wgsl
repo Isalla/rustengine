@@ -2053,7 +2053,13 @@ struct VisUni {
     clear0 : vec4<f32>,   // gb0-Hintergrund (Clear-Farbe, 1/255-quantisiert)
     clear1 : vec4<f32>,   // gb1-Hintergrund
     has_graph : u32,      // 1 = ein Materialprogramm ist gebunden
-    _pb : vec2<u32>,      // Fuellmaterial: Struct-Alignment
+    pal_w : u32,          // Palette: Texelmasse und Seitenraster
+    pal_h : u32,          //   (Ebene 0; Zug um Zug zum Kachelstrom)
+    pal_gx : u32,
+    pal_gy : u32,
+    _pb : u32,            // Fuellmaterial: drei einzelne u32 — ein
+    _pc : u32,            // vec3 wuerde auf 16 alignieren und die
+    _pd : u32,            // Struct auf 96 strecken (zu lang fuer uns)
 };
 
 @group(0) @binding(7)  var<uniform> visu : VisUni;
@@ -2062,8 +2068,11 @@ struct VisUni {
 @group(0) @binding(10) var vis_tex_in : texture_2d<u32>;
 @group(0) @binding(11) var vis_gb0_out : texture_storage_2d<rgba8unorm, write>;
 @group(0) @binding(12) var vis_gb1_out : texture_storage_2d<rgba8unorm, write>;
+// Seitenvermittelte Palette (M19, Kiste 5): die Ebenen liegen in
+// 64er-Seiten auf Slot-Paaren eines 128er-Arrays; die Tabelle
+// Seite→Slot pflegt der Kachelstrom (0xFFFFFFFF = fehlende Seite).
 @group(0) @binding(14) var vis_pal : texture_2d_array<f32>;
-@group(0) @binding(15) var vis_samp : sampler;
+@group(0) @binding(16) var<storage, read> vis_pal_pages : array<u32>;
 
 // ── Material-Bindung (M19, Box 2) ─────────────────────────────────────
 // Der Block zwischen den Marken erhaelt im Sichtpuffer-Modul das
@@ -2094,6 +2103,24 @@ fn material_graph(uv : vec2<f32>, welt : vec3<f32>, hoehe : f32, steigung : f32,
 
 fn vis_edge(a : vec2<f32>, b : vec2<f32>, c : vec2<f32>) -> f32 {
     return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+/// Naechster Texelindex mit Repeat — Zug um Zug zum CPU-Spiegel
+/// (`re_render::sichtpuffer::wrap_floor`): `floor(u * seite)`, Klemmung
+/// an der Integer-Grenze, modulo in den Bereich [0, seite). Die
+/// Klemmung zaehlt mit: die Spiegel-Rechnung klemmt bei
+/// 2.147.483.000, und die saturierende f32→i32-Umwandlung allein
+/// landete bei 2.147.483.647 — ein anderer Rest.
+fn pal_wrap(u : f32, seite : u32) -> u32 {
+    let t = floor(u * f32(seite));
+    var ti = i32(t);
+    if (t >= 2147483000.0) {
+        ti = 2147483000;
+    } else if (t <= -2147483000.0) {
+        ti = -2147483000;
+    }
+    let s = i32(seite);
+    return u32(((ti % s) + s) % s);
 }
 
 @compute @workgroup_size(8, 8)
@@ -2171,7 +2198,25 @@ fn cs_vis(@builtin(global_invocation_id) gid : vec3<u32>) {
     let uvq = uvi * rec.uv_scale + rec.uv_offset;
     var tex = vec4<f32>(1.0);
     if (rec.base_layer != 0xFFFFFFFFu) {
-        tex = textureSampleLevel(vis_pal, vis_samp, uvq, rec.base_layer, 0.0);
+        // Seitenvermittelte Naechsttastung (M19, Kiste 5): Texel →
+        // 64er-Seite → Slot; Slot k liegt in Ebene k/4, Unterzelle
+        // (k%4)%2 × (k%4)/2. Fehlende Seite bleibt weiß wie einst
+        // die 1×1-Attrappe. Der Naechstwert ist Ganzzahl-Rechnerei
+        // — bitgleich dem CPU-Spiegel, ohne Hardware-Filter-Versprechen.
+        let tx = pal_wrap(uvq.x, visu.pal_w);
+        let ty = pal_wrap(uvq.y, visu.pal_h);
+        let px = tx / 64u;
+        let py = ty / 64u;
+        let page = (rec.base_layer * visu.pal_gy + py) * visu.pal_gx + px;
+        let slot = vis_pal_pages[page];
+        if (slot != 0xFFFFFFFFu) {
+            let sub = slot % 4u;
+            let ort = vec2<i32>(
+                i32(tx - px * 64u + (sub % 2u) * 64u),
+                i32(ty - py * 64u + (sub / 2u) * 64u),
+            );
+            tex = textureLoad(vis_pal, ort, i32(slot / 4u), 0);
+        }
     }
     // Szenen-Eingaenge des Graph-Programms: dieselbe Semantik wie im
     // Vorwaertspfad, so ehrlich wie verfuegbar — hoehe = Welt-y,

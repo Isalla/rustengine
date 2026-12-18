@@ -253,6 +253,10 @@ pub struct GdrFrame<'a> {
     /// Bindless-artige Palette (gleich grosse RGBA8-Ebenen); `None`
     /// laesst alle Records auf Konstanten.
     pub vis_palette: Option<&'a re_render::sichtpuffer::TextureArray>,
+    /// Byte-Budget des Seiten-Palasts (M19, Kiste 5); `None` =
+    /// Vollvorrat — alle Seiten der Grundebene synchron resident,
+    /// Zug um Zug zum alten Weg.
+    pub vis_budget: Option<u64>,
 }
 
 impl<'a> GdrFrame<'a> {
@@ -265,6 +269,7 @@ impl<'a> GdrFrame<'a> {
             visibility: false,
             vis_materials: None,
             vis_palette: None,
+            vis_budget: None,
         }
     }
 
@@ -289,6 +294,15 @@ impl<'a> GdrFrame<'a> {
     /// Palette fuer die bindless-artige Material-Suche.
     pub fn with_vis_palette(mut self, pal: &'a re_render::sichtpuffer::TextureArray) -> Self {
         self.vis_palette = Some(pal);
+        self
+    }
+
+    /// Byte-Budget des Seiten-Palasts (M19, Kiste 5): der Kachelstrom
+    /// haelt hochstens so viele Bytes Texurseiten resident; Bedarf
+    /// wandert rahmenweise ein und wird bei Druck verdraengt. Ohne
+    /// Bestellung gilt der Vollvorrat — alles synchron, wie eh und je.
+    pub fn with_vis_budget(mut self, bytes: u64) -> Self {
+        self.vis_budget = Some(bytes);
         self
     }
 }
@@ -875,8 +889,9 @@ impl VisMatPod {
     }
 }
 
-/// WGSL-Seite von `struct VisUni` — Rastermass und die beiden
-/// Hintergrund-Farben des Materialisierungs-Schritts (48 Byte).
+/// WGSL-Seite von `struct VisUni` — Rastermass, die beiden
+/// Hintergrund-Farben des Materialisierungs-Schritts und das
+/// Seitenraster der Palette (80 Byte).
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct VisUniPod {
@@ -885,7 +900,84 @@ struct VisUniPod {
     clear0: [f32; 4],
     clear1: [f32; 4],
     has_graph: u32,
+    pal_w: u32,
+    pal_h: u32,
+    pal_gx: u32,
+    pal_gy: u32,
     _pb: [u32; 3],
+}
+
+/// Der Seiten-Palast (M19, Kiste 5): seitenvermittelte Palette auf
+/// dem Kachelstrom. Slot k liegt in Ebenen-Schicht `k/4`, Unterzelle
+/// `(k%4)%2 × (k%4)/2` des 128er-Arrangements; die Tabelle maps
+/// Seitenindex `(lage·gy + sy)·gx + sx` auf Slot. Der Strom fuehrt
+/// die Residency — der Palast ist ihr reiner Vollstrecker.
+struct Palast {
+    strom: re_render::kachelstrom::Strom,
+    width: u32,
+    height: u32,
+    gx: u32,
+    gy: u32,
+    /// Slot-Belegung; Laenge = Kapazitaet (Seitenzahl-Decke).
+    slot_belegt: Vec<Option<re_render::kachelstrom::Seite>>,
+    /// CPU-Seite der GPU-Tabelle (u32 je Seite, MAX = fehlend).
+    table: Vec<u32>,
+    /// Zahl der Rahmen seit Palastgeburt (des Stroms Zaehler).
+    rahmen: u32,
+}
+
+/// Schluessel des Palasts: Palette (Zeiger, Ebenen, Breite, Hoehe)
+/// und bestelltes Budget — aendert er sich, wird der Palast neu gebaut.
+type PalastSchluessel = (usize, usize, u32, u32, Option<u64>);
+
+/// UV-Spannen-Cache je Quell-Mesh: (Geo-Stempel, Meshzahl, je Mesh
+/// [min, max] in UV). Konservativer Bedarf des Palasts.
+type UvSpannen = (u64, usize, Vec<([f32; 2], [f32; 2])>);
+
+impl Palast {
+    fn seiten_index(&self, s: &re_render::kachelstrom::Seite) -> usize {
+        ((s.lage * self.gy + s.sy) * self.gx + s.sx) as usize
+    }
+}
+
+/// Laedt den Inhalt einer Seite in ihren Slot (Unterzelle des
+/// 128er-Arrangements) — Zug um Zug zur Slot-Rechnung in `cs_vis`.
+fn lade_palast_seite(
+    inner: &Inner,
+    tex: &wgpu::Texture,
+    pal: &Palast,
+    s: re_render::kachelstrom::Seite,
+    slot: u32,
+) {
+    use re_render::kachelstrom as ks;
+    let inhalt = pal.strom.quelle().inhalt(&s);
+    let k = ks::KACHELKANTE;
+    let bw = k.min(pal.width - s.sx * k);
+    let bh = k.min(pal.height - s.sy * k);
+    let sub = slot % 4;
+    inner.queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: tex,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: (sub % 2) * k,
+                y: (sub / 2) * k,
+                z: slot / 4,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        &inhalt,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(bw * 4),
+            rows_per_image: Some(bh),
+        },
+        wgpu::Extent3d {
+            width: bw,
+            height: bh,
+            depth_or_array_layers: 1,
+        },
+    );
 }
 
 /// Naechster Byte-Wert einer Clear-Farbe, zurueck als f32 (x/255) —
@@ -1541,15 +1633,19 @@ pub(crate) struct Deferred {
     /// verboten).
     vis_gb0_w: wgpu::TextureView,
     vis_gb1_w: wgpu::TextureView,
-    /// Palette (RGBA8-Ebenen, 1×1×1-Attrappe ohne Bestellung).
+    /// Seiten-Palast (M19, Kiste 5): Slot-Arrangement 128×128 mit je
+    /// vier 64er-Seiten als Ebenen; die 1×1-Ebene ist die
+    /// Weiß-Attrappe ohne Bestellung. `vis_pal_tab_buf` haelt die
+    /// Tabelle Seite→Slot (u32, `0xFFFFFFFF` = fehlende Seite).
     vis_pal_tex: wgpu::Texture,
     vis_pal_view: wgpu::TextureView,
-    /// Schluessel der Palette (Zeiger, Ebenen, Breite, Hoehe).
-    vis_pal_key: (usize, usize, u32, u32),
-    /// Nichtfilter-Sampler (Naechster-Texel-Regel, Repeat) fuer die
-    /// Palette — bitgleich zum CPU-Spiegel, keine Hardware-Filter-
-    /// Versprechen (M16-Reliefblatt-Doktrin).
-    vis_samp: wgpu::Sampler,
+    vis_pal_tab_buf: wgpu::Buffer,
+    /// Der Buchhalter ueber der Palette; `None` = keine Bestellung.
+    palast: Option<Palast>,
+    /// Schluessel des Palasts — aendert er sich, wird neu gebaut.
+    palast_key: Option<PalastSchluessel>,
+    /// UV-Spannen je Quell-Mesh (konservativer Bedarf); gecacht.
+    pal_uv_cache: UvSpannen,
     g1_geo_vis: wgpu::BindGroupLayout,
     pipe_geometry_vis: Option<wgpu::RenderPipeline>,
     g_vis0: wgpu::BindGroupLayout,
@@ -3226,13 +3322,15 @@ impl Deferred {
         let vis_view = vis_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let vis_gb0_w = gb0.create_view(&wgpu::TextureViewDescriptor::default());
         let vis_gb1_w = gb1.create_view(&wgpu::TextureViewDescriptor::default());
-        // Palette: zunachst die 1×1×1-Weiss-Attrappe — ein Frame mit
-        // Bestellung ersetzt Textur und View (Schluessel prueft mit).
+        // Seiten-Palast (M19, Kiste 5): zunachst die 128×128×1-Weiss-
+        // Attrappe ein Slot-Gruppe — ein Frame mit Bestellung ersetzt
+        // Arrangement und Tabelle (Schluessel prueft mit). Die
+        // Tabelle beginnt als einzelner Fehlseiten-Eintrag.
         let vis_pal_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("d-vis-pal"),
             size: wgpu::Extent3d {
-                width: 1,
-                height: 1,
+                width: 128,
+                height: 128,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -3244,15 +3342,15 @@ impl Deferred {
         });
         inner.queue.write_texture(
             vis_pal_tex.as_image_copy(),
-            &[255, 255, 255, 255],
+            &[255u8; 128 * 128 * 4],
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(4),
-                rows_per_image: Some(1),
+                bytes_per_row: Some(128 * 4),
+                rows_per_image: Some(128),
             },
             wgpu::Extent3d {
-                width: 1,
-                height: 1,
+                width: 128,
+                height: 128,
                 depth_or_array_layers: 1,
             },
         );
@@ -3261,13 +3359,11 @@ impl Deferred {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let vis_samp = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("d-vis-samp"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
+        let vis_pal_tab_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-vis-pal-tab"),
+            size: 4,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         let vis_key_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("d-vis-keys"),
@@ -3414,8 +3510,9 @@ impl Deferred {
                     binding: 14,
                     visibility: wgpu::ShaderStages::COMPUTE,
                     ty: wgpu::BindingType::Texture {
-                        // RGBA8 ist nicht-filterbares Float — der
-                        // Naechster-Texel-Sampler ist Pflicht, kein
+                        // RGBA8 ist nicht-filterbares Float — getastet
+                        // wird ohnehin nur per textureLoad (naechster
+                        // Texel in Ganzzahl-Rechnerei), kein
                         // Hardware-Filter-Versprechen.
                         sample_type: wgpu::TextureSampleType::Float { filterable: false },
                         view_dimension: wgpu::TextureViewDimension::D2Array,
@@ -3423,12 +3520,7 @@ impl Deferred {
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 15,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
-                    count: None,
-                },
+                st_ro_c(16),
             ],
         });
         let g_vis1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -4066,8 +4158,10 @@ impl Deferred {
             vis_gb1_w,
             vis_pal_tex,
             vis_pal_view,
-            vis_pal_key: (0, 0, 1, 1),
-            vis_samp,
+            vis_pal_tab_buf,
+            palast: None,
+            palast_key: None,
+            pal_uv_cache: (0, 0, Vec::new()),
             g1_geo_vis,
             pipe_geometry_vis,
             g_vis0,
@@ -4218,12 +4312,20 @@ impl Deferred {
         if self.vis_enabled {
             let (vw, vh) = self.size;
             let c = camera.clear_color;
+            let (pw, ph, pgx, pgy) = match &self.palast {
+                Some(p) => (p.width, p.height, p.gx, p.gy),
+                None => (1, 1, 1, 1),
+            };
             let uni = VisUniPod {
                 size: [vw as f32, vh as f32],
                 _pa: [0.0; 2],
                 clear0: [q_clear(c[0]), q_clear(c[1]), q_clear(c[2]), q_clear(c[3])],
                 clear1: [q_clear(c[0]), q_clear(c[1]), q_clear(c[2]), q_clear(c[3])],
                 has_graph: u32::from(self.vis_graph.is_some()),
+                pal_w: pw,
+                pal_h: ph,
+                pal_gx: pgx,
+                pal_gy: pgy,
                 _pb: [0; 3],
             };
             inner
@@ -5477,8 +5579,8 @@ impl Deferred {
                             resource: wgpu::BindingResource::TextureView(&self.vis_pal_view),
                         },
                         wgpu::BindGroupEntry {
-                            binding: 15,
-                            resource: wgpu::BindingResource::Sampler(&self.vis_samp),
+                            binding: 16,
+                            resource: self.vis_pal_tab_buf.as_entire_binding(),
                         },
                     ],
                 }));
@@ -6732,47 +6834,52 @@ impl Deferred {
                 .write_buffer(&self.vis_mat_buf, 0, pod_vec_bytes(&mats));
             self.vis_mat_key = mkey;
         }
-        // ── Palette: gleich grosse RGBA8-Ebenen, Schicht fuer Schicht ───
-        let pal_key = match g.vis_palette {
-            Some(p) => (
+        // ── Seiten-Palast (M19, Kiste 5): die Palette wohnt in 64er-
+        // Seiten auf Slots; der Kachelstrom fuehrt die Residency. Der
+        // Vollvorrat (Budget None) bucht alles synchron — Zug um Zug
+        // zum alten Weg; ein Byte-Budget laesst den Strom walten.
+        let pal_key = g.vis_palette.map(|p| {
+            (
                 p as *const sp::TextureArray as usize,
                 p.layers.len(),
                 p.width,
                 p.height,
-            ),
-            None => (0, 0, 1, 1),
-        };
-        if pal_key != self.vis_pal_key {
-            let (pw, ph): (u32, u32);
-            let layers: &[Vec<u8>] = match g.vis_palette {
-                Some(p) => {
-                    pw = p.width.max(1);
-                    ph = p.height.max(1);
-                    for (li, bytes) in p.layers.iter().enumerate() {
-                        if bytes.len() != (pw * ph * 4) as usize {
-                            return Err(GfxError::Device(format!(
-                                "Palette-Schicht {li}: {} Bytes, erwartet {}",
-                                bytes.len(),
-                                pw * ph * 4
-                            )));
-                        }
-                    }
-                    p.layers.as_slice()
-                }
-                None => {
-                    pw = 1;
-                    ph = 1;
-                    // Weisse 1×1-Attrappe, damit unbestellte Records
-                    // (Konstanten-Pfad) ohnehin eine gueltige View treffen.
-                    &[vec![255u8; 4]]
-                }
-            };
+                g.vis_budget,
+            )
+        });
+        if pal_key != self.palast_key {
+            self.bau_palast(inner, g, pal_key)?;
+        }
+        self.palast_service(inner, g)?;
+        Ok(())
+    }
+
+    /// Baut den Palast neu: Quelle (Pyramiden in RAM), Strom (Budget
+    /// und Slot-Decke), Slot-Arrangement und Tabelle. Ohne Bestellung
+    /// fuehrt die Weiß-Attrappe zurueck; mit Budget `None` gilt der
+    /// Vollvorrat — alle Seiten der Grundebene synchron hochgeladen.
+    fn bau_palast(
+        &mut self,
+        inner: &Inner,
+        g: &GdrFrame<'_>,
+        pal_key: Option<PalastSchluessel>,
+    ) -> Result<(), GfxError> {
+        use re_render::kachelstrom as ks;
+        debug_assert_eq!(
+            ks::KACHELKANTE,
+            64,
+            "das Arrangement rechnet mit 64er-Seiten"
+        );
+        let Some(p) = g.vis_palette else {
+            // Attribe: eine weisse Slot-Gruppe, Tabelle ein Fehlseiten-
+            // Eintrag — unbestellte Records treffen ohnehin den
+            // Konstanten-Pfad, die View muss nur gueltig sein.
             let tex = inner.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("d-vis-pal"),
                 size: wgpu::Extent3d {
-                    width: pw,
-                    height: ph,
-                    depth_or_array_layers: layers.len() as u32,
+                    width: 128,
+                    height: 128,
+                    depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
@@ -6781,40 +6888,228 @@ impl Deferred {
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             });
-            for (li, bytes) in layers.iter().enumerate() {
-                inner.queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &tex,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d {
-                            x: 0,
-                            y: 0,
-                            z: li as u32,
-                        },
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    bytes,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(4 * pw),
-                        rows_per_image: Some(ph),
-                    },
-                    wgpu::Extent3d {
-                        width: pw,
-                        height: ph,
-                        depth_or_array_layers: 1,
-                    },
-                );
-            }
+            inner.queue.write_texture(
+                tex.as_image_copy(),
+                &[255u8; 128 * 128 * 4],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(128 * 4),
+                    rows_per_image: Some(128),
+                },
+                wgpu::Extent3d {
+                    width: 128,
+                    height: 128,
+                    depth_or_array_layers: 1,
+                },
+            );
             let view = tex.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("d-vis-pal-view"),
                 dimension: Some(wgpu::TextureViewDimension::D2Array),
                 ..Default::default()
             });
+            let tab = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("d-vis-pal-tab"),
+                size: 4,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            inner.queue.write_buffer(&tab, 0, &[0xFFu8; 4]);
             self.vis_pal_tex = tex;
             self.vis_pal_view = view;
-            self.vis_pal_key = pal_key;
+            self.vis_pal_tab_buf = tab;
+            self.palast = None;
+            self.palast_key = None;
+            return Ok(());
+        };
+        let key = pal_key.expect("Palette bestellt");
+        let (pw, ph) = (p.width, p.height);
+        if pw == 0 || ph == 0 {
+            return Err(GfxError::Device("Palast: Palette ohne Masse".into()));
         }
+        for (li, bytes) in p.layers.iter().enumerate() {
+            if bytes.len() != (pw * ph * 4) as usize {
+                return Err(GfxError::Device(format!(
+                    "Palette-Schicht {li}: {} Bytes, erwartet {}",
+                    bytes.len(),
+                    pw * ph * 4
+                )));
+            }
+        }
+        if p.layers.is_empty() {
+            return Err(GfxError::Device("Palast ohne Schichten".into()));
+        }
+        let quelle = ks::Quelle::aus_palette(p).map_err(GfxError::Device)?;
+        let (gx, gy) = quelle.karten[0].seitenraster(0);
+        let total = (p.layers.len() as u32 * gx * gy) as usize;
+        let slot_bytes = (ks::KACHELKANTE * ks::KACHELKANTE * 4) as u64;
+        let (slots, strom) = match g.vis_budget {
+            None => (
+                total,
+                ks::Strom::neu(quelle, u64::MAX, total.max(1)).mit_kapazitaet(total),
+            ),
+            Some(b) => {
+                let s = (b / slot_bytes).max(1).min(total as u64) as usize;
+                (s, ks::Strom::neu(quelle, b, s).mit_kapazitaet(s))
+            }
+        };
+        let lager = slots.div_ceil(4).max(1) as u32;
+        let grenze = inner.device.limits().max_texture_array_layers;
+        if lager > grenze {
+            return Err(GfxError::Device(format!(
+                "Palast: {slots} Slots brauchen {lager} Ebenen ueber dem Limit {grenze}"
+            )));
+        }
+        let tex = inner.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d-vis-pal"),
+            size: wgpu::Extent3d {
+                width: 128,
+                height: 128,
+                depth_or_array_layers: lager,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let mut pal = Palast {
+            strom,
+            width: pw,
+            height: ph,
+            gx,
+            gy,
+            slot_belegt: vec![None; slots],
+            table: vec![u32::MAX; total],
+            rahmen: 0,
+        };
+        if g.vis_budget.is_none() {
+            // Vollvorrat: der Strom bucht alles sofort, der Upload
+            // geschieht synchron — kein Rahmenverzug, wie eh und je.
+            let alle = pal.strom.vorbelegung_voll(0);
+            for (k, s) in alle.iter().enumerate() {
+                pal.slot_belegt[k] = Some(*s);
+                let idx = pal.seiten_index(s);
+                pal.table[idx] = k as u32;
+                lade_palast_seite(inner, &tex, &pal, *s, k as u32);
+            }
+        }
+        let view = tex.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("d-vis-pal-view"),
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let tab = inner.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-vis-pal-tab"),
+            size: (pal.table.len() * 4).max(4) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        inner.queue.write_buffer(&tab, 0, pod_vec_bytes(&pal.table));
+        self.vis_pal_tex = tex;
+        self.vis_pal_view = view;
+        self.vis_pal_tab_buf = tab;
+        self.palast = Some(pal);
+        self.palast_key = Some(key);
+        Ok(())
+    }
+
+    /// Ein Rahmen des Palasts: Bedarf melden (UV-Spannen je Quell-Mesh,
+    /// gewandelt durch die Record-Transform), den Strom sorgen lassen,
+    /// die Beschluesse ausfuehren — Slots fuellen, Tabelle schreiben.
+    /// Mehr nicht: der Strom waehlt, der Palast gehorcht.
+    fn palast_service(&mut self, inner: &Inner, g: &GdrFrame<'_>) -> Result<(), GfxError> {
+        use re_render::kachelstrom as ks;
+        let Some(pal) = self.palast.as_mut() else {
+            return Ok(());
+        };
+        // Bedarf: konservative UV-Spanne je Quell-Mesh (gecacht am
+        // Geo-Stempel), mal der Record-Transform der Instanzen.
+        let mut bedarf: Vec<ks::Seite> = Vec::new();
+        if let (Some(geo), Some(mats)) = (g.meshlets, g.vis_materials) {
+            let spans = &mut self.pal_uv_cache;
+            if spans.0 != geo.stamp || spans.1 != geo.descs.len() {
+                let n = geo
+                    .descs
+                    .iter()
+                    .map(|d| d.mesh as usize + 1)
+                    .max()
+                    .unwrap_or(0);
+                let mut v = vec![([f32::MAX, f32::MAX], [f32::MIN, f32::MIN]); n];
+                for d in &geo.descs {
+                    let r = &mut v[d.mesh as usize];
+                    let a = d.vertex_offset as usize;
+                    let b = (d.vertex_offset + d.vertex_count) as usize;
+                    for vtx in &geo.vertices[a..b] {
+                        r.0 = [r.0[0].min(vtx.uv[0]), r.0[1].min(vtx.uv[1])];
+                        r.1 = [r.1[0].max(vtx.uv[0]), r.1[1].max(vtx.uv[1])];
+                    }
+                }
+                // Meshes ohne Vertexe: Punkt bei Null — leerer Bedarf.
+                for r in v.iter_mut() {
+                    if r.0[0] > r.1[0] {
+                        r.0 = [0.0; 2];
+                        r.1 = [0.0; 2];
+                    }
+                }
+                *spans = (geo.stamp, geo.descs.len(), v);
+            }
+            let spans = &self.pal_uv_cache.2;
+            for (ii, inst) in g.instances.iter().enumerate() {
+                let Some(m) = mats.get(ii) else { continue };
+                if m.base_layer == re_render::sichtpuffer::VIS_NO_TEXTURE {
+                    continue;
+                }
+                let Some(&(lo, hi)) = spans.get(inst.mesh) else {
+                    continue;
+                };
+                // Rechteck-Ecken durch die Transform — bei negativer
+                // Streckung kippen die Raender, also beide Enden pruefen.
+                let mut loq = [
+                    lo[0] * m.uv_scale[0] + m.uv_offset[0],
+                    lo[1] * m.uv_scale[1] + m.uv_offset[1],
+                ];
+                let mut hiq = [
+                    hi[0] * m.uv_scale[0] + m.uv_offset[0],
+                    hi[1] * m.uv_scale[1] + m.uv_offset[1],
+                ];
+                for a in 0..2 {
+                    if hiq[a] < loq[a] {
+                        std::mem::swap(&mut loq[a], &mut hiq[a]);
+                    }
+                }
+                bedarf.extend(
+                    pal.strom
+                        .quelle()
+                        .bedarf_rechteck(m.base_layer, 0, loq, hiq),
+                );
+            }
+        }
+        pal.strom.melde_all(&bedarf);
+        pal.rahmen += 1;
+        let lauf = pal.strom.sorge(pal.rahmen);
+        // Entlassungen zuerst: sie machen Slots fuer die Ankunft frei.
+        for s in &lauf.entlassen {
+            if let Some(k) = pal.slot_belegt.iter().position(|x| *x == Some(*s)) {
+                pal.slot_belegt[k] = None;
+                let idx = pal.seiten_index(s);
+                pal.table[idx] = u32::MAX;
+            }
+        }
+        for s in &lauf.laden {
+            let k = pal
+                .slot_belegt
+                .iter()
+                .position(|x| x.is_none())
+                .expect("Slot-Decke haelt: der Strom bestellt nie ueber die Kapazitaet");
+            pal.slot_belegt[k] = Some(*s);
+            let idx = pal.seiten_index(s);
+            pal.table[idx] = k as u32;
+            lade_palast_seite(inner, &self.vis_pal_tex, pal, *s, k as u32);
+        }
+        inner
+            .queue
+            .write_buffer(&self.vis_pal_tab_buf, 0, pod_vec_bytes(&pal.table));
         Ok(())
     }
 
@@ -6879,6 +7174,18 @@ impl Deferred {
     /// Schluessel der Neubau-Entscheidung; setzt `msl_enabled` voraus.
     pub(crate) fn vis_enabled(&self) -> bool {
         self.vis_enabled
+    }
+
+    /// Bilanz des Seiten-Palasts (hochgeladen, entlassen, resident) —
+    /// Panel und Tore; `None`, solange keine Palette ueber den
+    /// Kachelstrom laeuft (M19, Kiste 5).
+    pub(crate) fn vis_palast_bilanz(&self) -> Option<(u64, u64, u64)> {
+        let p = self.palast.as_ref()?;
+        Some((
+            p.strom.hochgeladen,
+            p.strom.entlassen_gesamt,
+            p.strom.resident_seiten(),
+        ))
     }
 
     /// Die bestellte GI-Stufen-Aufloesung (M6, Box 2 Live) — der
