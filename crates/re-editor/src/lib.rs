@@ -20,6 +20,7 @@ pub mod anim;
 pub mod audio;
 pub mod bake;
 pub mod behavior;
+pub mod belag;
 pub mod cluster;
 pub mod context;
 pub mod duenst;

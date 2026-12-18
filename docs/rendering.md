@@ -443,9 +443,26 @@ Two paths sharing one hookup to the surface data:
   floor — one kernel, two settings. Every path has a Zug-für-Zug
   WGSL mirror (`film.wgsl`, `re-wgpu::FilmGpu`; parity gate
   `re-wgpu/tests/film.rs` green on the software adapter, the
-  grain hash and both passthroughs word-exact). Doors `film.stufe/
+    grain hash and both passthroughs word-exact). Doors `film.stufe/
   .bloom/.schaerfe/.zug/.korn/.fxaa` address the ladder, the four
   passes and the staircase verdict.
+* Decals (M18): box volumes throw blood, scorch and graffiti onto
+  a G-buffer-like wall. `re_render::belag` computes the coverage
+  per texel as a Chebyshev edge fade over x, y and depth (mortar
+  joints lie deeper than the stone faces and measurably take less
+  colour), times a deterministic `hash32` pattern (blood blob with
+  spatter rim, scorch ring with grained inner edge, graffiti blocks
+  with overspray), times the freshness `1 - alter/lebensdauer` -
+  expired decals are deleted, honestly reported. Both tiers share
+  one kernel; `stufe_fuer` differs only in pattern subdivision and
+  the per-wall cap, which `fuellen` reports instead of swallowing.
+  The coverage card and the albedo blend have a tap-for-tap WGSL
+  mirror (`belag.wgsl`, `re-wgpu::BelagGpu`; parity gate
+  `re-wgpu/tests/belag.rs` green on the software adapter - box
+  locality and the passthrough word-exact). Doors `belag.stufe/
+  .kanne/.abdruck/.muster/.alter/.heilen` address the ladder, the
+  projector, the blend, the three-art verdict, the aging and the
+  repair of the canonical nine-ring.
 * WebGPU tier: probes + SSAO/SSR, no rays; identical materials, lower
   effect resolution.
 * References: "Unreal Engine 5 Best Practices" and the "UE5

@@ -38,6 +38,7 @@
 
 pub mod backend;
 pub mod bake;
+pub mod belag;
 pub mod billboard;
 pub mod camera;
 pub mod clipmap;

@@ -38,7 +38,7 @@ simulation, media, online side, AI-native doors, procedural worlds
 and cinema — closed by the security & bug phase (2026-12-13) and
 shipped as **v0.3.0**, at 259 audited registry tools / 17 panels;
 the count runs on, box by box, in the Phase 2 sections below (M16
-stands at 300 as this line is written). The detailed history of
+stands at 306 as this line is written). The detailed history of
 every box stays in the milestone sections below; M0 (repo bootstrap)
 belongs to this phase as well.*
 
@@ -1498,9 +1498,36 @@ phase; every posten carries its own doors and proofs.*
       parallel dispatches on the mirror and per-pass GPU
       timestamps remain an M19 item; all four image pins
       byte-identical)
-- [ ] Decals: blood, scorch, graffiti — projected onto the deferred
+- [x] Decals: blood, scorch, graffiti — projected onto the deferred
       path, readable and repairable through doors, shared honestly
       by both profile tiers (gap audit 2026-12-16)
+      (completed 2026-12-18: `re_render::belag` projects box volumes
+      onto a G-buffer-like canonical brick wall (albedo + depth per
+      texel) — a Chebyshev edge fade over x, y and depth (so mortar
+      joints, lying deeper than the stone faces, measurably take
+      less colour), a deterministic `hash32` pattern per art (blood
+      blob with spatter rim, scorch ring with grained inner edge,
+      graffiti blocks with overspray) and a freshness `1 − alter/
+      lebensdauer` that honestly deletes expired decals. Both
+      profile tiers share one kernel: `stufe_fuer` differs only in
+      pattern subdivision (texel-exact vs halved) and the per-wall
+      cap, and `fuellen` reports every capped throw instead of
+      swallowing it. `deckung_karte` and `abziehen` have a
+      Zug-für-Zug WGSL mirror (`belag.wgsl`, `re-wgpu::BelagGpu`):
+      parity gate `re-wgpu/tests/belag.rs` green on the software
+      adapter — all three arts, box locality and the passthrough
+      (strength 0, expired decals) word-exact. Six stateless doors
+      (`belag.stufe/.kanne/.abdruck/.muster/.alter/.heilen`)
+      address the ladder, the projector, the blend, the three-art
+      verdict, the aging and the repair of the canonical nine-ring;
+      twin bit-equality, door==core parity and six gold stamps
+      pinned; registry 300 → 306. Cost by technique: the CPU
+      reference (single core, release) lays sixteen r=10 throws
+      over a 320×180 wall in 2.56 ms and one box-limited coverage
+      card in 0.02 ms — ceilings, not the GPU number; per-pass GPU
+      timestamps and the production deferred-pass wiring (the wall
+      here is the canonical door scene) remain M19 items; all four
+      image pins byte-identical)
 
 ## M19 — The heavy geometry path: meshlets, GPU-drawn ⬜
 

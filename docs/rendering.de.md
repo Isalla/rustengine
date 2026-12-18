@@ -477,6 +477,25 @@ Zwei Pfade mit gemeinsamer Anbindung an die Oberflächendaten:
   Software-Adapter, Korn-Hash und beide Durchgriffe wortgetreu).
   Die Türen `film.stufe/.bloom/.schaerfe/.zug/.korn/.fxaa`
   adressieren die Leiter, die vier Pässe und das Treppen-Urteil.
+* Beläge/Decals (M18): Wurf-Boxen bringen Blut, Ruß und Graffiti
+  auf eine G-Buffer-artige Wand. `re_render::belag` rechnet die
+  Deckung je Texel als Tschebytscheff-Kantenblende über x, y und
+  Tiefe (die Mörtelfugen liegen tiefer als die Steinflächen und
+  nehmen messbar weniger Farbe an), mal ein deterministisches
+  `hash32`-Muster (Blut-Klecks mit Spritzsaum, Russ-Ring mit
+  genarbter Innenkante, Spray-Blöcke mit Overspray), mal die
+  Frische `1 − alter/lebensdauer` — abgelaufene Würfe werden
+  gelöscht, ehrlich gemeldet. Beide Baustufen fahren denselben
+  Kernel; `stufe_fuer` unterscheidet nur Muster-Teilung und die
+  Kappe je Wand, die `fuellen` meldet statt zu verschlucken.
+  Deckungs-Karte und Albedo-Mischung haben einen
+  Zug-für-Zug-WGSL-Spiegel (`belag.wgsl`, `re-wgpu::BelagGpu`;
+  Parität-Tor `re-wgpu/tests/belag.rs` grün auf dem
+  Software-Adapter — Box-Lokalität und Durchgriff wortgetreu).
+  Die Türen `belag.stufe/.kanne/.abdruck/.muster/.alter/.heilen`
+  adressieren die Leiter, die Kanne, die Mischung, das
+  Drei-Arten-Urteil, die Alterung und die Reparatur des
+  kanonischen Neuner-Rings.
 * WebGPU-Stufe: Probes + SSAO/SSR, keine Strahlen; identische
   Materialien, weniger Auflösung der Effekte.
 * Referenzen: „Unreal Engine 5 Best Practices“ und

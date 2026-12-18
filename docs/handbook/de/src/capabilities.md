@@ -236,7 +236,7 @@ Auch die Naht-Buchhaltung ist adressierbar: `editor.registry.audit`
 meldet, ob jedes gelebte Panel eine aufrufbare Tür hat und jedes
 Preset nur existente Capabilities bindet — `re-editor
 --registry-audit` macht denselben Bericht zum CI-Tor. Sein lebender
-Stand, Dezember 2026: **300 Tools / 17 Panels / null Probleme**.
+Stand, Dezember 2026: **306 Tools / 17 Panels / null Probleme**.
 
 ## Vorlagen-Ziele (M16)
 
@@ -466,6 +466,19 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   Zwischenwerte, und glatter Grund bleibt unberührt. Jeder Pass hat
   einen Zug-für-Zug-WGSL-Spiegel in `re-wgpu::FilmGpu`; der
   Korn-Hash sitzt auf der GPU wortgetreu.
+- **Beläge (`belag.*`)** — Blut, Ruß und Graffiti auf der
+  Deferred-Wand: `belag.stufe` meldet die redliche Stufenleiter
+  (texelfeine gegen halbzollige Muster, 64 gegen 16 Würfe je Wand —
+  ein geteilter Kernel, die Kappe offen gemeldet); `belag.kanne`
+  projiziert einen Wurf auf die kanonische Ziegelmauer,
+  tiefenbewusst (Mörtelfugen nehmen messbar weniger Farbe an) und
+  kastenlokal (außerhalb rubert nichts); `belag.abdruck` mischt ihn
+  in die Albedo mit Energie-Statistik; `belag.muster` beweist, dass
+  die drei Arten verschieden treffen; `belag.alter` altern die
+  Frische und löscht abgelaufene Würfe ehrlich; und `belag.heilen`
+  repariert den kanonischen Neuner-Ring durch einen Heilkreis.
+  Beide Kernpfade spiegeln in `re-wgpu::BelagGpu`, wortgetreu auf
+  den Durchgriffen.
 - **Kino (`seq.*`, `cutscene.*`, `signal.*`)** — eine
   Sequenz-Bibliothek, ein Laufzeit-Spieler, der die Projekt-Intro
   bootet, Text→Zwischensequenz durch die Assistenten-Tür

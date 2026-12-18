@@ -40,7 +40,7 @@ Editor, Simulation, Medien, Online-Seite, KI-native Türen,
 prozedurale Welten und Kino — geschlossen von der Sicherheits- und
 Bug-Phase (2026-12-13) und als **v0.3.0** ausgeliefert, bei 259
 geprüften Registry-Tools / 17 Panels; die Zahl läuft in den
-Phase-2-Abschnitten unten weiter (M16 steht bei 300, soweit diese
+Phase-2-Abschnitten unten weiter (M16 steht bei 306, soweit diese
 Zeile schreibt). Die Detailgeschichte jedes Kastens bleibt in
 den Meilenstein-Abschnitten unten; M0 (Repo-Grundstein) gehört auch
 zu dieser Phase.*
@@ -1618,9 +1618,38 @@ und Beweise.*
       GPU-Zahl; jeder Pass ist ein oder zwei parallele Dispatches
       im Spiegel, GPU-Zeit je Pass bleibt M19-Punkt; alle vier
       Bild-Pins byte-identisch)
-- [ ] Beläge/Decals: Blut, Ruß, Graffiti — auf die aufgeschobene
+- [x] Beläge/Decals: Blut, Ruß, Graffiti — auf die aufgeschobene
       Bahn projiziert, durch Türen lesbar und heilbar, von beiden
       Baustufen redlich geteilt (Lücken-Abgleich 2026-12-16)
+      (fertig 2026-12-18: `re_render::belag` projiziert Wurf-Boxen
+      auf eine G-Buffer-artige kanonische Ziegelmauer (Albedo +
+      Tiefe je Texel) — eine Tschebytscheff-Kantenblende über x, y
+      und Tiefe (so nehmen die Mörtelfugen, tiefer als die
+      Steinflächen, messbar weniger Farbe an), ein deterministisches
+      `hash32`-Muster je Art (Blut-Klecks mit Spritzsaum,
+      Russ-Ring mit genarbter Innenkante, Spray-Blöcke mit
+      Overspray) und eine Frische `1 − alter/lebensdauer`, die
+      abgelaufene Würfe ehrlich löscht. Beide Baustufen fahren
+      denselben Kernel: `stufe_fuer` unterscheidet nur Muster-
+      Teilung (texelfein gegen halbzollig) und die Kappe je Wand,
+      und `fuellen` meldet jeden gekappten Wurf offen, statt ihn zu
+      verschlucken. `deckung_karte` und `abziehen` haben einen
+      Zug-für-Zug-WGSL-Spiegel (`belag.wgsl`, `re-wgpu::BelagGpu`):
+      Parität-Tor `re-wgpu/tests/belag.rs` grün auf dem
+      Software-Adapter — alle drei Arten, Box-Lokalität und der
+      Durchgriff (Stärke null, vergangene Würfe) wortgetreu. Sechs
+      zustandslose Türen (`belag.stufe/.kanne/.abdruck/.muster/
+      .alter/.heilen`) adressieren die Leiter, die Kanne, die
+      Mischung, das Drei-Arten-Urteil, die Alterung und die
+      Reparatur des kanonischen Neuner-Rings; Zwillinge bitgleich,
+      Tür==Kern-Parität und sechs Goldstempel genagelt; Registry
+      300 → 306. Kost nach Technik: die CPU-Referenz (Einzelkern,
+      Release) legt sechzehn Würfe r=10 über eine 320×180-Mauer in
+      2,56 ms und eine kastenbegrenzte Deckungs-Karte in 0,02 ms —
+      Obergrenzen, nicht die GPU-Zahl; GPU-Zeit je Pass und die
+      Verdrahtung in die laufende Deferred-Bahn (die Mauer hier ist
+      die kanonische Türen-Szene) bleiben M19-Punkte; alle vier
+      Bild-Pins byte-identisch)
 
 ## M19 — Der schwere Geometrie-Pfad: Meshlets, GPU-gezeichnet ⬜
 

@@ -18,7 +18,7 @@
 | `re-script` | Lua-Naht (ADR-0008): eine Tür, vendored Interpreter |
 | `re-plugin` | Plug-in-Naht (ADR-0007): Stufen statisch / dynamisch / Wasm, alle opt-in |
 | `re-agent` | Capability-Registry, KI-Provider, Welt-Werkzeuge für Agenten |
-| `re-editor` | Editor-Frontend: alle Panels, die Wasser-/Kino-/Terrain-/PCG-Türen, die Assistentin — geprüft 300 Tools / 17 Panels |
+| `re-editor` | Editor-Frontend: alle Panels, die Wasser-/Kino-/Terrain-/PCG-Türen, die Assistentin — geprüft 306 Tools / 17 Panels |
 | `re-net` | Netcode-Spiegel des Go-`netd`, byte-identisch; kopfloser dedizierter Server |
 | `re-pack` | Paket-Dateisystem `RPAK1`, gesiegelte Releases, Zertifizierungs-Helfer |
 

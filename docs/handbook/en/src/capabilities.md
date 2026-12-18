@@ -217,7 +217,7 @@ The seam's bookkeeping is itself addressable: `editor.registry.audit`
 reports whether every live panel has a callable door and every preset
 binds only existing capabilities — `re-editor --registry-audit` turns
 the same report into a CI gate. Its live state, December 2026:
-**300 tools / 17 panels / zero problems**.
+**306 tools / 17 panels / zero problems**.
 
 ## Template targets (M16)
 
@@ -437,6 +437,18 @@ Four eras joined the registry after the basics above:
   black and white were, mid-tones appear, and smooth ground stays
   untouched. Each pass has a Zug-für-Zug WGSL mirror in
   `re-wgpu::FilmGpu`; the grain hash is word-exact on the GPU.
+- **Decals (`belag.*`)** — blood, scorch and graffiti on the
+  deferred wall: `belag.stufe` reports the honest tier ladder
+  (texel-exact vs halved patterns, 64 vs 16 throws per wall — one
+  shared kernel, the cap logged openly); `belag.kanne` projects a
+  throw onto the canonical brick wall, depth-aware (mortar joints
+  take measurably less colour) and box-local (nothing outside
+  smears); `belag.abdruck` blends it onto the albedo with energy
+  statistics; `belag.muster` proves the three arts strike
+  differently; `belag.alter` ages the freshness and deletes
+  expired throws honestly; and `belag.heilen` repairs the
+  canonical nine-ring through a healing circle. Both core paths
+  mirror in `re-wgpu::BelagGpu`, word-exact on the passthroughs.
 - **Cinema (`seq.*`, `cutscene.*`, `signal.*`)** — a sequence
   library, a runtime player that boots the project's intro,
   text→cutscene through the assistant door (`seq.ai.direct`),

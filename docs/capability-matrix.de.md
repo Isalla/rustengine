@@ -34,7 +34,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | **Bewegungsunschärfe** | ✅ | `re-render::film`; GPU-Spiegel `cs_zug`; Türen `film.*` |
 | **Randabdunklung / Korn / Farbsäume** | ✅ | `re-render::film`; GPU-Spiegel `cs_korn`; Türen `film.*` |
 | Billige Web-AA-Stufe (FXAA-Art) | ✅ | `re-render::film`; GPU-Spiegel `cs_fxaa`; Türen `film.fxaa` |
-| Beläge/Decals (Bild-/Weltraumfest) | 🔜 | M18 — eingestellt 2026-12-16 (der Lücken-Abgleich) |
+| Beläge/Decals (Bild-/Weltraumfest) | ✅ | `re-render::belag`; GPU-Spiegel `cs_deckung`/`cs_abzug`; Türen `belag.*` |
 | Textur-Streaming / virtuelle Texturierung | 🔜 | M19 — eingestellt 2026-12-16; Zellen streamen ja, Textur-Virtualisierung nein |
 | Meshlet-/Sichtpuffer-Pfad | 🔜 | M19 (Desktop-Stufe) |
 

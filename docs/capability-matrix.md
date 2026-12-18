@@ -34,7 +34,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | **Motion blur** | ✅ | `re-render::film`; GPU mirror `cs_zug`; doors `film.*` |
 | **Vignette / grain / chromatic aberration** | ✅ | `re-render::film`; GPU mirror `cs_korn`; doors `film.*` |
 | Cheap web-tier AA (FXAA-class) | ✅ | `re-render::film`; GPU mirror `cs_fxaa`; doors `film.fxaa` |
-| Decals (screen/world space) | 🔜 | M18 — slotted 2026-12-16 (the gap audit) |
+| Decals (screen/world space) | ✅ | `re-render::belag`; GPU mirror `cs_deckung`/`cs_abzug`; doors `belag.*` |
 | Texture streaming / virtual texturing | 🔜 | M19 — slotted 2026-12-16; cell streaming exists, texture virtualisation not |
 | Meshlet / visibility-buffer path | 🔜 | M19 (desktop tier) |
 
