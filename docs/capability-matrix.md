@@ -36,7 +36,8 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Cheap web-tier AA (FXAA-class) | ✅ | `re-render::film`; GPU mirror `cs_fxaa`; doors `film.fxaa` |
 | Decals (screen/world space) | ✅ | `re-render::belag`; GPU mirror `cs_deckung`/`cs_abzug`; doors `belag.*` |
 | Texture streaming / virtual texturing | 🔜 | M19 — slotted 2026-12-16; cell streaming exists, texture virtualisation not |
-| Meshlet / visibility-buffer path | 🔜 | M19 (desktop tier) |
+| Meshlet path (cluster, GPU culling, indirect draw) | ✅ | `re-render::meshlet`, `d-msl` / `cs_msl` (desktop tier) |
+| Visibility-buffer path | 🔜 | M19 (desktop tier) |
 
 ## B. World and environment
 

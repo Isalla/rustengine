@@ -114,9 +114,31 @@ herunterskaliert, nie vom schwächsten Gerät hinauf.
   die Liste nichtdeterministisch — der Abgleich ist je Schublade als
   Menge) und dass der Getrieben-G-Buffer dem klassischen Kanal für
   Kanal gleicht.
-* Watchlist: Meshlets / Mesh-Shader (Nanite-artige Geometrie) sind in
-  wgpu noch experimentell; die VSM-Feinheiten oben sind der
-  Einstiegspunkt, sobald sie reif sind.
+* Die Meshlet-Stufe (M19, nur Desktop) fährt dieselbe Kette eine
+  Feinheit tiefer. `re-render::meshlet` zerlegt den Indexraum der
+  Meshes in Ballen aus ≤ 32 Dreiecken / ≤ 64 Vertexen —
+  deterministische Grenzflächen-Ausweitung mit räumlichem Fallback,
+  Bereiche je Mesh und Welt-Kugeln, die die umgeformten Vertexe des
+  Ballens nachweislich umschließen. Auf der GPU entscheidet der
+  Graph-Knoten `d-msl` (`cs_msl`) je (Instanz, Meshlet)-Paar:
+  Instanz-Frustum auf der Weltkugel, Verdeckung nur in
+  Meshlet-Feinheit, durch dieselbe eine Frame nacheilende Hi-Z;
+  sichtbare Instanz-IDs werden je Meshlet kompaktiert (atomicAdd)
+  und je Meshlet eine Indirect-Zeile gefüllt. Die Geometrie-Shader
+  sind unverändert dieselben wie im Maschen-Pfad, Kanal-Parität ist
+  damit Bauart. Opt-in über `GdrFrame::with_meshlets` (schließt die
+  Maschen-Konfiguration aus). Das Beweis-Tor
+  (`re-wgpu/tests/meshlet.rs`) zeigt die Trennung, die die
+  Maschen-Stufe nicht ausdrücken kann: 7 von 25 Ballen eines
+  Gitters fallen hinter einem Verdecker in EINER Instanz, während
+  18 offen bleiben, der CPU-Spiegel `meshlet::cull` sagt Zug für
+  Zug dasselbe über Anzahlen, Arg-Zeilen und sichtbare Mengen je
+  Meshlet, und der G-Buffer bleibt bytegleich zum klassischen Pfad.
+* Watchlist: Mesh-Shader (Nanite-artig, Task-/Mesh-Stufen) sind in
+  wgpu noch experimentell — die Compute-Meshlet-Stufe oben ist der
+  redliche Ersatz; die VSM-Feinheiten sind der Einstiegspunkt,
+  sobald sie reif sind, und der Sichtpuffer ist der nächste
+  M19-Kasten.
 * SMAA + optionales TAA; alles in WGSL über wgpu. Debug-Pfad:
   RenderDoc-Frame-Capture funktioniert auf den nativen
   Vulkan/DX12/Metal-Pfaden ohne Zusatzarbeit.

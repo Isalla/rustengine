@@ -111,9 +111,29 @@ from there, never up from a weak device.
   list nondeterministically — the match is per-drawer as a set), and
   that the GPU-driven G-buffer matches the classic path channel for
   channel.
-* Watchlist: meshlets / mesh shaders (Nanite-style geometry) are still
-  experimental in wgpu; the VSM refinement above is the entry point once
-  they mature.
+* The meshlet tier (M19, desktop only) drives the same chain one
+  granularity finer. `re-render::meshlet` clusters the meshes' index
+  space into ballen of ≤ 32 triangles / ≤ 64 vertices — deterministic
+  frontier growth with a spatial fallback, per-mesh ranges and
+  world-space bounding spheres that provably enclose the cluster's
+  transformed vertices. On the GPU a graph node `d-msl` (`cs_msl`)
+  decides per (instance, meshlet) pair: instance-level frustum on the
+  world sphere, occlusion at meshlet granularity only, through the
+  same one-frame-late Hi-Z; visible instance ids are compacted
+  per-meshlet (atomicAdd) and one indirect row per meshlet is filled.
+  The geometry shaders are shared with the mesh-drawer path
+  unchanged, so channel parity is structural. Opt-in through
+  `GdrFrame::with_meshlets` (mutually exclusive with the mesh-drawer
+  configuration). The proof gate (`re-wgpu/tests/meshlet.rs`) shows
+  the split the mesh tier cannot express: 7 of a grid's 25 ballen
+  cull behind an occluder inside a single instance while 18 stay
+  open, the CPU mirror `meshlet::cull` agrees tap-for-tap on counts,
+  arg rows and per-meshlet visible sets, and the G-buffer stays
+  byte-identical to the classic path.
+* Watchlist: mesh shaders (Nanite-style, task/mesh stages) are still
+  experimental in wgpu — the compute-meshlet tier above is the honest
+  stand-in; the VSM refinement is the entry point once they mature,
+  and the visibility buffer is the next M19 box.
 * SMAA + optional TAA; everything in WGSL over wgpu. Debug path:
   RenderDoc frame capture works out of the box on the native
   Vulkan/DX12/Metal paths.

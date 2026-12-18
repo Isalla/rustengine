@@ -108,10 +108,20 @@ pub struct GdrInstance {
 /// (`cs_gdr` + Multi-Draw); der Okklusions-Margin `hiz_epsilon` ist
 /// ueblicherweise negativ (Selbst-Okklusion gegen die Pyramide des
 /// Vorschaubilds aushebeln), 0.0 ist die scharfe Kante.
+///
+/// Mit `meshlets` (M19, Box 1) rutscht die Schubladengroesse eine
+/// Feinstufe tiefer: die Drawer-Schicht entscheidet je Meshlet
+/// (`cs_msl`), gezeichnet wird aus Meshlet-Argumenten. Dafuer muss die
+/// Kette mit Meshlet-Konfiguration gebaut sein (`Deferred::new` mit
+/// `msl`); die Konfigurationen `gdr` und `msl` schliessen sich aus.
 pub struct GdrFrame<'a> {
     pub meshes: &'a [&'a Mesh],
     pub instances: &'a [GdrInstance],
     pub hiz_epsilon: f32,
+    /// Meshlet-Geometrie zu `meshes` (Pools, Bereiche, Kugeln) —
+    /// `Some` stellt den Meshlet-Pfad ein (Desktop-Stufe des M16-
+    /// Baukastens), `None` haelt den Maschen-Pfad.
+    pub meshlets: Option<&'a re_render::meshlet::MeshletGeometry>,
 }
 
 impl<'a> GdrFrame<'a> {
@@ -120,7 +130,14 @@ impl<'a> GdrFrame<'a> {
             meshes,
             instances,
             hiz_epsilon: -0.01,
+            meshlets: None,
         }
+    }
+
+    /// Bestellung des Meshlet-Pfads fuer diesen Frame.
+    pub fn with_meshlets(mut self, geo: &'a re_render::meshlet::MeshletGeometry) -> Self {
+        self.meshlets = Some(geo);
+        self
     }
 }
 
@@ -628,6 +645,42 @@ struct GdrArgPod {
     first_instance: u32,
 }
 
+/// WGSL-Seite von `struct MslCmd` — wie [`GdrCmdUni`], fuehrt statt
+/// `n_mesh` die Zahl der Meshlets (112 Byte).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct MslCmdUni {
+    view_proj: [[f32; 4]; 4],
+    size: [f32; 2],
+    hiz_eps: f32,
+    n_instances: u32,
+    n_msl: u32,
+    hiz_max_mip: u32,
+    _pa: [u32; 2],
+}
+
+/// WGSL-Seite von `struct MslDesc` — 32 Byte je Meshlet: Indexbereich
+/// in den Pool und die umschliessende Kugel (mesh-lokal).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct MslDescPod {
+    index_offset: u32,
+    tri_count: u32,
+    _p: [u32; 2],
+    sphere: [f32; 4],
+}
+
+/// WGSL-Seite von `struct MslMesh` — 16 Byte je Mesh: Meshlet-Bereich,
+/// Listen-Praefix und Instanz-Kapazitaet.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct MslMeshPod {
+    first_msl: u32,
+    n_msl: u32,
+    list_first: u32,
+    count: u32,
+}
+
 /// WGSL-Seite von `struct HizUni` — Level-0-Kanten und das zu
 /// schreibende Pyramidenlevel (1..); je Level ein eigenes, einmal
 /// beschriebenes Uniform (framekonstant).
@@ -764,6 +817,8 @@ impl GBufferReadback {
 /// Getrieben-Frame (`gdr`) kommen die Knoten `d-gdr` (Compute-Culling
 /// schreibt Listen und Indirect-Argumente) und `d-hiz` (Pyramide aus
 /// dem Frame-Depth) hinzu; der Geometrie-Knot zeichnet dann indirekt.
+/// Meshlet-Geometrie (`msl`) tritt an die Stelle von `d-gdr` mit dem
+/// Knoten `d-msl` — dieselbe Feinstufe tiefer, gleiche Kanten.
 /// Der kompilierte Ablauf entscheidet die Reihenfolge (deterministisch,
 /// alphabetischer Tie-Break — deshalb läuft `d-cull` vor `d-geometry`,
 /// obwohl beide unabhängig sind); der Executor führt nur noch aus und
@@ -776,12 +831,16 @@ impl GBufferReadback {
 /// Backends liegen sie im [`CompiledGraph`] bereit. Speicher-Aliasing
 /// folgt mit einem eigenen Target-Pool: die Lebensspannen (`spans`)
 /// sind berechnet, wgpu allokiert die Targets noch selbst.
+// Ein Argument je Feature-Stufe — ein Params-Struct ersparte Clippy
+// eine Zeile, kostete aber jede Neubau-Stelle einen Literal-Block.
+#[allow(clippy::too_many_arguments)]
 fn build_graph(
     upscale: bool,
     shadow: bool,
     pshadow: bool,
     temporal: bool,
     gdr: bool,
+    msl: bool,
     sdfgi: bool,
     froxel: bool,
 ) -> (RenderGraph, CompiledGraph) {
@@ -807,6 +866,8 @@ fn build_graph(
     // Graphen, sonst entstuende ein Zyklus ueber `d-geometry`.
     let gdr_args_r = g.add_resource("gdr_args", Layout::Undefined);
     let gdr_list_r = g.add_resource("gdr_list", Layout::Undefined);
+    let msl_args_r = g.add_resource("msl_args", Layout::Undefined);
+    let msl_list_r = g.add_resource("msl_list", Layout::Undefined);
     let hiz_r = g.add_resource("hiz", Layout::Undefined);
     // Kamera-, Post- und Licht-Buffer sind Frame-Eingaben der CPU —
     // kein Pass-zu-Pass-Fluss, sie gehören nicht in den Graphen.
@@ -823,6 +884,17 @@ fn build_graph(
             ],
         );
     }
+    if msl {
+        // Maschen-Culling eine Feinstufe tiefer: Fuellt Meshlet-
+        // Argumente und Meshlet-Listen (analog zu `d-gdr`).
+        g.add_pass(
+            "d-msl",
+            vec![
+                RenderGraph::access(msl_args_r, AccessKind::Write),
+                RenderGraph::access(msl_list_r, AccessKind::Write),
+            ],
+        );
+    }
     let mut geo_access = vec![
         RenderGraph::access(gb0, AccessKind::Write),
         RenderGraph::access(gb1, AccessKind::Write),
@@ -836,11 +908,15 @@ fn build_graph(
         geo_access.push(RenderGraph::access(gdr_args_r, AccessKind::Read));
         geo_access.push(RenderGraph::access(gdr_list_r, AccessKind::Read));
     }
+    if msl {
+        geo_access.push(RenderGraph::access(msl_args_r, AccessKind::Read));
+        geo_access.push(RenderGraph::access(msl_list_r, AccessKind::Read));
+    }
     g.add_pass("d-geometry", geo_access);
-    if gdr {
+    if gdr || msl {
         // Hi-Z am Frameende: liest das gerade geschriebene Depth,
-        // schreibt die Pyramide des Naechstframes (Leser `d-gdr` ist
-        // keine same-frame-Kante — siehe oben).
+        // schreibt die Pyramide des Naechstframes (Leser `d-gdr` oder
+        // `d-msl` ist keine same-frame-Kante — siehe oben).
         g.add_pass(
             "d-hiz",
             vec![
@@ -1165,6 +1241,29 @@ pub(crate) struct Deferred {
     /// Groessen des zuletzt hochgeladenen Getrieben-Frames (Readback).
     gdr_last_meshes: usize,
     gdr_last_instances: usize,
+    // ── Meshlet-Pfad (M19, Box 1): Schublade = Meshlet ──────────────
+    /// true, wenn diese Konfiguration die Meshlet-Kette baut
+    /// (Graph-Knoten `d-msl`); schliesst `gdr_enabled` aus.
+    msl_enabled: bool,
+    msl_cmd_buf: wgpu::Buffer,
+    msl_desc_buf: wgpu::Buffer,
+    msl_mesh_buf: wgpu::Buffer,
+    msl_args_buf: wgpu::Buffer,
+    msl_list_buf: wgpu::Buffer,
+    msl_vbuf: wgpu::Buffer,
+    msl_ibuf: wgpu::Buffer,
+    /// Schluessel der gepackten Meshlet-Pools: (Zeiger, Stamp) der
+    /// Geometrie plus Pool-Groessen; aendert er sich, werden Desc-,
+    /// Vertex- und Index-Buffer neu gefuellt.
+    msl_geo_key: (usize, u64, usize, usize),
+    #[allow(dead_code)] // naehrt die Culling-Bind-Group im Frame
+    g_msl: wgpu::BindGroupLayout,
+    pipe_msl: wgpu::ComputePipeline,
+    /// Groessen des zuletzt hochgeladenen Meshlet-Frames (Readback):
+    /// Meshlets, Listenplaetze, Instanzen.
+    msl_last_msls: usize,
+    msl_last_list: usize,
+    msl_last_instances: usize,
     /// Pass-Indizes aus der Graph-Deklaration, per Name aufgeloest —
     /// der Schatten-Knoten existiert nur bei Aktivierung, feste
     /// Konstanten wuerden bei Abschaltung umnummerieren.
@@ -1174,6 +1273,7 @@ pub(crate) struct Deferred {
     idx_pshadow: Option<usize>,
     idx_temporal: Option<usize>,
     idx_gdr: usize,
+    idx_msl: usize,
     idx_hiz: usize,
     idx_light: usize,
     idx_tone: usize,
@@ -1208,19 +1308,21 @@ impl Deferred {
         pshadow: Option<DeferredPointShadow>,
         temporal: Option<DeferredTemporal>,
         gdr: bool,
+        msl: bool,
         sdfgi: Option<u32>,
         froxel: Option<[u32; 3]>,
     ) -> Self {
         let device = &inner.device;
         // Der Graph haengt an Upscale-, Schatten-, Punktlicht-Schatten-,
-        // Temporal-, Getrieben-, GI- und Nebel-Entscheidung: gleiche
-        // Deklaration => gleicher kompilierter Ablauf (Box 5).
+        // Temporal-, Getrieben-, Meshlet-, GI- und Nebel-Entscheidung:
+        // gleiche Deklaration => gleicher kompilierter Ablauf (Box 5).
         let (graph, compiled) = build_graph(
             upscale.is_some(),
             shadow.is_some(),
             pshadow.is_some(),
             temporal.is_some(),
             gdr,
+            msl,
             sdfgi.is_some(),
             froxel.is_some(),
         );
@@ -2654,6 +2756,123 @@ impl Deferred {
             compilation_options: Default::default(),
             cache: None,
         });
+        // ── Meshlet-Pfad (M19, Box 1) ────────────────────────────────
+        // Dieselbe Bauart eine Feinstufe tiefer: cs_msl entscheidet je
+        // (Instanz, Meshlet)-Paar, die Argument-Puffer wachsen mit der
+        // Meshlet-Zahl (kein festes Schubladen-Kontingent wie beim
+        // Maschen-Pfad). Instanz-Tabelle und Geometrie-Pipeline werden
+        // geteilt: cs_msl liest dieselbe Tabelle, der Geometrie-Pass
+        // dieselben Shader — Kanal-Paritaet aus der Bauart.
+        let g_msl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d-g-msl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: u_buf,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: st_rw,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: st_ro,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: st_rw,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: tex_f,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: st_ro,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: st_ro,
+                    count: None,
+                },
+            ],
+        });
+        let layout_msl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d-layout-msl"),
+            bind_group_layouts: &[Some(&g_msl)],
+            immediate_size: 0,
+        });
+        let pipe_msl = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("d-msl"),
+            layout: Some(&layout_msl),
+            module: &module,
+            entry_point: Some("cs_msl"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let msl_cmd_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-msl-cmd"),
+            size: std::mem::size_of::<MslCmdUni>() as u64,
+            usage: uni_dst,
+            mapped_at_creation: false,
+        });
+        // Desc- und Mesh-Tabelle: statisch je Geoemetrie-Schluessel,
+        // wachsen bei Bedarf; Initiale Groessen = ein Datensatz.
+        let msl_desc_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-msl-desc"),
+            size: std::mem::size_of::<MslDescPod>() as u64,
+            usage: st_dst,
+            mapped_at_creation: false,
+        });
+        let msl_mesh_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-msl-mesh"),
+            size: std::mem::size_of::<MslMeshPod>() as u64,
+            usage: st_dst,
+            mapped_at_creation: false,
+        });
+        // Arg-Puffer: 20-Byte-Records je Meshlet (API-Layout), STORAGE
+        // fuer die Compute-Atomik, INDIRECT fuer den Draw, COPY_SRC fuer
+        // den Spiegel-Readback des Tests.
+        let msl_args_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-msl-args"),
+            size: std::mem::size_of::<GdrArgPod>() as u64,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::INDIRECT
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let msl_list_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-msl-list"),
+            size: 4,
+            usage: st_dst | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let msl_vbuf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-msl-verts"),
+            size: std::mem::size_of::<Vtx>() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let msl_ibuf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-msl-indices"),
+            size: 4,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         // Hi-Z-Layout: Depth-Quelle (Level 1) und Pyramiden-Quelle
         // (Level >= 2) sind getrennte Bindings; geschrieben wird ueber
         // EINE Storage-Binding, deren View je Level auf das Ziel-Mip
@@ -3132,6 +3351,7 @@ impl Deferred {
         let idx_sdfgi = pass_idx("d-sdfgi");
         let idx_froxel = pass_idx("d-froxel");
         let idx_gdr = pass_idx("d-gdr").unwrap_or(usize::MAX);
+        let idx_msl = pass_idx("d-msl").unwrap_or(usize::MAX);
         let idx_hiz = pass_idx("d-hiz").unwrap_or(usize::MAX);
 
         Self {
@@ -3246,12 +3466,27 @@ impl Deferred {
             gdr_geo_bind: None,
             gdr_last_meshes: 0,
             gdr_last_instances: 0,
+            msl_enabled: msl,
+            msl_cmd_buf,
+            msl_desc_buf,
+            msl_mesh_buf,
+            msl_args_buf,
+            msl_list_buf,
+            msl_vbuf,
+            msl_ibuf,
+            msl_geo_key: (0, 0, 0, 0),
+            g_msl,
+            pipe_msl,
+            msl_last_msls: 0,
+            msl_last_list: 0,
+            msl_last_instances: 0,
             idx_cull,
             idx_geometry,
             idx_shadow,
             idx_pshadow,
             idx_temporal,
             idx_gdr,
+            idx_msl,
             idx_hiz,
             idx_light,
             idx_tone,
@@ -3976,15 +4211,24 @@ impl Deferred {
         // Mathematik beweisen, die im Adapter laeuft.
         // Getriebener Modus nur ohne Haut-Batches: die Instanz-Tabelle
         // hat (noch) keine Bone-Slots, also zeichnet der klassische
-        // Ast — ehrliche Häutung statt stiller Bind-Pose.
-        let gdr_active = gdr.is_some() && !batches.iter().any(|b| b.bones.is_some());
+        // Ast — ehrliche Häutung statt stiller Bind-Pose. Der
+        // Meshlet-Pfad (M19) ist die Feinstufe des Getrieben-Pfads:
+        // gleiche Tabelle, gleicher Wache, eigene Schubladen.
+        let bony = batches.iter().any(|b| b.bones.is_some());
+        let gdr_active = gdr.is_some() && !self.msl_enabled && !bony;
+        let msl_active = gdr.is_some() && self.msl_enabled && !bony;
         let mut gdr_bind: Option<wgpu::BindGroup> = None;
         let mut gdr_n_instances = 0u32;
         let mut gdr_n_mesh = 0u32;
-        if let Some(g) = gdr {
+        if let Some(g) = gdr.filter(|_| !self.msl_enabled) {
             if !self.gdr_enabled {
                 return Err(GfxError::Device(
                     "Getriebener Frame, aber Deferred ohne GDR-Konfiguration".into(),
+                ));
+            }
+            if g.meshlets.is_some() {
+                return Err(GfxError::Device(
+                    "Meshlets bestellt, aber Deferred ohne Meshlet-Konfiguration".into(),
                 ));
             }
             let n_mesh = g.meshes.len();
@@ -4210,6 +4454,315 @@ impl Deferred {
             self.gdr_last_instances = n_inst;
         }
 
+        // ── Meshlet-Pfad (M19, Box 1): Pool, Tabellen, Indirect- ──────
+        // Initial und Culling-Uniform. Die Entscheidungen faellt die
+        // GPU (`cs_msl`); dieser Block liefert die Eingaben — dieselbe
+        // Bauart wie der Getrieben-Block eine Feinstufe tiefer. Die
+        // Welt-Huelle je Instanz kommt aus `gdr::mesh_bounds` auf der
+        // lokalen Mesh-Huelle der Meshlet-Geometrie, damit der
+        // Spiegel-Test dieselbe Mathematik beweist.
+        let mut msl_bind: Option<wgpu::BindGroup> = None;
+        let mut msl_geo_bind: Option<wgpu::BindGroup> = None;
+        let mut msl_n_instances = 0u32;
+        let mut msl_n = 0u32;
+        if let Some(g) = gdr.filter(|_| self.msl_enabled) {
+            let Some(geo) = g.meshlets else {
+                return Err(GfxError::Device(
+                    "Meshlet-Kette ohne Meshlet-Geometrie im Frame".into(),
+                ));
+            };
+            let n_mesh = g.meshes.len();
+            if n_mesh == 0 || n_mesh > GDR_MAX_MESHES {
+                return Err(GfxError::Device(format!(
+                    "Meshlet-Frame braucht 1..{GDR_MAX_MESHES} Meshes, {n_mesh} gegeben"
+                )));
+            }
+            if geo.ranges.len() != n_mesh {
+                return Err(GfxError::Device(format!(
+                    "Meshlet-Geometrie deckt {} Meshes, Frame nennt {n_mesh}",
+                    geo.ranges.len()
+                )));
+            }
+            if geo.descs.is_empty() {
+                return Err(GfxError::Device(
+                    "Meshlet-Geometrie fuehrt keine Ballen".into(),
+                ));
+            }
+            // Bereiche mustern die Desk-Tabelle maschenmajor in Ordnung:
+            // erste Meshlet-ID aufsteigend, lueckenlos bis zur Gesamtzahl.
+            let mut expect_first = 0u32;
+            for (m, range) in geo.ranges.iter().enumerate() {
+                if range.first_msl != expect_first
+                    || range
+                        .first_msl
+                        .checked_add(range.n_msl)
+                        .is_none_or(|end| end > geo.descs.len() as u32)
+                {
+                    return Err(GfxError::Device(format!(
+                        "Meshlet-Bereich {m} zeigt ueber die Desk-Tabelle"
+                    )));
+                }
+                expect_first += range.n_msl;
+            }
+            if expect_first != geo.descs.len() as u32 {
+                return Err(GfxError::Device(format!(
+                    "Meshlet-Bereiche lassen {} Ballen ohne Mesh",
+                    geo.descs.len() as u32 - expect_first
+                )));
+            }
+            // Grundzahlen je Mesh und Listen-Praefix: Kapazitaet je
+            // Meshlet = Instanzzahl seines Meshes, list_first = Laufsumme
+            // uerber n_msl * count (desk-static, aendert nur die Tabelle).
+            let mut counts = vec![0u32; n_mesh];
+            for inst in g.instances {
+                if inst.mesh >= n_mesh {
+                    return Err(GfxError::Device(
+                        "Meshlet-Instanz zeigt aus der Mesh-Menge".into(),
+                    ));
+                }
+                counts[inst.mesh] += 1;
+            }
+            let mut mesh_pods: Vec<MslMeshPod> = Vec::with_capacity(n_mesh);
+            let mut list_first = 0u32;
+            for (m, range) in geo.ranges.iter().enumerate() {
+                mesh_pods.push(MslMeshPod {
+                    first_msl: range.first_msl,
+                    n_msl: range.n_msl,
+                    list_first,
+                    count: counts[m],
+                });
+                list_first = list_first.saturating_add(range.n_msl.saturating_mul(counts[m]));
+            }
+            let mb = (n_mesh * std::mem::size_of::<MslMeshPod>()) as u64;
+            if mb > self.msl_mesh_buf.size() {
+                self.msl_mesh_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-msl-mesh"),
+                    size: mb,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            inner
+                .queue
+                .write_buffer(&self.msl_mesh_buf, 0, pod_vec_bytes(&mesh_pods));
+            // Pools: aendert sich die Geometrie (Zeiger, Stamp) oder
+            // eines ihrer Massen, neu verpacken — Desk-Tabelle,
+            // Vertex- und Index-Pool.
+            let key = (
+                geo as *const re_render::meshlet::MeshletGeometry as usize,
+                geo.stamp,
+                geo.vertices.len(),
+                geo.indices.len(),
+            );
+            if key != self.msl_geo_key {
+                let verts: Vec<Vtx> = geo
+                    .vertices
+                    .iter()
+                    .map(|v| Vtx {
+                        pos: v.pos,
+                        nrm: v.nrm,
+                        uv: v.uv,
+                        // Deferred-Geometrie haeutet nicht — Gewichte 0.
+                        joints: [0; 4],
+                        weights: [0.0; 4],
+                    })
+                    .collect();
+                let descs: Vec<MslDescPod> = geo
+                    .descs
+                    .iter()
+                    .map(|d| MslDescPod {
+                        index_offset: d.index_offset,
+                        tri_count: d.tri_count,
+                        _p: [0; 2],
+                        sphere: [d.center.x, d.center.y, d.center.z, d.radius],
+                    })
+                    .collect();
+                let vbytes = (verts.len() * std::mem::size_of::<Vtx>()) as u64;
+                let ibytes = (geo.indices.len() * std::mem::size_of::<u32>()) as u64;
+                let dbytes = (descs.len() * std::mem::size_of::<MslDescPod>()) as u64;
+                if vbytes > self.msl_vbuf.size() {
+                    self.msl_vbuf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("d-msl-verts"),
+                        size: vbytes,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                }
+                if ibytes > self.msl_ibuf.size() {
+                    self.msl_ibuf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("d-msl-indices"),
+                        size: ibytes,
+                        usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                }
+                if dbytes > self.msl_desc_buf.size() {
+                    self.msl_desc_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("d-msl-desc"),
+                        size: dbytes,
+                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                }
+                inner
+                    .queue
+                    .write_buffer(&self.msl_vbuf, 0, pod_vec_bytes(&verts));
+                inner
+                    .queue
+                    .write_buffer(&self.msl_ibuf, 0, pod_vec_bytes(&geo.indices));
+                inner
+                    .queue
+                    .write_buffer(&self.msl_desc_buf, 0, pod_vec_bytes(&descs));
+                self.msl_geo_key = key;
+            }
+            // Instanz-Tabelle in dasselbe Pufferfeld wie der
+            // Getrieben-Pfad — gleiches Layout, gleiche Huellen-Mathematik.
+            let n_inst = g.instances.len();
+            let mut table: Vec<GdrInstPod> = Vec::with_capacity(n_inst);
+            for inst in g.instances {
+                let range = &geo.ranges[inst.mesh];
+                let (center, half) =
+                    re_render::gdr::mesh_bounds(&inst.world, range.local_min, range.local_max);
+                table.push(GdrInstPod {
+                    world: crate::mat4(inst.world),
+                    aabb_c: [center.x, center.y, center.z, 0.0],
+                    aabb_h: [half.x, half.y, half.z, 0.0],
+                    albedo: inst.albedo,
+                    params: inst.params,
+                    mesh: inst.mesh as u32,
+                    _p: [0; 3],
+                });
+            }
+            let tbytes = (n_inst * std::mem::size_of::<GdrInstPod>()) as u64;
+            if tbytes > self.gdr_table_buf.size() {
+                self.gdr_table_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-gdr-table"),
+                    size: tbytes,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            if n_inst > 0 {
+                inner
+                    .queue
+                    .write_buffer(&self.gdr_table_buf, 0, pod_vec_bytes(&table));
+            }
+            // Frame-Initial der Indirect-Argumente je Meshlet:
+            // API-seitige Laengen und absolute Offsets in den Pool
+            // (base_vertex 0), first_instance = eigene Listenbasis.
+            let n_msl = geo.descs.len();
+            let args: Vec<GdrArgPod> = geo
+                .descs
+                .iter()
+                .enumerate()
+                .map(|(k, d)| {
+                    let mp = mesh_pods[d.mesh as usize];
+                    GdrArgPod {
+                        index_count: 3 * d.tri_count,
+                        instance_count: 0,
+                        first_index: d.index_offset,
+                        base_vertex: 0,
+                        first_instance: mp.list_first + (k as u32 - mp.first_msl) * mp.count,
+                    }
+                })
+                .collect();
+            let abytes = (n_msl * std::mem::size_of::<GdrArgPod>()) as u64;
+            if abytes > self.msl_args_buf.size() {
+                self.msl_args_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-msl-args"),
+                    size: abytes,
+                    usage: wgpu::BufferUsages::STORAGE
+                        | wgpu::BufferUsages::INDIRECT
+                        | wgpu::BufferUsages::COPY_DST
+                        | wgpu::BufferUsages::COPY_SRC,
+                    mapped_at_creation: false,
+                });
+            }
+            inner
+                .queue
+                .write_buffer(&self.msl_args_buf, 0, pod_vec_bytes(&args));
+            // Liste: hochstens n_msl * count Stellen (Praefix-Summe).
+            let lbytes = (list_first.max(1) as usize * std::mem::size_of::<u32>()) as u64;
+            if lbytes > self.msl_list_buf.size() {
+                self.msl_list_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-msl-list"),
+                    size: lbytes,
+                    usage: wgpu::BufferUsages::STORAGE
+                        | wgpu::BufferUsages::COPY_DST
+                        | wgpu::BufferUsages::COPY_SRC,
+                    mapped_at_creation: false,
+                });
+            }
+            let (iw, ih) = self.size;
+            let cmd = MslCmdUni {
+                view_proj: cam.view_proj,
+                size: [iw.max(1) as f32, ih.max(1) as f32],
+                hiz_eps: g.hiz_epsilon,
+                n_instances: n_inst as u32,
+                n_msl: n_msl as u32,
+                hiz_max_mip: self.hiz_max_mip,
+                _pa: [0; 2],
+            };
+            inner
+                .queue
+                .write_buffer(&self.msl_cmd_buf, 0, pod_bytes(&cmd));
+            msl_bind = Some(inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("d-msl-bind"),
+                layout: &self.g_msl,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.msl_cmd_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: self.msl_args_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: self.gdr_table_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: self.msl_list_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(&self.hiz_src_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: self.msl_desc_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: self.msl_mesh_buf.as_entire_binding(),
+                    },
+                ],
+            }));
+            // Geometrie-Bind: dieselbe Layout-Spur wie der Getrieben-
+            // Pfad, nur haengt an binding 1 die Meshlet-Liste.
+            msl_geo_bind = Some(inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("d-msl-geo-bind"),
+                layout: &self.g1_geo_gdr,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.gdr_table_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: self.msl_list_buf.as_entire_binding(),
+                    },
+                ],
+            }));
+            msl_n_instances = n_inst as u32;
+            msl_n = n_msl as u32;
+            self.msl_last_msls = n_msl;
+            self.msl_last_list = list_first as usize;
+            self.msl_last_instances = n_inst;
+        }
+
         // Batches vorbereiten (Mesh-Upload + Uniform + Bind-Group).
         struct Prep {
             vbuf: wgpu::Buffer,
@@ -4219,9 +4772,10 @@ impl Deferred {
             bone_bind: wgpu::BindGroup,
         }
         // Im Getriebemodus zeichnet nicht die Batch-Liste, sondern die
-        // von der GPU gefuellte Instanz-Tabelle — Prep entfaellt.
+        // von der GPU gefuellte Instanz-Tabelle — Prep entfaellt
+        // (ebenso im Meshlet-Modus: eine Feinstufe tiefer, gleiches Spiel).
         let mut prep: Vec<Prep> = Vec::new();
-        if !gdr_active {
+        if !gdr_active && !msl_active {
             prep = Vec::with_capacity(batches.len());
             for b in batches {
                 if b.mesh.positions.is_empty() {
@@ -4398,6 +4952,21 @@ impl Deferred {
                     &[],
                 );
                 pass.dispatch_workgroups(gdr_n_instances.div_ceil(64), 1, 1);
+            } else if pi == self.idx_msl {
+                // Meshlet-Culling der GPU: je (Instanz, Meshlet)-Paar
+                // Frustum und Hi-Z gegen die Pyramide des VORSCHAUbilds
+                // (frameuebergreifende Kante wie beim Vorbild). Ohne
+                // Frame-Bindung (Haut-Batches haben den Ast uebernommen)
+                // bleibt der Knot eine leere Stufe.
+                if let Some(bind) = msl_bind.as_ref() {
+                    let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("d-msl"),
+                        timestamp_writes: None,
+                    });
+                    pass.set_pipeline(&self.pipe_msl);
+                    pass.set_bind_group(0, bind, &[]);
+                    pass.dispatch_workgroups(msl_n_instances.div_ceil(64), 1, 1);
+                }
             } else if pi == self.idx_hiz {
                 // Pyramide aus dem gerade geschriebenen Depth: je Level
                 // ein eigener Compute-Pass (2×2-Min im Shader — wgpu
@@ -4489,6 +5058,22 @@ impl Deferred {
                     } else {
                         for m in 0..gdr_n_mesh {
                             pass.draw_indexed_indirect(&self.gdr_args_buf, u64::from(m) * stride);
+                        }
+                    }
+                } else if msl_active {
+                    // Meshlet-Modus: unveraendert dieselbe Geometrie-
+                    // Pipeline — nur kommen Liste, Arg-Puffer und
+                    // Vertex-/Index-Pool aus der Meshlet-Schicht.
+                    pass.set_pipeline(&self.pipe_geometry_gdr);
+                    pass.set_bind_group(1, msl_geo_bind.as_ref().expect("MSL-Bind"), &[]);
+                    pass.set_vertex_buffer(0, self.msl_vbuf.slice(..));
+                    pass.set_index_buffer(self.msl_ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    let stride = std::mem::size_of::<GdrArgPod>() as u64;
+                    if self.gdr_multi {
+                        pass.multi_draw_indexed_indirect(&self.msl_args_buf, 0, msl_n);
+                    } else {
+                        for k in 0..msl_n {
+                            pass.draw_indexed_indirect(&self.msl_args_buf, u64::from(k) * stride);
                         }
                     }
                 } else {
@@ -5033,10 +5618,11 @@ impl Deferred {
         let pshadow = self.pshadow;
         let temporal = self.temporal;
         let gdr = self.gdr_enabled;
+        let msl = self.msl_enabled;
         let sdfgi = self.sdfgi;
         let froxel = self.froxel;
         *self = Self::new(
-            inner, upscale, shadow, pshadow, temporal, gdr, sdfgi, froxel,
+            inner, upscale, shadow, pshadow, temporal, gdr, msl, sdfgi, froxel,
         );
     }
 
@@ -5064,6 +5650,11 @@ impl Deferred {
     /// dieselbe Vergleichslogik wie bei `upscale`.
     pub(crate) fn gdr_enabled(&self) -> bool {
         self.gdr_enabled
+    }
+
+    /// Meshlet-Kette konfiguriert (Graph-Knoten `d-msl`)?
+    pub(crate) fn msl_enabled(&self) -> bool {
+        self.msl_enabled
     }
 
     /// Die bestellte GI-Stufen-Aufloesung (M6, Box 2 Live) — der
@@ -5155,6 +5746,55 @@ impl Deferred {
             &inner.device,
             &inner.queue,
             &self.gdr_list_buf,
+            (n * std::mem::size_of::<u32>()) as u64,
+        )?;
+        Ok(raw
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(c[..].try_into().unwrap()))
+            .collect())
+    }
+
+    /// Die Indirect-Argumente des letzten Meshlet-Frames, zurueckgelesen
+    /// vom GPU-Buffer: je Meshlet (index_count, instance_count,
+    /// first_index, base_vertex, first_instance). Beweiskanal des
+    /// Spiegel-Tests gegen den CPU-Kern `re_render::meshlet::cull`.
+    pub(crate) fn read_msl_args(&self, inner: &Inner) -> Result<Vec<GdrArgsRow>, GfxError> {
+        if !self.msl_enabled || self.msl_last_msls == 0 {
+            return Err(GfxError::Device("kein Meshlet-Frame gerendert".into()));
+        }
+        let stride = std::mem::size_of::<GdrArgPod>();
+        let raw = crate::readback_buffer(
+            &inner.device,
+            &inner.queue,
+            &self.msl_args_buf,
+            (self.msl_last_msls * stride) as u64,
+        )?;
+        let out = raw
+            .chunks_exact(stride)
+            .map(|c| {
+                // 20-Byte-Record = DrawIndexedIndirectArgs (API-Layout)
+                let u = |k: usize| u32::from_le_bytes(c[k * 4..k * 4 + 4].try_into().unwrap());
+                (u(0), u(1), u(2), u(3) as i32, u(4))
+            })
+            .collect();
+        Ok(out)
+    }
+
+    /// Die sichtbaren Instanz-IDs des letzten Meshlet-Frames (Rohinhalt
+    /// des Listen-Buffers, Kapazitaets-Grenze; die Fuellung je Meshlet-
+    /// Schublade ist wegen atomicAdd nur als Menge deterministisch —
+    /// wie beim Vorbild).
+    pub(crate) fn read_msl_list(&self, inner: &Inner) -> Result<Vec<u32>, GfxError> {
+        if !self.msl_enabled || self.msl_last_list == 0 {
+            return Err(GfxError::Device("kein Meshlet-Frame gelaufen".into()));
+        }
+        let n = self.msl_last_list;
+        let raw = crate::readback_buffer(
+            &inner.device,
+            &inner.queue,
+            &self.msl_list_buf,
             (n * std::mem::size_of::<u32>()) as u64,
         )?;
         Ok(raw

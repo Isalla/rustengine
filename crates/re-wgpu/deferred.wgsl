@@ -1644,6 +1644,195 @@ fn cs_gdr(@builtin(global_invocation_id) gid : vec3<u32>) {
     }
 }
 
+// ── Meshlet-Pfad (M19, Box 1) ─────────────────────────────────────────
+// Referenz: re-render::meshlet (CPU-Kern, gespiegelte Entscheidungen).
+// Dieselben drei Schichten wie beim Getrieben-Pfad M5, nur eine Fein-
+// stufe tiefer: Schublade ist das Meshlet, nicht das Mesh. cs_msl
+// prueft je (Instanz, Meshlet)-Paar — erst die Instanz-Huelle gegen den
+// Frustum (faellt sie, fallen konservativ alle ihre Meshlets; KEIN
+// Hi-Z auf Instanzebene, die Kugel-Fenster der Meshlets halten andere
+// Nah-Tiefe als die Quader-Huelle, ein Aus hier waere ein False-
+// Negative), dann je Meshlet Welt-Kugel gegen Frustum und Fenster gegen
+// Pyramide — Zug um Zug zu `re_render::meshlet::cull`. Die Geometrie-
+// Pass-Shader des Getrieben-Pfads dienen unveraendert mit: sie lesen
+// Material ueber die Liste, und die Liste traegt hier dieselben
+// Instanz-IDs — Kanal-Paritaet folgt damit aus der Bauart.
+
+struct MslDesc {
+    index_offset : u32,   // absolut in den Meshlet-Index-Pool
+    tri_count : u32,
+    _p0 : u32,
+    _p1 : u32,
+    sphere : vec4<f32>,   // xyz = Mittelpunkt (mesh-lokal), w = Radius
+};
+
+struct MslMesh {
+    first_msl : u32,      // erstes Meshlet dieses Meshes
+    n_msl : u32,
+    list_first : u32,     // Listenanfang des ersten Meshlets (Praefix)
+    count : u32,          // Instanzen dieses Meshes = Schubladen-Kapazitaet
+};
+
+struct MslCmd {
+    view_proj : mat4x4<f32>,
+    size : vec2<f32>,       // interne Zielgroesse (Raster des Culling-Depth)
+    hiz_eps : f32,          // Okklusions-Marge (ueblich: negativ, z. B. -0.01)
+    n_instances : u32,
+    n_msl : u32,            // Meshlets gesamt (Groesse von args und desc)
+    hiz_max_mip : u32,
+    _pa : u32,
+    _pb : u32,              // Fuellmaterial: Struct auf 112 Byte
+};
+
+@group(0) @binding(0) var<uniform> mcmd : MslCmd;
+// Dieselben 20-Byte-Records wie beim Vorbild; der Geometrie-Pass liest
+// sie als DrawIndexedIndirectArgs, cs_msl erhoht nur instance_count.
+@group(0) @binding(1) var<storage, read_write> msl_args : array<GdrArgW>;
+// Instanz-Tabelle = die des Getrieben-Pfads (gleiches Binding, gleicher
+// Buffer); Mesh-Schublade ist hier das Feld `mesh` in MslMesh.
+@group(0) @binding(2) var<storage, read> msl_table : array<GdrInst>;
+@group(0) @binding(3) var<storage, read_write> msl_list : array<u32>;
+@group(0) @binding(4) var msl_hiz : texture_2d<f32>;
+@group(0) @binding(5) var<storage, read> msl_desc : array<MslDesc>;
+@group(0) @binding(6) var<storage, read> msl_mesh : array<MslMesh>;
+
+// Kugel gegen Ebene, vergleichs-invariant wie `gdr_plane`: innen, wenn
+// die signed distance des Zentrums nicht hinter der Ebene mal Kugel-
+// radius liegt. Ebene unnormalisiert erlaubt (laengennormiert).
+fn msl_sphere(p : vec4<f32>, c : vec3<f32>, r : f32) -> bool {
+    let dist = dot(p.xyz, c) + p.w;
+    return dist >= -length(p.xyz) * r;
+}
+
+@compute @workgroup_size(64)
+fn cs_msl(@builtin(global_invocation_id) gid : vec3<u32>) {
+    let id = gid.x;
+    if (id >= mcmd.n_instances) {
+        return;
+    }
+    let inst = msl_table[id];
+    // Frustum vorab je Instanz an der Huelle — fruehes Aus, konservativ
+    // (eine enthaltene Kugel kann dann nicht uebrig bleiben).
+    let c = inst.aabb_c.xyz;
+    let h = inst.aabb_h.xyz;
+    let r0 = gdr_row(mcmd.view_proj, 0u);
+    let r1 = gdr_row(mcmd.view_proj, 1u);
+    let r2 = gdr_row(mcmd.view_proj, 2u);
+    let r3 = gdr_row(mcmd.view_proj, 3u);
+    if (!(gdr_plane(r3 + r0, c, h) && gdr_plane(r3 - r0, c, h)
+        && gdr_plane(r3 + r1, c, h) && gdr_plane(r3 - r1, c, h)
+        && gdr_plane(r3 + r2, c, h) && gdr_plane(r3 - r2, c, h))) {
+        return;
+    }
+    // Konservative Skalen-Obergrenze (laengste Basis-Spalte) — Zug um
+    // Zug wie `scl` im CPU-Kern.
+    let scl = max(
+        max(length(inst.world[0].xyz), length(inst.world[1].xyz)),
+        length(inst.world[2].xyz),
+    );
+    let mr = msl_mesh[inst.mesh];
+    for (var m = 0u; m < mr.n_msl; m = m + 1u) {
+        let k = mr.first_msl + m;
+        let d = msl_desc[k];
+        let wc = (inst.world * vec4<f32>(d.sphere.xyz, 1.0)).xyz;
+        let r = d.sphere.w * scl;
+        if (!(msl_sphere(r3 + r0, wc, r) && msl_sphere(r3 - r0, wc, r)
+            && msl_sphere(r3 + r1, wc, r) && msl_sphere(r3 - r1, wc, r)
+            && msl_sphere(r3 + r2, wc, r) && msl_sphere(r3 - r2, wc, r))) {
+            continue;
+        }
+        // Okklusion: Bildschirm-Fenster der Kugel (= AABB der Kugel),
+        // konservativer Pyramiden-Beweis Zug um Zug zu cs_gdr und zum
+        // Kern `ScreenWindow::occluded_by`. Kein Fenster (Kameraebene,
+        // ueber den Rand) haelt konservativ sichtbar.
+        var vis = true;
+        var mnx =  1e30;
+        var mxx = -1e30;
+        var mny =  1e30;
+        var mxy = -1e30;
+        var nearz = 1e30;
+        for (var q = 0u; q < 8u; q = q + 1u) {
+            let corner = wc + vec3<f32>(
+                select(-r, r, (q & 1u) != 0u),
+                select(-r, r, (q & 2u) != 0u),
+                select(-r, r, (q & 4u) != 0u),
+            );
+            let clip = mcmd.view_proj * vec4<f32>(corner, 1.0);
+            if (clip.w <= 0.0) {
+                vis = true;
+                break;
+            }
+            let ndc = clip.xyz / clip.w;
+            mnx = min(mnx, ndc.x);
+            mxx = max(mxx, ndc.x);
+            mny = min(mny, ndc.y);
+            mxy = max(mxy, ndc.y);
+            nearz = min(nearz, ndc.z);
+            if (q == 7u) {
+                let fx0 = (mnx * 0.5 + 0.5) * mcmd.size.x;
+                let fx1 = (mxx * 0.5 + 0.5) * mcmd.size.x;
+                let fy0 = (0.5 - mxy * 0.5) * mcmd.size.y;
+                let fy1 = (0.5 - mny * 0.5) * mcmd.size.y;
+                let sw = u32(mcmd.size.x);
+                let sh = u32(mcmd.size.y);
+                if (fx0 >= 0.0 && fy0 >= 0.0 && fx1 <= mcmd.size.x && fy1 <= mcmd.size.y) {
+                    let x0 = u32(fx0);
+                    let x1 = min(u32(ceil(fx1)), sw);
+                    let y0 = u32(fy0);
+                    let y1 = min(u32(ceil(fy1)), sh);
+                    let fw = max(1u, x1 - x0);
+                    let fh = max(1u, y1 - y0);
+                    let limit = nearz + mcmd.hiz_eps;
+                    var occl = true;
+                    var lv = min(gdr_level_for(fw, fh), mcmd.hiz_max_mip);
+                    while (occl && lv >= 1u) {
+                        let tx0 = x0 >> lv;
+                        let ty0 = y0 >> lv;
+                        let tx1 = (x0 + fw - 1u) >> lv;
+                        let ty1 = (y0 + fh - 1u) >> lv;
+                        var all = true;
+                        for (var ty = ty0; ty <= ty1; ty = ty + 1u) {
+                            for (var tx = tx0; tx <= tx1; tx = tx + 1u) {
+                                if (textureLoad(msl_hiz, vec2<i32>(i32(tx), i32(ty)), i32(lv)).x > limit) {
+                                    all = false;
+                                }
+                            }
+                        }
+                        occl = all;
+                        lv = lv - 1u;
+                    }
+                    if (occl) {
+                        if (fw * fh > 4096u) {
+                            occl = false;
+                        } else {
+                            var all0 = true;
+                            for (var py = y0; py < y0 + fh; py = py + 1u) {
+                                for (var px = x0; px < x0 + fw; px = px + 1u) {
+                                    if (textureLoad(msl_hiz, vec2<i32>(i32(px), i32(py)), 0).x > limit) {
+                                        all0 = false;
+                                    }
+                                }
+                            }
+                            occl = all0;
+                        }
+                    }
+                    if (occl) {
+                        vis = false;
+                    }
+                }
+            }
+        }
+        if (vis) {
+            // In die Meshlet-Schublade: Praefix + m * Kapazitaet, Stelle
+            // aus dem atomaren Hochzaehler — Fuellreihenfolge undeter-
+            // ministisch, Menge je Schublade deterministisch (Vorbild).
+            let base = mr.list_first + m * mr.count;
+            let cnt = atomicAdd(&msl_args[k].instance_count, 1u);
+            msl_list[base + cnt] = id;
+        }
+    }
+}
+
 // ── Hi-Z-Pyramide: 2×2-Min-Reduktion je Level ────────────────────────
 // Level 0 ist eine 1:1-Kopie des G-Buffer-Depth (der Abwaerts-Beweis in
 // `cs_gdr` liest Level 0 pixelgenau — ohne Fuellung traege sie die

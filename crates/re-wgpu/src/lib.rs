@@ -1878,7 +1878,8 @@ impl WgpuBackend {
                     || d.shadow() != shadow
                     || d.pshadow() != pshadow
                     || d.temporal() != temporal
-                    || d.gdr_enabled() != gdr.is_some()
+                    || d.gdr_enabled() != gdr.is_some_and(|g| g.meshlets.is_none())
+                    || d.msl_enabled() != gdr.is_some_and(|g| g.meshlets.is_some())
                     || d.sdfgi() != sdfgi.map(|g| g.scale.max(1))
                     || d.froxel()
                         != froxel.map(|f| [f.grid[0].max(1), f.grid[1].max(1), f.grid[2].max(2)])
@@ -1892,7 +1893,8 @@ impl WgpuBackend {
                 shadow,
                 pshadow,
                 temporal,
-                gdr.is_some(),
+                gdr.is_some_and(|g| g.meshlets.is_none()),
+                gdr.is_some_and(|g| g.meshlets.is_some()),
                 sdfgi.map(|g| g.scale.max(1)),
                 froxel.map(|f| [f.grid[0].max(1), f.grid[1].max(1), f.grid[2].max(2)]),
             ));
@@ -2085,6 +2087,37 @@ impl WgpuBackend {
             .as_ref()
             .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
         d.read_gdr_list(inner)
+    }
+
+    /// Die Indirect-Argumente des letzten Meshlet-Frames vom GPU-Buffer
+    /// zurueckgelesen — je Meshlet (index_count, instance_count,
+    /// first_index, base_vertex, first_instance). Beweiskanal des
+    /// Spiegel-Tests gegen den CPU-Kern `re_render::meshlet::cull`
+    /// (M19, Box 1).
+    pub fn read_deferred_msl_args(&self) -> Result<Vec<GdrArgsRow>, GfxError> {
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("init nicht ausgeführt".into()))?;
+        let d = self
+            .deferred
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
+        d.read_msl_args(inner)
+    }
+
+    /// Die sichtbaren Instanz-IDs des letzten Meshlet-Frames (Rohinhalt
+    /// des Listen-Buffers, fuellungsweise als Menge deterministisch).
+    pub fn read_deferred_msl_list(&self) -> Result<Vec<u32>, GfxError> {
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("init nicht ausgeführt".into()))?;
+        let d = self
+            .deferred
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
+        d.read_msl_list(inner)
     }
 
     /// Die Pass-Folge des letzten Deferred-Frames — der Beweis, dass

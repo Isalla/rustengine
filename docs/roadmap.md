@@ -1536,9 +1536,39 @@ ships no mesh shaders — the Nanite idea survives as compute
 meshlets plus indirect draws). Decision 2026-12-10: a milestone
 of its own, not a bolt-on.*
 
-- [ ] Meshlet pipeline: cluster the meshes, cull on the GPU
+- [x] Meshlet pipeline: cluster the meshes, cull on the GPU
       (frustum plus Hi-Z occlusion), draw through indirect calls
       — the desktop tier of the M16 Baukasten
+      (completed 2026-12-18: `re_render::meshlet` clusters the
+      meshes' index space into ballen of ≤ 32 triangles and ≤ 64
+      vertices — deterministic frontier growth (nearest triangle
+      centroid to the running cluster centroid, ID tiebreak), a
+      spatial fallback when the frontier dries, per-mesh ranges and
+      world-space bounding spheres that provably enclose the
+      cluster's transformed vertices (8 unit tests). On the GPU a
+      new graph node `d-msl` (`cs_msl`) decides per (instance,
+      meshlet) pair — instance-level frustum on the world sphere,
+      occlusion at meshlet granularity only, through the same
+      one-frame-late Hi-Z as the mesh-drawer path — compacts
+      instance ids into per-meshlet drawers (atomicAdd, so the
+      match is per-drawer as a set) and fills one
+      `DrawIndexedIndirectArgs` row per meshlet; the geometry
+      shaders are shared with the driven path unchanged, so channel
+      parity is structural. Opt-in through
+      `GdrFrame::with_meshlets` (the meshlet and mesh-drawer
+      configurations are mutually exclusive). Proof gate
+      `re-wgpu/tests/meshlet.rs`, four gates green on the software
+      adapter: pass order d-cull → d-msl → d-geometry → d-hiz,
+      frame-1 conservative visibility (permissive pyramid), frame-2
+      split inside ONE instance — 7 of the grid's 25 ballen fall
+      behind the wall while 18 stay open, a decision the
+      mesh-drawer tier cannot even express — and the CPU mirror
+      `meshlet::cull` agreeing tap-for-tap on counts, arg rows and
+      per-meshlet visible sets over the pyramid built from the
+      read back frame-1 depth, plus the meshlet G-buffer byte-equal
+      to the classic per-batch path. The 4 image pins stayed
+      byte-identical; mesh shaders and the visibility buffer
+      remain later M19 boxes)
 - [ ] Visibility buffer plus bindless-style texture arrays;
       material lookups through the existing node-graph compiler
 - [ ] Two-path parity: the streamed world byte-identical between

@@ -154,7 +154,8 @@ the other in number order, M16 → M28, no jumps):
       (world clock, froxel shafts, screen-space glare, clustered
       Forward+, virtual shadow maps, probe volumes, the film kit
       and the decals all landed)
-- **M19** — heavy geometry ⬜ — meshlets, GPU-drawn
+- **M19** — heavy geometry ⬜ — meshlets, GPU-drawn (the meshlet
+      pipeline — cluster, GPU cull, indirect draw — landed)
 - **M20** — deterministic threads ⬜
 - **M21** — play-loop kit ⬜ — games you can hold
 - **M22** — physics stage II ⬜ — joints, movers, wheels

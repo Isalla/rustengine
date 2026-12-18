@@ -36,7 +36,8 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Billige Web-AA-Stufe (FXAA-Art) | ✅ | `re-render::film`; GPU-Spiegel `cs_fxaa`; Türen `film.fxaa` |
 | Beläge/Decals (Bild-/Weltraumfest) | ✅ | `re-render::belag`; GPU-Spiegel `cs_deckung`/`cs_abzug`; Türen `belag.*` |
 | Textur-Streaming / virtuelle Texturierung | 🔜 | M19 — eingestellt 2026-12-16; Zellen streamen ja, Textur-Virtualisierung nein |
-| Meshlet-/Sichtpuffer-Pfad | 🔜 | M19 (Desktop-Stufe) |
+| Meshlet-Pfad (Clustern, GPU-Culling, Indirect-Ruf) | ✅ | `re-render::meshlet`, `d-msl` / `cs_msl` (Desktop-Stufe) |
+| Sichtpuffer-Pfad | 🔜 | M19 (Desktop-Stufe) |
 
 ## B. Welt und Umwelt
 

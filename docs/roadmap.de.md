@@ -1658,9 +1658,40 @@ kennt keine Mesh-Shader — die Nanite-Idee rettet sich als
 Compute-Meshlets mit Indirect-Rufen). Beschluss 2026-12-10: ein
 eigener Meilenstein, kein Nachrüstsatz.*
 
-- [ ] Meshlet-Pipeline: Meshes clustern, Culling auf der GPU
+- [x] Meshlet-Pipeline: Meshes clustern, Culling auf der GPU
       (Frustum plus Hi-Z-Verdeckung), Zeichnen über Indirect-Rufe
       — die Desktop-Stufe des M16-Baukastens
+      (fertig 2026-12-18: `re_render::meshlet` zerlegt den
+      Indexraum der Meshes in Ballen aus ≤ 32 Dreiecken und ≤ 64
+      Vertexen — deterministische Grenzflächen-Ausweitung
+      (nächster Dreieck-Mittelpunkt zum laufenden Cluster-
+      Schwerpunkt, ID-Tiebreak), ein räumlicher Fallback, wenn die
+      Grenze versiegt, Bereiche je Mesh und Welt-Kugeln, die die
+      umgeformten Vertexe des Ballens nachweislich umschließen
+      (8 Unit-Tests). Auf der GPU entscheidet ein neuer Graph-
+      Knoten `d-msl` (`cs_msl`) je (Instanz, Meshlet)-Paar —
+      Instanz-Frustum auf der Weltkugel, Verdeckung nur in
+      Meshlet-Feinheit durch dieselbe eine Frame nacheilende
+      Hi-Z wie im Maschen-Pfad — kompaktiert Instanz-IDs in
+      Meshlet-Schubladen (atomicAdd, darum je Schublade als Menge
+      abgeglichen) und füllt je Meshlet eine
+      `DrawIndexedIndirectArgs`-Zeile; die Geometrie-Shader sind
+      unverändert dieselben wie im Getrieben-Pfad, Kanal-Parität
+      ist damit Bauart. Opt-in über `GdrFrame::with_meshlets`
+      (Meshlet- und Maschen-Konfiguration schließen sich aus).
+      Beweis-Tor `re-wgpu/tests/meshlet.rs`, vier Gates grün auf
+      dem Software-Adapter: Pass-Folge d-cull → d-msl → d-geometry
+      → d-hiz, konservative Rahmen-1-Sicht (durchlässige Pyramide),
+      Rahmen-2-Trennung innerhalb EINER Instanz — 7 von 25 Ballen
+      des Gitters fallen hinter der Wand, 18 bleiben offen, eine
+      Entscheidung, die die Maschen-Stufe nicht einmal ausdrücken
+      kann — und der CPU-Spiegel `meshlet::cull` sagt Zug für Zug
+      dasselbe über Anzahlen, Arg-Zeilen und sichtbare Mengen je
+      Meshlet, gebaut auf der Pyramide aus der zurückgelesenen
+      Rahmen-1-Tiefe; dazu der Meshlet-G-Buffer bytegleich zum
+      klassischen Pro-Batch-Pfad. Die vier Bild-Pins blieben
+      byte-identisch; Mesh-Shader und Sichtpuffer bleiben spätere
+      M19-Kästen)
 - [ ] Visibility Buffer plus Bindless-artige Texturarrays;
       Material-Abfragen durch den bestehenden Knotengraph-
       Compiler

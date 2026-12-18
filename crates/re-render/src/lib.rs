@@ -58,6 +58,7 @@ pub mod graph;
 pub mod hdr;
 pub mod jitter;
 pub mod meshdf;
+pub mod meshlet;
 pub mod ocean;
 pub mod offline;
 pub mod pointshadow;
@@ -95,6 +96,10 @@ pub use hdr::{
     srgb_to_linear, AdaptiveExposure, HdrPipeline, ToneCurve, MIDDLE_GRAY,
 };
 pub use jitter::{halton, JitterPattern};
+pub use meshlet::{
+    MeshletCullResult, MeshletDesc, MeshletGeometry, MeshletVertex, MeshRange, MSL_MAX_TRIS,
+    MSL_MAX_VERTS,
+};
 pub use pointshadow::{face_of, PointShadowFit, FACE_DIR, FACE_UP, PS_MAX_SLOTS};
 pub use sdf::{
     gather, hemi_dir, radical2, radical3, trace, GatherCfg, GatherPoint, Hit, SdfKind, SdfPrim,
