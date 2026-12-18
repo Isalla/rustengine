@@ -2164,7 +2164,10 @@ fn cs_vis(@builtin(global_invocation_id) gid : vec3<u32>) {
         nrm = nrm + wj * n3[j];
         welt = welt + wj * pos3[j];
     }
-    nrm = normalize(nrm);
+    // Die Normale geht ins Welt — Zug um Zug zum Vertex-Shader beider
+    // Zeichenstufen (`inst.world * n`): gb1 traegt Weltnormalen, und
+    // der Licht-Pass rechnet in ihnen.
+    nrm = normalize((inst.world * vec4<f32>(nrm, 0.0)).xyz);
     let uvq = uvi * rec.uv_scale + rec.uv_offset;
     var tex = vec4<f32>(1.0);
     if (rec.base_layer != 0xFFFFFFFFu) {

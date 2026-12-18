@@ -1737,9 +1737,32 @@ eigener Meilenstein, kein Nachrüstsatz.*
       nur mit gebundenem Programm), und Lösen stellt den früheren
       Frame bitgenau her. Die vier Bild-Pins blieben
       byte-identisch)
-- [ ] Zwei-Pfad-Parität: die Streaming-Welt bytegleich zwischen
+- [x] Zwei-Pfad-Parität: die Streaming-Welt bytegleich zwischen
       schwerem und klassischem Pfad, Szene für Szene, bewiesen
       wie jeder andere Kasten
+      (vollendet 2026-12-18: `re-wgpu/tests/zweipfad.rs` treibt
+      dieselbe Instanz-Tabelle durch alle vier Stufen — klassische
+      Batch-Liste, getriebene Tabelle, Maschen-Indirect,
+      Sichtpuffer-Materialisierung — und fordert das Endbild Byte für
+      Byte gleich, Szene für Szene: Halle mit zwei Lichtern,
+      Mehframen-Okklusion hinter der wachsenden Hi-Z-Pyramide,
+      Kaskaden-Schatten der Sonne, der Punktlicht-Würfelatlas und
+      Temporal + FSR über drei Frames; eine Gegenprobe prüft, daß die
+      Schattenbestellung die Pixel wirklich bewegt — ihre Tore sind
+      nicht hohl. Mit dem Tor landen zwei echte Gebrechen: Im
+      Getriebemodus blieb das Batch-Prep leer, darum malten
+      `d-shadow`/`d-pshadow` auf der schweren Stufe schweigend leere
+      Schattenkarten — das Werfer-Prep kommt nun Zug um Zug aus der
+      Instanz-Tabelle; und `cs_vis` schrieb die Objekt-Normale in
+      gb1, wo beide Zeichenstufen die Welt-Normale tragen (der
+      CPU-Spiegel stimmte mit dem Shader überein, darum blieben die
+      Tore der Kiste 2 grün), und beleuchtete die Rückseite
+      gedrehter Geometrie, als sähe sie die Kamera. Daß die
+      Graph-Eingänge der Sichtpuffer-Stufe (`welt`, also `hoehe`)
+      Objekt-Raum bleiben, steht hier ehrlich notiert — außerhalb des
+      Paritätsgebiets, für einen späteren Graph-Kasten. Alle vier
+      Bild-Pins unverändert — auf der Vorwärtsstufe rührte nichts;
+      der Editor-Viewport bleibt unberührt)
 - [x] GPU-Zeitstempel im Profiler-Panel — Millisekunden je Pass,
       echte Zahlen, der Profiler der Doktrin
       (vollendet 2026-12-18: `re_wgpu::passclock::PassClock` hält ein

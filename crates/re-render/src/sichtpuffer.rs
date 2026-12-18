@@ -868,7 +868,13 @@ pub fn fetch(
     if len <= f32::MIN_POSITIVE {
         return Err("entartete interpolierte Normale".into());
     }
-    let normal = (nl / len).to_array();
+    // Die Normale geht ins Welt — Zug um Zug zu `cs_vis`: gb1 traegt
+    // Weltnormalen, nicht Objekt-Normalen.
+    let normal = instance
+        .world
+        .transform_vector3(nl / len)
+        .normalize()
+        .to_array();
     let record = *materials
         .get(inst as usize)
         .ok_or("Material-Platte kuerzer als die Instanz-Tabelle")?;

@@ -5510,11 +5510,60 @@ impl Deferred {
             bind: wgpu::BindGroup,
             bone_bind: wgpu::BindGroup,
         }
-        // Im Getriebemodus zeichnet nicht die Batch-Liste, sondern die
-        // von der GPU gefuellte Instanz-Tabelle — Prep entfaellt
-        // (ebenso im Meshlet-Modus: eine Feinstufe tiefer, gleiches Spiel).
-        let mut prep: Vec<Prep> = Vec::new();
-        if !gdr_active && !msl_active {
+        // Im Getriebemodus zeichnet die Geometrie nicht die Batch-Liste,
+        // sondern die von der GPU gefuellte Instanz-Tabelle (Meshlet-Modus:
+        // eine Feinstufe tiefer, gleiches Spiel). Die Schatten-Werfer sind
+        // davon ausgenommen (M19, Box 3): sie Schleifen ueber diesem Prep,
+        // und ohne Werfer aus der Tabelle maute der schwere Pfad
+        // schweigend leere Schattenkarten — Paritaet zum klassischen Pfad
+        // sieht anders aus. Also: Werfer-Prep je Instanz, dieselben
+        // Meshes, dieselben Materialien, dieselbe Reihenfolge.
+        let mut prep: Vec<Prep>;
+        if gdr_active || msl_active {
+            let Some(g) = gdr else {
+                unreachable!("Getriebemodus => Frame")
+            };
+            prep = Vec::with_capacity(g.instances.len());
+            for inst in g.instances {
+                let mesh = g.meshes[inst.mesh];
+                if mesh.positions.is_empty() {
+                    continue;
+                }
+                let gpu = self.upload_mesh(inner, mesh);
+                let (Some(vbuf), Some(ibuf)) = (gpu.vertex.clone(), gpu.index.clone()) else {
+                    continue;
+                };
+                let uni = DeferredBatchUni {
+                    world: crate::mat4(inst.world),
+                    albedo: inst.albedo,
+                    params: inst.params,
+                };
+                let uni_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-caster-uni"),
+                    size: std::mem::size_of::<DeferredBatchUni>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                inner.queue.write_buffer(&uni_buf, 0, pod_bytes(&uni));
+                let bind = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("d-caster-bind"),
+                    layout: &self.g1_geo,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uni_buf.as_entire_binding(),
+                    }],
+                });
+                // Der getriebene Pfad hat keine Haut (`bony` zwingt die
+                // Batch-Liste) — Werfer zeigen immer auf den n=0-Block.
+                prep.push(Prep {
+                    vbuf,
+                    ibuf,
+                    n_indices: gpu.n_indices,
+                    bind,
+                    bone_bind: self.bone_identity_bind.clone(),
+                });
+            }
+        } else {
             prep = Vec::with_capacity(batches.len());
             for b in batches {
                 if b.mesh.positions.is_empty() {

@@ -1609,9 +1609,30 @@ of its own, not a bolt-on.*
       the record alone (the mix counts only with a program bound)
       and releasing restoring the earlier frame bit-exactly. All
       four image pins stayed byte-identical)
-- [ ] Two-path parity: the streamed world byte-identical between
+- [x] Two-path parity: the streamed world byte-identical between
       heavy and classic path, scene by scene, proven like every
       other box
+      (completed 2026-12-18: `re-wgpu/tests/zweipfad.rs` drives the
+      same instance table through all four tiers — classic batch list,
+      GPU-driven table, meshlet indirect, visibility-buffer
+      materialisation — and demands the final frame byte-equal for
+      five scenes: hall with two lights, multi-frame occlusion behind
+      a growing Hi-Z pyramid, cascaded sun shadows, the point-light
+      cube atlas, and temporal + FSR over three frames; a
+      none-effect null check proves the shadow configurations really
+      move pixels, so their gates are not hollow. Two real defects
+      surfaced and landed with the gate: driven modes built an empty
+      batch prep, so `d-shadow`/`d-pshadow` silently drew empty
+      shadow maps on the heavy tier — caster prep now comes from the
+      instance table per instance; and `cs_vis` stored the
+      OBJECT-space normal into gb1 where both drawing tiers store the
+      world normal (its CPU mirror agreed with the shader, so box 2's
+      gates stayed green), lighting the back of rotated geometry as
+      if it faced the camera. The visibility tier's graph inputs
+      (`welt`, hence `hoehe`) remain object-space — documented here,
+      outside the parity domain, for a later graph box. All four
+      image pins unchanged — nothing on the forward tier moved; the
+      editor viewport is unaffected)
 - [x] GPU timestamps in the profiler panel — milliseconds per
       pass, real numbers, the doctrine's own profiler
       (completed 2026-12-18: `re_wgpu::passclock::PassClock` keeps one
