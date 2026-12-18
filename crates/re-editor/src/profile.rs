@@ -11,9 +11,10 @@
 //! Der Kern ist CPU-Referenz (Paritaets-Doktrin): feste Ringordnung,
 //! f64-Akkumulation in Einfuegereihenfolge, `demo` erzeugt die Muster-
 //! folge aus Ganzzahl-Rechnerei — gleiche Zahlen in Test, CI und
-//! Release-Bau. Die GPU-Seite (Timestamp-Queries je Pass) ist bewusst
-//! offen und als eigener Schritt gemerkt; dieser Kasten liefert den
-//! Frame-Debugger-Rahmen, der sie spaeter aufnimmt.
+//! Release-Bau. Die GPU-Seite hat der Frame-Debugger-Rahmen
+//! aufgenommen (M19 Kiste 4): `re_wgpu::passclock` stampelt die
+//! Ketten-Stufen, `gpu_passbericht` speist sie als `gpu:<pass>`
+//! durch dieselbe Abschnittstuer wie die CPU-Strecken.
 //!
 //! Sperr-Disziplin: Nur eine eigene Sperre, keine Reihenfolge zu
 //! anderen Dokumenten — der Profiler haelt keine Verweise.

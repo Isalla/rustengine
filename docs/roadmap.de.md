@@ -1740,8 +1740,31 @@ eigener Meilenstein, kein Nachrüstsatz.*
 - [ ] Zwei-Pfad-Parität: die Streaming-Welt bytegleich zwischen
       schwerem und klassischem Pfad, Szene für Szene, bewiesen
       wie jeder andere Kasten
-- [ ] GPU-Zeitstempel im Profiler-Panel — Millisekunden je Pass,
+- [x] GPU-Zeitstempel im Profiler-Panel — Millisekunden je Pass,
       echte Zahlen, der Profiler der Doktrin
+      (vollendet 2026-12-18: `re_wgpu::passclock::PassClock` hält ein
+      Query-Set mit Zwei-er-Schlitzen je benannter Stufe der
+      Deferred-Kette — Einzelpässe stempeln durch ihren Deskriptor,
+      Schleifen-Stufen (Hi-Z-Level, Schatten-Kaskaden,
+      Punktlicht-Würfel, optional gebundene Äste) umschließt der
+      Encoder-Stempel, sodass die Stufe als Ganzes misst, auch wenn
+      ihr Ast leer läuft. Höchstens eine Runde reist heim — über den
+      eigenen Frame-Encoder der Kette (Resolve → Staging → asynchrones
+      Map); der Bericht kommt einen Frame nachhängend in
+      Graphausführungsordnung, und `WgpuBackend::gpu_passbericht()`
+      speist jeden Eintrag durch dieselbe `prof.section`-Tür wie die
+      Box-AC-Uhr — Panel und Agentin lesen dieselben Zahlen. Treiber
+      ohne `TIMESTAMP_QUERY` behalten die schweigende Uhr: keine
+      Abfragen, Rendering Bit für Bit gleich, alle vier Bild-Pins
+      unverändert. Beweistore: `re-wgpu/tests/passclock.rs` (blinde
+      Pässe, ehrliches Unterwegs-Verweigern) und
+      `re-wgpu/tests/passbericht.rs` (der echte Bericht der Kette auf
+      dem Software-Adapter — d-cull 0,17, d-geometry 0,24, d-light
+      0,28, d-tonemap 0,14 ms, jeder Name aus dem Stammbuch der
+      Kette, das Rad rahmt Frame für Frame neu). Der Editor-Viewport
+      malt weiter die Vorwärtsstufe, darum zeigt sein Panel Box ACs
+      `gpu:szene`/`gpu:overlay`; die Stufen-Zeilen reiten dieselbe
+      Tür, sobald ein Prozess die Kette fährt)
 - [ ] Textur-Streaming und virtuelle Texturierung: seitenweise
       gelieferte Karten auf dem zentralen VRAM-Haushalt
       (docs/vram.md) — die andere Hälfte des schweren Pfads, damit

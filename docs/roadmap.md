@@ -1612,8 +1612,30 @@ of its own, not a bolt-on.*
 - [ ] Two-path parity: the streamed world byte-identical between
       heavy and classic path, scene by scene, proven like every
       other box
-- [ ] GPU timestamps in the profiler panel — milliseconds per
+- [x] GPU timestamps in the profiler panel — milliseconds per
       pass, real numbers, the doctrine's own profiler
+      (completed 2026-12-18: `re_wgpu::passclock::PassClock` keeps one
+      query set with two slots per named stage of the deferred chain —
+      single passes stamp through their descriptor, looped stages
+      (Hi-Z levels, shadow cascades, point-light cubes, optionally
+      bound branches) are bracketed by encoder-level stamps, so a
+      stage measures as a whole even when its branch runs empty. At
+      most one round travels home through the chain's own frame
+      encoder (resolve → staging → async map); the report arrives one
+      frame behind in graph execution order, and `WgpuBackend::
+      gpu_passbericht()` feeds every entry through the same
+      `prof.section` door the Box AC clock uses — panel and agent read
+      the same numbers. Drivers without `TIMESTAMP_QUERY` keep the
+      silent clock: no queries issued, rendering bit-identical, all
+      four image pins unchanged. Proof gates:
+      `re-wgpu/tests/passclock.rs` (blind passes, honest in-flight
+      refusal) and `re-wgpu/tests/passbericht.rs` (the chain's real
+      report on the software adapter — d-cull 0.17, d-geometry 0.24,
+      d-light 0.28, d-tonemap 0.14 ms, every name from the chain's
+      ledger, re-arming frame after frame). The editor viewport still
+      draws the forward tier, so its panel shows Box AC's
+      `gpu:szene`/`gpu:overlay`; the per-stage rows ride the same door
+      in every process that runs the chain)
 - [ ] Texture streaming and virtual texturing: page-delivered maps
       on the central VRAM ledger (docs/vram.md) — the heavy path's
       other half, so huge texture sets stop costing residency

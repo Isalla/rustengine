@@ -4148,6 +4148,10 @@ impl Deferred {
         if self.display != inner.size {
             self.resize(inner);
         }
+        // Kiste 4: Messrunde der Pass-Zeitnehmer stempeln (None = Uhr
+        // schweigt oder eine Runde ist noch unterwegs — dann malt die
+        // Kette diesen Frame ehrlich ungestempelt, Bit für Bit gleich).
+        let runde = inner.passclock.heben();
         let post = hdr.to_uni()?;
         let vp = camera.view_proj();
         let mut cam = CamUni {
@@ -5662,12 +5666,22 @@ impl Deferred {
         // unabhaengig, alphabetischer Tie-Break), nicht die Schreibweise.
         let mut order = Vec::with_capacity(self.compiled.order.len());
         for &pi in &self.compiled.order {
+            // Kiste 4: Stempel-Schlitz dieses Knotens. Einzelpässe
+            // tragen ihren Stempel im Deskriptor (`st_rechnen` /
+            // `st_render`); Stufen, die mehrere Pässe bauen (Hi-Z-
+            // Level, Schatten-Kaskaden, Punktlicht-Würfel, optional
+            // gebundene Äste), umschließt der Encoder-Stempel — so
+            // misst die Stufe als Ganzes, auch wenn ihr Ast leer läuft.
+            let knoten = self.graph.passes()[pi].name.as_str();
+            let sch = runde.as_ref().and_then(|r| r.schlitz(knoten));
+            let st_rechnen = sch.and_then(|s| runde.as_ref().and_then(|r| r.stempel_rechnen(s)));
+            let st_render = sch.and_then(|s| runde.as_ref().and_then(|r| r.stempel(s)));
             if pi == self.idx_cull {
                 // Licht-Culling auf der GPU — die Listen liest erst
                 // `d-light`; die Ordnung sichert der Graph.
                 let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("d-cull"),
-                    timestamp_writes: None,
+                    timestamp_writes: st_rechnen,
                 });
                 pass.set_pipeline(&self.pipe_cull);
                 pass.set_bind_group(0, &cull_bind, &[]);
@@ -5678,7 +5692,7 @@ impl Deferred {
                 // frameuebergreifende Kante — darum nicht im Graphen).
                 let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("d-gdr"),
-                    timestamp_writes: None,
+                    timestamp_writes: st_rechnen,
                 });
                 pass.set_pipeline(&self.pipe_gdr);
                 pass.set_bind_group(
@@ -5693,6 +5707,9 @@ impl Deferred {
                 // (frameuebergreifende Kante wie beim Vorbild). Ohne
                 // Frame-Bindung (Haut-Batches haben den Ast uebernommen)
                 // bleibt der Knot eine leere Stufe.
+                if let (Some(r), Some(schlitz)) = (&runde, sch) {
+                    r.aufschliessen(&mut enc, schlitz);
+                }
                 if let Some(bind) = msl_bind.as_ref() {
                     let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                         label: Some("d-msl"),
@@ -5701,6 +5718,9 @@ impl Deferred {
                     pass.set_pipeline(&self.pipe_msl);
                     pass.set_bind_group(0, bind, &[]);
                     pass.dispatch_workgroups(msl_n_instances.div_ceil(64), 1, 1);
+                }
+                if let (Some(r), Some(schlitz)) = (&runde, sch) {
+                    r.zuschliessen(&mut enc, schlitz);
                 }
             } else if pi == self.idx_hiz {
                 // Pyramide aus dem gerade geschriebenen Depth: je Level
@@ -5713,6 +5733,9 @@ impl Deferred {
                 // das Ergebnis von Level L-1 aus DIESEM Frame, teils
                 // vom letzten.
                 let (iw, ih) = self.size;
+                if let (Some(r), Some(schlitz)) = (&runde, sch) {
+                    r.aufschliessen(&mut enc, schlitz);
+                }
                 for (li, bind) in self.hiz_binds.iter().enumerate() {
                     let l = li as u32;
                     let lw = (iw.max(1) >> l).max(1);
@@ -5724,6 +5747,9 @@ impl Deferred {
                     pass.set_pipeline(&self.pipe_hiz);
                     pass.set_bind_group(0, bind, &[]);
                     pass.dispatch_workgroups(lw.div_ceil(8), lh.div_ceil(8), 1);
+                }
+                if let (Some(r), Some(schlitz)) = (&runde, sch) {
+                    r.zuschliessen(&mut enc, schlitz);
                 }
             } else if pi == self.idx_geometry {
                 let c = camera.clear_color;
@@ -5778,6 +5804,7 @@ impl Deferred {
                             }),
                             stencil_ops: None,
                         }),
+                        timestamp_writes: st_render,
                         ..Default::default()
                     });
                     pass.set_pipeline(
@@ -5841,6 +5868,7 @@ impl Deferred {
                             }),
                             stencil_ops: None,
                         }),
+                        timestamp_writes: st_render,
                         ..Default::default()
                     });
                     pass.set_pipeline(&self.pipe_geometry);
@@ -5902,6 +5930,9 @@ impl Deferred {
                 // und schreibt den G-Buffer — Vollbild in 8×8-Gruppen. Ohne
                 // Bind (Haut-Batches hat den Ast nicht uebernommen) bleibt
                 // der Knot eine leere Stufe.
+                if let (Some(r), Some(schlitz)) = (&runde, sch) {
+                    r.aufschliessen(&mut enc, schlitz);
+                }
                 if let (Some(b0), Some(b1)) = (vis_bind0.as_ref(), vis_bind1.as_ref()) {
                     let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                         label: Some("d-vis"),
@@ -5916,6 +5947,9 @@ impl Deferred {
                     pass.set_bind_group(1, b1, &[]);
                     pass.dispatch_workgroups(vis_w.div_ceil(8), vis_h.div_ceil(8), 1);
                 }
+                if let (Some(r), Some(schlitz)) = (&runde, sch) {
+                    r.zuschliessen(&mut enc, schlitz);
+                }
             } else if Some(pi) == self.idx_shadow {
                 // Schatten-Werfer: Geometrie tiefenbezogen je Kaskade in
                 // ihre Map-Schicht — dieselben Meshes, dieselben Batch-
@@ -5924,6 +5958,9 @@ impl Deferred {
                 let Some(s) = self.shadow else {
                     unreachable!("Schatten-Knoten im Plan => Schatten-Konfiguration")
                 };
+                if let (Some(r), Some(schlitz)) = (&runde, sch) {
+                    r.aufschliessen(&mut enc, schlitz);
+                }
                 for (ci, layer) in self
                     .shadow_layers
                     .iter()
@@ -5953,6 +5990,9 @@ impl Deferred {
                         pass.draw_indexed(0..p.n_indices, 0, 0..1);
                     }
                 }
+                if let (Some(r), Some(schlitz)) = (&runde, sch) {
+                    r.zuschliessen(&mut enc, schlitz);
+                }
             } else if Some(pi) == self.idx_pshadow {
                 // Punktlicht-Werfer: dieselben Meshes, dieselben
                 // Batch-Bindings — je Slot und Gesicht eine eigene
@@ -5961,6 +6001,9 @@ impl Deferred {
                 let Some(_p) = self.pshadow else {
                     unreachable!("Punktlicht-Schatten-Knoten im Plan => Konfiguration")
                 };
+                if let (Some(r), Some(s)) = (&runde, sch) {
+                    r.aufschliessen(&mut enc, s);
+                }
                 for (si, cams) in self.ps_cams.chunks(6).enumerate().take(ps_slots_used) {
                     for (fi, (_buf, bind)) in cams.iter().enumerate() {
                         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -5989,13 +6032,16 @@ impl Deferred {
                         }
                     }
                 }
+                if let (Some(r), Some(s)) = (&runde, sch) {
+                    r.zuschliessen(&mut enc, s);
+                }
             } else if Some(pi) == self.idx_sdfgi {
                 // GI-Sammlung: je Texel des Niederauflösungs-Rasters
                 // eine Hemisphäre gegen die SDF-Szene. Der Graph stellt
                 // sicher, dass `d-light` das Raster danach liest.
                 let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("d-sdfgi"),
-                    timestamp_writes: None,
+                    timestamp_writes: st_rechnen,
                 });
                 pass.set_pipeline(&self.pipe_sdfgi);
                 pass.set_bind_group(0, &gi_bind0, &[]);
@@ -6007,7 +6053,7 @@ impl Deferred {
                 // Raster danach durchmarschiert.
                 let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("d-froxel"),
-                    timestamp_writes: None,
+                    timestamp_writes: st_rechnen,
                 });
                 pass.set_pipeline(&self.pipe_froxel);
                 pass.set_bind_group(0, &fog_bind0, &[]);
@@ -6026,6 +6072,7 @@ impl Deferred {
                         },
                     })],
                     depth_stencil_attachment: None,
+                    timestamp_writes: st_render,
                     ..Default::default()
                 });
                 pass.set_pipeline(&self.pipe_light);
@@ -6048,6 +6095,7 @@ impl Deferred {
                         },
                     })],
                     depth_stencil_attachment: None,
+                    timestamp_writes: st_render,
                     ..Default::default()
                 });
                 pass.set_pipeline(&self.pipe_temporal);
@@ -6066,6 +6114,7 @@ impl Deferred {
                         },
                     })],
                     depth_stencil_attachment: None,
+                    timestamp_writes: st_render,
                     ..Default::default()
                 });
                 pass.set_pipeline(&self.pipe_tonemap);
@@ -6096,6 +6145,7 @@ impl Deferred {
                         },
                     })],
                     depth_stencil_attachment: None,
+                    timestamp_writes: st_render,
                     ..Default::default()
                 });
                 pass.set_pipeline(&self.pipe_fsr);
@@ -6118,6 +6168,7 @@ impl Deferred {
                         },
                     })],
                     depth_stencil_attachment: None,
+                    timestamp_writes: st_render,
                     ..Default::default()
                 });
                 pass.set_pipeline(&self.pipe_rcas);
@@ -6132,8 +6183,17 @@ impl Deferred {
             }
             order.push(self.graph.passes()[pi].name.clone());
         }
+        // Kiste 4: die Messrunde loest auf demselben Encoder auf wie
+        // die Kette — kein eigener Submit. Der Bericht der Runde
+        // folgt dieser Ausfuehrungsordnung, nicht dem Stammbuch.
+        if let Some(r) = &runde {
+            inner.passclock.einloesen(r, &mut enc, &order);
+        }
         self.last_order = order;
         queue.submit([enc.finish()]);
+        if runde.is_some() {
+            inner.passclock.heimmelden();
+        }
         // Der Temporal-Zaehler zaehlt nur, wenn der Pass im Plan lag:
         // er fuehrt die Jitter-Phase, die History-Gueltigkeit und die
         // Ping-Pong-Paritaet.

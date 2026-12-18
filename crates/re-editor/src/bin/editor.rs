@@ -2348,6 +2348,21 @@ mod live {
                             );
                         }
                     }
+                    // M19 Kiste 4: die Ketten-Pässe durch dieselbe
+                    // Abschnittstür — läuft die Deferred-Kette, zeigt
+                    // das Panel Millisekunden je Pass (`gpu:d-cull` …);
+                    // die Vorwaertskette bleibt bei Box AC.
+                    if let Some(bericht) = self.exec.backend.gpu_passbericht() {
+                        for (name, ms) in bericht {
+                            let _ = self.ui.ctx.call(
+                                "prof.section",
+                                serde_json::json!({
+                                    "name": format!("gpu:{name}"),
+                                    "ms": ms.clamp(0.0, 10_000.0),
+                                }),
+                            );
+                        }
+                    }
                     self.frames += 1;
                     if self.frames.is_multiple_of(120) {
                         eprintln!(

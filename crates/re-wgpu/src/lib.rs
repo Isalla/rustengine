@@ -569,6 +569,9 @@ struct Inner {
     /// Box AC: GPU-Pass-Takt (Timestamp-Abfragen), schweigt ohne
     /// Adapter-Segnung.
     clock: GpuClock,
+    /// M19 Kiste 4: Zeitnehmer der Deferred-Kette — Millisekunden je
+    /// Pass, schweigt ohne Adapter-Segnung (Parität mit `clock`).
+    passclock: crate::passclock::PassClock,
 }
 
 /// M16 Kiste 7: Welches Programm einen Batch malt. Gewaehlt wird das
@@ -840,6 +843,17 @@ impl WgpuBackend {
     /// ist, kommt insgesamt `None`. Werte hängen ~1 Frame nach.
     pub fn gpu_pass_ms(&self) -> Option<(f64, Option<f64>)> {
         self.inner.as_ref()?.clock.last
+    }
+
+    /// M19 Kiste 4: Millisekunden je Pass der Deferred-Kette — Name
+    /// und Zeit in Ausfuehrungsreihenfolge der letzten vermessenen
+    /// Runde, etwa einen Frame nachhaengend (Laufzeit-Telemetrie, nie
+    /// Geschichte). `None`, solange nichts heimgekommen ist oder die
+    /// Uhr schweigt (Treiber ohne `TIMESTAMP_QUERY`, Vorwaertskette).
+    pub fn gpu_passbericht(&mut self) -> Option<crate::passclock::Bericht> {
+        let inner = self.inner.as_mut()?;
+        inner.passclock.heimholen();
+        inner.passclock.letzte().cloned()
     }
 
     /// Box AD: Bindet das kompilierte Materialprogramm als
@@ -1237,6 +1251,10 @@ impl WgpuBackend {
         // Box AC: GPU-Pass-Takt (Timestamp-Abfragen), stumm ohne
         // Adapter-Segnung — Rendering bleibt dann Bit für Bit gleich.
         let clock = GpuClock::new(&device, &queue);
+        // M19 Kiste 4: Zeitnehmer der Deferred-Kette — dieselbe
+        // Schweigeregel; gestempelt wird nur, wenn die Kette laeuft.
+        let passclock =
+            crate::passclock::PassClock::new(&device, &queue, &crate::passclock::KETTEN_NAMEN);
 
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("re-shader"),
@@ -1644,6 +1662,7 @@ impl WgpuBackend {
             sheet_cache: HashMap::new(),
             ui_over: None,
             clock,
+            passclock,
         };
         // Box AD: vor init gesetzte Materialbindung jetzt bauen.
         if let Some(text) = self.graph_pending.take() {
