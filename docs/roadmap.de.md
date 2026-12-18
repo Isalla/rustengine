@@ -1449,7 +1449,7 @@ Sicherheits-Phase; die Reihenfolge im Meilenstein fällt damals.*
       `schicht`, Hang-Entwässerung — und die AccessKit-a11y-Brücke
       liegen im [Backlog](backlog.de.md), nicht vergessen)
 
-## M18 — Licht und Atmosphäre: die Welt hält Zeit ⬜
+## M18 — Licht und Atmosphäre: die Welt hält Zeit ✅
 
 *Ertrag des Machbarkeits-Urteils über die Notizen des Autoren
 ([gedanke.txt](gedanke.txt)) vom 2026-12-10: Alles hier rechnet

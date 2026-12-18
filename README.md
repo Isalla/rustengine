@@ -32,7 +32,10 @@ doors, scene inputs, terrain splats, the material library,
 anisotropic ground filtering, the prop kit and the quickstart course
 all landed; M17 followed — the deterministic flow field with its
 bit-identical WGSL mirror, Radiance Cascades and the four on-screen
-coupling consumers. M18, light and atmosphere, is next. The machine
+coupling consumers. M18 came through too — the world clock,
+froxel light shafts, screen-space glare, clustered Forward+ at scale,
+virtual shadow maps, probe volumes, the film kit and the decals.
+M19, the heavy geometry path, is next. The machine
 audit
 stands at **306 registry tools / 17 panels / zero problems**, the
 same report CI gates on. The previous era closed as **v0.3.0**
@@ -147,7 +150,10 @@ the other in number order, M16 → M28, no jumps):
       prop kit and the quickstart course all landed)
 - **M17** — simulation fields ✅ — wind that eddies, light
       that bleeds
-- **M18** — light & atmosphere ⬜ — the world keeps time
+- **M18** — light & atmosphere ✅ — the world keeps time
+      (world clock, froxel shafts, screen-space glare, clustered
+      Forward+, virtual shadow maps, probe volumes, the film kit
+      and the decals all landed)
 - **M19** — heavy geometry ⬜ — meshlets, GPU-drawn
 - **M20** — deterministic threads ⬜
 - **M21** — play-loop kit ⬜ — games you can hold

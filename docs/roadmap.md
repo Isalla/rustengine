@@ -1336,7 +1336,7 @@ the security-and-bug phase; order within the milestone is set then.*
       drainage — and the AccessKit a11y bridge are parked in the
       [backlog](backlog.md), not forgotten)
 
-## M18 — Light and atmosphere: the world keeps time ⬜
+## M18 — Light and atmosphere: the world keeps time ✅
 
 *Harvest of the feasibility audit of the author's notes
 ([gedanke.txt](gedanke.txt)), 2026-12-10: everything here computes

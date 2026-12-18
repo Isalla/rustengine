@@ -32,8 +32,11 @@ Szenen-Eingänge, Terrain-Splattierung, die Material-Bibliothek,
 anisotropes Bodenfiltern, der Prop-Kasten und der Quickstart-Pfad
 sind alle gelandet; M17 ist durch — das deterministische
 Strömungsfeld mit bitgleichem WGSL-Spiegel, die Radiance Cascades und
-die vier Kopplungs-Verbraucher. Als nächstes folgt M18, Licht und
-Atmosphäre. Die maschinelle Prüfung steht auf **306 Registry-Tools / 17 Panels /
+die vier Kopplungs-Verbraucher. M18 ist ebenfalls durch — die
+Weltuhr, die Froxel-Lichtschächte, der Screen-Space-Glanz, das
+gekappte Cluster-Forward+ über Hundertschaften, die virtuelle
+Schattenkarte, die Sondenvolumina, das Film-Kästchen und die
+Beläge. Als nächstes folgt M19, der schwere Geometrie-Pfad. Die maschinelle Prüfung steht auf **306 Registry-Tools / 17 Panels /
 null Probleme** — derselbe Bericht, den die CI als Tor nimmt. Die
 vorige Ära schloss als **v0.3.0** (2026-12-13); ihre volle
 Geschichte — jeder Meilenstein, die Sicherheits-Phase, der
@@ -151,7 +154,10 @@ Karte nach der anderen in Zahlenreihenfolge, M16 → M28, keine Sprünge):
       Bodenfiltern, Prop-Kasten und Quickstart-Pfad sind gelandet)
 - **M17** — Simulationsfelder ✅ — Wind, der Wirbel
       zieht, Licht, das weicht
-- **M18** — Licht und Atmosphäre ⬜ — die Welt hält Zeit
+- **M18** — Licht und Atmosphäre ✅ — die Welt hält Zeit
+      (Weltuhr, Froxel-Schächte, Screen-Space-Glanz, Cluster-
+      Forward+, virtuelle Schattenkarte, Sondenvolumina, das
+      Film-Kästchen und die Beläge sind gelandet)
 - **M19** — schwere Geometrie ⬜ — Meshlets, GPU-gezeichnet
 - **M20** — deterministische Fäden ⬜
 - **M21** — Spiel-Kreislauf-Kasten ⬜ — Spiele, die man in der Hand hält
