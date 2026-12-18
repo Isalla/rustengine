@@ -3,10 +3,13 @@
 //! `map_async` heim, und der Bericht nennt Name und Millisekunden in
 //! Registrierungsreihenfolge. Tor 1: unterwegssein ist ehrlich — die
 //! zweite Hebung schlägt fehl, solange die erste Runde heim unterwegs
-//! ist. Tor 2: die Zahlen sind echt (endlich, nicht beide Zacken 0,
-//! end >= begin). Treiber ohne `TIMESTAMP_QUERY` (Box-AC-Tradition):
-//! dasselbe Tor beweist die schweigende Uhr — keine Runde, kein
-//! Bericht, kein Panic. Läuft headless auf llvmpipe (devki und CI).
+//! ist. Tor 2: die Zahlen sind echt (endlich, nicht negativ, unter
+//! einer plausiblen Decke; `ms` entsteht aus `end.saturating_sub(begin)`,
+//! Ruckschritte werden also nie erfunden). Ohne Adapter wird
+//! uebersprungen wie in den uebrigen GPU-Toren; Treiber ohne
+//! `TIMESTAMP_QUERY` (Box-AC-Tradition): dasselbe Tor beweist die
+//! schweigende Uhr — keine Runde, kein Bericht, kein Panic.
+//! Auf llvmpipe (devki) misst es echte Millisekunden, Tick-Periode 1 ns.
 
 use std::future::Future;
 use std::pin::pin;
@@ -27,7 +30,10 @@ fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-fn boot() -> (wgpu::Device, wgpu::Queue, bool) {
+/// Adapter holen wie im Haus (`FilmGpu::neu`): wo keiner ist, wird
+/// ehrlich übersprungen, nie gefälscht — CI-Läufer ohne Adapter
+/// steigen dann mit `None` aus.
+fn boot() -> Option<(wgpu::Device, wgpu::Queue, bool, bool)> {
     block_on(async {
         let instance = wgpu::Instance::default();
         let adapter = instance
@@ -38,13 +44,9 @@ fn boot() -> (wgpu::Device, wgpu::Queue, bool) {
                 apply_limit_buckets: false,
             })
             .await
-            .expect("adapter");
-        let f = adapter.features();
-        let required = f.intersection(
-            wgpu::Features::MULTI_DRAW_INDIRECT_COUNT
-                | wgpu::Features::INDIRECT_FIRST_INSTANCE
-                | wgpu::Features::TIMESTAMP_QUERY
-                | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS,
+            .ok()?;
+        let required = adapter.features().intersection(
+            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS,
         );
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
@@ -56,7 +58,10 @@ fn boot() -> (wgpu::Device, wgpu::Queue, bool) {
             .await
             .expect("device");
         let ts = device.features().contains(wgpu::Features::TIMESTAMP_QUERY);
-        (device, queue, ts)
+        let encoders = device
+            .features()
+            .contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
+        Some((device, queue, ts, encoders))
     })
 }
 
@@ -81,7 +86,10 @@ fn blinder_pass(
 
 #[test]
 fn passclock_stempelt_echt_oder_schweigt_ehrlich() {
-    let (device, queue, ts) = boot();
+    let Some((device, queue, ts, encoders)) = boot() else {
+        eprintln!("kein Adapter — Test übersprungen");
+        return;
+    };
     let namen = ["schal", "gbuffer", "licht"];
     let mut uhr = PassClock::new(&device, &queue, &namen);
     assert_eq!(uhr.bereit(), ts, "Bereitschaft folgt dem Treiber");
@@ -97,6 +105,12 @@ fn passclock_stempelt_echt_oder_schweigt_ehrlich() {
         assert!(uhr.heben().is_none());
         assert!(uhr.letzte().is_none());
         println!("PASSCLOCK: Treiber ohne TIMESTAMP_QUERY — Uhr schweigt ehrlich.");
+        return;
+    }
+    if !encoders {
+        // Query ja, aber Stempel dürfen nicht in den Encoder — hier
+        // ist kein echtes Messen; ehrlich übersprungen, nie gefälscht.
+        println!("PASSCLOCK: Treiber ohne INSIDE_ENCODERS — Stempelpfad übersprungen.");
         return;
     }
 
