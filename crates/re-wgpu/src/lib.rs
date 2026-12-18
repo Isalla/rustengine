@@ -37,9 +37,9 @@ pub mod clipmap;
 pub mod deferred;
 pub mod fieldgpu;
 pub mod film;
-pub mod godrays;
 pub mod fx;
 pub mod glanz;
+pub mod godrays;
 pub mod meer;
 pub mod meshdf;
 pub mod offline;
@@ -56,8 +56,8 @@ pub use belag::BelagGpu;
 pub use clipmap::ClipGpu;
 pub use fieldgpu::{FieldGpu, FieldInit};
 pub use film::FilmGpu;
-pub use godrays::GlowGpu;
 pub use glanz::GlanzGpu;
+pub use godrays::GlowGpu;
 pub use meer::MeerGpu;
 pub use meshdf::MeshDfGpu;
 pub use offline::OfflineGpu;
@@ -770,7 +770,7 @@ pub fn graph_quelle(text: &str) -> String {
 /// FNV-1a (64 Bit) — Stempel über Programmtexte, Zug um Zug wie der
 /// Dokumentstempel der Terrain-Anzeige: gleiche Quelle, gleicher
 /// Stempel; jede Änderung kostet genau eine neue Variante.
-fn fnv64(text: &str) -> u64 {
+pub(crate) fn fnv64(text: &str) -> u64 {
     fnv64_bytes(text.as_bytes())
 }
 
@@ -1874,6 +1874,14 @@ impl WgpuBackend {
             .inner
             .as_mut()
             .ok_or_else(|| GfxError::Device("init nicht ausgeführt".into()))?;
+        // Sichtpuffer-Betrieb (M19, Box 2) ist eine Bau-Entscheidung und
+        // bestellt die Meshlet-Kette mit — beides prueft der Eingang.
+        let vis_want = gdr.is_some_and(|g| g.visibility);
+        if vis_want && !gdr.is_some_and(|g| g.meshlets.is_some()) {
+            return Err(GfxError::Device(
+                "Sichtpuffer-Betrieb braucht die Meshlet-Kette".into(),
+            ));
+        }
         let stale = match &self.deferred {
             Some(d) => {
                 d.upscale() != upscale
@@ -1882,6 +1890,7 @@ impl WgpuBackend {
                     || d.temporal() != temporal
                     || d.gdr_enabled() != gdr.is_some_and(|g| g.meshlets.is_none())
                     || d.msl_enabled() != gdr.is_some_and(|g| g.meshlets.is_some())
+                    || d.vis_enabled() != vis_want
                     || d.sdfgi() != sdfgi.map(|g| g.scale.max(1))
                     || d.froxel()
                         != froxel.map(|f| [f.grid[0].max(1), f.grid[1].max(1), f.grid[2].max(2)])
@@ -1897,9 +1906,18 @@ impl WgpuBackend {
                 temporal,
                 gdr.is_some_and(|g| g.meshlets.is_none()),
                 gdr.is_some_and(|g| g.meshlets.is_some()),
+                vis_want,
+                inner.graph_text.as_ref().map(|(_, t)| t.as_str()),
                 sdfgi.map(|g| g.scale.max(1)),
                 froxel.map(|f| [f.grid[0].max(1), f.grid[1].max(1), f.grid[2].max(2)]),
             ));
+        }
+        // M19, Box 2: der Materialisierungs-Pfad faengt dasselbe Programm
+        // wie der Vorwaertspfad — der Stempelvergleich in der Methode
+        // haelt den Neubau auf echte Wechsel beschraenkt.
+        if let Some(d) = self.deferred.as_mut() {
+            let text = inner.graph_text.as_ref().map(|(_, t)| t.as_str());
+            d.set_vis_graph(&inner.device, text);
         }
         self.deferred.as_mut().expect("gerade erzeugt").render(
             inner, camera, batches, hdr, lights, gdr, sdfgi, froxel, rthw,
@@ -1919,6 +1937,20 @@ impl WgpuBackend {
             .as_ref()
             .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
         d.read_gbuffer(inner)
+    }
+
+    /// M19, Box 2: Sichtpuffer des letzten Deferred-Frames — ein u32-Wort
+    /// je Pixel (Meshlet 15 | Schiene 12 | Dreieck 5; frei = 0xFFFFFFFF).
+    pub fn read_deferred_vis(&self) -> Result<Vec<u32>, GfxError> {
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("init nicht ausgeführt".into()))?;
+        let d = self
+            .deferred
+            .as_ref()
+            .ok_or_else(|| GfxError::Device("kein Deferred-Frame gerendert".into()))?;
+        d.read_vis(inner)
     }
 
     /// Roh-Inhalt des HDR-Float-Targets (vor Tone-Mapping) des letzten

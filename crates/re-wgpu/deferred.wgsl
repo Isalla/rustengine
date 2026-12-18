@@ -1940,3 +1940,252 @@ fn fs_geometry_gdr(i : GdrOut) -> GBufferOut {
     o.velocity = vec2<f32>(0.0);
     return o;
 }
+
+// ── Sichtpuffer-Pfad (M19, Box 2) ─────────────────────────────────────
+// ADR-0003: der Geometrie-Stiefel tauscht, der Beleuchtungs-Pass bleibt.
+// Die Dreiecke schreiben nur noch das gepackte Sicht-Wort
+// (Meshlet 15 | Schiene 12 | Dreieck 5) in ein R32Uint-Target plus
+// Tiefe ins Depth; die Oberflaeche holt sich `cs_vis` per naechstem
+// Texel aus Pool, Tabelle, Platte und Palette. Referenz:
+// re-render::sichtpuffer (CPU-Spiegel, Zug um Zug gespiegelt).
+//
+// Der Schluessel traegt alles, was der Abruf braucht:
+//   (Meshlet << 11) | (Dreieck << 6) | lokale Stelle.
+// Das Dreieck im Schluessel ersetzt den experimental-gesperrten
+// triangle_index — alle drei Eintraege eines Dreiecks fuellen
+// dieselbe Kennung, die flat-Interpolation macht sie im
+// Fragment-Schritt ueberfluessig.
+
+fn unpack_vis_key(key : u32) -> vec3<u32> {
+    return vec3<u32>(key >> 11u, (key >> 6u) & 31u, key & 63u);
+}
+
+// Ein Pool-Vertex (48 Byte, Zug um Zug zu `VtxVisPod` in deferred.rs).
+struct PoolVtx {
+    pos : vec4<f32>,
+    nrm : vec4<f32>,
+    uv : vec2<f32>,
+};
+
+// Geometrie-Seiten des Zeichen-Passes: Vertex-Offset je Meshlet und
+// der Vertex-Pool — zu Tabelle und Liste des Getrieben-Asts an den
+// Slots 0 und 1 (dieselbe Spur wie der Maschen-Pfad). Die Arg-Saetze
+// (Slot 2) geben die Listenbasis: `instance_index` traegt die
+// erste Instanz des Satzes als Absolut-Aufschlag (draw_indirect-
+// Regel), die Schiene im Sicht-Wort ist aber die lokale Stelle.
+@group(1) @binding(3) var<storage, read> vis_voff_g : array<u32>;
+@group(1) @binding(4) var<storage, read> vis_pool_g : array<PoolVtx>;
+
+struct VsKeyIn {
+    @location(0) key : u32,
+};
+
+// Nur-Les-Sicht auf die Arg-Saetze: die Stelle liegt als Plain-u32
+// im selben Speicher wie `GdrArgW` (atomar), gelesen wird hier nur
+// die Listenbasis — kein atomic, also genuegt Storage read-only.
+struct VisArgRo {
+    index_count : u32,
+    instance_count : u32,
+    first_index : u32,
+    base_vertex : i32,
+    first_instance : u32,
+};
+
+@group(1) @binding(2) var<storage, read> vis_args_g : array<VisArgRo>;
+
+struct VisGpOut {
+    @builtin(position) clip : vec4<f32>,
+    @location(0) @interpolate(flat) word : u32,
+};
+
+@vertex
+fn vs_geometry_vis(i : VsKeyIn, @builtin(instance_index) ii : u32) -> VisGpOut {
+    var o : VisGpOut;
+    let kk = unpack_vis_key(i.key);
+    let v = vis_pool_g[vis_voff_g[kk.x] + kk.z];
+    let inst = gdr_table_g[gdr_list_g[ii]];
+    o.clip = cam.view_proj * inst.world * vec4<f32>(v.pos.xyz, 1.0);
+    // Schiene = lokale Stelle im Schubladen-Satz: der Index kommt
+    // absolut aus der Liste (draw-Satz zaehlt ab first_instance),
+    // das Sicht-Wort traegt die Stelle relativ — Zug um Zug zum
+    // CPU-Spiegel (`fetch` addiert first_instance selbst).
+    let slot = ii - vis_args_g[kk.x].first_instance;
+    o.word = (kk.x << 17u) | (slot << 5u) | kk.y;
+    return o;
+}
+
+struct FsVisOut {
+    @location(0) word : vec4<u32>,
+    @location(1) vel : vec4<f32>,
+};
+
+@fragment
+fn fs_geometry_vis(i : VisGpOut) -> FsVisOut {
+    var o : FsVisOut;
+    o.word = vec4<u32>(i.word, 0u, 0u, 0u);
+    // Velocity: der Sichtpfad kennt keine Bewegung — schwarz, wie der
+    // Maschen-Pfad es fuer stehende Szenen schreibt (keine
+    // Motion-Vektoren in dieser Ausbaustufe, dokumentiert).
+    o.vel = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    return o;
+}
+
+// ── Material-Suche (cs_vis) ───────────────────────────────────────────
+// Die bindless-artige Palette: gleich grosse RGBA8-Ebenen, getastet mit
+// Nichtfilter-Sampler (Naechster-Texel-Regel, bitgleich zum CPU-Spiegel
+// `TextureArray::sample`). Das Material-Record (64 Byte, Zug um Zug zu
+// `re_render::sichtpuffer::VisMaterial`) haelt je Instanz Albedo/
+// Metallic, Roughness/ID, uv-Maßstab/-Versatz, Palette-Schicht und die
+// Graph-Mischung.
+
+struct VisMat {
+    albedo : vec4<f32>,   // rgb = Albedo (linear), a = Metallic
+    params : vec4<f32>,   // x = Roughness, y = Material-ID/255
+    uv_scale : vec2<f32>,
+    uv_offset : vec2<f32>,
+    base_layer : u32,     // 0xFFFFFFFF = keine Palette (Konstante)
+    graph_mix : f32,      // 0 = Record, 1 = Graph-Programm
+};
+
+struct VisUni {
+    size : vec2<f32>,
+    _pa : vec2<f32>,      // Fuellmaterial: vec4-Alignment
+    clear0 : vec4<f32>,   // gb0-Hintergrund (Clear-Farbe, 1/255-quantisiert)
+    clear1 : vec4<f32>,   // gb1-Hintergrund
+    has_graph : u32,      // 1 = ein Materialprogramm ist gebunden
+    _pb : vec2<u32>,      // Fuellmaterial: Struct-Alignment
+};
+
+@group(0) @binding(7)  var<uniform> visu : VisUni;
+@group(0) @binding(8)  var<storage, read> vis_keys : array<u32>;
+@group(0) @binding(9)  var<storage, read> vis_mats : array<VisMat>;
+@group(0) @binding(10) var vis_tex_in : texture_2d<u32>;
+@group(0) @binding(11) var vis_gb0_out : texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(12) var vis_gb1_out : texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(14) var vis_pal : texture_2d_array<f32>;
+@group(0) @binding(15) var vis_samp : sampler;
+
+// ── Material-Bindung (M19, Box 2) ─────────────────────────────────────
+// Der Block zwischen den Marken erhaelt im Sichtpuffer-Modul das
+// kompilierte Programm des Materialdokuments (Generator aus re-editor,
+// formelgleich zum CPU-Interpreter, identisch zum Vorwaertspfad).
+// Im Basis-Modul liegt unten der ehrliche Neutralwert — identisch zu
+// den Default-Literalen des Generators.
+
+// graph:von
+struct MaterialAus {
+    basis : vec4<f32>,
+    metallisch : f32,
+    rauh : f32,
+    emissiv : vec4<f32>,
+};
+
+fn material_graph(uv : vec2<f32>, welt : vec3<f32>, hoehe : f32, steigung : f32, neigung : f32, feuchte : f32, schaum : f32) -> MaterialAus {
+    // Der Neutralwert braucht die Szenen-Eingaenge nicht — ungenutzte
+    // Parameter sind in WGSL erlaubt.
+    return MaterialAus(
+        vec4<f32>(1.0, 1.0, 1.0, 1.0),
+        0.0,
+        0.5,
+        vec4<f32>(0.0, 0.0, 0.0, 1.0),
+    );
+}
+// graph:bis
+
+fn vis_edge(a : vec2<f32>, b : vec2<f32>, c : vec2<f32>) -> f32 {
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+@compute @workgroup_size(8, 8)
+fn cs_vis(@builtin(global_invocation_id) gid : vec3<u32>) {
+    if (gid.x >= u32(visu.size.x) || gid.y >= u32(visu.size.y)) {
+        return;
+    }
+    let p = vec2<i32>(i32(gid.x), i32(gid.y));
+    let word = textureLoad(vis_tex_in, p, 0).x;
+    if (word == 0xFFFFFFFFu) {
+        // Freies Pixel: Hintergrund wie der Clear des Maschen-Pfads —
+        // die Velocity uebernimmt der Fragment-Shader (Schwarz).
+        textureStore(vis_gb0_out, p, visu.clear0);
+        textureStore(vis_gb1_out, p, visu.clear1);
+        return;
+    }
+    let k = word >> 17u;
+    let slot = (word >> 5u) & 4095u;
+    let prim = word & 31u;
+    let inst_id = msl_list[atomicLoad(&msl_args[k].first_instance) + slot];
+    let inst = msl_table[inst_id];
+    let d = msl_desc[k];
+    let rec = vis_mats[inst_id];
+    let wp = cam.view_proj * inst.world;
+    let sw = visu.size;
+    // Die drei Eckpunkte des Dreiecks: Projektion Zug um Zug zum
+    // Vertex-Shader (Viewport mit y-Kippung), Attribute aus dem Pool.
+    var px3 : array<vec2<f32>, 3>;
+    var w3 : array<f32, 3>;
+    var uv3 : array<vec2<f32>, 3>;
+    var n3 : array<vec3<f32>, 3>;
+    var pos3 : array<vec3<f32>, 3>;
+    for (var j : u32 = 0u; j < 3u; j = j + 1u) {
+        let key = vis_keys[d.index_offset + prim * 3u + j];
+        let kk = unpack_vis_key(key);
+        let v = vis_pool_g[vis_voff_g[kk.x] + kk.z];
+        let clip = wp * vec4<f32>(v.pos.xyz, 1.0);
+        let inv = 1.0 / clip.w;
+        px3[j] = vec2<f32>(
+            (clip.x * inv * 0.5 + 0.5) * sw.x,
+            (0.5 - clip.y * inv * 0.5) * sw.y,
+        );
+        w3[j] = clip.w;
+        uv3[j] = v.uv;
+        n3[j] = v.nrm.xyz;
+        pos3[j] = v.pos.xyz;
+    }
+    let c = vec2<f32>(f32(gid.x) + 0.5, f32(gid.y) + 0.5);
+    let area = vis_edge(px3[0u], px3[1u], px3[2u]);
+    let s = select(1.0, -1.0, area < 0.0);
+    let aa = abs(area);
+    // Rohe (bildschirm-lineare) Kantengewichte der Gegenkanten,
+    // dann perspektivische Korrektur durch clip.w — Zug um Zug zu
+    // `screen_bary`/`perspective` des CPU-Spiegels.
+    var g = array<f32, 3>();
+    var sum = 0.0;
+    for (var j : u32 = 0u; j < 3u; j = j + 1u) {
+        let li = s * vis_edge(px3[(j + 1u) % 3u], px3[(j + 2u) % 3u], c) / aa;
+        g[j] = li / w3[j];
+        sum = sum + g[j];
+    }
+    var uvi = vec2<f32>(0.0);
+    var nrm = vec3<f32>(0.0);
+    var welt = vec3<f32>(0.0);
+    for (var j : u32 = 0u; j < 3u; j = j + 1u) {
+        let wj = g[j] / sum;
+        uvi = uvi + wj * uv3[j];
+        nrm = nrm + wj * n3[j];
+        welt = welt + wj * pos3[j];
+    }
+    nrm = normalize(nrm);
+    let uvq = uvi * rec.uv_scale + rec.uv_offset;
+    var tex = vec4<f32>(1.0);
+    if (rec.base_layer != 0xFFFFFFFFu) {
+        tex = textureSampleLevel(vis_pal, vis_samp, uvq, rec.base_layer, 0.0);
+    }
+    // Szenen-Eingaenge des Graph-Programms: dieselbe Semantik wie im
+    // Vorwaertspfad, so ehrlich wie verfuegbar — hoehe = Welt-y,
+    // neigung = 1 − |n · oben|. Ein Reliefblatt haengt am Vorwaertspfad
+    // und hat hier keine Quelle: steigung, feuchte und schaum sind 0.
+    let neigung = 1.0 - abs(nrm.y);
+    let aus = material_graph(uvi, welt, welt.y, 0.0, neigung, 0.0, 0.0);
+    // Mischung Zug um Zug zum CPU-Spiegel: a + (b − a) * mix — bei
+    // mix 0 exakt das Record-Material (Kanal-Paritaet zum Maschen-Pfad).
+    // Ohne gebundenes Programm gilt der Mischgrad nicht: der Spiegel
+    // fuehrt dann die Variante `graph = None` — die Mischung ist 0.
+    let basis = rec.albedo.xyz * tex.xyz;
+    let m = select(0.0, rec.graph_mix, visu.has_graph == 1u);
+    let albedo = basis + (aus.basis.xyz - basis) * m;
+    let metall = rec.albedo.w + (aus.metallisch - rec.albedo.w) * m;
+    let rauh = rec.params.x + (aus.rauh - rec.params.x) * m;
+    let enc = oct_encode(nrm);
+    textureStore(vis_gb0_out, p, vec4<f32>(albedo, metall));
+    textureStore(vis_gb1_out, p, vec4<f32>(enc.x, enc.y, rauh, rec.params.y));
+}

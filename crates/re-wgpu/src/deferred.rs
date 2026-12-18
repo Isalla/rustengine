@@ -27,6 +27,126 @@ const DEFERRED_SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/deferred_s
 
 use crate::{pod_bytes, pod_vec_bytes, CamUni, Inner, MeshGpu, Vtx};
 
+/// Vertex-Eingang des Sichtpuffers: ein u32-Schluessel je Stelle
+/// (Stride 4, Lage 0) — Zug um Zug zu `struct VsKeyIn`.
+const VIS_KEY_ATTRS: [wgpu::VertexAttribute; 1] = [wgpu::VertexAttribute {
+    format: wgpu::VertexFormat::Uint32,
+    offset: 0,
+    shader_location: 0,
+}];
+
+/// Shader-Marken des austauschbaren Graph-Blocks (dieselben wie im
+/// Vorwaertspfad, eigene Kopie: der Deferred-Text ist ein eigenes Modul).
+const VIS_GRAPH_VON: &str = "// graph:von\n";
+const VIS_GRAPH_BIS: &str = "// graph:bis";
+
+/// Setzt das kompilierte Materialprogramm des Dokuments zwischen die
+/// Graph-Marken des Deferred-Texts (M19, Box 2) — dieselbe Naht wie
+/// `crate::graph_quelle` im Vorwaertspfad, nur am anderen Modul: der
+/// Generator aus re-editor liefert struct und Funktion als ein Stueck,
+/// cs_vis ruehrt ansonsten Bit fuer Bit dasselbe Material.
+pub(crate) fn deferred_graph_quelle(text: &str) -> String {
+    let von = DEFERRED_SHADER
+        .find(VIS_GRAPH_VON)
+        .expect("Shader-Marke graph:von");
+    let bis = DEFERRED_SHADER
+        .find(VIS_GRAPH_BIS)
+        .expect("Shader-Marke graph:bis");
+    let mut out = String::with_capacity(DEFERRED_SHADER.len() + text.len() + 2);
+    out.push_str(&DEFERRED_SHADER[..von + VIS_GRAPH_VON.len()]);
+    out.push('\n');
+    out.push_str(text);
+    if !text.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push('\n');
+    out.push_str(&DEFERRED_SHADER[bis..]);
+    out
+}
+
+/// Stempel des Sichtpuffer-Shader Texts — der Vergleichswert des
+/// Backend-Neubaus: ohne Bindung der neutrale Text, mit Bindung das
+/// Kompilat in der Naht.
+pub(crate) fn deferred_graph_hash(text: Option<&str>) -> u64 {
+    match text {
+        Some(t) => crate::fnv64(&deferred_graph_quelle(t)),
+        None => crate::fnv64(DEFERRED_SHADER),
+    }
+}
+
+/// Geometrie-Zeichnung des Sichtpuffer-Pfads: ein u32-Schluessel je
+/// Stelle als Vertex-Eingang, Depth-Test Less auf Depth32Float, ein
+/// R32Uint-Ziel fuer das Sicht-Wort. Aus demselben Text gebaut wie
+/// `cs_vis` — nach Graph-Bindung aus dem Kompilat.
+fn make_pipe_geometry_vis(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    m: &wgpu::ShaderModule,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("d-geometry-vis"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: m,
+            entry_point: Some("vs_geometry_vis"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: 4,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &VIS_KEY_ATTRS,
+            })],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: m,
+            entry_point: Some("fs_geometry_vis"),
+            compilation_options: Default::default(),
+            targets: &[
+                Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::R32Uint,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rg16Float,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+            ],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// Materialisierungs-Kern als Pipeline — derselbe Shader-Text wie die
+/// Geometrie-Zeichnung, damit ein Graph-Kompilat beide trifft.
+fn make_csm_vis(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    m: &wgpu::ShaderModule,
+) -> wgpu::ComputePipeline {
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("d-vis"),
+        layout: Some(layout),
+        module: m,
+        entry_point: Some("cs_vis"),
+        compilation_options: Default::default(),
+        cache: None,
+    })
+}
+
 /// IEEE-754-Half (16 Bit) → f32-Bits. Bewusst von Hand statt `f16` —
 /// das ist im aktuellen Toolchain noch instabil, und der Readback-Pfad
 /// muss auf jeder Rust-Version bauen, auf der die Engine laeuft.
@@ -122,6 +242,17 @@ pub struct GdrFrame<'a> {
     /// `Some` stellt den Meshlet-Pfad ein (Desktop-Stufe des M16-
     /// Baukastens), `None` haelt den Maschen-Pfad.
     pub meshlets: Option<&'a re_render::meshlet::MeshletGeometry>,
+    /// Sichtpuffer-Betrieb (M19, Box 2): die Geometrie-Zeichnung
+    /// schreibt nur Sicht-Wort plus Tiefe, `d-vis` materialisiert
+    /// danach den G-Buffer. Bestellbar nur zusammen mit `meshlets`.
+    pub visibility: bool,
+    /// Material-Platte je Instanz (Zug um Zug zu
+    /// `re_render::sichtpuffer::VisMaterial`); `None` spiegelt das
+    /// Inline-Material der Tabelle — Kanal-Paritaet zum Maschen-Pfad.
+    pub vis_materials: Option<&'a [re_render::sichtpuffer::VisMaterial]>,
+    /// Bindless-artige Palette (gleich grosse RGBA8-Ebenen); `None`
+    /// laesst alle Records auf Konstanten.
+    pub vis_palette: Option<&'a re_render::sichtpuffer::TextureArray>,
 }
 
 impl<'a> GdrFrame<'a> {
@@ -131,12 +262,33 @@ impl<'a> GdrFrame<'a> {
             instances,
             hiz_epsilon: -0.01,
             meshlets: None,
+            visibility: false,
+            vis_materials: None,
+            vis_palette: None,
         }
     }
 
     /// Bestellung des Meshlet-Pfads fuer diesen Frame.
     pub fn with_meshlets(mut self, geo: &'a re_render::meshlet::MeshletGeometry) -> Self {
         self.meshlets = Some(geo);
+        self
+    }
+
+    /// Bestellung des Sichtpuffer-Betriebs (benoetigt `with_meshlets`).
+    pub fn with_vis(mut self) -> Self {
+        self.visibility = true;
+        self
+    }
+
+    /// Material-Platte je Instanz fuer den Materialisierungs-Schritt.
+    pub fn with_vis_materials(mut self, mats: &'a [re_render::sichtpuffer::VisMaterial]) -> Self {
+        self.vis_materials = Some(mats);
+        self
+    }
+
+    /// Palette fuer die bindless-artige Material-Suche.
+    pub fn with_vis_palette(mut self, pal: &'a re_render::sichtpuffer::TextureArray) -> Self {
+        self.vis_palette = Some(pal);
         self
     }
 }
@@ -681,6 +833,68 @@ struct MslMeshPod {
     count: u32,
 }
 
+/// WGSL-Seite von `struct PoolVtx` — 48 Byte je Pool-Vertex
+/// (pos/nrm/uv, je auf vec4-Justierung erweitert); der Sichtpuffer-Pfad
+/// liest die Oberflaeche aus diesem Raster, nicht aus Vertex-Attributen.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct VtxVisPod {
+    pos: [f32; 4],
+    nrm: [f32; 4],
+    uv: [f32; 2],
+    _pad: [f32; 2],
+}
+
+/// WGSL-Seite von `struct VisMat` — 64 Byte je Instanz, Zug um Zug zu
+/// `re_render::sichtpuffer::VisMaterial` (inklusive Fuellmaterial).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct VisMatPod {
+    albedo: [f32; 4],
+    params: [f32; 4],
+    uv_scale: [f32; 2],
+    uv_offset: [f32; 2],
+    base_layer: u32,
+    graph_mix: f32,
+    _pad: [f32; 2],
+}
+
+impl VisMatPod {
+    /// Neutraler Spiegel des Inline-Materials einer Instanz — Zug um
+    /// Zug zu `VisMaterial::from_instance` (Palette aus, Graph aus).
+    fn from_gdr(inst: &GdrInstance) -> Self {
+        Self {
+            albedo: inst.albedo,
+            params: inst.params,
+            uv_scale: [1.0, 1.0],
+            uv_offset: [0.0, 0.0],
+            base_layer: u32::MAX,
+            graph_mix: 0.0,
+            _pad: [0.0; 2],
+        }
+    }
+}
+
+/// WGSL-Seite von `struct VisUni` — Rastermass und die beiden
+/// Hintergrund-Farben des Materialisierungs-Schritts (48 Byte).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct VisUniPod {
+    size: [f32; 2],
+    _pa: [f32; 2],
+    clear0: [f32; 4],
+    clear1: [f32; 4],
+    has_graph: u32,
+    _pb: [u32; 3],
+}
+
+/// Naechster Byte-Wert einer Clear-Farbe, zurueck als f32 (x/255) —
+/// damit schreibt `cs_vis` exakt denselben Wert ins Unorm8-Target wie
+/// der Render-Pass-Clear (Runde-auf-1/255-Regel, M16-Doktrin).
+fn q_clear(v: f32) -> f32 {
+    (v.clamp(0.0, 1.0) * 255.0).round() / 255.0
+}
+
 /// WGSL-Seite von `struct HizUni` — Level-0-Kanten und das zu
 /// schreibende Pyramidenlevel (1..); je Level ein eigenes, einmal
 /// beschriebenes Uniform (framekonstant).
@@ -841,6 +1055,7 @@ fn build_graph(
     temporal: bool,
     gdr: bool,
     msl: bool,
+    vis: bool,
     sdfgi: bool,
     froxel: bool,
 ) -> (RenderGraph, CompiledGraph) {
@@ -869,6 +1084,7 @@ fn build_graph(
     let msl_args_r = g.add_resource("msl_args", Layout::Undefined);
     let msl_list_r = g.add_resource("msl_list", Layout::Undefined);
     let hiz_r = g.add_resource("hiz", Layout::Undefined);
+    let vis_r = g.add_resource("vis", Layout::Undefined);
     // Kamera-, Post- und Licht-Buffer sind Frame-Eingaben der CPU —
     // kein Pass-zu-Pass-Fluss, sie gehören nicht in den Graphen.
     g.add_pass(
@@ -895,12 +1111,23 @@ fn build_graph(
             ],
         );
     }
-    let mut geo_access = vec![
-        RenderGraph::access(gb0, AccessKind::Write),
-        RenderGraph::access(gb1, AccessKind::Write),
-        RenderGraph::access(gb2, AccessKind::Write),
-        RenderGraph::access(depth, AccessKind::Write),
-    ];
+    let mut geo_access = if vis {
+        // Sichtpuffer-Betrieb: die Geometrie zeichnet nur Wort + Tiefe;
+        // den G-Buffer fuellt danach `d-vis` (ADR-0003 — derselbe
+        // Beleuchtungs-Pass, andereFetch-Stufe).
+        vec![
+            RenderGraph::access(vis_r, AccessKind::Write),
+            RenderGraph::access(gb2, AccessKind::Write),
+            RenderGraph::access(depth, AccessKind::Write),
+        ]
+    } else {
+        vec![
+            RenderGraph::access(gb0, AccessKind::Write),
+            RenderGraph::access(gb1, AccessKind::Write),
+            RenderGraph::access(gb2, AccessKind::Write),
+            RenderGraph::access(depth, AccessKind::Write),
+        ]
+    };
     if gdr {
         // Der Getrieben-Pfad zeichnet aus den von `d-gdr` gefuellten
         // Indirect-Argumenten und Listen — der Graph verankert die
@@ -913,6 +1140,22 @@ fn build_graph(
         geo_access.push(RenderGraph::access(msl_list_r, AccessKind::Read));
     }
     g.add_pass("d-geometry", geo_access);
+    if vis {
+        // Materialisierung: zerlegt die Sicht-Woerter, holt die
+        // Oberflaeche aus Pool, Tabelle, Platte und Palette und schreibt
+        // den G-Buffer, den `d-light` danach unveraendert liest.
+        g.add_pass(
+            "d-vis",
+            vec![
+                RenderGraph::access(vis_r, AccessKind::Read),
+                RenderGraph::access(msl_args_r, AccessKind::Read),
+                RenderGraph::access(msl_list_r, AccessKind::Read),
+                RenderGraph::access(gb0, AccessKind::Write),
+                RenderGraph::access(gb1, AccessKind::Write),
+                RenderGraph::access(gb2, AccessKind::Write),
+            ],
+        );
+    }
     if gdr || msl {
         // Hi-Z am Frameende: liest das gerade geschriebene Depth,
         // schreibt die Pyramide des Naechstframes (Leser `d-gdr` oder
@@ -1264,6 +1507,65 @@ pub(crate) struct Deferred {
     msl_last_msls: usize,
     msl_last_list: usize,
     msl_last_instances: usize,
+    // ── Sichtpuffer-Pfad (M19, Box 2): Fetch-Stufe vor dem Licht ─────
+    /// true, wenn diese Konfiguration die Sichtpuffer-Kette baut
+    /// (Graph-Knoten `d-vis`); setzt die Meshlet-Kette voraus.
+    vis_enabled: bool,
+    /// FNV-Stempel des Sichtpuffer-Shader Texts (neutral oder mit
+    /// Graph-Programm gespleisst); aendert er sich, baut neu.
+    vis_graph_hash: u64,
+    /// Gebundener Graph-Text (fuer den Neubau in `resize` noetig).
+    vis_graph: Option<String>,
+    /// Schluessel-Puffer (ein u32-Wort je Index-Stelle) — Zug um Zug zu
+    /// `sichtpuffer::build_keys`; naehrt VS (Vertex-Attribut) und
+    /// `cs_vis` (Storage-Leser).
+    vis_key_buf: wgpu::Buffer,
+    /// `vertex_offset` je Meshlet (4 Byte) — die Schluessel adressieren
+    /// den Pool relativ, die Basis liegt hier.
+    vis_voff_buf: wgpu::Buffer,
+    /// Identitaeter Index-Puffer (0..n): damit trägt der Vertex die
+    /// Index-Stelle als Attribut — der Schluessel-Puffer ist
+    /// index-major, nicht vertex-major.
+    vis_ibuf: wgpu::Buffer,
+    /// Vertex-Pool im 48-Byte-Layout `VtxVisPod` (pos/nrm/uv).
+    vis_pool_buf: wgpu::Buffer,
+    /// Material-Platte `VisMatPod` je Instanz.
+    vis_mat_buf: wgpu::Buffer,
+    /// Rastermass + Hintergrundfarben des Materialisierungs-Schritts.
+    vis_uni_buf: wgpu::Buffer,
+    /// R32Uint-Sichtpuffer (Ziel der Geometrie-Zeichnung, Leser `cs_vis`).
+    vis_tex: wgpu::Texture,
+    vis_view: wgpu::TextureView,
+    /// Storage-Ansichten der beiden G-Buffer-Ziele von `cs_vis`
+    /// (gb2 haelt die Fragment-Shader — Storage ist auf Rg16Float
+    /// verboten).
+    vis_gb0_w: wgpu::TextureView,
+    vis_gb1_w: wgpu::TextureView,
+    /// Palette (RGBA8-Ebenen, 1×1×1-Attrappe ohne Bestellung).
+    vis_pal_tex: wgpu::Texture,
+    vis_pal_view: wgpu::TextureView,
+    /// Schluessel der Palette (Zeiger, Ebenen, Breite, Hoehe).
+    vis_pal_key: (usize, usize, u32, u32),
+    /// Nichtfilter-Sampler (Naechster-Texel-Regel, Repeat) fuer die
+    /// Palette — bitgleich zum CPU-Spiegel, keine Hardware-Filter-
+    /// Versprechen (M16-Reliefblatt-Doktrin).
+    vis_samp: wgpu::Sampler,
+    g1_geo_vis: wgpu::BindGroupLayout,
+    pipe_geometry_vis: Option<wgpu::RenderPipeline>,
+    g_vis0: wgpu::BindGroupLayout,
+    g_vis1: wgpu::BindGroupLayout,
+    csm_vis: Option<wgpu::ComputePipeline>,
+    /// Die beiden Pipeline-Layouts des Sichtpuffer-Pfads — sie naehern
+    /// `set_vis_graph`, das bei Graph-Bindung nur Modul und Pipelines
+    /// neu baut (die Bind-Layouts bleiben gueltig).
+    layout_geo_vis: wgpu::PipelineLayout,
+    layout_vis_cs: wgpu::PipelineLayout,
+    /// Schluessel des zuletzt geladenen Sichtpuffer-Geometrie-Satzes
+    /// (Zeiger, Stamp, Vertex- und Indexzahl) — aendert er sich, werden
+    /// Schluessel-, Offset-, Identitaets- und Pool-Puffer neu gefuellt.
+    vis_geo_key: (usize, u64, usize, usize),
+    /// Schluessel der zuletzt geladenen Material-Platte (Zeiger, Zahl).
+    vis_mat_key: (usize, usize),
     /// Pass-Indizes aus der Graph-Deklaration, per Name aufgeloest —
     /// der Schatten-Knoten existiert nur bei Aktivierung, feste
     /// Konstanten wuerden bei Abschaltung umnummerieren.
@@ -1274,6 +1576,7 @@ pub(crate) struct Deferred {
     idx_temporal: Option<usize>,
     idx_gdr: usize,
     idx_msl: usize,
+    idx_vis: usize,
     idx_hiz: usize,
     idx_light: usize,
     idx_tone: usize,
@@ -1309,13 +1612,16 @@ impl Deferred {
         temporal: Option<DeferredTemporal>,
         gdr: bool,
         msl: bool,
+        vis: bool,
+        vis_graph: Option<&str>,
         sdfgi: Option<u32>,
         froxel: Option<[u32; 3]>,
     ) -> Self {
         let device = &inner.device;
         // Der Graph haengt an Upscale-, Schatten-, Punktlicht-Schatten-,
-        // Temporal-, Getrieben-, Meshlet-, GI- und Nebel-Entscheidung:
-        // gleiche Deklaration => gleicher kompilierter Ablauf (Box 5).
+        // Temporal-, Getrieben-, Meshlet-, Sichtpuffer-, GI- und
+        // Nebel-Entscheidung: gleiche Deklaration => gleicher
+        // kompilierter Ablauf (Box 5).
         let (graph, compiled) = build_graph(
             upscale.is_some(),
             shadow.is_some(),
@@ -1323,6 +1629,7 @@ impl Deferred {
             temporal.is_some(),
             gdr,
             msl,
+            vis,
             sdfgi.is_some(),
             froxel.is_some(),
         );
@@ -1685,9 +1992,25 @@ impl Deferred {
         // Display-Groesse (d-tonemap liest das Display-grosse Tup-Ziel),
         // sonst die interne Groesse (bei FSR1 schaelt EASU sie hoch).
         let (fw, fh) = if temporal.is_some() { (w, h) } else { (iw, ih) };
-        let gb0 = Self::tex_rgba8(device, iw, ih, "gb0");
-        let gb1 = Self::tex_rgba8(device, iw, ih, "gb1");
-        let gb2 = Self::tex_rg16f(device, iw, ih, "gb2");
+        // Im Sichtpuffer-Betrieb schreibt `cs_vis` gb0/gb1 als Storage —
+        // die Nutzung kommt nur dann dazu (die Kette ohne vis bleibt bei
+        // ihren bisherigen Ausgaben). gb2 ausgenommen: Storage ist auf
+        // Rg16Float verboten, die Velocity malt der Fragment-Shader.
+        let gb_x = if vis {
+            wgpu::TextureUsages::STORAGE_BINDING
+        } else {
+            wgpu::TextureUsages::empty()
+        };
+        let gb0 = Self::tex(device, iw, ih, "gb0", wgpu::TextureFormat::Rgba8Unorm, gb_x);
+        let gb1 = Self::tex(device, iw, ih, "gb1", wgpu::TextureFormat::Rgba8Unorm, gb_x);
+        let gb2 = Self::tex(
+            device,
+            iw,
+            ih,
+            "gb2",
+            wgpu::TextureFormat::Rg16Float,
+            wgpu::TextureUsages::empty(),
+        );
         let depth = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("d-depth"),
             size: wgpu::Extent3d {
@@ -2873,6 +3196,253 @@ impl Deferred {
             usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        // ── Sichtpuffer-Pfad (M19, Box 2) ──────────────────────────────
+        // Geometrie-Zeichnung ins R32Uint-Wort plus Tiefe (`vis_vs`/
+        // `vis_fs`) und Materialisierung per `cs_vis`. Der Shader-Text
+        // ist der genaehte Deferred-Text — mit dem gebundenen
+        // Materialprogramm zwischen den Graph-Marken gespleisst,
+        // sonst der ehrliche Neutralwert. Die Pipelines entstehen nur
+        // bei bestellter Konfiguration; ohne sie bleiben die Puffer 4
+        // Byte grosse Bind-Attrappen (wie beim Tup-Ping-Pong).
+        let vis_text = match vis_graph {
+            Some(t) => deferred_graph_quelle(t),
+            None => DEFERRED_SHADER.to_string(),
+        };
+        let vis_graph_hash = crate::fnv64(&vis_text);
+        let vis_module = vis.then(|| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("re-deferred-vis"),
+                source: wgpu::ShaderSource::Wgsl(vis_text.clone().into()),
+            })
+        });
+        let vis_tex = Self::tex(
+            device,
+            iw,
+            ih,
+            "d-vis",
+            wgpu::TextureFormat::R32Uint,
+            wgpu::TextureUsages::empty(),
+        );
+        let vis_view = vis_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let vis_gb0_w = gb0.create_view(&wgpu::TextureViewDescriptor::default());
+        let vis_gb1_w = gb1.create_view(&wgpu::TextureViewDescriptor::default());
+        // Palette: zunachst die 1×1×1-Weiss-Attrappe — ein Frame mit
+        // Bestellung ersetzt Textur und View (Schluessel prueft mit).
+        let vis_pal_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d-vis-pal"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        inner.queue.write_texture(
+            vis_pal_tex.as_image_copy(),
+            &[255, 255, 255, 255],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let vis_pal_view = vis_pal_tex.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("d-vis-pal-view"),
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let vis_samp = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("d-vis-samp"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        let vis_key_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-vis-keys"),
+            size: 4,
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let vis_voff_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-vis-voff"),
+            size: 4,
+            usage: st_dst,
+            mapped_at_creation: false,
+        });
+        let vis_ibuf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-vis-ident"),
+            size: 4,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let vis_pool_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-vis-pool"),
+            size: std::mem::size_of::<VtxVisPod>() as u64,
+            usage: st_dst,
+            mapped_at_creation: false,
+        });
+        let vis_mat_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-vis-mats"),
+            size: std::mem::size_of::<VisMatPod>() as u64,
+            usage: st_dst,
+            mapped_at_creation: false,
+        });
+        let vis_uni_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d-vis-uni"),
+            size: std::mem::size_of::<VisUniPod>() as u64,
+            usage: uni_dst,
+            mapped_at_creation: false,
+        });
+        // Geometrie-Bindung des Sicht-Pfads: Tabelle und Liste des
+        // Getrieben-Asts (0,1) plus Offset-Tabelle und Pool (3,4) —
+        // dieselben Slots wie die Storage-Seite, nur im Vertex-Stadium.
+        let vtx_ro = |count: u32| wgpu::BindGroupLayoutEntry {
+            binding: count,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let g1_geo_vis = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d-g1-vis"),
+            entries: &[vtx_ro(0), vtx_ro(1), vtx_ro(2), vtx_ro(3), vtx_ro(4)],
+        });
+        let layout_geo_vis = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d-layout-geo-vis"),
+            bind_group_layouts: &[Some(&g0), Some(&g1_geo_vis)],
+            immediate_size: 0,
+        });
+        let pipe_geometry_vis = vis_module
+            .as_ref()
+            .map(|m| make_pipe_geometry_vis(device, &layout_geo_vis, m));
+        // Compute-Bindung von `cs_vis`: Kamera, Arg-Saetze, Tabelle,
+        // Liste und Desk (geteilte Slots mit `cs_msl`) plus Uniform,
+        // Schluessel, Platte, Sichtpuffer, drei Storage-Ziele, Palette
+        // und Nichtfilter-Sampler.
+        let st_ro_c = |b: u32| wgpu::BindGroupLayoutEntry {
+            binding: b,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let g_vis0 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d-g-vis0"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: u_buf,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: st_rw,
+                    count: None,
+                },
+                st_ro_c(2),
+                // Die Liste ist als Modulglobales read_write (cs_msl
+                // beschreibt sie) — `cs_vis` liest sie nur, das Layout
+                // muss trotzdem die Schreib-Klasse des Globalen tragen.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: st_rw,
+                    count: None,
+                },
+                st_ro_c(5),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: u_buf,
+                    count: None,
+                },
+                st_ro_c(8),
+                st_ro_c(9),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 10,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Uint,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 11,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 12,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 14,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        // RGBA8 ist nicht-filterbares Float — der
+                        // Naechster-Texel-Sampler ist Pflicht, kein
+                        // Hardware-Filter-Versprechen.
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 15,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                    count: None,
+                },
+            ],
+        });
+        let g_vis1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d-g-vis1"),
+            entries: &[st_ro_c(3), st_ro_c(4)],
+        });
+        let layout_vis_cs = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d-layout-vis"),
+            bind_group_layouts: &[Some(&g_vis0), Some(&g_vis1)],
+            immediate_size: 0,
+        });
+        let csm_vis = vis_module
+            .as_ref()
+            .map(|m| make_csm_vis(device, &layout_vis_cs, m));
         // Hi-Z-Layout: Depth-Quelle (Level 1) und Pyramiden-Quelle
         // (Level >= 2) sind getrennte Bindings; geschrieben wird ueber
         // EINE Storage-Binding, deren View je Level auf das Ziel-Mip
@@ -3352,6 +3922,7 @@ impl Deferred {
         let idx_froxel = pass_idx("d-froxel");
         let idx_gdr = pass_idx("d-gdr").unwrap_or(usize::MAX);
         let idx_msl = pass_idx("d-msl").unwrap_or(usize::MAX);
+        let idx_vis = pass_idx("d-vis").unwrap_or(usize::MAX);
         let idx_hiz = pass_idx("d-hiz").unwrap_or(usize::MAX);
 
         Self {
@@ -3480,6 +4051,32 @@ impl Deferred {
             msl_last_msls: 0,
             msl_last_list: 0,
             msl_last_instances: 0,
+            vis_enabled: vis,
+            vis_graph_hash,
+            vis_graph: vis_graph.map(|s| s.to_string()),
+            vis_key_buf,
+            vis_voff_buf,
+            vis_ibuf,
+            vis_pool_buf,
+            vis_mat_buf,
+            vis_uni_buf,
+            vis_tex,
+            vis_view,
+            vis_gb0_w,
+            vis_gb1_w,
+            vis_pal_tex,
+            vis_pal_view,
+            vis_pal_key: (0, 0, 1, 1),
+            vis_samp,
+            g1_geo_vis,
+            pipe_geometry_vis,
+            g_vis0,
+            g_vis1,
+            csm_vis,
+            layout_geo_vis,
+            layout_vis_cs,
+            vis_geo_key: (0, 0, 0, 0),
+            vis_mat_key: (0, 0),
             idx_cull,
             idx_geometry,
             idx_shadow,
@@ -3487,6 +4084,7 @@ impl Deferred {
             idx_temporal,
             idx_gdr,
             idx_msl,
+            idx_vis,
             idx_hiz,
             idx_light,
             idx_tone,
@@ -3503,20 +4101,13 @@ impl Deferred {
         }
     }
 
-    fn tex_rgba8(device: &wgpu::Device, w: u32, h: u32, label: &str) -> wgpu::Texture {
-        Self::tex(device, w, h, label, wgpu::TextureFormat::Rgba8Unorm)
-    }
-
-    fn tex_rg16f(device: &wgpu::Device, w: u32, h: u32, label: &str) -> wgpu::Texture {
-        Self::tex(device, w, h, label, wgpu::TextureFormat::Rg16Float)
-    }
-
     fn tex(
         device: &wgpu::Device,
         w: u32,
         h: u32,
         label: &str,
         format: wgpu::TextureFormat,
+        extra: wgpu::TextureUsages,
     ) -> wgpu::Texture {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
@@ -3531,7 +4122,8 @@ impl Deferred {
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
+                | wgpu::TextureUsages::COPY_SRC
+                | extra,
             view_formats: &[],
         })
     }
@@ -3615,6 +4207,25 @@ impl Deferred {
         inner
             .queue
             .write_buffer(&self.post_buf, 0, pod_bytes(&post));
+        // Sichtpuffer (M19, Box 2): Rastermass und Hintergrundfarben —
+        // `cs_vis` schreibt in die drei Ziele genau die Werte, die im
+        // Maschen-Pfad der Clear stellte (1/255-quantisiert, M16-
+        // Doktrin: Kanal-Paritaet statt Naeherung).
+        if self.vis_enabled {
+            let (vw, vh) = self.size;
+            let c = camera.clear_color;
+            let uni = VisUniPod {
+                size: [vw as f32, vh as f32],
+                _pa: [0.0; 2],
+                clear0: [q_clear(c[0]), q_clear(c[1]), q_clear(c[2]), q_clear(c[3])],
+                clear1: [q_clear(c[0]), q_clear(c[1]), q_clear(c[2]), q_clear(c[3])],
+                has_graph: u32::from(self.vis_graph.is_some()),
+                _pb: [0; 3],
+            };
+            inner
+                .queue
+                .write_buffer(&self.vis_uni_buf, 0, pod_bytes(&uni));
+        }
 
         // ── Shadow 2.0: Kaskaden-Aufteilung und Light-Space-Fits laufen ──
         // pro Frame auf der CPU (dieselben Kern-Aufrufe wie im Test —
@@ -4465,6 +5076,13 @@ impl Deferred {
         let mut msl_geo_bind: Option<wgpu::BindGroup> = None;
         let mut msl_n_instances = 0u32;
         let mut msl_n = 0u32;
+        // Sichtpuffer-Zustand (M19, Box 2): Bindings fuer `cs_vis` und
+        // das Rastermass; die Geometrie-Zeichnung benutzt denselben
+        // Indirect-Satz wie der Meshlet-Pfad.
+        let mut vis_bind0: Option<wgpu::BindGroup> = None;
+        let mut vis_bind1: Option<wgpu::BindGroup> = None;
+        let mut vis_w = 0u32;
+        let mut vis_h = 0u32;
         if let Some(g) = gdr.filter(|_| self.msl_enabled) {
             let Some(geo) = g.meshlets else {
                 return Err(GfxError::Device(
@@ -4741,26 +5359,143 @@ impl Deferred {
                 ],
             }));
             // Geometrie-Bind: dieselbe Layout-Spur wie der Getrieben-
-            // Pfad, nur haengt an binding 1 die Meshlet-Liste.
-            msl_geo_bind = Some(inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("d-msl-geo-bind"),
-                layout: &self.g1_geo_gdr,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: self.gdr_table_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: self.msl_list_buf.as_entire_binding(),
-                    },
-                ],
-            }));
+            // Pfad, nur haengt an binding 1 die Meshlet-Liste. Im
+            // Sichtpuffer-Betrieb gilt die eigene Geometrie-Spur des
+            // Schluessel-Shaders (Tabelle, Liste, Offset, Pool).
+            // Der Upload muss VOR den Bind-Groups laufen: er kann die
+            // Puffer neu anlegen, und eine Bind-Gruppe haelt den
+            // Buffer, den sie beim Anlegen vorfindet.
+            if self.vis_enabled {
+                self.upload_vis_state(inner, geo, g)?;
+            }
+            if self.vis_enabled {
+                msl_geo_bind = Some(inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("d-msl-geo-bind-vis"),
+                    layout: &self.g1_geo_vis,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: self.gdr_table_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: self.msl_list_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: self.msl_args_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: self.vis_voff_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: self.vis_pool_buf.as_entire_binding(),
+                        },
+                    ],
+                }));
+            } else {
+                msl_geo_bind = Some(inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("d-msl-geo-bind"),
+                    layout: &self.g1_geo_gdr,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: self.gdr_table_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: self.msl_list_buf.as_entire_binding(),
+                        },
+                    ],
+                }));
+            }
             msl_n_instances = n_inst as u32;
             msl_n = n_msl as u32;
             self.msl_last_msls = n_msl;
             self.msl_last_list = list_first as usize;
             self.msl_last_instances = n_inst;
+            // Sichtpuffer-Zustaende: Schluessel, Offsets, Pool, Platte,
+            // Palette — der Upload lief schon vor der Geometrie-Bind;
+            // hier folgen nur die Bind-Groups der Materialisierung.
+            if self.vis_enabled {
+                vis_bind0 = Some(inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("d-vis-bind"),
+                    layout: &self.g_vis0,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: self.cam_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: self.msl_args_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: self.gdr_table_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: self.msl_list_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 5,
+                            resource: self.msl_desc_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 7,
+                            resource: self.vis_uni_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 8,
+                            resource: self.vis_key_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 9,
+                            resource: self.vis_mat_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 10,
+                            resource: wgpu::BindingResource::TextureView(&self.vis_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 11,
+                            resource: wgpu::BindingResource::TextureView(&self.vis_gb0_w),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 12,
+                            resource: wgpu::BindingResource::TextureView(&self.vis_gb1_w),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 14,
+                            resource: wgpu::BindingResource::TextureView(&self.vis_pal_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 15,
+                            resource: wgpu::BindingResource::Sampler(&self.vis_samp),
+                        },
+                    ],
+                }));
+                vis_bind1 = Some(inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("d-vis-bind1"),
+                    layout: &self.g_vis1,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: self.vis_voff_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: self.vis_pool_buf.as_entire_binding(),
+                        },
+                    ],
+                }));
+                let (vw, vh) = self.size;
+                vis_w = vw;
+                vis_h = vh;
+            }
         }
 
         // Batches vorbereiten (Mesh-Upload + Uniform + Bind-Group).
@@ -4998,76 +5733,66 @@ impl Deferred {
                     b: c[2] as f64,
                     a: c[3] as f64,
                 };
-                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("d-geometry"),
-                    color_attachments: &[
-                        Some(wgpu::RenderPassColorAttachment {
-                            view: &self.gb0_view,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(clear),
+                if self.vis_enabled && msl_active {
+                    // Sichtpuffer-Betrieb (ADR-0003): die Zeichnung wirft
+                    // nur das gepackte Wort ins R32Uint-Ziel und die Tiefe
+                    // ins Depth — den G-Buffer materialisiert danach
+                    // `d-vis`. Dieselben Indirect-Saetze wie der
+                    // Meshlet-Pfad; Vertex-Attribut ist der Schluessel.
+                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("d-geometry-vis"),
+                        color_attachments: &[
+                            Some(wgpu::RenderPassColorAttachment {
+                                view: &self.vis_view,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    // Leer = 0xFFFFFFFF: der Clear
+                                    // laeuft ueber den Color-Wert
+                                    // (exakt darstellbar, hal-seitige
+                                    // Kuerzung exakt).
+                                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                                        r: u32::MAX as f64,
+                                        g: 0.0,
+                                        b: 0.0,
+                                        a: 0.0,
+                                    }),
+                                    store: wgpu::StoreOp::Store,
+                                },
+                            }),
+                            Some(wgpu::RenderPassColorAttachment {
+                                view: &self.gb2_view,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                                    store: wgpu::StoreOp::Store,
+                                },
+                            }),
+                        ],
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view: &self.depth_view,
+                            depth_ops: Some(wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(1.0),
                                 store: wgpu::StoreOp::Store,
-                            },
+                            }),
+                            stencil_ops: None,
                         }),
-                        Some(wgpu::RenderPassColorAttachment {
-                            view: &self.gb1_view,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(clear),
-                                store: wgpu::StoreOp::Store,
-                            },
-                        }),
-                        Some(wgpu::RenderPassColorAttachment {
-                            view: &self.gb2_view,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                                store: wgpu::StoreOp::Store,
-                            },
-                        }),
-                    ],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &self.depth_view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Store,
-                        }),
-                        stencil_ops: None,
-                    }),
-                    ..Default::default()
-                });
-                pass.set_pipeline(&self.pipe_geometry);
-                pass.set_bind_group(0, &self.cam_bind, &[]);
-                if gdr_active {
-                    // Getriebener Modus: eine Pipeline, eine Bind-Group,
-                    // ein indirecter Aufruf je Mesh-Schublade — oder ein
-                    // einziger Multi-Draw, wenn der Adapter
-                    // MULTI_DRAW_INDIRECT_COUNT kann. Die Argumente
-                    // (Menge, Firsts, Basen) kommen aus dem von `cs_gdr`
-                    // gefuellten Buffer, nicht aus dem Code.
-                    pass.set_pipeline(&self.pipe_geometry_gdr);
-                    pass.set_bind_group(1, self.gdr_geo_bind.as_ref().expect("GDR-Bind"), &[]);
-                    pass.set_vertex_buffer(0, self.gdr_vbuf.slice(..));
-                    pass.set_index_buffer(self.gdr_ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    let stride = std::mem::size_of::<GdrArgPod>() as u64;
-                    if self.gdr_multi {
-                        pass.multi_draw_indexed_indirect(&self.gdr_args_buf, 0, gdr_n_mesh);
-                    } else {
-                        for m in 0..gdr_n_mesh {
-                            pass.draw_indexed_indirect(&self.gdr_args_buf, u64::from(m) * stride);
-                        }
-                    }
-                } else if msl_active {
-                    // Meshlet-Modus: unveraendert dieselbe Geometrie-
-                    // Pipeline — nur kommen Liste, Arg-Puffer und
-                    // Vertex-/Index-Pool aus der Meshlet-Schicht.
-                    pass.set_pipeline(&self.pipe_geometry_gdr);
-                    pass.set_bind_group(1, msl_geo_bind.as_ref().expect("MSL-Bind"), &[]);
-                    pass.set_vertex_buffer(0, self.msl_vbuf.slice(..));
-                    pass.set_index_buffer(self.msl_ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                        ..Default::default()
+                    });
+                    pass.set_pipeline(
+                        self.pipe_geometry_vis
+                            .as_ref()
+                            .expect("vis bestellte => Geometrie-Vis-Pipeline"),
+                    );
+                    pass.set_bind_group(0, &self.cam_bind, &[]);
+                    pass.set_bind_group(
+                        1,
+                        msl_geo_bind.as_ref().expect("MSL-Geo-Bind (Sicht)"),
+                        &[],
+                    );
+                    pass.set_vertex_buffer(0, self.vis_key_buf.slice(..));
+                    pass.set_index_buffer(self.vis_ibuf.slice(..), wgpu::IndexFormat::Uint32);
                     let stride = std::mem::size_of::<GdrArgPod>() as u64;
                     if self.gdr_multi {
                         pass.multi_draw_indexed_indirect(&self.msl_args_buf, 0, msl_n);
@@ -5077,13 +5802,119 @@ impl Deferred {
                         }
                     }
                 } else {
-                    for p in &prep {
-                        pass.set_bind_group(1, &p.bind, &[]);
-                        pass.set_bind_group(2, &p.bone_bind, &[]);
-                        pass.set_vertex_buffer(0, p.vbuf.slice(..));
-                        pass.set_index_buffer(p.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..p.n_indices, 0, 0..1);
+                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("d-geometry"),
+                        color_attachments: &[
+                            Some(wgpu::RenderPassColorAttachment {
+                                view: &self.gb0_view,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    load: wgpu::LoadOp::Clear(clear),
+                                    store: wgpu::StoreOp::Store,
+                                },
+                            }),
+                            Some(wgpu::RenderPassColorAttachment {
+                                view: &self.gb1_view,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    load: wgpu::LoadOp::Clear(clear),
+                                    store: wgpu::StoreOp::Store,
+                                },
+                            }),
+                            Some(wgpu::RenderPassColorAttachment {
+                                view: &self.gb2_view,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                                    store: wgpu::StoreOp::Store,
+                                },
+                            }),
+                        ],
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view: &self.depth_view,
+                            depth_ops: Some(wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(1.0),
+                                store: wgpu::StoreOp::Store,
+                            }),
+                            stencil_ops: None,
+                        }),
+                        ..Default::default()
+                    });
+                    pass.set_pipeline(&self.pipe_geometry);
+                    pass.set_bind_group(0, &self.cam_bind, &[]);
+                    if gdr_active {
+                        // Getriebener Modus: eine Pipeline, eine Bind-Group,
+                        // ein indirecter Aufruf je Mesh-Schublade — oder ein
+                        // einziger Multi-Draw, wenn der Adapter
+                        // MULTI_DRAW_INDIRECT_COUNT kann. Die Argumente
+                        // (Menge, Firsts, Basen) kommen aus dem von `cs_gdr`
+                        // gefuellten Buffer, nicht aus dem Code.
+                        pass.set_pipeline(&self.pipe_geometry_gdr);
+                        pass.set_bind_group(1, self.gdr_geo_bind.as_ref().expect("GDR-Bind"), &[]);
+                        pass.set_vertex_buffer(0, self.gdr_vbuf.slice(..));
+                        pass.set_index_buffer(self.gdr_ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                        let stride = std::mem::size_of::<GdrArgPod>() as u64;
+                        if self.gdr_multi {
+                            pass.multi_draw_indexed_indirect(&self.gdr_args_buf, 0, gdr_n_mesh);
+                        } else {
+                            for m in 0..gdr_n_mesh {
+                                pass.draw_indexed_indirect(
+                                    &self.gdr_args_buf,
+                                    u64::from(m) * stride,
+                                );
+                            }
+                        }
+                    } else if msl_active {
+                        // Meshlet-Modus: unveraendert dieselbe Geometrie-
+                        // Pipeline — nur kommen Liste, Arg-Puffer und
+                        // Vertex-/Index-Pool aus der Meshlet-Schicht.
+                        pass.set_pipeline(&self.pipe_geometry_gdr);
+                        pass.set_bind_group(1, msl_geo_bind.as_ref().expect("MSL-Bind"), &[]);
+                        pass.set_vertex_buffer(0, self.msl_vbuf.slice(..));
+                        pass.set_index_buffer(self.msl_ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                        let stride = std::mem::size_of::<GdrArgPod>() as u64;
+                        if self.gdr_multi {
+                            pass.multi_draw_indexed_indirect(&self.msl_args_buf, 0, msl_n);
+                        } else {
+                            for k in 0..msl_n {
+                                pass.draw_indexed_indirect(
+                                    &self.msl_args_buf,
+                                    u64::from(k) * stride,
+                                );
+                            }
+                        }
+                    } else {
+                        for p in &prep {
+                            pass.set_bind_group(1, &p.bind, &[]);
+                            pass.set_bind_group(2, &p.bone_bind, &[]);
+                            pass.set_vertex_buffer(0, p.vbuf.slice(..));
+                            pass.set_index_buffer(p.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                            pass.draw_indexed(0..p.n_indices, 0, 0..1);
+                        }
                     }
+                }
+            } else if pi == self.idx_vis {
+                // Materialisierung (M19, Box 2): zerlegt die Sicht-Woerter,
+                // holt die Oberflaeche aus Pool, Tabelle, Platte und Palette
+                // und schreibt den G-Buffer — Vollbild in 8×8-Gruppen. Ohne
+                // Bind (Haut-Batches hat den Ast nicht uebernommen) bleibt
+                // der Knot eine leere Stufe.
+                if let (Some(b0), Some(b1)) = (vis_bind0.as_ref(), vis_bind1.as_ref()) {
+                    let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("d-vis"),
+                        timestamp_writes: None,
+                    });
+                    pass.set_pipeline(
+                        self.csm_vis
+                            .as_ref()
+                            .expect("vis bestellte => cs_vis-Pipeline"),
+                    );
+                    pass.set_bind_group(0, b0, &[]);
+                    pass.set_bind_group(1, b1, &[]);
+                    pass.dispatch_workgroups(vis_w.div_ceil(8), vis_h.div_ceil(8), 1);
                 }
             } else if Some(pi) == self.idx_shadow {
                 // Schatten-Werfer: Geometrie tiefenbezogen je Kaskade in
@@ -5532,6 +6363,20 @@ impl Deferred {
         })
     }
 
+    /// M19, Box 2: Roh-Inhalt des Sichtpuffers — ein u32-Wort je Pixel
+    /// (Meshlet 15 | Schiene 12 | Dreieck 5; freie Pixel 0xFFFFFFFF).
+    pub(crate) fn read_vis(&self, inner: &Inner) -> Result<Vec<u32>, GfxError> {
+        if !self.vis_enabled {
+            return Err(GfxError::Device("Sichtpuffer-Pfad nicht bestellt".into()));
+        }
+        let (w, h) = self.size;
+        let raw = crate::readback_texture(&inner.device, &inner.queue, &self.vis_tex, w, h, 4)?;
+        Ok(raw
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect())
+    }
+
     /// Mesh in die GPU-Residenz legen (gleicher Cache wie der Forward-Pfad;
     /// Zeiger-Key + Inhalts-Stamp, damit In-Place-Edits neu hochladen).
     fn upload_mesh(&mut self, inner: &mut Inner, mesh: &Mesh) -> MeshGpu {
@@ -5612,6 +6457,258 @@ impl Deferred {
 
     /// Groessenwechsel: alle Targets und abgeleiteten Views/Bind-Groups
     /// neu anlegen. Die neue Größe kommt aus `inner.size`.
+    /// M19, Box 2: bindet (oder loest) das Materialprogramm der
+    /// Materialisierung — dasselbe Spiel wie der Programm-Topf des
+    /// Vorwaertspfads: aendert sich der Stempel, werden Modul und die
+    /// beiden Sicht-Pipelines aus dem gespleisten Text neu gebaut.
+    /// Bind-Layouts, Puffer und Texturen bleiben; Bind-Groups baut der
+    /// Frame ohnehin je Durchlauf neu.
+    pub(crate) fn set_vis_graph(&mut self, device: &wgpu::Device, text: Option<&str>) {
+        if !self.vis_enabled {
+            return;
+        }
+        let hash = deferred_graph_hash(text);
+        if hash == self.vis_graph_hash {
+            return;
+        }
+        let source = match text {
+            Some(t) => deferred_graph_quelle(t),
+            None => DEFERRED_SHADER.to_string(),
+        };
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("re-deferred-vis"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        self.pipe_geometry_vis = Some(make_pipe_geometry_vis(
+            device,
+            &self.layout_geo_vis,
+            &module,
+        ));
+        self.csm_vis = Some(make_csm_vis(device, &self.layout_vis_cs, &module));
+        self.vis_graph_hash = hash;
+        self.vis_graph = text.map(|s| s.to_string());
+    }
+
+    /// Sichtpuffer-Zustaende auf den Stand des Frames bringen:
+    /// Schluessel-, Offset-, Identitaets- und Pool-Puffer (aendert sich
+    /// die Geometrie), die Material-Platte je Instanz und die Palette.
+    /// Zug um Zug zu `re_render::sichtpuffer` — der CPU-Spiegel liest
+    /// dieselben Werte, die hier in die Puffer wandern.
+    fn upload_vis_state(
+        &mut self,
+        inner: &Inner,
+        geo: &re_render::meshlet::MeshletGeometry,
+        g: &GdrFrame<'_>,
+    ) -> Result<(), GfxError> {
+        use re_render::sichtpuffer as sp;
+        let st_dst = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        // ── Geometrie-Satz: Schluessel, Vertex-Offsets, Pool, Identitaet ──
+        let key = (
+            geo as *const re_render::meshlet::MeshletGeometry as usize,
+            geo.stamp,
+            geo.vertices.len(),
+            geo.indices.len(),
+        );
+        if key != self.vis_geo_key {
+            let keys = sp::build_keys(geo).map_err(GfxError::Device)?;
+            let voff: Vec<u32> = geo.descs.iter().map(|d| d.vertex_offset).collect();
+            let pool: Vec<VtxVisPod> = geo
+                .vertices
+                .iter()
+                .map(|v| VtxVisPod {
+                    pos: [v.pos[0], v.pos[1], v.pos[2], 0.0],
+                    nrm: [v.nrm[0], v.nrm[1], v.nrm[2], 0.0],
+                    uv: [v.uv[0], v.uv[1]],
+                    _pad: [0.0; 2],
+                })
+                .collect();
+            let idents: Vec<u32> = (0..geo.indices.len() as u32).collect();
+            debug_assert_eq!(std::mem::size_of::<VtxVisPod>(), 48);
+            let kb = (keys.len() * 4).max(4) as u64;
+            if kb > self.vis_key_buf.size() {
+                self.vis_key_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-vis-keys"),
+                    size: kb,
+                    usage: wgpu::BufferUsages::VERTEX
+                        | wgpu::BufferUsages::STORAGE
+                        | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            let vb = (voff.len() * 4).max(4) as u64;
+            if vb > self.vis_voff_buf.size() {
+                self.vis_voff_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-vis-voff"),
+                    size: vb,
+                    usage: st_dst,
+                    mapped_at_creation: false,
+                });
+            }
+            let pb = (pool.len() * std::mem::size_of::<VtxVisPod>()).max(4) as u64;
+            if pb > self.vis_pool_buf.size() {
+                self.vis_pool_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-vis-pool"),
+                    size: pb,
+                    usage: st_dst,
+                    mapped_at_creation: false,
+                });
+            }
+            let ib = (idents.len() * 4).max(4) as u64;
+            if ib > self.vis_ibuf.size() {
+                self.vis_ibuf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-vis-ident"),
+                    size: ib,
+                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            inner
+                .queue
+                .write_buffer(&self.vis_key_buf, 0, pod_vec_bytes(&keys));
+            inner
+                .queue
+                .write_buffer(&self.vis_voff_buf, 0, pod_vec_bytes(&voff));
+            inner
+                .queue
+                .write_buffer(&self.vis_pool_buf, 0, pod_vec_bytes(&pool));
+            inner
+                .queue
+                .write_buffer(&self.vis_ibuf, 0, pod_vec_bytes(&idents));
+            self.vis_geo_key = key;
+        }
+        // ── Material-Platte: je Instanz ein 64-Byte-Record ──────────────
+        let n_inst = g.instances.len();
+        let mkey = match g.vis_materials {
+            Some(m) => (m.as_ptr() as usize, m.len()),
+            None => (g.instances.as_ptr() as usize, n_inst),
+        };
+        if mkey != self.vis_mat_key {
+            let mats: Vec<VisMatPod> = match g.vis_materials {
+                Some(list) => {
+                    if list.len() != n_inst {
+                        return Err(GfxError::Device(format!(
+                            "Sichtpuffer-Platte hat {} Records, Frame nennt {n_inst} Instanzen",
+                            list.len()
+                        )));
+                    }
+                    list.iter()
+                        .map(|m| {
+                            debug_assert_eq!(m.bytes().len(), std::mem::size_of::<VisMatPod>());
+                            VisMatPod {
+                                albedo: m.albedo,
+                                params: m.params,
+                                uv_scale: m.uv_scale,
+                                uv_offset: m.uv_offset,
+                                base_layer: m.base_layer,
+                                graph_mix: m.graph_mix,
+                                _pad: [0.0; 2],
+                            }
+                        })
+                        .collect()
+                }
+                None => g.instances.iter().map(VisMatPod::from_gdr).collect(),
+            };
+            debug_assert_eq!(std::mem::size_of::<VisMatPod>(), 64);
+            let mb = (mats.len() * std::mem::size_of::<VisMatPod>()).max(4) as u64;
+            if mb > self.vis_mat_buf.size() {
+                self.vis_mat_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("d-vis-mats"),
+                    size: mb,
+                    usage: st_dst,
+                    mapped_at_creation: false,
+                });
+            }
+            inner
+                .queue
+                .write_buffer(&self.vis_mat_buf, 0, pod_vec_bytes(&mats));
+            self.vis_mat_key = mkey;
+        }
+        // ── Palette: gleich grosse RGBA8-Ebenen, Schicht fuer Schicht ───
+        let pal_key = match g.vis_palette {
+            Some(p) => (
+                p as *const sp::TextureArray as usize,
+                p.layers.len(),
+                p.width,
+                p.height,
+            ),
+            None => (0, 0, 1, 1),
+        };
+        if pal_key != self.vis_pal_key {
+            let (pw, ph): (u32, u32);
+            let layers: &[Vec<u8>] = match g.vis_palette {
+                Some(p) => {
+                    pw = p.width.max(1);
+                    ph = p.height.max(1);
+                    for (li, bytes) in p.layers.iter().enumerate() {
+                        if bytes.len() != (pw * ph * 4) as usize {
+                            return Err(GfxError::Device(format!(
+                                "Palette-Schicht {li}: {} Bytes, erwartet {}",
+                                bytes.len(),
+                                pw * ph * 4
+                            )));
+                        }
+                    }
+                    p.layers.as_slice()
+                }
+                None => {
+                    pw = 1;
+                    ph = 1;
+                    // Weisse 1×1-Attrappe, damit unbestellte Records
+                    // (Konstanten-Pfad) ohnehin eine gueltige View treffen.
+                    &[vec![255u8; 4]]
+                }
+            };
+            let tex = inner.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("d-vis-pal"),
+                size: wgpu::Extent3d {
+                    width: pw,
+                    height: ph,
+                    depth_or_array_layers: layers.len() as u32,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            for (li, bytes) in layers.iter().enumerate() {
+                inner.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &tex,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: li as u32,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    bytes,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(4 * pw),
+                        rows_per_image: Some(ph),
+                    },
+                    wgpu::Extent3d {
+                        width: pw,
+                        height: ph,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+            let view = tex.create_view(&wgpu::TextureViewDescriptor {
+                label: Some("d-vis-pal-view"),
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            });
+            self.vis_pal_tex = tex;
+            self.vis_pal_view = view;
+            self.vis_pal_key = pal_key;
+        }
+        Ok(())
+    }
+
     fn resize(&mut self, inner: &mut Inner) {
         let upscale = self.upscale;
         let shadow = self.shadow;
@@ -5619,10 +6716,22 @@ impl Deferred {
         let temporal = self.temporal;
         let gdr = self.gdr_enabled;
         let msl = self.msl_enabled;
+        let vis = self.vis_enabled;
+        let vis_graph = self.vis_graph.clone();
         let sdfgi = self.sdfgi;
         let froxel = self.froxel;
         *self = Self::new(
-            inner, upscale, shadow, pshadow, temporal, gdr, msl, sdfgi, froxel,
+            inner,
+            upscale,
+            shadow,
+            pshadow,
+            temporal,
+            gdr,
+            msl,
+            vis,
+            vis_graph.as_deref(),
+            sdfgi,
+            froxel,
         );
     }
 
@@ -5655,6 +6764,12 @@ impl Deferred {
     /// Meshlet-Kette konfiguriert (Graph-Knoten `d-msl`)?
     pub(crate) fn msl_enabled(&self) -> bool {
         self.msl_enabled
+    }
+
+    /// Der bestellte Sichtpuffer-Betrieb (M19, Box 2) — ebenfalls ein
+    /// Schluessel der Neubau-Entscheidung; setzt `msl_enabled` voraus.
+    pub(crate) fn vis_enabled(&self) -> bool {
+        self.vis_enabled
     }
 
     /// Die bestellte GI-Stufen-Aufloesung (M6, Box 2 Live) — der

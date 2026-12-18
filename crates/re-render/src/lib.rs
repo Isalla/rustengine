@@ -66,11 +66,12 @@ pub mod pt;
 pub mod rr;
 pub mod sdf;
 pub mod shadow;
+pub mod sichtpuffer;
 pub mod sonde;
 pub mod temporal;
 pub mod tupscale;
-pub mod vsm;
 pub mod ui;
+pub mod vsm;
 
 pub use backend::{DrawBatch, GfxBackend, GfxBackendSend, GfxError, NullBackend, Sprite};
 pub use billboard::{billboard_matrix, unit_quad, uv_rect};
@@ -97,7 +98,7 @@ pub use hdr::{
 };
 pub use jitter::{halton, JitterPattern};
 pub use meshlet::{
-    MeshletCullResult, MeshletDesc, MeshletGeometry, MeshletVertex, MeshRange, MSL_MAX_TRIS,
+    MeshRange, MeshletCullResult, MeshletDesc, MeshletGeometry, MeshletVertex, MSL_MAX_TRIS,
     MSL_MAX_VERTS,
 };
 pub use pointshadow::{face_of, PointShadowFit, FACE_DIR, FACE_UP, PS_MAX_SLOTS};

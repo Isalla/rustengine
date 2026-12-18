@@ -130,10 +130,37 @@ from there, never up from a weak device.
   open, the CPU mirror `meshlet::cull` agrees tap-for-tap on counts,
   arg rows and per-meshlet visible sets, and the G-buffer stays
   byte-identical to the classic path.
+* The visibility-buffer tier (M19, desktop only) keeps the lighting
+  pass and swaps the surface source (ADR-0003). With
+  `GdrFrame::with_meshlets(..).with_vis()` the geometry pass writes
+  one packed u32 word per pixel — meshlet (15) | drawer slot (12) |
+  triangle (5), free pixels 0xFFFFFFFF — plus depth, through the
+  same indirect rows as the meshlet tier; a new node `d-vis`
+  (`cs_vis`, after `d-hiz`, before `d-light`) materialises the
+  G-buffer full-screen from the word: it re-resolves the winning
+  triangle from the key pool, interpolates with the raster's own
+  screen-space weights and fetches the surface from a plate of
+  64-byte records (albedo+metallic, roughness+material id, uv
+  transform, palette layer, graph mix) plus a bindless-style RGBA8
+  texture array sampled through one linear sampler — no texture
+  traffic on the hot geometry path. The velocity target rides along
+  in the geometry pass at the meshlet path's static 0 (wgpu forbids
+  storage bindings on RG16F, so `cs_vis` carries gb0 and gb1).
+  `re_render::sichtpuffer` is the CPU mirror — same key format,
+  cull order, Less depth test, barycentrics and fetch/pack chain —
+  and a bound material program (M11 compiler) blends record→graph
+  per drawer through the same `graph_mix` the interpreter computes;
+  without a bound program the mix honestly counts for nothing.
+  Opt-in requires the meshlet chain. Proof gates
+  (`re-wgpu/tests/sichtpuffer.rs`,
+  `re-editor/tests/sichtpuffer_graph.rs`) hold word-exact
+  visibility and depth against the mirror, byte-exact G-buffer
+  channels including palette routing, channel parity with the
+  meshlet path when unconfigured, and the compiled document against
+  its own interpretation — all on the software adapter.
 * Watchlist: mesh shaders (Nanite-style, task/mesh stages) are still
   experimental in wgpu — the compute-meshlet tier above is the honest
-  stand-in; the VSM refinement is the entry point once they mature,
-  and the visibility buffer is the next M19 box.
+  stand-in; the VSM refinement is the entry point once they mature.
 * SMAA + optional TAA; everything in WGSL over wgpu. Debug path:
   RenderDoc frame capture works out of the box on the native
   Vulkan/DX12/Metal paths.

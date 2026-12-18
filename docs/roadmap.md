@@ -1567,10 +1567,48 @@ of its own, not a bolt-on.*
       per-meshlet visible sets over the pyramid built from the
       read back frame-1 depth, plus the meshlet G-buffer byte-equal
       to the classic per-batch path. The 4 image pins stayed
-      byte-identical; mesh shaders and the visibility buffer
-      remain later M19 boxes)
-- [ ] Visibility buffer plus bindless-style texture arrays;
+      byte-identical; mesh shaders remain a later M19 box)
+- [x] Visibility buffer plus bindless-style texture arrays;
       material lookups through the existing node-graph compiler
+      (completed 2026-12-18: the geometry pass now writes one
+      packed u32 word per pixel — meshlet (15) | drawer slot (12) |
+      triangle (5), free pixels 0xFFFFFFFF — plus depth through the
+      shared meshlet indirect rows, and a new graph node `d-vis`
+      (`cs_vis`, ordered after `d-hiz`, before `d-light`)
+      materialises the G-buffer full-screen from that word: it
+      re-resolves the winning triangle from the key pool,
+      interpolates with the raster's own screen-space weights
+      (screen-linear edges, clip-w perspective — the mirror's
+      formula) and fetches the surface from a plate of 64-byte
+      records (albedo+metallic, roughness+material id, uv
+      transform, palette layer, graph mix) plus a bindless-style
+      RGBA8 texture array — ADR-0003's second surface source on the
+      same lighting pass. `re_render::sichtpuffer` is the CPU
+      mirror of key format, cull order, depth test, barycentrics
+      and the fetch/pack chain. Opt-in through
+      `GdrFrame::with_meshlets(..).with_vis()` (the tier needs the
+      meshlet chain — the entrance refuses it otherwise — and the
+      mesh-drawer configuration stays untouched); velocity rides
+      the meshlet path's static 0 (the geometry pass clears the
+      RG16F target black, since wgpu forbids storage bindings on
+      that format, so `cs_vis` carries gb0 and gb1 only). Proof
+      gates green on the software adapter:
+      `re-wgpu/tests/sichtpuffer.rs` — pass order d-cull → d-msl →
+      d-geometry → d-hiz → d-vis → d-light → d-tonemap, the CPU
+      mirror reproducing the GPU image word for word (depth exact
+      to 1e-5, zero borderline pixels), the G-buffer byte-equal to
+      `fetch` + `predict_gbuffer` including clear values on free
+      pixels, channel parity with the meshlet path when palette
+      and graph stay unordered, palette routing word-exact (layer
+      0 red, layer 1 green, no layer = constant) and a bound
+      program mixing 1 / 0.5 / 0 side by side — plus
+      `re-editor/tests/sichtpuffer_graph.rs`: the node-graph
+      compiler's real `wgsl()` drives `cs_vis` while the real
+      interpreter's `auswerten()` is the reference, `graph_mix`
+      blending record→graph per drawer, an unbound frame leading
+      the record alone (the mix counts only with a program bound)
+      and releasing restoring the earlier frame bit-exactly. All
+      four image pins stayed byte-identical)
 - [ ] Two-path parity: the streamed world byte-identical between
       heavy and classic path, scene by scene, proven like every
       other box

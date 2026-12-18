@@ -1690,11 +1690,53 @@ eigener Meilenstein, kein Nachrüstsatz.*
       Meshlet, gebaut auf der Pyramide aus der zurückgelesenen
       Rahmen-1-Tiefe; dazu der Meshlet-G-Buffer bytegleich zum
       klassischen Pro-Batch-Pfad. Die vier Bild-Pins blieben
-      byte-identisch; Mesh-Shader und Sichtpuffer bleiben spätere
-      M19-Kästen)
-- [ ] Visibility Buffer plus Bindless-artige Texturarrays;
+      byte-identisch; Mesh-Shader bleibt ein späterer
+      M19-Kasten)
+- [x] Visibility Buffer plus Bindless-artige Texturarrays;
       Material-Abfragen durch den bestehenden Knotengraph-
       Compiler
+      (fertig 2026-12-18: die Geometrie-Zeichnung wirft jetzt ein
+      gepacktes u32-Wort je Pixel — Meshlet (15) | Schublade (12) |
+      Dreieck (5), freie Pixel 0xFFFFFFFF — plus Tiefe über die
+      gemeinsamen Meshlet-Indirect-Zeilen, und ein neuer Graph-
+      Knoten `d-vis` (`cs_vis`, eingeordnet nach `d-hiz`, vor
+      `d-light`) materialisiert den G-Buffer vollflächig aus diesem
+      Wort: Er löst das gewinnende Dreieck aus dem Schlüssel-Pool
+      neu auf, interpoliert mit den Bildschirm-Gewichten des
+      Rasterers (bildschirm-lineare Kanten, clip-w perspektivisch —
+      dieselbe Formel wie im Spiegel) und holt die Oberfläche aus
+      einer Platte 64-Byte-Records (Albedo+Metallisch,
+      Rauheit+Materialnummer, uv-Wandlung, Palettenschicht,
+      Graph-Mischung) plus einem Bindless-artigen RGBA8-
+      Texturarray — ADR-0003' zweite Oberflächenquelle auf
+      demselben Beleuchtungs-Pass. `re_render::sichtpuffer` ist der
+      CPU-Spiegel von Schlüssel-Format, Cull-Reihenfolge,
+      Tiefenvergleich, Baryzentriken und der Abruf-/Pack-Kette.
+      Opt-in über `GdrFrame::with_meshlets(..).with_vis()` (die
+      Stufe braucht die Meshlet-Kette — der Eingang weist sie
+      sonst ab — und die Maschen-Konfiguration bleibt unberührt);
+      Velocity reitet die statische 0 des Meshlet-Pfads (die
+      Geometrie-Zeichnung klärt das RG16F-Ziel schwarz, weil wgpu
+      Storage-Bindings für dieses Format verbietet, darum trägt
+      `cs_vis` nur gb0 und gb1). Beweis-Tore grün auf dem
+      Software-Adapter: `re-wgpu/tests/sichtpuffer.rs` — Pass-Folge
+      d-cull → d-msl → d-geometry → d-hiz → d-vis → d-light →
+      d-tonemap, der CPU-Spiegel malt dasselbe Bild Wort für Wort
+      (Tiefe auf 1e-5 genau, null randläufige Pixel), der G-Buffer
+      bytegleich zu `fetch` + `predict_gbuffer` inklusive
+      Clear-Werten auf freien Pixeln, Kanal-Parität zum
+      Meshlet-Pfad ohne Palette und ohne Graph, Paletten-Routing
+      Wort für Wort (Schicht 0 rot, Schicht 1 grün, ohne Schicht
+      Konstante) und ein gebundenes Programm, das 1 / 0.5 / 0
+      nebeneinander mischt — dazu
+      `re-editor/tests/sichtpuffer_graph.rs`: Das echte Kompilat
+      des Knotengraph-Compilers (`wgsl()`) treibt `cs_vis`, während
+      die echte Interpretation (`auswerten()`) die Referenz ist;
+      `graph_mix` mischt je Schublade Record→Graph, ein Frame ohne
+      Bindung führt allein das Record-Material (der Mischgrad gilt
+      nur mit gebundenem Programm), und Lösen stellt den früheren
+      Frame bitgenau her. Die vier Bild-Pins blieben
+      byte-identisch)
 - [ ] Zwei-Pfad-Parität: die Streaming-Welt bytegleich zwischen
       schwerem und klassischem Pfad, Szene für Szene, bewiesen
       wie jeder andere Kasten

@@ -159,8 +159,9 @@ Karte nach der anderen in Zahlenreihenfolge, M16 → M28, keine Sprünge):
       Forward+, virtuelle Schattenkarte, Sondenvolumina, das
       Film-Kästchen und die Beläge sind gelandet)
 - **M19** — schwere Geometrie ⬜ — Meshlets, GPU-gezeichnet (die
-      Meshlet-Pipeline — clustern, GPU-Culling, Indirect-Ruf — ist
-      gelandet)
+      Meshlet-Pipeline — clustern, GPU-Culling, Indirect-Ruf — und
+      die Sichtpuffer-Stufe mit Material-Platte, Palette-Array und
+      Knotengraph-Abruf sind gelandet)
 - **M20** — deterministische Fäden ⬜
 - **M21** — Spiel-Kreislauf-Kasten ⬜ — Spiele, die man in der Hand hält
 - **M22** — Physik-Stufe II ⬜ — Gelenke, Stepper, Räder

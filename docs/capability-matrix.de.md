@@ -37,7 +37,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Beläge/Decals (Bild-/Weltraumfest) | ✅ | `re-render::belag`; GPU-Spiegel `cs_deckung`/`cs_abzug`; Türen `belag.*` |
 | Textur-Streaming / virtuelle Texturierung | 🔜 | M19 — eingestellt 2026-12-16; Zellen streamen ja, Textur-Virtualisierung nein |
 | Meshlet-Pfad (Clustern, GPU-Culling, Indirect-Ruf) | ✅ | `re-render::meshlet`, `d-msl` / `cs_msl` (Desktop-Stufe) |
-| Sichtpuffer-Pfad | 🔜 | M19 (Desktop-Stufe) |
+| Sichtpuffer-Pfad | ✅ | `re-render::sichtpuffer`, `d-vis` / `cs_vis`; Palette-Array + Material-Platte (Desktop-Stufe) |
 
 ## B. Welt und Umwelt
 

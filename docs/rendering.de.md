@@ -134,11 +134,41 @@ herunterskaliert, nie vom schwächsten Gerät hinauf.
   18 offen bleiben, der CPU-Spiegel `meshlet::cull` sagt Zug für
   Zug dasselbe über Anzahlen, Arg-Zeilen und sichtbare Mengen je
   Meshlet, und der G-Buffer bleibt bytegleich zum klassischen Pfad.
+* Die Sichtpuffer-Stufe (M19, nur Desktop) behält den
+  Beleuchtungs-Pass und tauscht die Oberflächenquelle (ADR-0003).
+  Mit `GdrFrame::with_meshlets(..).with_vis()` schreibt die
+  Geometrie-Zeichnung ein gepacktes u32-Wort je Pixel — Meshlet
+  (15) | Schublade (12) | Dreieck (5), freie Pixel 0xFFFFFFFF —
+  plus Tiefe, durch dieselben Indirect-Zeilen wie die
+  Meshlet-Stufe; ein neuer Knoten `d-vis` (`cs_vis`, nach `d-hiz`,
+  vor `d-light`) materialisiert den G-Buffer vollflächig aus dem
+  Wort: Er löst das gewinnende Dreieck aus dem Schlüssel-Pool neu
+  auf, interpoliert mit den Bildschirm-Gewichten des Rasterers und
+  holt die Oberfläche aus einer Platte 64-Byte-Records
+  (Albedo+Metallisch, Rauheit+Materialnummer, uv-Wandlung,
+  Palettenschicht, Graph-Mischung) plus einem Bindless-artigen
+  RGBA8-Texturarray, getastet über einen linearen Sampler — kein
+  Texturverkehr auf der heißen Geometrie-Pfade. Das
+  Velocity-Ziel reitet in der Geometrie-Zeichnung bei der
+  statischen 0 des Meshlet-Pfads (wgpu verbietet Storage-Bindings
+  auf RG16F, darum trägt `cs_vis` nur gb0 und gb1).
+  `re-render::sichtpuffer` ist der CPU-Spiegel — dasselbe
+  Schlüssel-Format, Cull-Reihenfolge, Less-Tiefenvergleich,
+  Baryzentriken und Abruf-/Pack-Kette — und ein gebundenes
+  Materialprogramm (M11-Compiler) mischt je Schublade
+  Record→Graph über dasselbe `graph_mix`, das der Interpreter
+  rechnet; ohne gebundenes Programm gilt der Mischgrad ehrlich
+  nichts. Opt-in verlangt die Meshlet-Kette. Die Beweis-Tore
+  (`re-wgpu/tests/sichtpuffer.rs`,
+  `re-editor/tests/sichtpuffer_graph.rs`) halten Wort-für-Wort-
+  Sicht und Tiefe gegen den Spiegel, bytegenaue G-Buffer-Kanäle
+  inklusive Paletten-Routing, Kanal-Parität zum Meshlet-Pfad ohne
+  Bestellung und das Kompilat gegen seine eigene Interpretation —
+  alles auf dem Software-Adapter.
 * Watchlist: Mesh-Shader (Nanite-artig, Task-/Mesh-Stufen) sind in
   wgpu noch experimentell — die Compute-Meshlet-Stufe oben ist der
   redliche Ersatz; die VSM-Feinheiten sind der Einstiegspunkt,
-  sobald sie reif sind, und der Sichtpuffer ist der nächste
-  M19-Kasten.
+  sobald sie reif sind.
 * SMAA + optionales TAA; alles in WGSL über wgpu. Debug-Pfad:
   RenderDoc-Frame-Capture funktioniert auf den nativen
   Vulkan/DX12/Metal-Pfaden ohne Zusatzarbeit.
