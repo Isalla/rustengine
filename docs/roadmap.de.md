@@ -1837,7 +1837,7 @@ nachweisbar SPIELBAR sein — Kurs des Autoren: nach dem Startkasten,
 „wir bauen sie für andere, die damit arbeiten". Läuft nach M16, vor
 M17.*
 
-- [ ] Eingabegeräte: Gamepad, Touch und Tasten-Belegung über eine
+- [x] Eingabegeräte: Gamepad, Touch und Tasten-Belegung über eine
       geräte-freie Aktions-Naht — dieselben Türen wie die Maus
       (`re-platform::input` wächst; layout-freie Tasten bleiben)
 - [ ] Haptik: Ruckeln und adaptive Rückmeldung, wo der Treiber

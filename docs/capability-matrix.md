@@ -104,7 +104,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Capability | Status | Where / note |
 |---|---|---|
 | Keyboard input, layout-independent | ✅ | `re-platform::input` |
-| **Gamepad, touch, key remapping, haptics** | 🔜 | M21 play-loop kit |
+| **Gamepad, touch, key remapping, haptics** | 🟡 | M21-1: action seam (`re-platform::actions`) + Linux evdev gamepad + touch stand; haptics still open (M21-2) |
 | **Save games: slots, autosave, versioning** | 🔜 | M21 play-loop kit |
 | Pause / time scaling | 🔜 | M21; the fixed-step core seam exists |
 | In-game options menu | 🔜 | M21 |
@@ -153,7 +153,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Linux x86 first-class; WebGPU browser build | ✅ | CI proven |
 | Windows desktop | 🟡 | winit path exists; a standing CI gate rides the Werkbank |
 | Consoles (NDA SDKs) | 🟡 | private repos, docked traits |
-| Mobile (Android/iOS): touch input, battery tier | ⬜ | touch seam arrives with M21; the backends remain absent |
+| Mobile (Android/iOS): touch input, battery tier | ⬜ | touch seam runs since M21-1; the backends remain absent |
 | VR / XR (OpenXR) | 🔜 | M23 — the last in the 2026-12-10 verdict; M24–M29 fell behind it since |
 
 ## Retrofit candidates — the author's verdict of 2026-12-10

@@ -5,8 +5,13 @@
 //! [`InputEvent::Char`]. Die Backend-Module (winit, später Web/Konsole)
 //! übersetzen nur hierher — und [`InputState`] sammelt den Zustand,
 //! damit Renderer und Gameplay nicht am Event-Stream kleben.
+//!
+//! Seit M21 kennt das Modell auch **Gamepad** ([`GamepadButton`],
+//! [`GamepadAxis`]) und **Touch** ([`TouchPhase`]) — dieselben Türen wie
+//! die Maus. Spiele matchen trotzdem nie auf Geräte, sondern auf benannte
+//! Aktionen durch die Aktions-Naht [`crate::actions`].
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 /// Physische Taste (QWERTZ/QUERTZ egal — Scancode-Mapping in den Backends).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -230,7 +235,7 @@ pub fn key_from_scancode(code: u32) -> Option<Key> {
 }
 
 /// Maustasten — Namen wie im Backend, `Other` fängt Extras ab.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum MouseButton {
     Left,
     Right,
@@ -238,6 +243,70 @@ pub enum MouseButton {
     Back,
     Forward,
     Other(u16),
+}
+
+/// Gamepad-Knosopf — geräte-neutrale Namen (kein XBox/PlayStation-Marketing;
+/// die Backends mappten die Farb-/Symbolknöpfe auf Himmelsrichtungen).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum GamepadButton {
+    /// Unten (A/Cross) — evdev `BTN_SOUTH`.
+    South,
+    /// Rechts (B/Circle) — evdev `BTN_EAST`.
+    East,
+    /// Oben (Y/Triangle) — evdev `BTN_NORTH`.
+    North,
+    /// Links (X/Square) — evdev `BTN_WEST`.
+    West,
+    LeftShoulder,
+    RightShoulder,
+    LeftThumb,
+    RightThumb,
+    Select,
+    Start,
+    /// Home-/Guide-Knopf (nie einer Aktion belegbar — dem OS heilig).
+    Guide,
+    DPadUp,
+    DPadDown,
+    DPadLeft,
+    DPadRight,
+}
+
+/// Gamepad-Achsen — bereits auf -1..=1 (Sticks) bzw. 0..=1 (Trigger) genormt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum GamepadAxis {
+    LeftX,
+    LeftY,
+    RightX,
+    RightY,
+    LeftTrigger,
+    RightTrigger,
+}
+
+/// Touch-Phasen eines Fingers (Backend-Namen folgen dem Browser-Vorbild).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TouchPhase {
+    Started,
+    Moved,
+    Ended,
+    Canceled,
+}
+
+/// Ein Gamepad-Zustandsblatt in [`InputState::pads`].
+#[derive(Debug, Default, Clone)]
+pub struct PadState {
+    pub buttons: HashSet<GamepadButton>,
+    pub axes: BTreeMap<GamepadAxis, f32>,
+}
+
+impl PadState {
+    /// Knopf gerade gedrückt?
+    pub fn button(&self, b: GamepadButton) -> bool {
+        self.buttons.contains(&b)
+    }
+    /// Achswert (0.0, wenn das Backend die Achse nie nannte).
+    pub fn axis(&self, a: GamepadAxis) -> f32 {
+        self.axes.get(&a).copied().unwrap_or(0.0)
+    }
 }
 
 /// Eingabe-Ereignis (backend-übersetzt, Positionen in Fenster-Pixeln).
@@ -257,6 +326,29 @@ pub enum InputEvent {
     MouseButton { button: MouseButton, pressed: bool },
     /// Scroll-Rad; Zeilen-Deltas sind auf ±1 pro Raste genormt.
     Wheel { dx: f64, dy: f64 },
+    /// Gamepad-Knopf; `pad` ist die Laufnummer des Treibers (0 = erstes
+    /// erkanntes Gamepad), `None`-Belegung in der Aktions-Naht heißt "jedes".
+    PadButton {
+        pad: u32,
+        button: GamepadButton,
+        pressed: bool,
+    },
+    /// Gamepad-Achse, bereits genormt (Sticks -1..=1, Trigger 0..=1).
+    PadAxis {
+        pad: u32,
+        axis: GamepadAxis,
+        value: f32,
+    },
+    /// Gamepad weggezogen — der Treiber meldet das, damit kein Zustand
+    /// "ewig gedrückt" zurückbleibt.
+    PadLost { pad: u32 },
+    /// Finger auf/nach/ab dem Schirm; Koordinaten wie [`Self::MouseMove`].
+    Touch {
+        id: u64,
+        phase: TouchPhase,
+        x: f64,
+        y: f64,
+    },
 }
 
 /// Akkumulierter Eingabezustand pro Frame — die bequeme Front für Spielschleifen.
@@ -273,6 +365,10 @@ pub struct InputState {
     pub mouse_delta: (f64, f64),
     /// Aufsummierte Rad-Deltas seit [`Self::frame_start`].
     pub wheel: f32,
+    /// Gamepads nach Laufnummer — Lücken bedeuten "abgestöpselt".
+    pub pads: BTreeMap<u32, PadState>,
+    /// Finger, die gerade den Schirm berühren (Id → letzte Position).
+    pub touches: BTreeMap<u64, (f64, f64)>,
 }
 
 impl InputState {
@@ -304,6 +400,36 @@ impl InputState {
             InputEvent::Wheel { dx, dy } => {
                 self.wheel += (dy + dx) as f32;
             }
+            InputEvent::PadButton {
+                pad,
+                button,
+                pressed,
+            } => {
+                let p = self.pads.entry(pad).or_default();
+                if pressed {
+                    p.buttons.insert(button);
+                } else {
+                    p.buttons.remove(&button);
+                }
+            }
+            InputEvent::PadAxis { pad, axis, value } => {
+                self.pads
+                    .entry(pad)
+                    .or_default()
+                    .axes
+                    .insert(axis, value.clamp(-1.0, 1.0));
+            }
+            InputEvent::PadLost { pad } => {
+                self.pads.remove(&pad);
+            }
+            InputEvent::Touch { id, phase, x, y } => match phase {
+                TouchPhase::Started | TouchPhase::Moved => {
+                    self.touches.insert(id, (x, y));
+                }
+                TouchPhase::Ended | TouchPhase::Canceled => {
+                    self.touches.remove(&id);
+                }
+            },
         }
     }
 
@@ -315,6 +441,26 @@ impl InputState {
     /// Maustaste gerade gedrückt?
     pub fn button(&self, b: MouseButton) -> bool {
         self.buttons.contains(&b)
+    }
+
+    /// Gamepad-Knopf auf einem bestimmten Pad?
+    pub fn pad_button(&self, pad: u32, b: GamepadButton) -> bool {
+        self.pads.get(&pad).is_some_and(|p| p.button(b))
+    }
+
+    /// Knopf auf irgendeinem Pad gedrückt (geräte-freies Abfragen)?
+    pub fn pad_button_any(&self, b: GamepadButton) -> bool {
+        self.pads.values().any(|p| p.button(b))
+    }
+
+    /// Achswert eines Pads (0.0, wenn Pad/Achse unbekannt).
+    pub fn pad_axis(&self, pad: u32, a: GamepadAxis) -> f32 {
+        self.pads.get(&pad).map(|p| p.axis(a)).unwrap_or(0.0)
+    }
+
+    /// Berührt gerade irgendein Finger den Schirm?
+    pub fn any_touch(&self) -> bool {
+        !self.touches.is_empty()
     }
 
     /// Frame-Differenzen nullen (vor der Eingabe-Auswertung eines Frames).
@@ -365,5 +511,45 @@ mod tests {
         assert_eq!(s.mouse_delta, (0.0, 0.0));
         assert_eq!(s.wheel, 0.0);
         assert_eq!(s.mouse, Some((110.0, 45.0)));
+    }
+
+    #[test]
+    fn pads_und_finger_sammeln_sich() {
+        let mut s = InputState::default();
+        s.apply(&InputEvent::PadButton {
+            pad: 0,
+            button: GamepadButton::South,
+            pressed: true,
+        });
+        s.apply(&InputEvent::PadAxis {
+            pad: 0,
+            axis: GamepadAxis::LeftX,
+            value: 0.75,
+        });
+        assert!(s.pad_button(0, GamepadButton::South));
+        assert!(s.pad_button_any(GamepadButton::South));
+        assert!(!s.pad_button(1, GamepadButton::South));
+        assert_eq!(s.pad_axis(0, GamepadAxis::LeftX), 0.75);
+        assert_eq!(s.pad_axis(0, GamepadAxis::RightY), 0.0);
+
+        // Abgestoepselt: nichts bleibt gedrueckt.
+        s.apply(&InputEvent::PadLost { pad: 0 });
+        assert!(!s.pad_button_any(GamepadButton::South));
+
+        s.apply(&InputEvent::Touch {
+            id: 7,
+            phase: TouchPhase::Started,
+            x: 10.0,
+            y: 20.0,
+        });
+        assert!(s.any_touch());
+        assert_eq!(s.touches.get(&7), Some(&(10.0, 20.0)));
+        s.apply(&InputEvent::Touch {
+            id: 7,
+            phase: TouchPhase::Ended,
+            x: 10.0,
+            y: 20.0,
+        });
+        assert!(!s.any_touch());
     }
 }

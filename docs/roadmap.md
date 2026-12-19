@@ -1700,7 +1700,7 @@ careful milestone once the content era runs.*
 demonstrably PLAYABLE — author's course: after the starter kit,
 "we build it for others to work with". Runs after M16, before M17.*
 
-- [ ] Input devices: gamepad, touch and key remapping through one
+- [x] Input devices: gamepad, touch and key remapping through one
       device-free action seam — the same doors as the mouse
       (`re-platform::input` grows; layout-independent keys remain)
 - [ ] Haptics: rumble and adaptive feedback where the driver speaks

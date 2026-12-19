@@ -104,7 +104,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Fähigkeit | Marke | Wo / Anmerkung |
 |---|---|---|
 | Tastatur-Eingabe, layout-unabhängig | ✅ | `re-platform::input` |
-| **Gamepad, Touch, Tasten-Belegung, Haptik** | 🔜 | M21 Spiel-Kreislauf-Kasten |
+| **Gamepad, Touch, Tasten-Belegung, Haptik** | 🟡 | M21-1: Aktions-Naht (`re-platform::actions`) + Linux-evdev-Pads + Touch stehen; Haptik offen (M21-2) |
 | **Spielstände: Plätze, Auto-Rettung, Versionierung** | 🔜 | M21 Spiel-Kreislauf-Kasten |
 | Pause / Zeitlupe | 🔜 | M21; die Fester-Schritt-Naht da |
 | Optionen-Menü im Spiel | 🔜 | M21 |
@@ -153,7 +153,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Linux x86 erstklassig; WebGPU-Browser-Bau | ✅ | CI-bewiesen |
 | Windows-Desktop | 🟡 | winit-Weg da; ein stehendes CI-Tor reitet auf der Werkbank |
 | Konsolen (NDA-SDKs) | 🟡 | private Zweige, angehängte Merkmale |
-| Mobile (Android/iOS): Touch-Eingabe, Akku-Stufe | ⬜ | Touch-Naht kommt mit M21; die Backends fehlen weiter |
+| Mobile (Android/iOS): Touch-Eingabe, Akku-Stufe | ⬜ | Touch-Naht seit M21-1 da; die Backends fehlen weiter |
 | VR / XR (OpenXR) | 🔜 | M23 — der Letzte im Urteil 2026-12-10; M24–M29 sind seitdem dahinter gefallen |
 
 ## Nachrüst-Vorschläge — Urteil des Autoren vom 2026-12-10

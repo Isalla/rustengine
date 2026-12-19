@@ -24,14 +24,27 @@ use raw_window_handle::{
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, MouseButton as WMouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{
+    ElementState, MouseButton as WMouseButton, MouseScrollDelta, TouchPhase as WTouchPhase,
+    WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WKey, KeyCode, PhysicalKey};
 use winit::window::{Icon, Window, WindowId};
 
 use crate::a11y::{AccessAction, AccessNode, AccessRole};
 use crate::app::{App, AppResponse, PlatformEvent, WindowOptions};
-use crate::input::{InputEvent, Key, MouseButton};
+use crate::input::{InputEvent, Key, MouseButton, TouchPhase};
+
+/// Gamepad-Lauscher (Linux): Ereigniskanal aus den evdev-Leser-Fäden
+/// plus Abmelde-Klingel, die den Uberwachungsfaden beim Loop-Ende entlaesst.
+/// (Das ganze Modul haelt schon hinter `feature = "window"`.)
+#[cfg(target_os = "linux")]
+struct GamepadHook {
+    rx: std::sync::mpsc::Receiver<InputEvent>,
+    ping: std::sync::mpsc::Receiver<()>,
+    _monitor: std::thread::JoinHandle<()>,
+}
 
 /// Fenster-Handle-Quelle als `Arc` — hält das Fenster lebendig, solange eine
 /// Surface (oder sonstiger Consumer) es referenziert.
@@ -301,6 +314,9 @@ struct Session<'a> {
     proxy: EventLoopProxy<accesskit_winit::Event>,
     /// Die aktuellsten App-Knoten — der Adapter-Leser holt sie hier.
     knoten: Arc<Mutex<Vec<AccessNode>>>,
+    /// Gamepad-Lauscher (Linux, M21-1) — entsteht in `resumed`.
+    #[cfg(target_os = "linux")]
+    gamepads: Option<GamepadHook>,
 }
 
 /// Programm-Icon (RGBA, bei der Kompilierung aus `media/icons/` eingebettet).
@@ -359,6 +375,19 @@ impl ApplicationHandler<accesskit_winit::Event> for Session<'_> {
         self.scale = window.scale_factor();
         let size = window.inner_size();
         el.set_control_flow(ControlFlow::Poll);
+        // Gamepad-Lauscher anwerfen (M21-1, Linux): evdev-Ereignisse laufen
+        // ab jetzt in dieselbe Input-Tuer wie Maus und Tastatur.
+        #[cfg(target_os = "linux")]
+        if self.gamepads.is_none() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (ping_tx, ping_rx) = std::sync::mpsc::sync_channel(1);
+            let monitor = crate::gpads::spawn(tx, ping_tx);
+            self.gamepads = Some(GamepadHook {
+                rx,
+                ping: ping_rx,
+                _monitor: monitor,
+            });
+        }
         let src = WindowHandleSource(Arc::clone(&window));
         self.app.attach_window(src);
         self.window = Some(window);
@@ -464,6 +493,24 @@ impl ApplicationHandler<accesskit_winit::Event> for Session<'_> {
                 };
                 self.dispatch(el, PlatformEvent::Input(InputEvent::Wheel { dx, dy }));
             }
+            WindowEvent::Touch(te) => {
+                // Finger auf dem Schirm (M21-1) — Koordinaten wie CursorMoved.
+                let phase = match te.phase {
+                    WTouchPhase::Started => TouchPhase::Started,
+                    WTouchPhase::Moved => TouchPhase::Moved,
+                    WTouchPhase::Ended => TouchPhase::Ended,
+                    WTouchPhase::Cancelled => TouchPhase::Canceled,
+                };
+                self.dispatch(
+                    el,
+                    PlatformEvent::Input(InputEvent::Touch {
+                        id: te.id,
+                        phase,
+                        x: te.location.x,
+                        y: te.location.y,
+                    }),
+                );
+            }
             WindowEvent::CloseRequested => {
                 // Schließen kann die App nicht mehr verhindern; Closing dient
                 // als letzter Aufräum-Haken.
@@ -478,6 +525,21 @@ impl ApplicationHandler<accesskit_winit::Event> for Session<'_> {
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         if self.exit || self.window.is_none() {
             return;
+        }
+        // Gamepad-Ereignisse aus den evdev-Faeden (M21-1) vor dem Takt
+        // durchlassen — dieselbe Tuer, derselbe Frame.
+        #[cfg(target_os = "linux")]
+        if let Some(gp) = &self.gamepads {
+            let mut satchel = Vec::new();
+            while let Ok(ev) = gp.rx.try_recv() {
+                satchel.push(ev);
+            }
+            let _ = gp.ping.try_recv(); // Klingel freilegen fuer den Lauscher
+            for ev in satchel {
+                if self.dispatch(el, PlatformEvent::Input(ev)) == AppResponse::Exit {
+                    return;
+                }
+            }
         }
         let now = Instant::now();
         let last = *self.last.get_or_insert(now);
@@ -566,6 +628,8 @@ pub fn run(app: &mut dyn App, options: WindowOptions) -> Result<(), String> {
         a11y_an: false,
         proxy,
         knoten: Arc::new(Mutex::new(Vec::new())),
+        #[cfg(target_os = "linux")]
+        gamepads: None,
     };
     event_loop
         .run_app(&mut session)

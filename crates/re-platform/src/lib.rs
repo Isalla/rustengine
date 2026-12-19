@@ -16,21 +16,31 @@
 //! Konsolen-Module eingeklinkt werden koennen.
 
 pub mod a11y;
+pub mod actions;
 pub mod app;
 pub mod input;
 
 pub use a11y::{AccessAction, AccessNode, AccessRole};
+pub use actions::{ActionMap, Atom, Frame as ActionFrame, Pole, Seam};
 pub use app::{
     block_on, run_app, run_headless, App, AppResponse, Clock, PlatformEvent, SyntheticClock,
     TickTime, WallClock, WindowOptions,
 };
-pub use input::{key_from_scancode, InputEvent, InputState, Key, MouseButton};
+pub use input::{
+    key_from_scancode, GamepadAxis, GamepadButton, InputEvent, InputState, Key, MouseButton,
+    PadState, TouchPhase,
+};
 
 /// Desktop-Treiber (winit) — nur mit Feature `window` im Build.
 #[cfg(feature = "window")]
 pub mod desktop;
 #[cfg(feature = "window")]
 pub use desktop::WindowHandleSource;
+
+/// Linux-Gamepad-Treiber (rohes evdev, keine Zusatz-Abhängigkeit) —
+/// treibt den Fenster-Treiber an, M21-1.
+#[cfg(all(target_os = "linux", feature = "window"))]
+mod gpads;
 
 /// Welche Zielplattform gerade gebaut wird.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
