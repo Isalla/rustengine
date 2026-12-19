@@ -20,6 +20,7 @@ pub mod actions;
 pub mod app;
 pub mod haptics;
 pub mod input;
+pub mod saves;
 
 pub use a11y::{AccessAction, AccessNode, AccessRole};
 pub use actions::{ActionMap, Atom, Frame as ActionFrame, Pole, Seam};
@@ -32,6 +33,7 @@ pub use input::{
     key_from_scancode, GamepadAxis, GamepadButton, InputEvent, InputState, Key, MouseButton,
     PadState, TouchPhase,
 };
+pub use saves::{Autosave, SaveDoc, SaveError, Saves, SlotInfo};
 
 /// Desktop-Treiber (winit) — nur mit Feature `window` im Build.
 #[cfg(feature = "window")]

@@ -105,7 +105,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 |---|---|---|
 | Keyboard input, layout-independent | ✅ | `re-platform::input` |
 | **Gamepad, touch, key remapping, haptics** | 🟡 | M21-1/2: action seam (`re-platform::actions`) + Linux evdev gamepad, touch and rumble (`re-platform::haptics`) stand; console dialects await their SDKs |
-| **Save games: slots, autosave, versioning** | 🔜 | M21 play-loop kit |
+| **Save games: slots, autosave, versioning** | 🟡 | M21-3: `re-platform::saves` — RSAV1 envelope, atomic slots, autosave ring, twin byte-equal in CI; web/console roots await their backends |
 | Pause / time scaling | 🔜 | M21; the fixed-step core seam exists |
 | In-game options menu | 🔜 | M21 |
 | Split-screen | 🔜 | M21 — slotted 2026-12-16 |

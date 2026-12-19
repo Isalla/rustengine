@@ -1843,9 +1843,9 @@ M17.*
 - [x] Haptik: Ruckeln und adaptive Rückmeldung, wo der Treiber
       mitredet (`re-platform::haptics`, evdev-Force-Feedback hinter
       derselben Tür)
-- [ ] Spielstände: Plätze, Auto-Rettung, versionierte Hüllen —
+- [x] Spielstände: Plätze, Auto-Rettung, versionierte Hüllen —
       dichte Serialisierung, bewiesen durch Zwillings-Speichern und
-      -Laden auf Byte-Gleichheit
+      -Laden auf Byte-Gleichheit (`re-platform::saves`, Hülle RSAV1)
 - [ ] Pausen-Naht und Zeitlupe für Spielende (der schritt-feste
       Kern bleibt unangetastet)
 - [ ] Optionen-Menü im Spiel: Grafik/Ton/Steuerung lesen genau das

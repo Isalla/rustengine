@@ -1705,8 +1705,9 @@ demonstrably PLAYABLE — author's course: after the starter kit,
       (`re-platform::input` grows; layout-independent keys remain)
 - [x] Haptics: rumble and adaptive feedback where the driver speaks
       (`re-platform::haptics`, evdev force feedback behind the same door)
-- [ ] Save games: slots, autosave, versioned archives — deterministic
+- [x] Save games: slots, autosave, versioned archives — deterministic
       serialization, proven by twin save/load runs, byte-equal
+      (`re-platform::saves`, RSAV1 envelope)
 - [ ] Pause seam and time scaling for players (the fixed-step core
       stays untouched)
 - [ ] In-game options menu: graphics/audio/controls reading the very
