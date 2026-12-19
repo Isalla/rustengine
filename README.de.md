@@ -38,8 +38,12 @@ gekappte Cluster-Forward+ über Hundertschaften, die virtuelle
 Schattenkarte, die Sondenvolumina, das Film-Kästchen und die
 Beläge. M19 ist ebenfalls durch — die Meshlet-Pipeline, die
 Sichtpuffer-Stufe, die Zwei-Pfad-Parität, die GPU-Zeitstempel
-im Profiler und das seitenweise Textur-Streaming. Als nächstes
-folgt M20, die deterministischen Fäden. Die maschinelle Prüfung steht auf **306 Registry-Tools / 17 Panels /
+im Profiler und das seitenweise Textur-Streaming. M20 ist
+ebenfalls durch — der deterministische Task-Kern mit fester
+Join-Reihenfolge und seine ersten drei Abnehmer: die
+Bake-Farm, die Feldlöser und die KTX2-Streaming-Dekompression,
+jeder bytegleich zu seinem sequentiellen Weg. Als nächstes
+folgt M21, der Spiel-Kreislauf-Kasten. Die maschinelle Prüfung steht auf **306 Registry-Tools / 17 Panels /
 null Probleme** — derselbe Bericht, den die CI als Tor nimmt. Die
 vorige Ära schloss als **v0.3.0** (2026-12-13); ihre volle
 Geschichte — jeder Meilenstein, die Sicherheits-Phase, der
@@ -166,7 +170,12 @@ Karte nach der anderen in Zahlenreihenfolge, M16 → M28, keine Sprünge):
       Palette-Array und Knotengraph-Abruf, der Zwei-Pfad-
       Paritätsbeweis, die Millisekunden je Pass und das
       seitenweise Textur-Streaming sind gelandet)
-- **M20** — deterministische Fäden ⬜
+- **M20** — deterministische Fäden ✅ — das Task-Modell mit
+      fester Join-Reihenfolge, keine Fließkomma-Umgruppierung
+      (der re-tasks-Kern und seine ersten Abnehmer — die
+      Bake-Farm, die Feldlöser und die KTX2-Streaming-
+      Dekompression — sind alle gelandet, jeder bytegleich
+      zu seinem sequentiellen Weg auf jeder Maschine)
 - **M21** — Spiel-Kreislauf-Kasten ⬜ — Spiele, die man in der Hand hält
 - **M22** — Physik-Stufe II ⬜ — Gelenke, Stepper, Räder
 - **M23** — Wirklichkeiten ⬜ — VR und XR

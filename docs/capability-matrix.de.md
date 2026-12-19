@@ -140,6 +140,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 |---|---|---|
 | Render-Graph, Profiler-Panel, Bild-Budget | ✅ | M4/M5 |
 | GPU-Zeitstempel je Pass | ✅ | `re-wgpu::passclock` — benannte Millisekunden je Pass, Panel und Agent lesen dieselben Zahlen |
+| Deterministisches paralleles Task-System | ✅ | `re-tasks` (M20) — feste Join-Reihenfolge; Bake-Farm, Feldlöser und KTX2-Streaming-Dekompression bytegleich zu ihren sequentiellen Wegen |
 | Absturz-Meldung / Minidumps | 🔜 | Werkbank — eingestellt 2026-12-16 |
 | Fernmessung / Mitwirkungsauswertung | ⬜ | fehlt — und erst die Datenschutz-Doktrin klären |
 | Beglaubigungs-Helfer, Pack-Straße | ✅ | `re-pack` |

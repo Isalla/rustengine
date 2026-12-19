@@ -37,8 +37,12 @@ froxel light shafts, screen-space glare, clustered Forward+ at scale,
 virtual shadow maps, probe volumes, the film kit and the decals.
 M19 came through too — the meshlet pipeline, the
 visibility-buffer tier, two-path parity, per-pass GPU
-timestamps and page-delivered texture streaming. M20,
-deterministic threads, is next. The machine
+timestamps and page-delivered texture streaming. M20 came
+through as well — the deterministic task kernel with its
+fixed join order and its first three consumers: the bake
+farm, the field solvers and the KTX2 streaming
+decompression, each byte-identical to its sequential path.
+M21, the play-loop kit, is next. The machine
 audit
 stands at **306 registry tools / 17 panels / zero problems**, the
 same report CI gates on. The previous era closed as **v0.3.0**
@@ -162,7 +166,12 @@ the other in number order, M16 → M28, no jumps):
       plate, palette array and node-graph lookups, the two-path
       parity proof, per-pass GPU milliseconds and page-delivered
       texture streaming all landed)
-- **M20** — deterministic threads ⬜
+- **M20** — deterministic threads ✅ — the task model with
+      fixed join order, no float regrouping (the re-tasks
+      kernel and its first consumers — the bake farm, the
+      field solvers and the KTX2 streaming decompression —
+      all landed, each byte-identical to its sequential
+      path on every machine)
 - **M21** — play-loop kit ⬜ — games you can hold
 - **M22** — physics stage II ⬜ — joints, movers, wheels
 - **M23** — realities ⬜ — VR and XR

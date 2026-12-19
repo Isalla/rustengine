@@ -140,6 +140,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 |---|---|---|
 | Render graph, profiler panel, frame budget | ✅ | M4/M5 |
 | GPU timestamps per pass | ✅ | `re-wgpu::passclock` — named milliseconds per pass, panel and agent read the same numbers |
+| Deterministic parallel task system | ✅ | `re-tasks` (M20) — fixed join order; bake farm, field solvers and KTX2 streaming decompression byte-identical to their sequential paths |
 | Crash reporting / minidumps | 🔜 | Werkbank — slotted 2026-12-16 |
 | Telemetry / analytics | ⬜ | absent — and privacy doctrine must be settled first |
 | Cert helpers, packaging pipeline | ✅ | `re-pack` |

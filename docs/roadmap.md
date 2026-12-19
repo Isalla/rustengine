@@ -1681,7 +1681,7 @@ of its own, not a bolt-on.*
       and migration (demand walking off one corner evicts and re-parks
       a page, the settled frame byte-equal to the full stock again))
 
-## M20 — Deterministic threads ⬜
+## M20 — Deterministic threads ✅
 
 *The hardest of the notes is not code but doctrine: parallelism
 must keep every machine byte-identical. Planned as its own

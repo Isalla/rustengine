@@ -1815,7 +1815,7 @@ eigener Meilenstein, kein Nachrüstsatz.*
       und füllt neu — der eingelaufene Frame wieder bytegleich zum
       Vollvorrat))
 
-## M20 — Deterministische Fäden ⬜
+## M20 — Deterministische Fäden ✅
 
 *Der schwerste der Notizen ist keine Code-, sondern eine
 Doktrin-Frage: Parallelität muss jede Maschine bytegleich halten.
