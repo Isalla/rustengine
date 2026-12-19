@@ -9,10 +9,20 @@
 //! Bodenhalle (dieselbe Szene wie `re-offline still` und die
 //! Spiegel-Tore); Spuren ohne Bildanteil (Anim, Effekt, Audio,
 //! Signal, Eigenschaft) meldet der Bericht ehrlich als `ohne_bild`.
+//!
+//! M20, Kiste 2, macht den Ofen zur Farm: [`frames_mit`] verteilt die
+//! Bilder über Leihefäden von `re-tasks` (Abnehmer-Pfad). Die
+//! Aufteilung geht über die Bilder, nie über Pixel — jedes Bild
+//! rechnet denselben Tracer-Trott, der Join folgt der Bildordnung,
+//! Fehler würfeln nach ihr. Bytegleich zum sequentiellen Kernel
+//! (Tore: `farm_backt_bytegleich_wie_der_kernel`,
+//! `farm_wehrt_fehler_in_bildordnung`; die Tür `seq.bake` backt von
+//! Haus aus auf der Farm und muss dem Kernel zeichengleich bleiben).
 
 use std::path::Path;
 
 use glam::Vec3;
+use image::ImageEncoder;
 use serde_json::{json, Value};
 
 use re_render::offline::{encode, still_linear};
@@ -27,6 +37,10 @@ const MAX_KANTE: u32 = 512;
 const MAX_FPS: u32 = 60;
 const MAX_PASSES: u32 = 64;
 const MAX_FRAMES: u32 = 600;
+
+/// Obergrenze der Farm-Kerne — die Tür kappt, bevor Fäden ins Kraut
+/// schießen.
+pub const MAX_KERN: usize = 64;
 
 /// Die Bodenhalle — dieselbe Szene wie in `re-offline still` und den
 /// Spiegel-Toren. Ein Code, nie ein zweiter Weg.
@@ -146,12 +160,83 @@ pub fn dauer(doc: &SeqDoc) -> f64 {
         .fold(0.0_f64, f64::max)
 }
 
+/// Ein Backauftrag über die Kernzahl der Maschine? Die Tür liest
+/// `kerne` (1 bis [`MAX_KERN`]); ohne Angabe zählt die Maschine,
+/// gekappt auf die Obergrenze.
+pub fn farm_kerne(args: &Value) -> Result<usize, String> {
+    let maschine = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .clamp(1, MAX_KERN);
+    match args.get("kerne") {
+        None | Some(Value::Null) => Ok(maschine),
+        Some(v) => {
+            let z = v
+                .as_f64()
+                .filter(|v| v.is_finite() && *v >= 1.0)
+                .ok_or("'kerne' muss eine Zahl >= 1 sein")?
+                .min(MAX_KERN as f64) as usize;
+            Ok(z.max(1))
+        }
+    }
+}
+
+/// Ein Bild backen: Kamera ablesen, Tracer laufen lassen, PNG-Bytes
+/// liefern. Der Trott pro Bild ist unteilbar — die Farm teilt nur
+/// zwischen Bildern, nie in einem Bild.
+fn backe_bild(
+    doc: &SeqDoc,
+    kam: &str,
+    cfg: &BakeCfg,
+    sc: &PtScene<'_>,
+    i: u32,
+) -> Result<Vec<u8>, String> {
+    let t = i as f64 / cfg.fps as f64;
+    let wert = doc.sample(kam, t)?;
+    let pos = arr3(&wert, "position").ok_or("camera-Key ohne 'position' [x,y,z]")?;
+    let zahl = |f: &str| -> Result<f64, String> {
+        wert.get(f)
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| format!("camera-Key ohne '{f}'"))
+    };
+    let cam = kamera(pos, zahl("yaw")?, zahl("pitch")?, cfg.hoehe);
+    let linear = still_linear(sc, &cam, cfg.breite, cfg.hoehe, cfg.passes, None);
+    let rgba = encode(&linear, 1.0);
+    let mut puffer = std::io::Cursor::new(Vec::new());
+    image::codecs::png::PngEncoder::new(&mut puffer)
+        .write_image(
+            &rgba,
+            cfg.breite,
+            cfg.hoehe,
+            image::ExtendedColorType::Rgba8,
+        )
+        .map_err(|e| format!("PNG-Kodierung Bild {i}: {e}"))?;
+    Ok(puffer.into_inner())
+}
+
 /// Der Kernel: die Folge Bild für Bild in `aus` backen —
 /// `frame_00000.png` aufwärts, dazu ein `manifest.json` mit allen
 /// Einstellungen. Fehler vor dem ersten Pixel lassen das
 /// Verzeichnis unberührt; gelungene Läufe sind byte-treu
 /// wiederholbar.
 pub fn frames(doc: &SeqDoc, cfg: &BakeCfg, aus: &Path) -> Result<Value, String> {
+    frames_mit(doc, cfg, aus, None)
+}
+
+/// Wie [`frames`], aber mit Backfarm (M20): `kerne = Some(k)` wirft
+/// die Bilder als Brocken in den `re-tasks`-Pool — der Join folgt der
+/// Bildordnung, schreibt in ihr und würfelt Fehler nach ihr. Jedes
+/// Bild rechnet denselben Tracer-Trott wie im Sequenzlauf, die
+/// Aufteilung geht über die Zeit, nie über Pixel: die Ausbeute ist
+/// bytegleich zu [`frames`]. `kerne = None` ist der sequentielle
+/// Referenzpfad selbst.
+pub fn frames_mit(
+    doc: &SeqDoc,
+    cfg: &BakeCfg,
+    aus: &Path,
+    kerne: Option<usize>,
+) -> Result<Value, String> {
     // Der Kernel verteidigt seine Kappen selbst — egal, welcher Weg
     // ihn ruft (Tür oder CLI).
     if cfg.breite > MAX_KANTE || cfg.hoehe > MAX_KANTE {
@@ -187,25 +272,36 @@ pub fn frames(doc: &SeqDoc, cfg: &BakeCfg, aus: &Path) -> Result<Value, String> 
         albedo: &albedo,
         cfg: tracer_cfg(),
     };
+    let kam_name = kam.name.as_str();
+    // Brocken = Bilder. Sequenziell: rechnen bis zum ersten Fehler,
+    // wie jeher. Farm: alle Bilder über den Pool, der Join hält die
+    // Ordnung — das Ergebnisfach kennt keine Ankunftszeit.
+    let bilder: Vec<Result<Vec<u8>, String>> = match kerne {
+        None => {
+            let mut v = Vec::with_capacity(anzahl as usize);
+            for i in 0..anzahl {
+                let bild = backe_bild(doc, kam_name, cfg, &sc, i);
+                let krank = bild.is_err();
+                v.push(bild);
+                if krank {
+                    break;
+                }
+            }
+            v
+        }
+        Some(k) => {
+            let zeiger: Vec<u32> = (0..anzahl).collect();
+            re_tasks::Pool::with_threads(k)
+                .map_scoped(zeiger, |i| backe_bild(doc, kam_name, cfg, &sc, i))
+        }
+    };
+    // Join in Bildordnung: schreiben, bis ein Bild fehlt — dasselbe
+    // Bild, derselbe Fehler wie im Sequenzlauf.
     let mut dateien = Vec::with_capacity(anzahl as usize);
-    for i in 0..anzahl {
-        let t = i as f64 / cfg.fps as f64;
-        let wert = doc.sample(&kam.name, t)?;
-        let pos = arr3(&wert, "position").ok_or("camera-Key ohne 'position' [x,y,z]")?;
-        let zahl = |f: &str| -> Result<f64, String> {
-            wert.get(f)
-                .and_then(|v| v.as_f64())
-                .filter(|v| v.is_finite())
-                .ok_or_else(|| format!("camera-Key ohne '{f}'"))
-        };
-        let cam = kamera(pos, zahl("yaw")?, zahl("pitch")?, cfg.hoehe);
-        let linear = still_linear(&sc, &cam, cfg.breite, cfg.hoehe, cfg.passes, None);
-        let rgba = encode(&linear, 1.0);
-        let bild = image::RgbaImage::from_raw(cfg.breite, cfg.hoehe, rgba)
-            .ok_or("RGBA-Puffer passt nicht zur Bildgroesse")?;
+    for (i, bild) in bilder.into_iter().enumerate() {
+        let bytes = bild?;
         let name = format!("frame_{i:05}.png");
-        bild.save(aus.join(&name))
-            .map_err(|e| format!("Frame {name}: {e}"))?;
+        std::fs::write(aus.join(&name), bytes).map_err(|e| format!("Frame {name}: {e}"))?;
         dateien.push(name);
     }
     let ohne_bild: Vec<&str> = doc
@@ -356,6 +452,85 @@ mod tests {
         let fehler = frames(&lang, &BakeCfg { fps: 30, ..win() }, &ziel).unwrap_err();
         assert!(fehler.contains("Kappe"), "{fehler}");
         assert!(!ziel.exists());
+    }
+
+    /// Paritäts-Tor des Abnehmer-Wegs (M20): dieselbe Folge auf der
+    /// Farm — Ein- und Vielkern — liefert bytegleich dieselben Bilder
+    /// und dasselbe Manifest wie der sequentielle Kernel.
+    #[test]
+    fn farm_backt_bytegleich_wie_der_kernel() {
+        let einzeln = ofen("farm-ref");
+        frames(&fahrt(), &win(), &einzeln).unwrap();
+        for kerne in [1usize, 4] {
+            let farm = ofen(&format!("farm-{kerne}"));
+            let bericht = frames_mit(&fahrt(), &win(), &farm, Some(kerne)).unwrap();
+            assert_eq!(bericht["frames"], json!(3));
+            for name in [
+                "frame_00000.png",
+                "frame_00001.png",
+                "frame_00002.png",
+                "manifest.json",
+            ] {
+                assert_eq!(
+                    std::fs::read(einzeln.join(name)).unwrap(),
+                    std::fs::read(farm.join(name)).unwrap(),
+                    "{name} wich auf der Farm mit {kerne} Kern(en) ab"
+                );
+            }
+            let _ = std::fs::remove_dir_all(farm);
+        }
+        let _ = std::fs::remove_dir_all(einzeln);
+    }
+
+    /// Fehlerordnung auf der Farm: krankt ein mittleres Bild, meldet
+    /// der Join denselben Fehler wie der Sequenzlauf — und es liegen
+    /// dieselben fertigen Bilder im Ordner, kein späteres vorgreift.
+    #[test]
+    fn farm_wehrt_fehler_in_bildordnung() {
+        let krank = || SeqDoc {
+            tracks: vec![crate::seq::Track {
+                name: "blick".into(),
+                kind: TrackKind::Camera,
+                entity: None,
+                keys: vec![
+                    crate::seq::Key {
+                        t: 0.0,
+                        wert: json!({ "position": [0.0, 2.0, 6.0], "yaw": 0.0, "pitch": -0.05 }),
+                    },
+                    crate::seq::Key {
+                        t: 0.5,
+                        // unvollständige Position — Bild 1 mischt sich nicht
+                        wert: json!({ "position": [1.0, 2.0], "yaw": 0.05, "pitch": -0.05 }),
+                    },
+                    crate::seq::Key {
+                        t: 1.0,
+                        wert: json!({ "position": [1.0, 2.0, 6.0], "yaw": 0.1, "pitch": -0.05 }),
+                    },
+                ],
+            }],
+        };
+        let einzeln = ofen("fehler-seq");
+        let farm = ofen("fehler-farm");
+        let meldung_seq = frames_mit(&krank(), &win(), &einzeln, None).unwrap_err();
+        let meldung_farm = frames_mit(&krank(), &win(), &farm, Some(4)).unwrap_err();
+        assert_eq!(meldung_farm, meldung_seq, "die Farm meldete anders");
+        let dateien = |ordner: &Path| -> Vec<String> {
+            let mut v = std::fs::read_dir(ordner)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_str().unwrap().to_owned())
+                .collect::<Vec<_>>();
+            v.sort();
+            v
+        };
+        assert_eq!(
+            dateien(&farm),
+            dateien(&einzeln),
+            "teilweise Backordner divergieren"
+        );
+        assert!(dateien(&einzeln).contains(&"frame_00000.png".to_string()));
+        assert!(!dateien(&einzeln).contains(&"frame_00001.png".to_string()));
+        let _ = std::fs::remove_dir_all(einzeln);
+        let _ = std::fs::remove_dir_all(farm);
     }
 
     #[test]

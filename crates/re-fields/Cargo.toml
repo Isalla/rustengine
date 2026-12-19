@@ -6,6 +6,7 @@ license.workspace = true
 description = "Deterministische Simulationsfelder: Euler-Windfeld mit Wirbelstärke-Einschnürung (M17)"
 
 [dependencies]
+re-tasks = { workspace = true }
 
 [lints]
 workspace = true

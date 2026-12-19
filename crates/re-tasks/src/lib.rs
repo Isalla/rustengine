@@ -14,7 +14,9 @@
 //! * [`Pool`] — ein Satz Arbeiterfäden hinter fester Join-Reihenfolge.
 //!   [`Pool::map`] verteilt Brocken, sammelt aber nach Index ein, nicht
 //!   nach Ankunft; [`Pool::reduce`] faltet Teilergebnisse streng links
-//!   über die Brocken-Folge.
+//!   über die Brocken-Folge. Wer Daten des Rufers ausleihen darf, tritt
+//!   durch [`Pool::map_scoped`] ein; Laufzeit-Abnehmer teilen sich den
+//!   Prozessbrunnen [`Pool::shared`].
 //! * [`split_len`] und [`split_parts`] — die *definierte* Aufteilung.
 //!   Brocken sind Teil des Auftrags; wer sie aus der Kernezahl liest,
 //!   macht das Ergebnis maschinenabhängig.

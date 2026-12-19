@@ -178,3 +178,43 @@ fn maschinenpool_und_einstern_sind_bytegleich() {
     let alle = Pool::new().map(brocken, signatur);
     assert_eq!(bytes(&alle), bytes(&einer));
 }
+
+/// Der Leihweg (`map_scoped`) ist bytegleich dem ständigen Weg — und
+/// dem Brunnen; der feste Join kennt keinen Unterschied der Türen.
+#[test]
+fn leihweg_ist_bytegleich_dem_staendigen_weg() {
+    let werke: Vec<u64> = (0..140).map(|i| mische(i + 3)).collect();
+    let brocken = split_len(werke, 11);
+    let referenz = brocken.iter().cloned().map(signatur).collect::<Vec<_>>();
+    for kerne in [1usize, 4] {
+        let pool = Pool::with_threads(kerne);
+        let staendig = pool.map(brocken.clone(), signatur);
+        let geliehen = pool.map_scoped(brocken.clone(), signatur);
+        assert_eq!(
+            bytes(&staendig),
+            bytes(&referenz),
+            "Kerne {kerne}, ständiger Weg"
+        );
+        assert_eq!(bytes(&geliehen), bytes(&referenz), "Kerne {kerne}, Leihweg");
+    }
+    let brunnen = Pool::shared().map_scoped(brocken, signatur);
+    assert_eq!(bytes(&brunnen), bytes(&referenz), "Brunnen");
+}
+
+/// Auch der Leihweg joinet nach Index, wenn die Arbeit rückwärts
+/// fertig wird.
+#[test]
+fn leihweg_join_fest_unter_böser_zeit() {
+    let n = 32usize;
+    let pool = Pool::with_threads(8);
+    let ergebnisse = pool.map_scoped((0..n).collect::<Vec<_>>(), move |i| {
+        std::thread::sleep(Duration::from_millis((n as u64 - 1 - i as u64) * 2));
+        (i as u64).wrapping_mul(7919)
+    });
+    assert_eq!(
+        ergebnisse,
+        (0..n)
+            .map(|i| (i as u64).wrapping_mul(7919))
+            .collect::<Vec<_>>()
+    );
+}

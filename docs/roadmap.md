@@ -1690,7 +1690,7 @@ careful milestone once the content era runs.*
 - [x] A task model with fixed join order: work splits across
       cores, results merge in the same sequence on every machine,
       no float regrouping — proof: twin runs, byte compare
-- [ ] First consumer candidates: a bake farm inside the editor,
+- [x] First consumer candidates: a bake farm inside the editor,
       the M17 field solvers, streaming decompression
 
 ## M21 — The play-loop kit: games you can hold ⬜

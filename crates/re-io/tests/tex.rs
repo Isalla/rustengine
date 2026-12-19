@@ -454,6 +454,75 @@ fn ktx2_uastc_kette_mit_stufen() {
     assert_eq!(d.mips[0].rgba.len(), 2 * 2 * 4);
 }
 
+// ── M20 Kiste 2: Streaming-Dekompression auf der Farm ────────────────
+
+/// Ein Zstd-Rahmen, wie ihn `ruzstd` im Kern liest.
+fn zstd_frame(data: &[u8]) -> Vec<u8> {
+    zstd::encode_all(std::io::Cursor::new(data), 3).unwrap()
+}
+
+/// RGBA8-Testtextur: 4×4-Basis plus 2×2-Mip, je Stufe ein Zstd-Rahmen.
+fn zstd_kette() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    let stufe0: Vec<u8> = (0..64u8)
+        .map(|i| i.wrapping_mul(3).wrapping_add(1))
+        .collect();
+    let stufe1: Vec<u8> = (0..16u8).map(|i| 255u8.wrapping_sub(i)).collect();
+    let datei = ktx2_dfd(
+        37,
+        4,
+        4,
+        2,
+        &[],
+        &[(&zstd_frame(&stufe0), 64), (&zstd_frame(&stufe1), 16)],
+    );
+    (datei, stufe0, stufe1)
+}
+
+/// Paritäts-Tor: Farm und Sequenzlauf zerlegen dieselbe Zstd-Kette
+/// bytegleich — und beide so, wie der Unkomprimiert-Pfad dieselbe
+/// Bildkette liefert.
+#[test]
+fn ktx2_zstd_farm_und_sequenz_bytegleich() {
+    let (datei, stufe0, stufe1) = zstd_kette();
+    let sequenz = tex::decode_bytes_mit(&datei, false).unwrap();
+    let farm = tex::decode_bytes_mit(&datei, true).unwrap();
+    assert_eq!(farm.rgba, sequenz.rgba, "Basis weicht ab");
+    assert_eq!(farm.mips.len(), 1);
+    assert_eq!(sequenz.mips.len(), 1);
+    assert_eq!(farm.mips[0].rgba, sequenz.mips[0].rgba, "Mip weicht ab");
+    // Und beide treffen den Unkomprimiert-Zwilling derselben Bildkette.
+    let blanko =
+        tex::decode_bytes(&ktx2_dfd(37, 4, 4, 0, &[], &[(&stufe0, 64), (&stufe1, 16)])).unwrap();
+    assert_eq!(sequenz.rgba, blanko.rgba);
+    assert_eq!(sequenz.mips[0].rgba, blanko.mips[0].rgba);
+}
+
+/// Fehlermeldung folgt der Stufenordnung, nicht der Ankunftszeit:
+/// eine kranke Spätstufe darf einer gesunden Frühstufe nicht vorgreifen.
+#[test]
+fn ktx2_zstd_fehlerordnung_bleibt_stufenordnung() {
+    let stufe0: Vec<u8> = (0..64u8).map(|i| i.wrapping_mul(5)).collect();
+    let kaputt = {
+        let mut rahmen = zstd_frame(&[0u8; 16]);
+        rahmen.truncate(6); // Kopf steht, Rahmen bricht ab
+        rahmen
+    };
+    let datei = ktx2_dfd(
+        37,
+        4,
+        4,
+        2,
+        &[],
+        &[(&zstd_frame(&stufe0), 64), (&kaputt, 16)],
+    );
+    let sequenz = tex::decode_bytes_mit(&datei, false)
+        .unwrap_err()
+        .to_string();
+    let farm = tex::decode_bytes_mit(&datei, true).unwrap_err().to_string();
+    assert!(sequenz.contains("ktx2:"), "{sequenz}");
+    assert_eq!(farm, sequenz, "die Farm meldete einen anderen Fehler");
+}
+
 #[test]
 fn ktx2_etc1s_ohne_globaldaten_meldet_klar() {
     // Modell 163 verspricht ETC1S — fehlt der Global-Daten-Abschnitt

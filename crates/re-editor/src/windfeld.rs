@@ -81,7 +81,11 @@ impl SzenenWind {
         self.wind_sichtbar = [wx as f32, wz as f32];
         self.zeit_s = zeit_s;
         let umbauten = self.stack.follow(cam, self.wind_sichtbar);
-        self.stack.step();
+        // M20, Kiste 2: der Takt läuft über den Task-Brunnen — die
+        // Ebenen schreiten unabhängig voneinander und der Join folgt
+        // der Ebenenordnung, also bitgenau wie der sequentielle Tritt
+        // (Tor `stufen_para_bitgenau` in re-fields).
+        self.stack.step_par(re_tasks::Pool::shared());
         Ok(umbauten)
     }
 

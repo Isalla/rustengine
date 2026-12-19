@@ -24,7 +24,7 @@ bekommt.
 | `re-world` | World-Partition: Rasterzellen, Clipmap-Streaming, Quality-Tiers, HLOD, Ego-Übergabe | fertig |
 | `re-physics` | Starre Körper: Zwei-Pass-Löser, Schlaf — bitgenaues Replay; Gelenke und Stepper landen mit M22 | in Arbeit |
 | `re-fields` | Deterministische Simulationsfelder (M17): Euler-Windgitter mit Wirbelstärke-Einschnürung — ein gemeinsames Feld für Vegetation, VFX, Wasserwirbel und Audio | in Arbeit |
-| `re-tasks` | Deterministisches Task-Modell (M20): Arbeit teilt sich über Kerne, Ergebnisse verschmelzen in fester Join-Reihenfolge — keine Fließkomma-Umgruppierung, maschinenunabhängig durch Zwillingsläufe und Bytevergleich | in Arbeit |
+| `re-tasks` | Deterministisches Task-Modell (M20): Arbeit teilt sich über Kerne, Ergebnisse verschmelzen in fester Join-Reihenfolge — keine Fließkomma-Umgruppierung, maschinenunabhängig durch Zwillingsläufe und Bytevergleich; Bake-Farm, Feldlöser und KTX2-Streaming-Dekompression laufen darauf | in Arbeit |
 | `re-audio` | Dependency-freier Runtime-Mischer: Busse, Sidechain, Hall, 3D-Pan, WAV/FLAC, räumliche Layouts (Stereo → 5.1/FOA), KI-Stimmen-Streaming-Schiene; cpal-Geräteausgabe hinter Feature `device` | in Arbeit |
 | `re-vfx` | Deterministische Teilchen-Simulation & Effekt-Graph-Dokumente — CPU-Kern + pixelgenauer GPU-Spiegel | fertig (Kern) |
 | `re-script` | Lua-Skript-Ebene (ADR-0008): vendored Lua 5.4 hinter einer Naht-Tür | fertig |

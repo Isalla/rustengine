@@ -1650,17 +1650,19 @@ pub fn register_seq_tools(
         seam.register(
             ToolSpec::new(
                 "seq.bake",
-                "Die aktive Folge Bild für Bild in den Workspace backen ('aus' Ordner, optional 'fps', 'breite', 'hoehe', 'passes') — CPU-Referenzkern, deterministisch: gleicher Dokument, gleiche Frames auf jeder Maschine; die camera-Spur treibt den Pfadtracer, bildlose Spuren meldet der Bericht ehrlich",
+                "Die aktive Folge Bild für Bild in den Workspace backen ('aus' Ordner, optional 'fps', 'breite', 'hoehe', 'passes', 'kerne') — CPU-Referenzkern, deterministisch: gleicher Dokument, gleiche Frames auf jeder Maschine; 'kerne' verteilt die Bilder auf die Backfarm (1..64, default Maschinenkerne) — bytegleich zum Einzelpfad; die camera-Spur treibt den Pfadtracer, bildlose Spuren meldet der Bericht ehrlich",
                 json!({ "typ": "object", "felder": {
                     "aus": { "typ": "string" },
                     "fps": { "typ": "number" },
                     "breite": { "typ": "number" },
                     "hoehe": { "typ": "number" },
-                    "passes": { "typ": "number" }
+                    "passes": { "typ": "number" },
+                    "kerne": { "typ": "number" }
                 } }),
             ),
             move |args| {
                 let cfg = crate::bake::BakeCfg::aus_args(&args)?;
+                let kerne = crate::bake::farm_kerne(&args)?;
                 let rel = args
                     .get("aus")
                     .and_then(|v| v.as_str())
@@ -1669,7 +1671,7 @@ pub fn register_seq_tools(
                     .to_string();
                 let pfad = ws.resolve(&rel)?;
                 let doc = lock_doc(&d)?;
-                crate::bake::frames(&doc, &cfg, &pfad)
+                crate::bake::frames_mit(&doc, &cfg, &pfad, Some(kerne))
             },
         );
     }

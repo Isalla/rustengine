@@ -14,11 +14,12 @@
 //!   Ausgabe plattformneutral bitstabil ist) als little-endian
 //!   f32-Tripel; `--png` legt eine tonemapped Vorschau daneben.
 //! * `re-offline frames [out-ordner] --dok folge.seq.json
-//!   [--fps N] [--breite N] [--hoehe N] [--passes N]` — backt eine
-//!   Sequenz Bild für Bild (M15-7): die camera-Spur treibt den
-//!   Pfadtracer über derselben Halle, der Kernel ist
+//!   [--fps N] [--breite N] [--hoehe N] [--passes N] [--kerne N]` —
+//!   backt eine Sequenz Bild für Bild (M15-7): die camera-Spur treibt
+//!   den Pfadtracer über derselben Halle, der Kernel ist
 //!   `re_editor::bake::frames` — dieselbe Tür wie `seq.bake` im
-//!   Editor.
+//!   Editor. `--kerne` (M20) verteilt die Bilder auf die Backfarm —
+//!   bytegleich zum Einzelpfad.
 //!
 //! Alle Ausgaben sind deterministisch: gleicher Aufruf, gleiche
 //! Bytes. Das ist das Pi-/CI-Gate der Box 3 jenseits der
@@ -225,7 +226,22 @@ fn frames_cmd(args: &[String]) -> Result<()> {
         hoehe: zahl("--hoehe", 54)?,
         passes: zahl("--passes", 4)?,
     };
-    let bericht = bake::frames(&doc, &cfg, &ausweg).map_err(anyhow::Error::msg)?;
+    // M20: `--kerne n` wirft die Bilder auf die Backfarm (1..64) —
+    // bytegleich zum Einzelpfad; ohne Angabe backt der sequentielle
+    // Referenzkern.
+    let kerne = match opt(args, "--kerne") {
+        None => None,
+        Some(v) => Some({
+            let z = v
+                .parse::<usize>()
+                .map_err(|_| anyhow::anyhow!("--kerne braucht eine Zahl >= 1"))?;
+            if z == 0 || z > bake::MAX_KERN {
+                bail!("--kerne außer halb 1..{} (Backfarm-Kappe)", bake::MAX_KERN);
+            }
+            z
+        }),
+    };
+    let bericht = bake::frames_mit(&doc, &cfg, &ausweg, kerne).map_err(anyhow::Error::msg)?;
     println!(
         "frames {}: {} Bilder à {} x {}, {} Pässe — Manifest daneben",
         ausweg.display(),

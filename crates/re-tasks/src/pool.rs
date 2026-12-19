@@ -149,10 +149,17 @@ impl Pool {
         if n == 0 {
             return Vec::new();
         }
+        // Die Funktion wandert als Leihe in den Brocken-Vorrat: der
+        // dauerhafte Pool braucht 'static, also trägt eine
+        // Schließhülle das Arc.
+        let f_um = {
+            let f = Arc::new(f);
+            move |c: C| f(c)
+        };
         let arbeit = Arc::new(Arbeit {
             reste: Mutex::new(brocken.into_iter().map(Some).collect::<Vec<_>>()),
             naechster: AtomicUsize::new(0),
-            f: Box::new(f),
+            f: f_um,
         });
         let ablage = Arc::new(Ablage {
             schloss: Mutex::new(Faecher {
@@ -219,6 +226,83 @@ impl Pool {
         }
         gesamt
     }
+
+    /// Wie [`Pool::map`], aber die Brockenarbeit darf Daten des Rufers
+    /// **ausleihen** (kein `'static`-Zwang): Sie leiht sich die Arbeit
+    /// für die Dauer des Auftrags eigene Fäden aus dem Vorrat des
+    /// Pools — die Kernzahl bleibt dieselbe Tür, der feste Join
+    /// derselbe. Abnehmer, die große Puffer nicht klonen können
+    /// (Dekompression, Feldlöser, Backfarm), treten hier ein.
+    ///
+    /// Die geliehenen Fäden leben nur bis zum Join; der Pool selbst
+    /// bleibt unbenutzt stehen. Deshalb kostet der Leihweg pro
+    /// Auftrag einen Satz Fadenstarts — für Brockenarbeit, die
+    /// genug lang dauert, ein Spottpreis; für Mini-Aufträge nimm
+    /// [`Pool::map`].
+    pub fn map_scoped<C, R, F>(&self, brocken: Vec<C>, f: F) -> Vec<R>
+    where
+        C: Send,
+        R: Send,
+        F: Fn(C) -> R + Sync,
+    {
+        let n = brocken.len();
+        if n == 0 {
+            return Vec::new();
+        }
+        let arbeit = Arbeit {
+            reste: Mutex::new(brocken.into_iter().map(Some).collect::<Vec<_>>()),
+            naechster: AtomicUsize::new(0),
+            f: &f,
+        };
+        let ablage = Ablage {
+            schloss: Mutex::new(Faecher {
+                faecher: (0..n).map(|_| None).collect(),
+                fertig: 0,
+            }),
+            cv: Condvar::new(),
+        };
+        std::thread::scope(|s| {
+            for _ in 0..self.inner.kerne.min(n) {
+                let gestartet = std::thread::Builder::new()
+                    .name("re-tasks".to_owned())
+                    .spawn_scoped(s, || schaufle(&arbeit, &ablage, n));
+                if gestartet.is_err() {
+                    // Ohne geliehenen Faden rechnet der Rufer selbst —
+                    // der feste Join bleibt erhalten.
+                    eprintln!("re-tasks: Leihefaden nicht gestartet — läuft einstuetzig weiter");
+                }
+            }
+            // Der Rufer hilft wieder mit — auch ohne einen einzigen
+            // geliehenen Faden läuft der Auftrag durch.
+            schaufle(&arbeit, &ablage, n);
+            let mut ablage_guard = ablage.schloss.lock().unwrap_or_else(|e| e.into_inner());
+            while ablage_guard.fertig < n {
+                ablage_guard = ablage
+                    .cv
+                    .wait(ablage_guard)
+                    .unwrap_or_else(|e| e.into_inner());
+            }
+            // Join in fester Reihenfolge — mit demselben Würfel wie
+            // bei [`Pool::map`].
+            let mut ergebnisse = Vec::with_capacity(n);
+            for fach in ablage_guard.faecher.drain(..) {
+                match fach.expect("jedes Fach ist beim Join gefüllt") {
+                    Ok(wert) => ergebnisse.push(wert),
+                    Err(panik) => std::panic::resume_unwind(panik),
+                }
+            }
+            ergebnisse
+        })
+    }
+
+    /// Der Prozess-brunnen: ein gemeinsam genutzter Pool für
+    /// Laufzeit-Abnehmer (Streaming-Dekompression, Feldlöser), die
+    /// nicht jeden Auftrag einen neuen Satz Fäden kosten sollen.
+    /// Angelegt beim ersten Griff, für die Lebensdauer des Prozesses.
+    pub fn shared() -> &'static Pool {
+        static POOL: std::sync::OnceLock<Pool> = std::sync::OnceLock::new();
+        POOL.get_or_init(Pool::new)
+    }
 }
 
 impl Default for Pool {
@@ -227,12 +311,13 @@ impl Default for Pool {
     }
 }
 
-/// Der gekapselte Arbeitsauftrag von [`Pool::map`]: Brocken-Vorrat,
-/// Verteil-Zähler und die gemeinsame Funktion.
+/// Der gekapselte Arbeitsauftrag von [`Pool::map`] und
+/// [`Pool::map_scoped`]: Brocken-Vorrat, Verteil-Zähler und die
+/// gemeinsame Funktion.
 struct Arbeit<C, R, F: Fn(C) -> R> {
     reste: Mutex<Vec<Option<C>>>,
     naechster: AtomicUsize,
-    f: Box<F>,
+    f: F,
 }
 
 /// Ein Faden (Arbeiter oder Rufer) schleuft Brocken durch, bis der
@@ -241,7 +326,7 @@ fn schaufle<C, R, F>(arbeit: &Arbeit<C, R, F>, ablage: &Ablage<R>, n: usize)
 where
     C: Send,
     R: Send,
-    F: Fn(C) -> R + Send + Sync,
+    F: Fn(C) -> R + Sync,
 {
     loop {
         let i = arbeit.naechster.fetch_add(1, Ordering::SeqCst);
@@ -344,5 +429,27 @@ mod tests {
                 .sum::<usize>()
         });
         assert_eq!(aussen, vec![2 + 20, 4 + 40, 6 + 60]);
+    }
+
+    #[test]
+    fn leihweg_sammelt_ebenfalls_nach_index() {
+        let pool = Pool::with_threads(4);
+        let werke: Vec<u32> = (0..40).collect(); // bleibt beim Rufer liegen
+        let ergebnisse = pool.map_scoped((0..40usize).collect::<Vec<_>>(), |i| werke[i] + 7);
+        assert_eq!(
+            ergebnisse,
+            (0..40).map(|i| i as u32 + 7).collect::<Vec<u32>>()
+        );
+    }
+
+    #[test]
+    fn brunnen_teilt_sich_selbst() {
+        let a = Pool::shared();
+        let b = Pool::shared();
+        assert!(
+            std::ptr::eq(a, b),
+            "derselbe Brunnen für den ganzen Prozess"
+        );
+        assert_eq!(a.map(vec![1usize, 2], |x| x * 2), vec![2, 4]);
     }
 }

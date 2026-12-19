@@ -10,10 +10,16 @@ glam.workspace = true
 gltf = { version = "1", default-features = false, features = ["import", "names", "utils"] }
 gltf-json = { version = "1.4.1", features = ["names"] }
 re-core.workspace = true
+re-tasks.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga", "bmp", "qoi"] }
 exr = "1.5"
 fbxcel = { version = "0.9", features = ["tree"] }
 ruzstd = "0.9.1"
+
+[dev-dependencies]
+# Zstd als Schreiber für die Farm-Paritäts-Tore (der Leser bleibt der
+# reine `ruzstd`-Decoder des Kerns) — dieselbe Version wie in re-pack.
+zstd.workspace = true
 
 [lints]
 workspace = true

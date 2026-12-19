@@ -23,7 +23,7 @@ that it never receives another feature.
 | `re-world` | World partition: grid cells, clipmap streaming, quality tiers, HLOD, ego handoff | done |
 | `re-physics` | Rigid-body physics: two-pass solver, sleeping — bit-exact replay; joints and movers ride with M22 | active |
 | `re-fields` | Deterministic simulation fields (M17): Euler wind grid with vorticity confinement — one shared field for vegetation, VFX, water eddies and audio | active |
-| `re-tasks` | Deterministic task model (M20): work splits across cores, results merge in fixed join order — no float regrouping, machine-independent by twin runs and byte compare | active |
+| `re-tasks` | Deterministic task model (M20): work splits across cores, results merge in fixed join order — no float regrouping, machine-independent by twin runs and byte compare; the bake farm, field solvers and KTX2 streaming decompression run on it | active |
 | `re-audio` | Dependency-free runtime mixer: buses, sidechain, reverb, 3D pan, WAV/FLAC, spatial layouts (stereo → 5.1/FOA), AI-voice streaming rail; cpal device output behind feature `device` | active |
 | `re-vfx` | Deterministic particle simulation & effect-graph documents — CPU core + pixel-exact GPU mirror | done (core) |
 | `re-script` | Lua scripting layer (ADR-0008): vendored Lua 5.4 behind one seam door | done |

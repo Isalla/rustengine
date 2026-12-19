@@ -18,6 +18,10 @@
 //!   Ebene, die den Punkt deckt — Vegetation, Partikel und Co. sehen
 //!   keine Ebenennaht, weil die Einrast-Gitter ineinandergreifen.
 //!
+//! Die Ebenen taktet jede für sich — [`FieldStack::step_par`] verteilt
+//! sie über den Kernpool von `re-tasks` (M20, Abnehmer-Pfad), bitgenau
+//! wie [`FieldStack::step`].
+//!
 //! Der Stapel merkt Hindernisse als Welt-Rechtecke; jeder Neuaufbau
 //! presst sie in die Zellen der betroffenen Ebene, damit die
 //! Ummantuerung der Weltgeometrie Kamerasprünge überlebt.
@@ -155,6 +159,42 @@ impl FieldStack {
                 self.fields[k].step();
                 self.stepped[k] += (self.cfg.w * self.cfg.h) as u64;
             }
+        }
+        self.tick += 1;
+    }
+
+    /// Derselbe Takt durch den Kernpool (M20-Kiste 2 — erster Abnehmer
+    /// des Task-Modells): Die Ebenen taktet jeder für sich, und sie
+    /// taktet unabhängig voneinander — der Pool leiht sich die
+    /// Ebenenfelder als disjunkte Schreibräume, der Join folgt der
+    /// Ebenenreihenfolge. Kein Feld sieht ein anderes, keine Zelle
+    /// gruppiert Fließkomma um: das Ergebnis ist bitgenau das von
+    /// [`FieldStack::step`] (Tor: `stufen_para_bitgenau`). Bei einer
+    /// einzigen taktenden Ebene lohnt die Parallelität nicht — dann
+    /// übernimmt [`FieldStack::step`] selbst.
+    pub fn step_par(&mut self, pool: &re_tasks::Pool) {
+        let phasen: Vec<usize> = (0..self.cfg.levels)
+            .filter(|k| self.tick.is_multiple_of(1u64 << k))
+            .collect();
+        if phasen.len() < 2 {
+            return self.step();
+        }
+        // Disjunkte Leihe: jede taktende Ebene wird einzeln
+        // herausgeschnitten — der Borrow-Checker bürgt, dass sich kein
+        // Feld in zwei Händen findet.
+        let mut leihe: Vec<&mut Field> = Vec::with_capacity(phasen.len());
+        let mut reste = &mut self.fields[..];
+        let mut basis = 0usize;
+        for &k in &phasen {
+            let (_vor, schwanz) = reste.split_at_mut(k - basis);
+            let (feld, weiter) = schwanz.split_first_mut().unwrap();
+            leihe.push(feld);
+            reste = weiter;
+            basis = k + 1;
+        }
+        pool.map_scoped(leihe, |feld| feld.step());
+        for &k in &phasen {
+            self.stepped[k] += (self.cfg.w * self.cfg.h) as u64;
         }
         self.tick += 1;
     }
@@ -411,6 +451,54 @@ mod tests {
         wander(&mut b, 140);
         assert_eq!(a.trace_bytes(), b.trace_bytes());
         assert!(a.rebuilt() > 0, "die Spur hat kein Ebenengitter gekreuzt");
+    }
+
+    /// Paritäts-Tor des Abnehmer-Wegs (M20-Kiste 2): dieselbe
+    /// Taktfolge durch verschiedene Hände — sequentiell, Einstern-Pool,
+    /// Vielkern-Pool — muss bitgenau dieselbe Vollspur und denselben
+    /// Zählerstand liefern.
+    #[test]
+    fn stufen_para_bitgenau() {
+        use re_tasks::Pool;
+        let wander_par = |pool: &Pool| {
+            let mut s = FieldStack::new(cfg(), [0.0, 0.0]);
+            s.add_rect(Rect {
+                x0: 3.0,
+                z0: -1.0,
+                x1: 4.0,
+                z1: 2.0,
+            });
+            for i in 0..60 {
+                s.step_par(pool);
+                if i % 5 == 4 {
+                    s.move_cam([s.cam()[0] + 1.7, s.cam()[1] - 0.9]);
+                }
+            }
+            s
+        };
+        let mut einer = FieldStack::new(cfg(), [0.0, 0.0]);
+        einer.add_rect(Rect {
+            x0: 3.0,
+            z0: -1.0,
+            x1: 4.0,
+            z1: 2.0,
+        });
+        wander(&mut einer, 60);
+        for kerne in [1usize, 4] {
+            let pool = Pool::with_threads(kerne);
+            let para = wander_par(&pool);
+            assert_eq!(
+                para.trace_bytes(),
+                einer.trace_bytes(),
+                "step_par mit {kerne} Kernen wich von der sequentiellen Spur ab"
+            );
+            assert_eq!(
+                para.stepped(),
+                einer.stepped(),
+                "die Zähler weichen mit {kerne} Kernen ab"
+            );
+            assert_eq!(para.rebuilt(), einer.rebuilt());
+        }
     }
 
     /// Einrasten aufs Ganzzahl-Gitter: Sprünge setzen die Ecken auf

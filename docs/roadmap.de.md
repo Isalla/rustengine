@@ -1826,7 +1826,7 @@ Inhalts-Ära läuft.*
       sich über Kerne, Ergebnisse verschmelzen auf jeder Maschine
       in derselben Reihenfolge, keine Fließkomma-Umgruppierung —
       Beweis: Zwillingsläufe, Bytevergleich
-- [ ] Erste Abnehmer-Kandidaten: eine Bake-Farm im Editor, die
+- [x] Erste Abnehmer-Kandidaten: eine Bake-Farm im Editor, die
       M17-Feldlöser, Streaming-Dekompression
 
 ## M21 — Der Spiel-Kreislauf-Kasten: Spiele, die man in der Hand hält ⬜

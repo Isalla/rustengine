@@ -2914,6 +2914,7 @@ dependencies = [
  "re-plugin",
  "re-render",
  "re-script",
+ "re-tasks",
  "re-vfx",
  "re-wgpu",
  "re-world",
@@ -2925,6 +2926,9 @@ dependencies = [
 [[package]]
 name = "re-fields"
 version = "0.2.0"
+dependencies = [
+ "re-tasks",
+]
 
 [[package]]
 name = "re-io"
@@ -2938,7 +2942,9 @@ dependencies = [
  "gltf-json",
  "image",
  "re-core",
+ "re-tasks",
  "ruzstd",
+ "zstd",
 ]
 
 [[package]]

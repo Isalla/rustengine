@@ -109,11 +109,21 @@ pub fn decode(path: &Path) -> Result<Decoded> {
 
 /// wie [`decode`], aber mit fertigen Bytes (z. B. aus dem Paket-Puffer).
 pub fn decode_bytes(bytes: &[u8]) -> anyhow::Result<Decoded> {
+    decode_bytes_mit(bytes, true)
+}
+
+/// Wie [`decode_bytes`], aber mit dem Farm-Schalter (M20-Kiste 2):
+/// `farm = true` dekomprimiert mehrstufige KTX2-Zstd-Texturen über den
+/// gemeinsamen Kernpool von `re-tasks` — Stufe für Stufe, Join in
+/// Stufenreihenfolge, bytegleich zum sequentiellen Pfad (Tor:
+/// `ktx2_zstd_farm_und_sequenz_bytegleich`). Andere Formate kennen
+/// noch keinen Farm-Pfad und laufen so oder so sequentiell.
+pub fn decode_bytes_mit(bytes: &[u8], farm: bool) -> anyhow::Result<Decoded> {
     if bytes.starts_with(b"DDS ") {
         return dds::decode(bytes);
     }
     if bytes.starts_with(&ktx2::MAGIC) {
-        return ktx2::decode(bytes);
+        return ktx2::decode_mit(bytes, farm);
     }
     if bytes.starts_with(&EXR_MAGIC) {
         return decode_exr(bytes);
@@ -815,7 +825,11 @@ mod ktx2 {
         Ok(rgba)
     }
 
-    pub fn decode(b: &[u8]) -> Result<Decoded> {
+    /// KTX2-Dekodierung mit Farm-Schalter: `farm` dekomprimiert
+    /// mehrstufige Zstd-Ketten über den `re-tasks`-Brunnen (M20) —
+    /// bytegleich zum sequentiellen Pfad, weil jede Stufe ihre eigene
+    /// Scheibe liest und der Join der Stufenordnung folgt.
+    pub fn decode_mit(b: &[u8], farm: bool) -> Result<Decoded> {
         if b.len() < 80 || !b.starts_with(&MAGIC) {
             bail!("ktx2: Kopf fehlt");
         }
@@ -892,8 +906,13 @@ mod ktx2 {
             Some(BasisKind::Uastc { srgb }) => Some(srgb),
             _ => None,
         };
-        let mut base: Option<Vec<u8>> = None;
-        let mut mips: Vec<Mip> = Vec::new();
+        // Vorweg: Stufe für Stufe die Datengrenzen abgehen — dieselbe
+        // Bruchlogik wie je Stufe (Level 0 bürgt, abgeschnittene Ketten
+        // enden ehrlich). Dekodiert wird danach, sequentiell oder auf
+        // der Farm (M20): die Stufen lesen disjunkte Scheiben, der
+        // Join folgt der Stufenordnung, Fehler meldet die erste Stufe
+        // in Reihenfolge — Wort für Wort wie im Sequenzlauf.
+        let mut stufen: Vec<(usize, usize, u32, u32)> = Vec::new();
         let (mut lw, mut lh) = (width, height);
         for i in 0..count {
             let (off, len) = if levels >= 1 {
@@ -926,34 +945,69 @@ mod ktx2 {
             if i > 0 && off + packed > b.len() {
                 break; // abgeschnittene Kette: Rest weglassen, Stufe 0 gilt
             }
-            let px = if let Some(d) = &decoder {
-                let lvl = b
-                    .get(off..off + len)
-                    .ok_or_else(|| anyhow::anyhow!("ktx2: ETC1S-Stufe abgeschnitten"))?;
-                let desc = d
-                    .desc(i as usize)
-                    .ok_or_else(|| anyhow::anyhow!("ktx2: ETC1S-Bildeintrag fehlt"))?;
-                d.decode_rgba(lvl, desc, lw, lh)
-                    .map_err(|e| e.context("ktx2"))?
-            } else if supercomp == 2 {
+            stufen.push((off, len, lw, lh));
+            lw = (lw / 2).max(1);
+            lh = (lh / 2).max(1);
+        }
+        // Dekodierung. Die Farm kommt nur für Zstd-Stufen ohne
+        // ETC1S-Transcoder in Frage — dort sitzt die
+        // Streaming-Dekompression, und jede Stufe ist ein eigener
+        // Brocken. Alles andere bleibt der sequentielle Referenzpfad.
+        // Auf Web-Zielen ohne Fäden (wasm32) bleibt die Farm stets zu:
+        // dort rechnet der Rufer allein — Ergebnis wie überall, nur
+        // eben auf einem Faden.
+        let auf_farm = farm
+            && !cfg!(target_arch = "wasm32")
+            && supercomp == 2
+            && decoder.is_none()
+            && stufen.len() > 1;
+        let pxs: Vec<Result<Vec<u8>>> = if auf_farm {
+            let zeiger: Vec<usize> = (0..stufen.len()).collect();
+            re_tasks::Pool::shared().map_scoped(zeiger, |i| {
+                let (off, len, lw, lh) = stufen[i];
                 let blob = b
                     .get(off..off + len)
                     .ok_or_else(|| anyhow::anyhow!("ktx2: Zstd-Stufe abgeschnitten"))?;
                 let raw = zstd_unpack(blob, vk_bytes(vk, lw, lh) + (1 << 16))?;
-                decode_level(vk, uastc_srgb, &raw, 0, lw, lh)?
-            } else {
-                decode_level(vk, uastc_srgb, b, off, lw, lh)?
-            };
+                decode_level(vk, uastc_srgb, &raw, 0, lw, lh)
+            })
+        } else {
+            let mut pxs = Vec::with_capacity(stufen.len());
+            for (j, &(off, len, lw, lh)) in stufen.iter().enumerate() {
+                let px = if let Some(d) = &decoder {
+                    let lvl = b
+                        .get(off..off + len)
+                        .ok_or_else(|| anyhow::anyhow!("ktx2: ETC1S-Stufe abgeschnitten"))?;
+                    let desc = d
+                        .desc(j)
+                        .ok_or_else(|| anyhow::anyhow!("ktx2: ETC1S-Bildeintrag fehlt"))?;
+                    d.decode_rgba(lvl, desc, lw, lh)
+                        .map_err(|e| e.context("ktx2"))?
+                } else if supercomp == 2 {
+                    let blob = b
+                        .get(off..off + len)
+                        .ok_or_else(|| anyhow::anyhow!("ktx2: Zstd-Stufe abgeschnitten"))?;
+                    let raw = zstd_unpack(blob, vk_bytes(vk, lw, lh) + (1 << 16))?;
+                    decode_level(vk, uastc_srgb, &raw, 0, lw, lh)?
+                } else {
+                    decode_level(vk, uastc_srgb, b, off, lw, lh)?
+                };
+                pxs.push(Ok(px));
+            }
+            pxs
+        };
+        let mut base: Option<Vec<u8>> = None;
+        let mut mips: Vec<Mip> = Vec::new();
+        for (i, px) in pxs.into_iter().enumerate() {
+            let px = px?;
             match &base {
                 None => base = Some(px),
                 Some(_) => mips.push(Mip {
-                    width: lw,
-                    height: lh,
+                    width: stufen[i].2,
+                    height: stufen[i].3,
                     rgba: px,
                 }),
             }
-            lw = (lw / 2).max(1);
-            lh = (lh / 2).max(1);
         }
         let rgba = base.ok_or_else(|| anyhow::anyhow!("ktx2: Datendatei zu kurz"))?;
         Ok(Decoded {
