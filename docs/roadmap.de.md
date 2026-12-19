@@ -1846,8 +1846,8 @@ M17.*
 - [x] Spielstände: Plätze, Auto-Rettung, versionierte Hüllen —
       dichte Serialisierung, bewiesen durch Zwillings-Speichern und
       -Laden auf Byte-Gleichheit (`re-platform::saves`, Hülle RSAV1)
-- [ ] Pausen-Naht und Zeitlupe für Spielende (der schritt-feste
-      Kern bleibt unangetastet)
+- [x] Pausen-Naht und Zeitlupe für Spielende (der schritt-feste
+      Kern bleibt unangetastet) — `re-platform::pace`
 - [ ] Optionen-Menü im Spiel: Grafik/Ton/Steuerung lesen genau das
       Einstellungs-Dokument, das der Editor editiert
 - [ ] Bild-Aufnahme und Foto-Modus; Erfolgs- und Statistik-Nähte für

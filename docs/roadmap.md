@@ -1708,8 +1708,8 @@ demonstrably PLAYABLE — author's course: after the starter kit,
 - [x] Save games: slots, autosave, versioned archives — deterministic
       serialization, proven by twin save/load runs, byte-equal
       (`re-platform::saves`, RSAV1 envelope)
-- [ ] Pause seam and time scaling for players (the fixed-step core
-      stays untouched)
+- [x] Pause seam and time scaling for players (the fixed-step core
+      stays untouched) — `re-platform::pace`
 - [ ] In-game options menu: graphics/audio/controls reading the very
       settings document the editor edits
 - [ ] Screenshot and photo mode; achievements and statistics seams
