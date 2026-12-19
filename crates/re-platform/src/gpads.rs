@@ -139,8 +139,322 @@ pub fn hat_to_buttons(hat_x: bool, value: i32) -> (GamepadButton, GamepadButton,
 }
 
 // ---------------------------------------------------------------------------
-// Linux-Rückseite: sysfs-Erkennung + Leser-Faden pro Pad
+// Haptik (M21-2): Force-Feedback ueber dasselbe evdev-Geraet — die
+// Ruckseite. Alles hier ist pur und ohne Geraet testbar; nur der
+// Regler-Faden und sein ioctl hoeren auf Linux(x86_64/aarch64) auf.
 // ---------------------------------------------------------------------------
+
+/// Force-Feedback-Ereignistyp und -Code (linux/input-event-codes.h).
+pub const EV_FF: u16 = 0x15;
+pub const FF_RUMBLE: u16 = 0x50;
+
+/// _IOW-Kodierung wie in asm/ioctl.h: Richtung, Typ-Buchstabe, Nummer, Groesse.
+pub const fn iow(dir: u64, ty: u8, nr: u8, size: usize) -> u64 {
+    (dir << 30) | (size as u64) << 16 | (ty as u64) << 8 | nr as u64
+}
+
+/// `EVIOCSFF`: Wirkung hochladen (48 Byte = `sizeof(struct ff_effect)` x86_64).
+pub const EVIOCSFF: u64 = iow(1, b'E', 0x80, 48);
+/// `EVIOCRMFF`: Wirkung zuruecknehmen (int).
+pub const EVIOCRMFF: u64 = iow(1, b'E', 0x81, 4);
+
+/// Das Kernel-Gegenstück `struct ff_effect` (x86_64): 14 Byte Kopf, dann
+/// die C-Gemeinschaft der Wirkungen — fuer uns nur der Rumbler-Ast.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FfEffect {
+    /// Wirkungstyp — immer `FF_RUMBLE` (der einzige, den jeder Pad-Treiber spricht).
+    pub kind: u16,
+    /// Wirkungs-Platznummer; -1 = „der Kernel waehlt".
+    pub id: i16,
+    pub direction: u16,
+    pub trigger: u16,
+    pub repeat: u16,
+    /// Anlauf-Verzoegerung in ms.
+    pub delay: u16,
+    /// Spiellaenge in ms (0 = bis zum Abstellen).
+    pub length: u16,
+    _pad: u16,
+    /// Kleine Spule, 0..=u16::MAX.
+    pub weak: u16,
+    /// Große Spule, 0..=u16::MAX.
+    pub strong: u16,
+    _rest: [u8; 28],
+}
+
+impl FfEffect {
+    /// Rumbler-Wirkung bauen; `ms` kraeftigt auf 65535 (~65 s laenger
+    /// haelt kein Pad durch), Werte klettern auf die Motor-Skala.
+    pub fn rumble(strong: f32, weak: f32, ms: u32) -> Self {
+        Self {
+            kind: FF_RUMBLE,
+            id: -1,
+            direction: 0,
+            trigger: 0,
+            repeat: 0,
+            delay: 0,
+            length: ms.min(u16::MAX as u32) as u16,
+            _pad: 0,
+            weak: magnitude(weak),
+            strong: magnitude(strong),
+            _rest: [0; 28],
+        }
+    }
+
+    /// Rohe 48 Byte, veränderlich — so wie der ioctl sie haben will
+    /// (der Kernel schreibt die vergebene Slot-Nummer zurück).
+    pub fn as_mut_bytes(&mut self) -> &mut [u8; 48] {
+        unsafe { &mut *(self as *mut FfEffect as *mut [u8; 48]) }
+    }
+}
+
+fn magnitude(v: f32) -> u16 {
+    (v.clamp(0.0, 1.0) * u16::MAX as f32) as u16
+}
+
+/// Layout-Gewähr: 48 Byte, Motoren bei 16/18 — der Kernel verlässt sich darauf.
+const _: () = {
+    assert!(core::mem::size_of::<FfEffect>() == 48);
+    assert!(core::mem::offset_of!(FfEffect, weak) == 16);
+    assert!(core::mem::offset_of!(FfEffect, strong) == 18);
+};
+
+/// 24-Byte-Spiel-Datensatz: Wirkung `id` anstoessen (`0` = Ruhe).
+pub fn play_record(effect_id: i16) -> [u8; 24] {
+    let mut b = [0u8; 24];
+    b[16..18].copy_from_slice(&EV_FF.to_le_bytes());
+    b[18..20].copy_from_slice(&FF_RUMBLE.to_le_bytes());
+    b[20..24].copy_from_slice(&(effect_id as i32).to_le_bytes());
+    b
+}
+
+/// Befehle an den Haptik-Regler (eine Warteschlange, letzter Ruf gewinnt).
+#[derive(Debug, Clone, Copy)]
+pub enum HapCmd {
+    Rumble {
+        pad: u32,
+        strong: f32,
+        weak: f32,
+        ms: u32,
+    },
+    Stop {
+        pad: u32,
+    },
+}
+
+/// `ioctl(2)` ohne libc: die Eingeweide der eingefrorenen Werkzeugkette
+/// bleiben zu, die Syscall-Nummer 16 (x86_64) ist ABI.
+///
+/// # Safety
+/// `fd` muss ein gültiger Dateideskriptor sein, `arg` ein gültiger Puffer
+/// der vom Request erwarteten Größe — wie beim echten `ioctl(2)`.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub unsafe fn ioctl(fd: i32, request: u64, arg: *mut u8) -> i64 {
+    let ret: i64;
+    core::arch::asm!(
+        "syscall",
+        inlateout("rax") 16i64 => ret,
+        in("rdi") fd as u64,
+        in("rsi") request,
+        in("rdx") arg as u64,
+        lateout("rcx") _,
+        lateout("r11") _,
+        options(nostack)
+    );
+    ret
+}
+
+/// aarch64-Pfad derselben Tür (Syscall-Nummer igual, andere Register).
+///
+/// # Safety
+/// Wie beim echten `ioctl(2)`: gültiger `fd`, Puffer der Request-Größe.
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+pub unsafe fn ioctl(fd: i32, request: u64, arg: *mut u8) -> i64 {
+    let ret: i64;
+    core::arch::asm!(
+        "svc #0",
+        inlateout("x8") 16i64 => ret,
+        in("x0") fd as i64,
+        in("x1") request as i64,
+        in("x2") arg as i64,
+        options(nostack)
+    );
+    ret
+}
+
+/// Andere Linux-Archen: die Tür bleibt zu (-ENOSYS), der Bau läuft durch.
+///
+/// # Safety
+/// wie oben — hier ohne jede Wirkung.
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "x86_64", target_arch = "aarch64"))
+))]
+pub unsafe fn ioctl(_fd: i32, _request: u64, _arg: *mut u8) -> i64 {
+    -38
+}
+
+/// Was der Lauscher ueber die Pads weiss: wer kann Beben (FF-Maske),
+/// und wo liegt der Geraeteknoten zum Aufmachen.
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct PadBook {
+    ff: std::collections::BTreeSet<u32>,
+    nodes: std::collections::BTreeMap<u32, std::path::PathBuf>,
+}
+
+#[cfg(target_os = "linux")]
+type SharedBook = std::sync::Arc<std::sync::Mutex<PadBook>>;
+
+#[cfg(target_os = "linux")]
+fn book_speak(book: &SharedBook) -> std::sync::MutexGuard<'_, PadBook> {
+    // Vergiftet nur, wenn ein Faden unter dem Schloss panizierte —
+    // die Buchhaltung bleibt benutzbar (nur BTreeSet/Map-Aktionen).
+    book.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Der Linux-Haptik-Griff: Befehle gehen an den Regler-Faden; `supported`
+/// antwortet aus der Lauscher-Buchhaltung (FF-Maske beim Anstecken gelesen).
+#[cfg(target_os = "linux")]
+pub struct EvdevHaptics {
+    cmds: std::sync::mpsc::Sender<HapCmd>,
+    book: SharedBook,
+}
+
+#[cfg(target_os = "linux")]
+impl EvdevHaptics {
+    fn speaks(&self, pad: u32) -> bool {
+        book_speak(&self.book).ff.contains(&pad)
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl crate::haptics::Haptics for EvdevHaptics {
+    fn rumble(&mut self, pad: u32, strong: f32, weak: f32, ms: u32) {
+        if self.speaks(pad) {
+            let _ = self.cmds.send(HapCmd::Rumble {
+                pad,
+                strong,
+                weak,
+                ms,
+            });
+        }
+    }
+    fn stop(&mut self, pad: u32) {
+        if self.speaks(pad) {
+            let _ = self.cmds.send(HapCmd::Stop { pad });
+        }
+    }
+    fn supported(&self, pad: u32) -> bool {
+        self.speaks(pad)
+    }
+}
+
+fn fd_of(file: &std::fs::File) -> i32 {
+    use std::os::unix::io::AsRawFd;
+    file.as_raw_fd()
+}
+
+/// Pad-Knoten aus der Buchhaltung oeffnen (rw — das Schreiben ist das Ruckeln).
+#[cfg(target_os = "linux")]
+fn open_pad(book: &SharedBook, pad: u32) -> Option<std::fs::File> {
+    let node = book_speak(book).nodes.get(&pad).cloned()?;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(node)
+        .ok()
+}
+
+/// Ein Pad: offener Schreib-Griff plus gemerkte Wirkungs-Platznummer.
+/// Die eine Nummer wird wiederverwendet (Ersetzen statt Neulegen) —
+/// FF-Slots sind knapp, ein Pad braucht genau eines.
+struct Live {
+    file: std::fs::File,
+    effect: Option<i16>,
+}
+
+impl Live {
+    /// Wirkung hochladen und anstossen; `ms == 0` laeuft bis Stopp oder
+    /// Ersetzen. Der Kernel stellt nach `length` von selbst ab.
+    fn rumble(&mut self, strong: f32, weak: f32, ms: u32) -> bool {
+        use std::io::Write;
+        let mut effect = FfEffect::rumble(strong, weak, ms);
+        if let Some(id) = self.effect {
+            effect.id = id;
+        }
+        let rc = unsafe {
+            ioctl(
+                fd_of(&self.file),
+                EVIOCSFF,
+                effect.as_mut_bytes().as_mut_ptr(),
+            )
+        };
+        if rc < 0 {
+            return false;
+        }
+        self.effect = Some(effect.id);
+        let _ = self.file.write_all(&play_record(effect.id));
+        true
+    }
+
+    /// Beben abstellen (Slot bleibt zum Wiederholen gemerkt).
+    fn stop(&mut self) {
+        use std::io::Write;
+        if self.effect.is_some() {
+            let _ = self.file.write_all(&play_record(0));
+        }
+    }
+
+    /// Abschied: abstellen und den Wirkungs-Slot zurueckgeben.
+    fn release(&mut self) {
+        self.stop();
+        if let Some(mut id) = self.effect.take() {
+            unsafe { ioctl(fd_of(&self.file), EVIOCRMFF, &mut id as *mut i16 as *mut u8) };
+        }
+    }
+}
+
+/// Regler-Faden: ein Kanal, alle Pads. Trennt der Griff (App fort),
+/// wird alles stillgelegt.
+#[cfg(target_os = "linux")]
+fn haptics_loop(rx: std::sync::mpsc::Receiver<HapCmd>, book: SharedBook) {
+    use std::collections::BTreeMap;
+    let mut open: BTreeMap<u32, Live> = BTreeMap::new();
+    while let Ok(cmd) = rx.recv() {
+        match cmd {
+            HapCmd::Rumble {
+                pad,
+                strong,
+                weak,
+                ms,
+            } => {
+                if let std::collections::btree_map::Entry::Vacant(v) = open.entry(pad) {
+                    // Noch kein Griff — jetzt holen; scheitert er (Pad fort,
+                    // nur lesbar), bleibt die Hand still und wir versuchen
+                    // es beim naechsten Ruf erneut.
+                    if let Some(file) = open_pad(&book, pad) {
+                        v.insert(Live { file, effect: None });
+                    }
+                }
+                if let Some(live) = open.get_mut(&pad) {
+                    if !live.rumble(strong, weak, ms) {
+                        // Der Treiber redet doch nicht mit — Buch berichtigen.
+                        book_speak(&book).ff.remove(&pad);
+                    }
+                }
+            }
+            HapCmd::Stop { pad } => {
+                if let Some(live) = open.get_mut(&pad) {
+                    live.stop();
+                }
+            }
+        }
+    }
+    for live in open.values_mut() {
+        live.release();
+    }
+}
 
 /// Achswerte-Bereiche aus sysfs (sonst Standard-Annahmen). Die Einträge
 /// heißen "axis-<hex>"; die Ziffernzahl variiert nach Kernel, darum wird
@@ -264,20 +578,38 @@ impl PadDecoder {
 /// Treiber-Faden starten: erkannter Zu-/Abgang wandert in `tx`.
 /// `ping` ist die Abmelde-Klingel (sync_channel(1)): die Fensterschleife
 /// leert sie pro Takt; geht das Klingeln nicht mehr, ist sie fort — und
-/// alle Fäden enden. Ohne Abmelder bliebe ein lauschender Faden übrig.
+/// alle Fäden enden. Dazu kommt der Haptik-Griff: Beben laeuft durch
+/// denselben Lauscher, nur andersherum.
 #[cfg(target_os = "linux")]
 pub fn spawn(
     tx: std::sync::mpsc::Sender<InputEvent>,
     ping: std::sync::mpsc::SyncSender<()>,
-) -> std::thread::JoinHandle<()> {
+) -> (std::thread::JoinHandle<()>, EvdevHaptics) {
+    use std::sync::{Arc, Mutex};
+    let book: SharedBook = Arc::new(Mutex::new(PadBook::default()));
+    let (h_tx, h_rx) = std::sync::mpsc::channel();
+    let haptics = EvdevHaptics {
+        cmds: h_tx,
+        book: book.clone(),
+    };
+    let h_book = book.clone();
     std::thread::Builder::new()
+        .name("re-haptics".into())
+        .spawn(move || haptics_loop(h_rx, h_book))
+        .expect("Haptik-Regler-Faden");
+    let monitor = std::thread::Builder::new()
         .name("re-gamepads".into())
-        .spawn(move || monitor(tx, ping))
-        .expect("Gamepad-Erkennungsfaden")
+        .spawn(move || monitor(tx, ping, book))
+        .expect("Gamepad-Erkennungsfaden");
+    (monitor, haptics)
 }
 
 #[cfg(target_os = "linux")]
-fn monitor(tx: std::sync::mpsc::Sender<InputEvent>, ping: std::sync::mpsc::SyncSender<()>) {
+fn monitor(
+    tx: std::sync::mpsc::Sender<InputEvent>,
+    ping: std::sync::mpsc::SyncSender<()>,
+    book: SharedBook,
+) {
     use std::collections::BTreeMap;
     use std::path::Path;
     use std::time::Duration;
@@ -300,12 +632,34 @@ fn monitor(tx: std::sync::mpsc::Sender<InputEvent>, ping: std::sync::mpsc::SyncS
                 let Some(name) = sys.file_name() else {
                     continue;
                 };
-                reader_thread(Path::new("/dev/input").join(name), device, pad, tx.clone());
+                let node = Path::new("/dev/input").join(name);
+                reader_thread(node.clone(), device.clone(), pad, tx.clone());
+                // In die Buchhaltung: wo liegt der Knoten, kann er Beben?
+                let can_ff = mask_has(&read_mask(&device, "ff"), FF_RUMBLE as u32);
+                let mut b = book_speak(&book);
+                b.nodes.insert(pad, node);
+                if can_ff {
+                    b.ff.insert(pad);
+                }
+                drop(b);
             }
         }
         // Weggezogene Pads: der Leser meldet sein PadLost selbst (ENODEV);
-        // hier fällt nur die Merkliste, damit ein Neuanstecken neu zählt.
-        known.retain(|sys, _| sys.exists());
+        // hier fällt die Merkliste — ein Neuanstecken zählt als neues Pad.
+        let gone: Vec<u32> = known
+            .iter()
+            .filter(|(sys, _)| !sys.exists())
+            .map(|(_, p)| *p)
+            .collect();
+        if !gone.is_empty() {
+            let mut b = book_speak(&book);
+            for pad in &gone {
+                b.nodes.remove(pad);
+                b.ff.remove(pad);
+            }
+            drop(b);
+            known.retain(|_, p| !gone.contains(p));
+        }
         match ping.try_send(()) {
             Ok(()) | Err(std::sync::mpsc::TrySendError::Full(())) => {}
             Err(std::sync::mpsc::TrySendError::Disconnected(())) => return,
@@ -462,5 +816,53 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn ff_layout_und_io_nummern() {
+        // Der Kernel verlaesst sich auf 48 Byte und die Motor-Offsets —
+        // ein stiller Vertrag, hier laut gehalten.
+        assert_eq!(core::mem::size_of::<FfEffect>(), 48);
+        assert_eq!(core::mem::offset_of!(FfEffect, weak), 16);
+        assert_eq!(core::mem::offset_of!(FfEffect, strong), 18);
+        assert_eq!(EVIOCSFF, 0x4030_4580);
+        assert_eq!(EVIOCRMFF, 0x4004_4581);
+    }
+
+    #[test]
+    fn wirkung_und_spiel_bau_sich_zu_bytes() {
+        let mut e = FfEffect::rumble(1.0, 0.5, 250);
+        let b = e.as_mut_bytes();
+        assert_eq!(&b[0..2], &FF_RUMBLE.to_le_bytes());
+        assert_eq!(
+            &b[2..4],
+            &(-1i16).to_le_bytes(),
+            "Kernel soll den Slot waehlen"
+        );
+        assert_eq!(&b[12..14], &250u16.to_le_bytes(), "Spiellaenge");
+        assert_eq!(u16::from_le_bytes([b[16], b[17]]), magnitude(0.5));
+        assert_eq!(u16::from_le_bytes([b[18], b[19]]), u16::MAX);
+        assert_eq!(magnitude(-0.2), 0);
+        assert_eq!(magnitude(2.0), u16::MAX);
+
+        let p = play_record(3);
+        assert_eq!(&p[16..18], &EV_FF.to_le_bytes());
+        assert_eq!(&p[18..20], &FF_RUMBLE.to_le_bytes());
+        assert_eq!(&p[20..24], &3i32.to_le_bytes());
+        assert_eq!(&play_record(0)[20..24], &0i32.to_le_bytes());
+    }
+
+    /// Laeuft das assemblierte `ioctl` wirklich durch den Kernel?
+    /// Ein geschlossener Finger muss mit -EBADF (9) antworten — Beweis
+    /// des Syscall-Pfads, ohne dass ein Pad haengen muss.
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    #[test]
+    fn ioctl_tuer_antwortet_auf_eigene_art() {
+        let mut e = FfEffect::rumble(0.5, 0.0, 100);
+        let rc = unsafe { ioctl(-1, EVIOCSFF, std::ptr::addr_of_mut!(e) as *mut u8) };
+        assert_eq!(rc, -9);
     }
 }

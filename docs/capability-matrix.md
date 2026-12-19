@@ -104,7 +104,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Capability | Status | Where / note |
 |---|---|---|
 | Keyboard input, layout-independent | ✅ | `re-platform::input` |
-| **Gamepad, touch, key remapping, haptics** | 🟡 | M21-1: action seam (`re-platform::actions`) + Linux evdev gamepad + touch stand; haptics still open (M21-2) |
+| **Gamepad, touch, key remapping, haptics** | 🟡 | M21-1/2: action seam (`re-platform::actions`) + Linux evdev gamepad, touch and rumble (`re-platform::haptics`) stand; console dialects await their SDKs |
 | **Save games: slots, autosave, versioning** | 🔜 | M21 play-loop kit |
 | Pause / time scaling | 🔜 | M21; the fixed-step core seam exists |
 | In-game options menu | 🔜 | M21 |

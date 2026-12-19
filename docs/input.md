@@ -74,8 +74,34 @@ Names are `[A-Za-z0-9_]+`; parse errors carry the line number.
 * **Web / consoles** — feed the same `InputEvent`s once their SDKs speak;
   the seam already accepts them.
 
+## Haptics (`haptics`)
+
+The reading side of input has a speaking-back side. Games hold a
+`Box<dyn Haptics>` (trait in `re-platform::haptics`): `rumble(pad, strong,
+weak, ms)` for the two rumble motors (normalised 0..=1), `stop(pad)` to cut
+a shake short, `supported(pad)` to ask whether anything would feel it at
+all. The desktop driver hands the handle through `App::attach_haptics`
+before `Created`; everywhere the door is never crossed the game keeps the
+silent `NullHaptics` — no rumble, never a `true`. Repeated calls replace
+the previous shake (last call wins), `ms == 0` runs until stopped.
+
+* **Linux** — `gpads` drives evdev force feedback on the very device nodes
+  the reader threads use: the pad's `ff` sysfs mask decides `supported`,
+  `EVIOCSFF` uploads one reusable `FF_RUMBLE` effect per pad, an `EV_FF`
+  play record starts it (`id 0` hushes it), and the kernel stops it after
+  `length` on its own. The ioctls go through a raw `syscall` shim — no
+  `libc`, the frozen toolchain stays untouched. A dedicated controller
+  thread owns the write handles; when the game drops, every pad is hushed
+  and its effect slot released.
+* **Adaptive triggers and HD haptics** are driver dialects beyond plain
+  rumble; they surface as richer `Haptics` implementations once a backend
+  speaks them — games keep calling the same three methods.
+
 ## Testability
 
 Every layer is pure data in CI: synthetic `InputEvent`s fill `InputState`,
 the `Seam` answers, the `PadDecoder` consumes hand-built 24-byte evdev
-records, and sysfs masks are parsed from strings. No hardware required.
+records, and sysfs masks are parsed from strings. The `ff_effect` struct
+layout and the ioctl numbers are pinned by assertions, and the assembled
+`ioctl` shim is probed against a closed fd (must answer `-EBADF`).
+No hardware required.

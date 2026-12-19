@@ -18,6 +18,7 @@
 pub mod a11y;
 pub mod actions;
 pub mod app;
+pub mod haptics;
 pub mod input;
 
 pub use a11y::{AccessAction, AccessNode, AccessRole};
@@ -26,6 +27,7 @@ pub use app::{
     block_on, run_app, run_headless, App, AppResponse, Clock, PlatformEvent, SyntheticClock,
     TickTime, WallClock, WindowOptions,
 };
+pub use haptics::{Haptics, NullHaptics};
 pub use input::{
     key_from_scancode, GamepadAxis, GamepadButton, InputEvent, InputState, Key, MouseButton,
     PadState, TouchPhase,

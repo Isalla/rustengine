@@ -376,20 +376,29 @@ impl ApplicationHandler<accesskit_winit::Event> for Session<'_> {
         let size = window.inner_size();
         el.set_control_flow(ControlFlow::Poll);
         // Gamepad-Lauscher anwerfen (M21-1, Linux): evdev-Ereignisse laufen
-        // ab jetzt in dieselbe Input-Tuer wie Maus und Tastatur.
+        // ab jetzt in dieselbe Input-Tuer wie Maus und Tastatur. Der
+        // Haptik-Griff (M21-2) kommt aus demselben Lauscher — unten, nach
+        // dem Fenster, durch die eigene Tuer zur App.
         #[cfg(target_os = "linux")]
-        if self.gamepads.is_none() {
+        let haptics = if self.gamepads.is_none() {
             let (tx, rx) = std::sync::mpsc::channel();
             let (ping_tx, ping_rx) = std::sync::mpsc::sync_channel(1);
-            let monitor = crate::gpads::spawn(tx, ping_tx);
+            let (monitor, haptics) = crate::gpads::spawn(tx, ping_tx);
             self.gamepads = Some(GamepadHook {
                 rx,
                 ping: ping_rx,
                 _monitor: monitor,
             });
-        }
+            Some(haptics)
+        } else {
+            None
+        };
         let src = WindowHandleSource(Arc::clone(&window));
         self.app.attach_window(src);
+        #[cfg(target_os = "linux")]
+        if let Some(haptics) = haptics {
+            self.app.attach_haptics(Box::new(haptics));
+        }
         self.window = Some(window);
         self.last = Some(Instant::now());
         self.dispatch(

@@ -1703,7 +1703,8 @@ demonstrably PLAYABLE — author's course: after the starter kit,
 - [x] Input devices: gamepad, touch and key remapping through one
       device-free action seam — the same doors as the mouse
       (`re-platform::input` grows; layout-independent keys remain)
-- [ ] Haptics: rumble and adaptive feedback where the driver speaks
+- [x] Haptics: rumble and adaptive feedback where the driver speaks
+      (`re-platform::haptics`, evdev force feedback behind the same door)
 - [ ] Save games: slots, autosave, versioned archives — deterministic
       serialization, proven by twin save/load runs, byte-equal
 - [ ] Pause seam and time scaling for players (the fixed-step core

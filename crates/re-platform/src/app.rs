@@ -78,6 +78,13 @@ pub trait App: Send {
     #[cfg(feature = "window")]
     fn attach_window(&mut self, _window: crate::WindowHandleSource) {}
 
+    /// Der Desktop-Treiber reicht den Haptik-Griff durch (M21-2), bevor
+    /// `Created` kommt: Spiele ruckeln damit unterstützte Pads
+    /// ([`Haptics`](crate::haptics::Haptics)). Wo kein Treiber mitredet
+    /// (headless, Web, Retro), wird diese Tür nie durchschritten — dort
+    /// bleibt alles bei [`NullHaptics`](crate::haptics::NullHaptics).
+    fn attach_haptics(&mut self, _haptics: Box<dyn crate::haptics::Haptics>) {}
+
     /// Der a11y-Baum (M17-B4): die App beschreibt pro Frame ihre
     /// sichtbaren Türen als flache Knotenliste; der Desktop-Treiber
     /// veröffentlicht sie als AccessKit-Baum, bevor die nächste Runde

@@ -104,7 +104,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Fähigkeit | Marke | Wo / Anmerkung |
 |---|---|---|
 | Tastatur-Eingabe, layout-unabhängig | ✅ | `re-platform::input` |
-| **Gamepad, Touch, Tasten-Belegung, Haptik** | 🟡 | M21-1: Aktions-Naht (`re-platform::actions`) + Linux-evdev-Pads + Touch stehen; Haptik offen (M21-2) |
+| **Gamepad, Touch, Tasten-Belegung, Haptik** | 🟡 | M21-1/2: Aktions-Naht (`re-platform::actions`) + Linux-evdev-Pads, Touch und Ruckeln (`re-platform::haptics`) stehen; Konsolen-Dialekte warten auf ihre SDKs |
 | **Spielstände: Plätze, Auto-Rettung, Versionierung** | 🔜 | M21 Spiel-Kreislauf-Kasten |
 | Pause / Zeitlupe | 🔜 | M21; die Fester-Schritt-Naht da |
 | Optionen-Menü im Spiel | 🔜 | M21 |

@@ -1840,8 +1840,9 @@ M17.*
 - [x] Eingabegeräte: Gamepad, Touch und Tasten-Belegung über eine
       geräte-freie Aktions-Naht — dieselben Türen wie die Maus
       (`re-platform::input` wächst; layout-freie Tasten bleiben)
-- [ ] Haptik: Ruckeln und adaptive Rückmeldung, wo der Treiber
-      mitredet
+- [x] Haptik: Ruckeln und adaptive Rückmeldung, wo der Treiber
+      mitredet (`re-platform::haptics`, evdev-Force-Feedback hinter
+      derselben Tür)
 - [ ] Spielstände: Plätze, Auto-Rettung, versionierte Hüllen —
       dichte Serialisierung, bewiesen durch Zwillings-Speichern und
       -Laden auf Byte-Gleichheit

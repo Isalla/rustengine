@@ -77,9 +77,37 @@ Aktionsnamen: `[A-Za-z0-9_]+`; Fehler melden die Zeile.
 * **Web / Konsolen** — speisen dieselben `InputEvent`s, sobald ihre SDKs
   sprechen; die Naht nimmt sie schon an.
 
+## Haptik (`haptics`)
+
+Die lesende Seite der Eingabe hat eine zurücksprechende. Spiele halten ein
+`Box<dyn Haptics>` (Trait in `re-platform::haptics`): `rumble(pad, strong,
+weak, ms)` für die beiden Unruh-Motoren (normiert 0..=1), `stop(pad)`, um
+ein Beben abzuschneiden, und `supported(pad)`, um zu fragen, ob überhaupt
+jemand etwas spüren würde. Der Desktop-Treiber reicht den Griff durch
+`App::attach_haptics` vor `Created` durch; wo die Tür nie durchschritten
+wird, bleibt das Spiel beim lautlosen `NullHaptics` — kein Beben, nie ein
+`true`. Wiederholte Rufe ersetzen das vorige Beben (letzter Ruf gewinnt),
+`ms == 0` läuft bis zum Abstellen.
+
+* **Linux** — `gpads` treibt evdev-Force-Feedback über genau die
+  Geräteknoten, die auch die Leser-Fäden nutzen: die sysfs-`ff`-Maske des
+  Pads entscheidet über `supported`, `EVIOCSFF` lädt je Pad eine
+  wiederverwendbare `FF_RUMBLE`-Wirkung hoch, ein `EV_FF`-Spiel-Datensatz
+  stößt sie an (`id 0` stellt still), und der Kernel stoppt sie nach
+  `length` von selbst. Die ioctls laufen über einen rohen `syscall`-Steg —
+  kein `libc`, die eingefrorene Werkzeugkette bleibt unangetastet. Ein
+  eigener Regler-Faden hält die Schreib-Griffe; wirft das Spiel fort, wird
+  jedes Pad stillgelegt und sein Wirkungs-Slot freigegeben.
+* **Adaptive Trigger und HD-Haptik** sind Treiber-Dialekte jenseits des
+  einfachen Ruckelns; sie auftauchen als reichere `Haptics`-Umsetzungen,
+  sobald ein Backend sie spricht — Spiele rufen weiter dieselben drei
+  Methoden auf.
+
 ## Testbarkeit
 
 Jede Schicht ist in der CI reine Daten: synthetische `InputEvent`s füllen den
 `InputState`, der `Seam` antwortet, der `PadDecoder` verzehrt handgebaute
-24-Byte-evdev-Datensätze, und sysfs-Masken werden aus Strings gelesen. Keine
-Hardware nötig.
+24-Byte-evdev-Datensätze, und sysfs-Masken werden aus Strings gelesen. Das
+`ff_effect`-Layout und die ioctls-Nummern sind durch Zusagen festgenagelt,
+und der assemblierte `syscall`-Steg wird an einem geschlossenen Finger
+erprobt (muss `-EBADF` antworten). Keine Hardware nötig.
