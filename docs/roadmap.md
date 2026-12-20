@@ -1722,8 +1722,9 @@ demonstrably PLAYABLE — author's course: after the starter kit,
 - [x] Localisation: text tables, RTL/CJK shaping, rich-text
       wrapping — starter content wants to ship talkable
       (`re-platform::l10n`, `re-render::ui::script`)
-- [ ] Root motion and additive layers: clips that move the body in
+- [x] Root motion and additive layers: clips that move the body in
       gameplay, procedural aim and foot placement on top
+      (`re-core::anim` — `RootTracker`, `AdditiveLayer`, `aim`/`plant`)
 - [ ] Split-screen: two players, one machine — the camera seam
       grows a second view
 

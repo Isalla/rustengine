@@ -74,8 +74,8 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Skelett-Häutung (aufgeschoben + Ansicht) | ✅ | M8 Kasten B |
 | Sequenzer: Kamera-/Eigenschafts-/Anim-/Effekt-/Ton-/Aktions-spuren | ✅ | M15, Text→Schnitt, Bildbackung |
 | Lipp-Sync-Kurven zurück in Clips | ✅ | `voice` |
-| **Wurzelbewegung (root motion)** | 🔜 | M21 — eingestellt 2026-12-16 (der Lücken-Abgleich) |
-| Zu-Schichten, zielendes Stehen/Nach-Setzen der Schritte | 🔜 | M21 — eingestellt 2026-12-16 |
+| **Wurzelbewegung (root motion)** | ✅ | M21-9: `re-core::anim` — `root_delta`/`RootTracker` (Drift im Körperrahmen, globale Drehung, Laufnähte rundenweise, teleskopierendes `then`) |
+| Zu-Schichten, zielendes Stehen/Nach-Setzen der Schritte | ✅ | M21-9: `AdditiveLayer` (Abweichung gegen Bezug) + `Pose::aim`/`Pose::plant`, reiten auf `Animator::additive` obenauf |
 | Bewegungsanpassung (motion matching) | 🅿️ | nicht verplant |
 
 ## E. Ton

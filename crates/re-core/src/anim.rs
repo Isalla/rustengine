@@ -1,6 +1,8 @@
 //! Runtime pose evaluation on top of the clip data (`animation` +
 //! `skeleton`): sampling a clip into a joint pose, blending poses,
-//! override layers with joint masks, and CCD inverse kinematics.
+//! override layers with joint masks, additive layers riding on top,
+//! CCD inverse kinematics, and root-motion extraction so a clip can
+//! move the body in gameplay (`RootDelta`, `RootTracker`).
 //!
 //! Determinism contract (same doctrine as the other CPU cores): fixed-step
 //! time, pure `glam` arithmetic, no randomness. Keyframe interpolation keeps
@@ -67,6 +69,13 @@ impl Pose {
     /// `Target::Node` channels belong to scene evaluation and are skipped.
     pub fn apply_clip(&mut self, skel: &Skeleton, anim: &Animation, t: f32) {
         let t = wrap_time(anim, t);
+        self.apply_clip_raw(skel, anim, t);
+    }
+
+    /// `apply_clip` without the loop wrap: `t` reads literally, so past the
+    /// last key the channels clamp — root-motion sampling walks lap by lap
+    /// through [`root_delta`] and needs the seam posed, not wrapped.
+    pub fn apply_clip_raw(&mut self, skel: &Skeleton, anim: &Animation, t: f32) {
         for ch in &anim.channels {
             let Target::Joint(name) = &ch.target else {
                 continue;
@@ -339,10 +348,11 @@ fn apply_component(
     local
 }
 
-/// Single-track playback with crossfades plus a stack of override layers.
-/// `step` is the fixed-timestep door (the physics doctrine): drive it with a
-/// constant `dt` for replayable results. Switching to the *same* clip is a
-/// deliberate no-op — restarts belong to the caller (sequencer).
+/// Single-track playback with crossfades, a stack of override layers and a
+/// stack of additive layers on top. `step` is the fixed-timestep door (the
+/// physics doctrine): drive it with a constant `dt` for replayable results.
+/// Switching to the *same* clip is a deliberate no-op — restarts belong to
+/// the caller (sequencer).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Animator {
     pub clip: AnimationId,
@@ -351,6 +361,9 @@ pub struct Animator {
     pub speed: f32,
     /// Override layers, applied bottom to top.
     pub layers: Vec<Layer>,
+    /// Additive layers, applied last — over the base clip and every
+    /// override (aim, breath, step correction ride here).
+    pub additive: Vec<AdditiveLayer>,
     /// Running crossfade toward `clip`; `None` = plain playback.
     fade: Option<Fade>,
 }
@@ -372,6 +385,7 @@ impl Animator {
             t: 0.0,
             speed: 1.0,
             layers: Vec::new(),
+            additive: Vec::new(),
             fade: None,
         }
     }
@@ -416,6 +430,9 @@ impl Animator {
         for l in &mut self.layers {
             l.step(dt);
         }
+        for l in &mut self.additive {
+            l.step(dt);
+        }
     }
 
     /// Evaluate the full stack as a pure function: bind pose, base clip
@@ -439,7 +456,338 @@ impl Animator {
         for l in &self.layers {
             p.apply_layer(skel, animations, l);
         }
+        for l in &self.additive {
+            p.apply_additive(skel, animations, l);
+        }
         p
+    }
+}
+
+// ── Root motion & additive layers (M21-9) ──────────────────────────
+
+/// What one clip step carries its motion root: a drift measured in the
+/// frame the root held BEFORE the step (so the game can rotate it by the
+/// entity's own orientation), and a turn to apply in the global frame.
+/// Compose-and-apply: `entity.trans += entity.rot * drift`,
+/// `entity.rot = turn * entity.rot`; stack successive steps with
+/// [`RootDelta::then`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RootDelta {
+    pub drift: Vec3,
+    pub turn: Quat,
+}
+
+impl RootDelta {
+    /// This step, then `after` — `after`'s drift rides the frame this turn
+    /// leaves behind.
+    pub fn then(&self, after: &RootDelta) -> RootDelta {
+        RootDelta {
+            drift: self.drift + self.turn * after.drift,
+            turn: after.turn * self.turn,
+        }
+    }
+
+    /// Ground version: the turn flattened to world-Y (a walking character
+    /// does not bank), the body-frame drift kept whole — steps still climb.
+    pub fn flattened(&self) -> RootDelta {
+        let fwd = self.turn * Vec3::Z;
+        let flat = Vec3::new(fwd.x, 0.0, fwd.z);
+        let turn = if flat.length_squared() > 1e-12 {
+            Quat::from_rotation_arc(Vec3::Z, flat.normalize())
+        } else {
+            Quat::IDENTITY
+        };
+        RootDelta {
+            drift: self.drift,
+            turn,
+        }
+    }
+}
+
+/// The motion root a rig is likely to carry: the usual Mixamo-ish names
+/// first, else the topmost joint — a skeleton always has joint 0.
+pub fn motion_root(skel: &Skeleton) -> usize {
+    ["Root", "root", "MotionRoot", "Hips", "hips"]
+        .iter()
+        .find_map(|n| skel.joint_by_name(n))
+        .unwrap_or(0)
+}
+
+/// Global pose of one joint with the clip sampled at `t` literally
+/// (channels clamp outside their keys — no loop wrap).
+fn root_at(skel: &Skeleton, anim: &Animation, root: usize, t: f32) -> Transform {
+    let mut p = Pose::bind(skel);
+    p.apply_clip_raw(skel, anim, t);
+    let g = p.globals(skel);
+    match g.into_iter().nth(root) {
+        Some(g) => g,
+        None => skel.global_transform(root.min(skel.joints.len().saturating_sub(1))),
+    }
+}
+
+/// Drift + turn between two raw samples, in the before-frame.
+fn seg(skel: &Skeleton, anim: &Animation, root: usize, ta: f32, tb: f32) -> RootDelta {
+    let g0 = root_at(skel, anim, root, ta);
+    let g1 = root_at(skel, anim, root, tb);
+    let q0 = g0.rotation_quat();
+    RootDelta {
+        drift: q0.inverse() * (Vec3::from_array(g1.translation) - Vec3::from_array(g0.translation)),
+        turn: g1.rotation_quat() * q0.inverse(),
+    }
+}
+
+/// The motion a clip gives its root between two playhead times. For
+/// looping clips the path is walked lap by lap: a drifting run cycle
+/// delivers its stride per lap instead of snapping the motion back at the
+/// seam, and each lap crossing composes through [`RootDelta::then`].
+/// (A step spanning more laps accumulates them all; 64 laps bound the
+/// work for absurd dt.) Backward playback samples literally — a seam
+/// inside a negative step resolves the long way and should be split.
+pub fn root_delta(skel: &Skeleton, anim: &Animation, root: usize, t0: f32, t1: f32) -> RootDelta {
+    let d = anim.duration();
+    if !anim.looping || d <= 0.0 || (t1 - t0).abs() <= 1e-9 {
+        return seg(skel, anim, root, t0, t1);
+    }
+    let mut acc = RootDelta::default();
+    let mut pos = t0.rem_euclid(d);
+    if t1 > t0 {
+        let mut left = t1 - t0;
+        for _ in 0..64 {
+            let piece = left.min(d - pos);
+            acc = acc.then(&seg(skel, anim, root, pos, pos + piece));
+            left -= piece;
+            if left <= 1e-9 {
+                break;
+            }
+            pos = 0.0;
+        }
+    } else {
+        let mut left = t0 - t1;
+        for _ in 0..64 {
+            let piece = left.min(pos);
+            acc = acc.then(&seg(skel, anim, root, pos, pos - piece));
+            left -= piece;
+            if left <= 1e-9 {
+                break;
+            }
+            pos = d;
+        }
+    }
+    acc
+}
+
+/// Playhead companion for the "clips that move the body" door: remembers
+/// the last sampled time, so each [`RootTracker::take`] hands out exactly
+/// the motion since the previous call. The first call marks time and
+/// reports nothing — which is also the answer to a clip switch: `reset()`
+/// on `Animator::play` and the crossfade never teleports the entity.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RootTracker {
+    pub joint: usize,
+    last: Option<f32>,
+}
+
+impl RootTracker {
+    pub fn new(joint: usize) -> Self {
+        Self { joint, last: None }
+    }
+
+    /// Motion of `anim`'s root since the previous call at playhead `t`.
+    pub fn take(&mut self, skel: &Skeleton, anim: &Animation, t: f32) -> RootDelta {
+        let delta = match self.last {
+            Some(t0) => root_delta(skel, anim, self.joint, t0, t),
+            None => RootDelta::default(),
+        };
+        self.last = Some(t);
+        delta
+    }
+
+    /// Forget the mark (next `take` only baselines).
+    pub fn reset(&mut self) {
+        self.last = None;
+    }
+}
+
+/// A layer that ADDS what its clip does, measured as the difference from
+/// a reference sample — the aim-and-step-correction workhorse. Where an
+/// override `Layer` blends the pose toward the clip (weight 1 = drive
+/// wholesale), an additive layer at weight 1 contributes the clip's full
+/// *deviation* from its reference, and at weight 0 nothing at all. The
+/// base pose keeps its own root motion; the layer rides on top.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AdditiveLayer {
+    pub clip: AnimationId,
+    /// Local playhead; `step` advances it by `speed * dt`.
+    pub t: f32,
+    pub speed: f32,
+    pub weight: f32,
+    pub mask: LayerMask,
+    /// Clip time the deviation is measured from (ignored when `from_bind`).
+    pub reference: f32,
+    /// `true`: the reference is the bind pose; `false`: the clip sampled
+    /// at `reference`.
+    pub from_bind: bool,
+}
+
+impl AdditiveLayer {
+    pub fn new(clip: AnimationId) -> Self {
+        Self {
+            clip,
+            t: 0.0,
+            speed: 1.0,
+            weight: 1.0,
+            mask: LayerMask::All,
+            reference: 0.0,
+            from_bind: false,
+        }
+    }
+
+    /// Reference = bind pose: the clip itself is the deviation (a sculpted
+    /// "aim up" pose becomes a full-strength additive push).
+    pub fn bind_relative(clip: AnimationId) -> Self {
+        Self {
+            from_bind: true,
+            ..Self::new(clip)
+        }
+    }
+
+    pub fn step(&mut self, dt: f32) {
+        self.t += self.speed * dt;
+    }
+
+    fn drives(&self, joint: usize) -> bool {
+        match &self.mask {
+            LayerMask::All => true,
+            LayerMask::Joints(v) => v.contains(&joint),
+        }
+    }
+}
+
+/// The clip's deviation from its reference, shrunk toward rest by `w`.
+/// Rotation shrinks along the short arc from identity (nlerp — sqrt only,
+/// the same doctrine as every other blend here).
+fn additive_delta(reference: Transform, now: Transform, w: f32) -> Transform {
+    let m = reference.to_mat4().inverse() * now.to_mat4();
+    let Some(d) = Transform::from_mat4(&m) else {
+        return Transform::default();
+    };
+    let mut q = d.rotation_quat();
+    if q.w < 0.0 {
+        q = -q; // shortest arc away from identity
+    }
+    let rot = Quat::IDENTITY.lerp(q, w).normalize();
+    Transform::from_parts(
+        d.translation_vec() * w,
+        rot,
+        Vec3::ONE.lerp(d.scale_vec(), w),
+    )
+}
+
+impl Pose {
+    /// Add the masked joints' clip-deviation on top of this pose. A missing
+    /// clip or zero weight leaves the pose untouched, exactly like the
+    /// override layers.
+    pub fn apply_additive(
+        &mut self,
+        skel: &Skeleton,
+        animations: &BTreeMap<AnimationId, Animation>,
+        layer: &AdditiveLayer,
+    ) {
+        let w = layer.weight.clamp(0.0, 1.0);
+        if w <= 0.0 {
+            return;
+        }
+        let Some(anim) = animations.get(&layer.clip) else {
+            return;
+        };
+        let mut now = Pose::bind(skel);
+        now.apply_clip(skel, anim, layer.t);
+        let reference = if layer.from_bind {
+            Pose::bind(skel)
+        } else {
+            let mut r = Pose::bind(skel);
+            r.apply_clip(skel, anim, layer.reference);
+            r
+        };
+        let n = self.local.len().min(now.len()).min(reference.len());
+        for i in 0..n {
+            if !layer.drives(i) {
+                continue;
+            }
+            let delta = additive_delta(reference.local[i], now.local[i], w);
+            self.local[i] = self.local[i].then(&delta);
+        }
+    }
+
+    /// Procedural aim on top: bend `chain` (a consecutive parent→child run)
+    /// so the line from its root joint to its tip leans toward `target`,
+    /// the rotation spread evenly over the joints. `weight` scales how much
+    /// of the correction lands; 0 changes nothing. Pure align rotations
+    /// (`from_rotation_arc` + nlerp — no transcendental at runtime), one
+    /// pass, deterministic. Returns `1 - dot` between the resulting tip
+    /// direction and the target direction: 0 = exactly aimed.
+    pub fn aim(&mut self, skel: &Skeleton, chain: &[usize], target: Vec3, weight: f32) -> f32 {
+        let w = weight.clamp(0.0, 1.0);
+        let n = chain.len();
+        if n == 0 || w <= 0.0 || chain.iter().any(|&j| j >= self.local.len()) {
+            return 1.0;
+        }
+        for pair in chain.windows(2) {
+            if skel.joints[pair[1]].parent != Some(pair[0]) {
+                return 1.0; // broken chain: report and do nothing
+            }
+        }
+        let (first, tip) = (chain[0], chain[n - 1]);
+        let mut left = w;
+        for (k, &j) in chain.iter().enumerate() {
+            let share = left / (n - k) as f32;
+            left -= share;
+            let g = self.globals(skel);
+            let origin = Vec3::from_array(g[first].translation);
+            let (cur, want) = match (
+                normalize(Vec3::from_array(g[tip].translation) - origin),
+                normalize(target - origin),
+            ) {
+                (Some(c), Some(v)) => (c, v),
+                _ => break,
+            };
+            let q = Quat::IDENTITY
+                .lerp(Quat::from_rotation_arc(cur, want), share)
+                .normalize();
+            // Swing the joint's whole subtree about the joint itself:
+            // apply the share in global space, push back to local.
+            let new_g_rot = q * g[j].rotation_quat();
+            let new_local_rot = match skel.joints[j].parent {
+                Some(p) if p < g.len() => g[p].rotation_quat().inverse() * new_g_rot,
+                _ => new_g_rot,
+            };
+            self.local[j].rotation = new_local_rot.to_array();
+        }
+        let g = self.globals(skel);
+        let origin = Vec3::from_array(g[first].translation);
+        match (
+            normalize(Vec3::from_array(g[tip].translation) - origin),
+            normalize(target - origin),
+        ) {
+            (Some(c), Some(t)) => 1.0 - c.dot(t),
+            _ => 1.0,
+        }
+    }
+
+    /// Foot placement on top: press the tip of `chain` onto `target` (the
+    /// ground point the game probed) with the fixed-step defaults. The
+    /// gameplay face of [`Pose::ik_ccd`]; returns the residual distance.
+    pub fn plant(&mut self, skel: &Skeleton, chain: &[usize], target: Vec3) -> f32 {
+        self.ik_ccd(skel, chain, target, 32, 1e-3)
+    }
+}
+
+fn normalize(v: Vec3) -> Option<Vec3> {
+    let l = v.length();
+    if l > 1e-6 {
+        Some(v / l)
+    } else {
+        None
     }
 }
 
@@ -764,5 +1112,354 @@ mod tests {
         for (i, got) in g.iter().enumerate() {
             assert_eq!(*got, sk.global_transform(i), "global {i} drifts");
         }
+    }
+
+    // ── Root motion & additive layers ────────────────────────────────
+
+    /// A hips-only clip walking forward in +X and turning about Y.
+    fn walk_forward(turn_deg: f32) -> Animation {
+        let yaw = turn_deg * std::f32::consts::PI / 180.0;
+        let q = |a: f32| Quat::from_rotation_y(a).to_array();
+        let mut a = Animation::new("walk");
+        a.looping = false;
+        {
+            let ch = a.get_or_create(Target::Joint("Hips".into()), ChannelPath::Translation);
+            ch.space = Space::Absolute;
+            ch.set_key(0.0, KeyValue::Vec3([0.0, 1.0, 0.0]));
+            ch.set_key(1.0, KeyValue::Vec3([2.0, 1.0, 0.0]));
+        }
+        if turn_deg.abs() > 1e-6 {
+            let ch = a.get_or_create(Target::Joint("Hips".into()), ChannelPath::Rotation);
+            ch.space = Space::Absolute;
+            ch.set_key(0.0, KeyValue::Quat(q(0.0)));
+            ch.set_key(1.0, KeyValue::Quat(q(yaw)));
+        }
+        a
+    }
+
+    #[test]
+    fn motion_root_finds_the_hips() {
+        let sk = Skeleton::humanoid("hum");
+        assert_eq!(motion_root(&sk), sk.joint_by_name("Hips").unwrap());
+        let bare = two_bone_arm();
+        assert_eq!(motion_root(&bare), 0, "no known name: the topmost joint");
+    }
+
+    #[test]
+    fn root_delta_reads_forward_walk_and_turn() {
+        let sk = Skeleton::humanoid("hum");
+        let hips = motion_root(&sk);
+        // Pure forward walk: drift is the whole X-span in the (identity)
+        // before-frame; no turn.
+        let d = root_delta(&sk, &walk_forward(0.0), hips, 0.0, 1.0);
+        assert!(
+            (d.drift - Vec3::X * 2.0).length() < 1e-5,
+            "drift {:?}",
+            d.drift
+        );
+        assert!(d.turn.is_near_identity(), "turn {:?}", d.turn);
+        // A 90° Y turn: the turn quaternion carries it; drift stays
+        // body-relative (the frame before the step).
+        let d = root_delta(&sk, &walk_forward(90.0), hips, 0.0, 1.0);
+        let (axis, ang) = d.turn.to_axis_angle();
+        assert!(
+            (ang - std::f32::consts::FRAC_PI_2).abs() < 1e-4,
+            "turn ang {ang}"
+        );
+        assert!((axis - Vec3::Y).length() < 1e-4, "turn axis {axis:?}");
+    }
+
+    #[test]
+    fn root_delta_halves_compose_to_the_whole() {
+        // `RootDelta::then` is the associative door the engine integrates
+        // through: split a step at any playhead and re-compose it, and both
+        // the drift and the turn telescope back to the whole step — for a
+        // walking-AND-turning clip, where drift is body-relative (so the
+        // second half's drift must be swung by the first half's turn before
+        // it sums) and the turn composes.
+        let sk = Skeleton::humanoid("hum");
+        let hips = motion_root(&sk);
+        // Zero-length step is a clean rest.
+        let rest = root_delta(&sk, &walk_forward(90.0), hips, 0.5, 0.5);
+        assert!(rest.drift.length() < 1e-6 && rest.turn.is_near_identity());
+        for deg in [0.0f32, 45.0, 90.0, -120.0] {
+            let clip = walk_forward(deg);
+            for split in [0.25, 0.5, 0.8] {
+                let a = root_delta(&sk, &clip, hips, 0.0, split);
+                let b = root_delta(&sk, &clip, hips, split, 1.0);
+                let whole = root_delta(&sk, &clip, hips, 0.0, 1.0);
+                let joined = a.then(&b);
+                assert!(
+                    (joined.drift - whole.drift).length() < 1e-4,
+                    "drift compose {deg}@{split}: {:?} vs {:?}",
+                    joined.drift,
+                    whole.drift
+                );
+                assert!(
+                    (joined.turn.dot(whole.turn).abs() - 1.0).abs() < 1e-5,
+                    "turn compose {deg}@{split}: {:?} vs {:?}",
+                    joined.turn,
+                    whole.turn
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn root_delta_walks_loop_seams_lap_by_lap() {
+        // A drifting loop: hips slide +X by 1 per lap. Naive `t % d` sampling
+        // snaps the motion back each lap; the lap-walker must instead keep
+        // accumulating the stride across the seam.
+        let mut a = Animation::new("drift");
+        a.looping = true;
+        {
+            let ch = a.get_or_create(Target::Joint("Hips".into()), ChannelPath::Translation);
+            ch.space = Space::Absolute;
+            ch.set_key(0.0, KeyValue::Vec3([0.0, 1.0, 0.0]));
+            ch.set_key(1.0, KeyValue::Vec3([1.0, 1.0, 0.0]));
+        }
+        let sk = Skeleton::humanoid("hum");
+        let hips = motion_root(&sk);
+        // Cross one seam (t = 0.75 -> 1.25, duration 1.0): forward by the
+        // 0.25 to the seam plus 0.25 after it = 0.5 X, not a backwards snap.
+        let d = root_delta(&sk, &a, hips, 0.75, 1.25);
+        assert!(
+            (d.drift - Vec3::X * 0.5).length() < 1e-5,
+            "seam drift {:?}",
+            d.drift
+        );
+        // Two full laps accumulate two strides.
+        let d2 = root_delta(&sk, &a, hips, 0.0, 2.0);
+        assert!(
+            (d2.drift - Vec3::X * 2.0).length() < 1e-5,
+            "2 laps {:?}",
+            d2.drift
+        );
+    }
+
+    #[test]
+    fn flattened_keeps_climb_and_drops_bank() {
+        // A turn about a tilted axis flattens to pure yaw; a body-frame
+        // drift with a Y component survives whole.
+        let d = RootDelta {
+            drift: Vec3::new(1.0, 0.5, 0.0),
+            turn: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_x(0.3),
+        };
+        let f = d.flattened();
+        assert_eq!(f.drift, d.drift, "climb survives");
+        let (axis, ang) = f.turn.to_axis_angle();
+        assert!(
+            (ang - std::f32::consts::FRAC_PI_2).abs() < 1e-3,
+            "yaw {ang}"
+        );
+        assert!((axis - Vec3::Y).length() < 1e-3, "axis leaves Y: {axis:?}");
+    }
+
+    #[test]
+    fn tracker_baselines_then_reports() {
+        let sk = Skeleton::humanoid("hum");
+        let walk = walk_forward(0.0);
+        let mut tr = RootTracker::new(motion_root(&sk));
+        // First take only marks the playhead.
+        let first = tr.take(&sk, &walk, 0.0);
+        assert!(first.drift.length() < 1e-6, "baseline must be still");
+        // Later takes report the motion since.
+        tr.take(&sk, &walk, 0.25);
+        let d = tr.take(&sk, &walk, 0.5);
+        assert!(
+            (d.drift - Vec3::X * 0.5).length() < 1e-5,
+            "step drift {:?}",
+            d.drift
+        );
+        // Reset makes the next take baseline again.
+        tr.reset();
+        let r = tr.take(&sk, &walk, 0.9);
+        assert!(r.drift.length() < 1e-6, "after reset: still");
+    }
+
+    #[test]
+    fn additive_layer_adds_only_the_deviation() {
+        // Base pose drives the hips to X=2 (a walk). The additive clip is a
+        // relative-to-bind "lean" of +Y 0.3 sampled at its reference (0.0)
+        // as +Y 0.1 and at its current (1.0) as +Y 0.5 — so the deviation
+        // is +Y 0.4, and at half weight +Y 0.2 rides on top.
+        let mut sk = Skeleton::new("rig");
+        sk.add_joint("Hips", None, tr(0.0, 1.0, 0.0));
+        let base = clip_keys(
+            "Hips",
+            ChannelPath::Translation,
+            Space::Absolute,
+            false,
+            &[(0.0, KeyValue::Vec3([2.0, 1.0, 0.0]))],
+        );
+        let lean = clip_keys(
+            "Hips",
+            ChannelPath::Translation,
+            Space::RelativeToBind,
+            false,
+            &[
+                (0.0, KeyValue::Vec3([0.0, 0.1, 0.0])),
+                (1.0, KeyValue::Vec3([0.0, 0.5, 0.0])),
+            ],
+        );
+        let mut lib: BTreeMap<AnimationId, Animation> = BTreeMap::new();
+        lib.insert(AnimationId(1), base);
+        lib.insert(AnimationId(2), lean);
+        // Full additive at t=1.0, reference t=0.0: hips = base + (0.5-0.1)Y.
+        let mut p = Pose::bind(&sk);
+        p.apply_clip(&sk, lib.get(&AnimationId(1)).unwrap(), 0.0);
+        let mut lay = AdditiveLayer::new(AnimationId(2));
+        lay.t = 1.0;
+        lay.reference = 0.0;
+        p.apply_additive(&sk, &lib, &lay);
+        assert!(
+            (Vec3::from_array(p.local[0].translation) - Vec3::new(2.0, 1.4, 0.0)).length() < 1e-5,
+            "full additive {:?}",
+            p.local[0].translation
+        );
+        // Half weight: half the deviation.
+        let mut p2 = Pose::bind(&sk);
+        p2.apply_clip(&sk, lib.get(&AnimationId(1)).unwrap(), 0.0);
+        lay.weight = 0.5;
+        p2.apply_additive(&sk, &lib, &lay);
+        assert!(
+            (Vec3::from_array(p2.local[0].translation) - Vec3::new(2.0, 1.2, 0.0)).length() < 1e-5,
+            "half additive {:?}",
+            p2.local[0].translation
+        );
+        // Zero weight and a missing clip leave the pose untouched.
+        lay.weight = 0.0;
+        p2.apply_additive(&sk, &lib, &lay);
+        assert!(
+            (Vec3::from_array(p2.local[0].translation) - Vec3::new(2.0, 1.2, 0.0)).length() < 1e-5
+        );
+        let ghost = AdditiveLayer::new(AnimationId(99));
+        p2.apply_additive(&sk, &lib, &ghost);
+        assert!(
+            (Vec3::from_array(p2.local[0].translation) - Vec3::new(2.0, 1.2, 0.0)).length() < 1e-5
+        );
+    }
+
+    #[test]
+    fn animator_stacks_additive_on_top() {
+        let mut sk = Skeleton::new("rig");
+        sk.add_joint("Hips", None, tr(0.0, 1.0, 0.0));
+        let base = clip_keys(
+            "Hips",
+            ChannelPath::Translation,
+            Space::Absolute,
+            false,
+            &[(0.0, KeyValue::Vec3([2.0, 1.0, 0.0]))],
+        );
+        let lean = clip_keys(
+            "Hips",
+            ChannelPath::Translation,
+            Space::RelativeToBind,
+            false,
+            &[
+                (0.0, KeyValue::Vec3([0.0, 0.0, 0.0])),
+                (1.0, KeyValue::Vec3([0.0, 0.5, 0.0])),
+            ],
+        );
+        let mut lib: BTreeMap<AnimationId, Animation> = BTreeMap::new();
+        lib.insert(AnimationId(1), base);
+        lib.insert(AnimationId(2), lean);
+        let mut an = Animator::new(AnimationId(1));
+        let mut lay = AdditiveLayer::new(AnimationId(2));
+        lay.reference = 0.0;
+        an.additive.push(lay);
+        // Advance so the additive playhead reaches t=1 (deviation full).
+        for _ in 0..60 {
+            an.step(1.0 / 60.0);
+        }
+        let p = an.pose(&sk, &lib);
+        assert!(
+            (Vec3::from_array(p.local[0].translation) - Vec3::new(2.0, 1.5, 0.0)).length() < 1e-4,
+            "animator additive {:?}",
+            p.local[0].translation
+        );
+    }
+
+    #[test]
+    fn aim_leans_the_chain_and_rest_is_neutral() {
+        let sk = Skeleton::humanoid("hum");
+        // Spine(1) -> Chest(2) -> Neck(3) is a consecutive parent→child run.
+        let chain: Vec<usize> = sk
+            .joint_by_name("Spine")
+            .into_iter()
+            .flat_map(|s| [s, s + 1, s + 2])
+            .collect();
+        assert_eq!(sk.joints[chain[1]].parent, Some(chain[0]));
+        assert_eq!(sk.joints[chain[2]].parent, Some(chain[1]));
+        // A target straight off to the side: aiming must rotate the spine.
+        let mut p = Pose::bind(&sk);
+        let before_err = {
+            let g = p.globals(&sk);
+            let origin = Vec3::from_array(g[chain[0]].translation);
+            let cur = Vec3::from_array(g[*chain.last().unwrap()].translation) - origin;
+            let want = Vec3::new(3.0, 1.0, 0.0) - origin;
+            1.0 - cur.normalize().dot(want.normalize())
+        };
+        let target = Vec3::new(3.0, 1.0, 0.0);
+        let after_err = p.aim(&sk, &chain, target, 1.0);
+        assert!(
+            after_err < before_err - 1e-3,
+            "aim did nothing: {after_err} vs {before_err}"
+        );
+        // Weight 0 changes nothing; a broken chain reports 1.0 and holds.
+        let mut q = Pose::bind(&sk);
+        let untouched = q.aim(&sk, &chain, target, 0.0);
+        assert_eq!(untouched, 1.0, "zero weight reports unaimed");
+        assert_eq!(q, Pose::bind(&sk));
+        let broken = q.aim(&sk, &[0, 2, 1], target, 1.0);
+        assert_eq!(broken, 1.0, "broken chain reports and does nothing");
+    }
+
+    #[test]
+    fn plant_presses_the_foot_and_bends_the_knee() {
+        let sk = Skeleton::humanoid("hum");
+        let mut p = Pose::bind(&sk);
+        // LeftUpLeg chain: pull the toe down-and-out to a ground target.
+        let up = sk.joint_by_name("LeftUpLeg").unwrap();
+        let chain = [up, up + 1, up + 2, up + 3];
+        assert_eq!(sk.joints[up + 1].parent, Some(up));
+        let g0 = p.globals(&sk);
+        let before = Vec3::from_array(g0[chain[3]].translation);
+        let target = Vec3::new(0.35, 0.0, 0.25);
+        let residual = p.plant(&sk, &chain, target);
+        let g1 = p.globals(&sk);
+        let after = Vec3::from_array(g1[chain[3]].translation);
+        assert!(
+            (after - target).length() < 0.06,
+            "toe did not land: {after:?} (residual {residual})"
+        );
+        assert!((after - before).length() > 0.05, "leg never moved");
+        // Every joint stayed finite.
+        assert!(p
+            .local
+            .iter()
+            .all(|t| t.translation.iter().all(|v| v.is_finite())));
+    }
+
+    #[test]
+    fn root_motion_replay_bitwise() {
+        let sk = Skeleton::humanoid("hum");
+        let walk = walk_forward(45.0);
+        let run = || {
+            let mut tr = RootTracker::new(motion_root(&sk));
+            let mut drift = Vec3::ZERO;
+            let mut acc = Quat::IDENTITY;
+            for i in 0..240 {
+                let t = i as f32 / 60.0;
+                let d = tr.take(&sk, &walk, t);
+                drift += acc * d.drift;
+                acc = d.turn * acc;
+            }
+            (drift, acc)
+        };
+        let a = run();
+        let b = run();
+        assert_eq!(a.0, b.0, "drift replay differs");
+        assert_eq!(a.1, b.1, "turn replay differs");
     }
 }

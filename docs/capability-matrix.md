@@ -74,8 +74,8 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Skeletal skinning (deferred + viewport) | ✅ | M8 box B |
 | Sequencer: camera/property/anim/VFX/audio/action tracks | ✅ | M15, text→cutscene, frame bake |
 | Lip-sync curves written back to clips | ✅ | `voice` |
-| **Root motion** | 🔜 | M21 — slotted 2026-12-16 (the gap audit) |
-| Additive layers, procedural aim/foot placement | 🔜 | M21 — slotted 2026-12-16 |
+| **Root motion** | ✅ | M21-9: `re-core::anim` — `root_delta`/`RootTracker` (body-frame drift, global turn, loop seams walked lap by lap, telescoping `then`) |
+| Additive layers, procedural aim/foot placement | ✅ | M21-9: `AdditiveLayer` (deviation vs reference) + `Pose::aim`/`Pose::plant`, riding `Animator::additive` on top |
 | Motion matching | 🅿️ | not scheduled |
 
 ## E. Audio

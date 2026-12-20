@@ -1861,9 +1861,10 @@ M17.*
 - [x] Übersetzung: Text-Tabellen, RTL/CJK-Setzung, reiche
       Text-Umschläge — Anfangsinhalte wollen sprechbar auslaufen
       (`re-platform::l10n`, `re-render::ui::script`)
-- [ ] Wurzelbewegung und Zu-Schichten: Clips, die den Körper im
+- [x] Wurzelbewegung und Zu-Schichten: Clips, die den Körper im
       Spiel bewegen, zielendes Stehen und Nach-Setzen der Schritte
       verfahren darüber
+      (`re-core::anim` — `RootTracker`, `AdditiveLayer`, `aim`/`plant`)
 - [ ] Geteilte Fläche: zwei Spieler, eine Maschine — die
       Kamera-Naht wächst um eine zweite Sicht
 

@@ -19,7 +19,10 @@ pub mod tilebuild;
 pub mod tileset;
 pub mod transform;
 
-pub use anim::{blend as blend_poses, Animator, Layer, LayerMask, Pose};
+pub use anim::{
+    blend as blend_poses, motion_root, root_delta, AdditiveLayer, Animator, Layer, LayerMask, Pose,
+    RootDelta, RootTracker,
+};
 pub use animation::{
     Animation, Channel, ChannelPath, Interpolation, KeyValue, Keyframe, Space, Target,
 };
