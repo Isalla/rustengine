@@ -95,7 +95,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 |---|---|---|
 | Font glyph raster + atlas | ✅ | `re-render::ui` (ab_glyph) |
 | Editor panels, inspector, node graphs | ✅ | `re-editor` |
-| **Game HUD / widget kit (buttons, lists, drag)** | 🔜 | M21 — the editor toolkit (M3) reduced to a player runtime |
+| **Game HUD / widget kit (buttons, lists, drag)** | ✅ | M21-7: `re-hud` — platform events (mouse, touch, gamepad) fed to the editor's own `Ui`; anchors, progress bars, scrollable lists; D-pad/stick walk the tab ring, South activates |
 | **Localisation tables, RTL/CJK shaping** | 🔜 | M21 — slotted 2026-12-16 (the gap audit) |
 | Rich text layout | 🟡 | runs exist for panels; the wrapping/bidi kit rides M21 |
 
@@ -107,7 +107,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | **Gamepad, touch, key remapping, haptics** | 🟡 | M21-1/2: action seam (`re-platform::actions`) + Linux evdev gamepad, touch and rumble (`re-platform::haptics`) stand; console dialects await their SDKs |
 | **Save games: slots, autosave, versioning** | 🟡 | M21-3: `re-platform::saves` — RSAV1 envelope, atomic slots, autosave ring, twin byte-equal in CI; web/console roots await their backends |
 | Pause / time scaling | ✅ | M21-4: `re-platform::pace` — picture-freeze + Zeitlupe on the Tick `dt`; the fixed-step core stays untouched |
-| In-game options menu | 🟡 | M21-5: `re-platform::options` — reads/writes the editor's own engine.json, typed gfx/audio/controls view, residue-preserving; the menu widget itself arrives with the kit in box 7 |
+| In-game options menu | ✅ | M21-5 + M21-7: `re-platform::options` reads/writes the editor's own engine.json, typed gfx/audio/controls view, residue-preserving; the menu widgets themselves ride in `re-hud` |
 | Split-screen | 🔜 | M21 — slotted 2026-12-16 |
 | Screenshot / photo mode | 🟡 | M21-6: `re-platform::photo` + `WgpuBackend::shoot_png` — real PNG capture proven on the software GPU in CI; web/console targets await their backends |
 | Achievements, statistics | ✅ | M21-6: `re-platform::achievements` — one-shot unlock events, stats-fed bars, deterministic RACH/RSTA state; console SDK adapters are the neighbours' own door |

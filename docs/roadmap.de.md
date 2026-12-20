@@ -1853,9 +1853,11 @@ M17.*
 - [x] Bild-Aufnahme und Foto-Modus; Erfolgs- und Statistik-Nähte für
       die Beglaubigungs-Nachbarn (M10) — `re-platform::photo`
       + `WgpuBackend::shoot_png`, `re-platform::achievements`
-- [ ] Spieler-HUD und Widget-Kasten: Knöpfe, Listen, Ziehen — der
+- [x] Spieler-HUD und Widget-Kasten: Knöpfe, Listen, Ziehen — der
       Front-Baukasten des Editors (M3) zum Laufzeit-Kasten für
-      Spieler verkleinert (Lücken-Abgleich 2026-12-16)
+      Spieler verkleinert (Lücken-Abgleich 2026-12-16) — die Crate
+      `re-hud`: Ereignis-Brief (Maus/Touch/Gamepad → `UiInput`) plus
+      Anker, Balken, Listen
 - [ ] Übersetzung: Text-Tabellen, RTL/CJK-Setzung, reiche
       Text-Umschläge — Anfangsinhalte wollen sprechbar auslaufen
 - [ ] Wurzelbewegung und Zu-Schichten: Clips, die den Körper im

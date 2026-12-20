@@ -1715,9 +1715,10 @@ demonstrably PLAYABLE — author's course: after the starter kit,
 - [x] Screenshot and photo mode; achievements and statistics seams
       for the certification neighbours (M10) — `re-platform::photo`
       + `WgpuBackend::shoot_png`, `re-platform::achievements`
-- [ ] Player HUD and widget kit: buttons, lists, drag — the editor
+- [x] Player HUD and widget kit: buttons, lists, drag — the editor
       frontend's toolkit (M3) reduced to a runtime the player can
-      hold (gap audit 2026-12-16)
+      hold (gap audit 2026-12-16) — the `re-hud` crate: event feed
+      (mouse/touch/gamepad → `UiInput`) plus anchors, bars, lists
 - [ ] Localisation: text tables, RTL/CJK shaping, rich-text
       wrapping — starter content wants to ship talkable
 - [ ] Root motion and additive layers: clips that move the body in

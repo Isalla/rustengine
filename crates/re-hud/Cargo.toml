@@ -1,0 +1,15 @@
+[package]
+name = "re-hud"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# Direkter Pfad statt `workspace = true`: diese Naht braucht die
+# Fenster-Feder nicht (und `default-features = false` ließe sich über
+# den Workspace-Eintrag nicht abschalten, ohne ihn für alle zu ändern).
+re-platform = { path = "../re-platform", default-features = false }
+re-render = { workspace = true }
+
+[lints]
+workspace = true

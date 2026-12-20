@@ -95,7 +95,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 |---|---|---|
 | Zeichen-Rasterung + Glyphen-Atlas | ✅ | `re-render::ui` (ab_glyph) |
 | Editor-Panels, Inspektor, Knotengraphen | ✅ | `re-editor` |
-| **Spiel-HUD / Widget-Kasten (Knöpfe, Listen, Ziehen)** | 🔜 | M21 — der Editor-Baukasten (M3) zur Spieler-Laufzeit verkleinert |
+| **Spiel-HUD / Widget-Kasten (Knöpfe, Listen, Ziehen)** | ✅ | M21-7: `re-hud` — Plattform-Ereignisse (Maus, Touch, Gamepad) in das eigene `Ui` des Editors gegossen; Anker, Fortschritts-Balken, scrollende Listen; Kreuz/Stick schreiten den Tab-Ring ab, Süd zündet |
 | **Übersetzungs-Tabellen, RTL/CJK-Setzung** | 🔜 | M21 — eingestellt 2026-12-16 (der Lücken-Abgleich) |
 | Reiche Text-Setzung | 🟡 | Läufe für Panels da; der Umschlag-/Richtungs-Kasten reitet in M21 |
 
@@ -107,7 +107,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | **Gamepad, Touch, Tasten-Belegung, Haptik** | 🟡 | M21-1/2: Aktions-Naht (`re-platform::actions`) + Linux-evdev-Pads, Touch und Ruckeln (`re-platform::haptics`) stehen; Konsolen-Dialekte warten auf ihre SDKs |
 | **Spielstände: Plätze, Auto-Rettung, Versionierung** | 🟡 | M21-3: `re-platform::saves` — Hülle RSAV1, atomare Plätze, Auto-Retter-Ring, Zwilling bytegleich in der CI; Web-/Konsolen-Wurzeln warten auf ihre Backends |
 | Pause / Zeitlupe | ✅ | M21-4: `re-platform::pace` — Bildstill + Zeitlupe auf dem Tick-`dt`; der schritt-feste Kern bleibt unberührt |
-| Optionen-Menü im Spiel | 🟡 | M21-5: `re-platform::options` — liest/schreibt die eigene engine.json des Editors, typed Ansicht für Grafik/Ton/Steuerung, resteerhaltend; das Menü-Widget selbst bringt der Kasten 7 |
+| Optionen-Menü im Spiel | ✅ | M21-5 + M21-7: `re-platform::options` liest/schreibt die eigene engine.json des Editors, typed Ansicht für Grafik/Ton/Steuerung, resteerhaltend; die Menü-Widgets selbst reiten in `re-hud` |
 | geteilte Fläche (Split-Screen) | 🔜 | M21 — eingestellt 2026-12-16 |
 | Bild-Aufnahme / Foto-Modus | 🟡 | M21-6: `re-platform::photo` + `WgpuBackend::shoot_png` — echtes PNG auf der Software-GPU in der CI bewiesen; Web-/Konsolen-Ziele warten auf ihre Backends |
 | Erfolge, Statistiken | ✅ | M21-6: `re-platform::achievements` — einmalige Freigabe-Ereignisse, Stats-gespeiste Balken, deterministische RACH/RSTA-Zustände; Konsolen-SDK-Adapter sind deren eigene Tür |
