@@ -1,4 +1,4 @@
-# Ross export — the `.rpp` install package (re-pack)
+# Ross export — `.rpp` install packages and `.rex` payloads (re-pack)
 
 The engine targets the operating system Ross (`Projekt/os/ross`,
 github.com/Isalla/RosS) from tag 1 on: the export takes over the
@@ -11,7 +11,7 @@ This does not replace the house format: `.rpak` (RPAK1,
 [packagefs](packagefs.md)) stays the mountable game-data archive. The
 `.rpp` is the *install* package around it — a Ross release is one
 `.rpp` holding the manifest plus the staging built by
-`re-pack assemble` (Rpaks, executable, icon).
+`re-pack assemble` (Rpaks, a signed `spiel.rex`, icon).
 
 ## Format mirror (`re_pack::ross`)
 
@@ -55,13 +55,52 @@ echoes the digest as signature. That is *mechanics without trust*:
 publisher list decides". Swapping in the production backend is one
 impl block once Ross freezes its crypto.
 
+## The `.rex` payload (Ross §17)
+
+`.rpp` is the install package — the launchable file inside it is
+`.rex`: **ELF64 + signature**, always 64-bit (Ross has no 32-bit
+loader), and the extension is display and association only, never a
+trust anchor (`bild.pdf.rex` trick). Ross' target picture defines this
+but its loader code does not exist yet — so `re_pack::rex` builds the
+manufacturing side and stays honest about what is frozen:
+
+* `elf64_pruefen` enforces the launch rules exactly: ELF magic, class
+  64, little-endian, EV_VERSION 1, `ET_EXEC` or `ET_DYN` (PIE),
+  machine x86_64, program headers inside the image. A binary Ross
+  could never load does not leave the export.
+* `signiere` appends a signature trailer mirroring the RPP1
+  conventions (same caps, same "sign everything before the block"
+  rule), readable backwards and losslessly strippable:
+
+  ```text
+  rex = elf | sig | key_id | key_id_len u16 | sig_len u32 | "REX1"
+  ```
+
+  The digest covers the ELF alone. The trailer sits behind everything
+  — an ELF loader maps through program headers and never notices it;
+  a signed `.rex` launches byte-identically to the plain ELF (tested
+  with the engine's own binary, which is an x86_64 `ET_DYN` PIE).
+* The crypto hooks are the same traits as the container — one
+  production backend drop-in covers both formats.
+
+Freeze honesty: the `REX1` schema is a documented engine-side
+proposal, not a Ross standard. When Ross freezes its loader, the
+trailer swaps clothes; the validation logic and traits stay.
+
 ## The tool
 
 ```text
+re-pack rex sign <elf> -o spiel.rex [-key-id k]
+re-pack rex check <spiel.rex>... [-key-id k]
 re-pack ross <baum> -name game.raider -version 0.1.0 \
         [-o paket.rpp] [-class optional] [-cap display]... [-key-id k]
 re-pack ross-check <paket.rpp>... [-key-id k]
 ```
+
+The full Ross chain: build the game (`x86_64-unknown-linux-gnu` is the
+engine's main target — its output is a valid `.rex` candidate),
+`rex sign` it, drop it as `spiel.rex` into the `assemble` staging, and
+`ross` wraps the whole staging into an installable `.rpp`.
 
 `ross` packs a whole tree deterministically (same sort discipline as
 `.rpak`: no timestamps, fixed order — two runs are byte-identical).
@@ -73,9 +112,14 @@ standing honestly. Default key id is `re-pack-dev`.
 `crates/re-pack/tests/ross.rs` pins the layout against a hand-built
 `RPP1` golden image (field widths and order cannot drift), sends a
 tampered byte through the rejection path and parses the manifest
-grammar against Ross' acceptance and refusal cases. Against a live
-Ross checkout the two directions were both verified once
-(2026-12-20): an engine-packed `.rpp` went through
+grammar against Ross' acceptance and refusal cases.
+`crates/re-pack/tests/rex.rs` does the same for `.rex`: golden trailer
+bytes, the full form-rejection chain (32-bit, big-endian, wrong
+version, `ET_REL`, `ET_CORE`, wrong machine, escaping program headers)
+and a live round trip on the engine's own test binary — a real x86_64
+`ET_DYN` PIE gets signed, verified and stripped byte-exact. Against a
+live Ross checkout both directions were verified once (2026-12-20):
+an engine-packed `.rpp` (holding a signed `spiel.rex`) went through
 `rossmod::container::Package::inspect` and `rossmod::manifest::parse`
 — accepted; a `Package::pack` output from Ross went through
 `ross::inspect` and `manifest_parse` — accepted, its toy signature
@@ -87,10 +131,12 @@ builds the engine alone.
 
 Ross' `verify_signature` expects *its* digest backend; with the engine
 `Sha256` the echo signatures cross-verify only within the engine side.
-The executable inside a game package is a `.rex` on Ross (docs/00 §17)
-— producing `.rex` binaries is Ross' loader story, not this module's.
-And a package's own output file must not lie inside the tree being
-packed — `doctor` already watches staging hygiene.
+Ross' runtime gate — signature + hash (§15) + first-start consent
+(§17) — is the OS's job; the export produces the *form and the
+signature*, nothing that pre-empts consent. The `REX1` trailer is an
+engine proposal until Ross freezes its loader (see above). And a
+package's own output file must not lie inside the tree being packed —
+`doctor` already watches staging hygiene.
 
 Related: [packagefs](packagefs.md) · [console-porting](console-porting.md) ·
 [Ross docking](ross-docking.md)

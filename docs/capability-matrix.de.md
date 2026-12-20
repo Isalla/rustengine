@@ -144,7 +144,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Absturz-Meldung / Minidumps | 🔜 | Werkbank — eingestellt 2026-12-16 |
 | Fernmessung / Mitwirkungsauswertung | ⬜ | fehlt — und erst die Datenschutz-Doktrin klären |
 | Beglaubigungs-Helfer, Pack-Straße | ✅ | `re-pack` |
-| Ross-`.rpp`-Export (Ziel-Betriebssystem ab Tag 1) | ✅ | `re-pack::ross` (RPP1-Spiegel von `rossmod::container`, strenger Manifest-Parser, CLI `ross`/`ross-check`) — docs/ross-export.de.md |
+| Ross-Export `.rpp` + `.rex` (Ziel-Betriebssystem ab Tag 1) | ✅ | `re-pack::ross` (RPP1-Spiegel von `rossmod::container`, strenger Manifest-Parser) + `re-pack::rex` (ELF64-Tor + `REX1`-Signatur-Schweif, §17) — CLI `ross`/`ross-check`/`rex` — docs/ross-export.de.md |
 | Mess-Szene / automatische Lauf-Gänge | 🟡 | Demo-Szenen da; das Lauf-Rücktritts-Tor reitet auf der Werkbank |
 
 ## K. Plattformen

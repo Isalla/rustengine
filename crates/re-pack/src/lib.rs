@@ -18,9 +18,11 @@
 //! [`release`]. Die Ross-Seite ([`ross`]) exportiert dieselbe Auslage
 //! als `.rpp`-Install-Paket im Format des Betriebssystems Ross
 //! (`rossmod::container`, RPP1) — Krypto-Haken wie dort, Platzhalter
-//! bis zur Krypto-Freigabe.
+//! bis zur Krypto-Freigabe. Die Executable-Seite ([`rex`]) fertigt
+//! daraus die startbare `.rex` (ELF64 + Signatursatz, Ross §17).
 
 pub mod release;
+pub mod rex;
 pub mod ross;
 
 use std::collections::BTreeMap;

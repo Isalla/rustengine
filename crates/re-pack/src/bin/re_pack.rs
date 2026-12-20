@@ -14,6 +14,9 @@
 //!                 [-o <paket.rpp>] [-class optional] [-cap <c>]...
 //!                 [-key-id <kennung>]             # Ross-.rpp-Export
 //! re-pack ross-check <paket.rpp>... [-key-id <k>] # Struktur + Manifest
+//! re-pack rex sign <elf> -o <spiel.rex> [-key-id <kennung>]
+//!                 # Ross-.rex-Last: ELF64 pruefen + Signatursatz
+//! re-pack rex check <spiel.rex>... [-key-id <k>]  # Form + Signaturstand
 //! ```
 //!
 //! Mehrere Archive sind ein Overlay-Stapel: das letzte gewinnt. Der
@@ -41,6 +44,8 @@ const USAGE: &str = "usage:
   re-pack doctor  <staging-dir> [-strict]            # cert hygiene audit
   re-pack ross    <tree> -name <rev.dotted> -version <x.y.z> [-o <pkg.rpp>] [-class optional] [-cap c]... [-key-id id]
   re-pack ross-check <pkg.rpp>... [-key-id id]
+  re-pack rex sign <elf> -o <game.rex> [-key-id id]   # Ross .rex payload: ELF64 check + sig trailer
+  re-pack rex check <game.rex>... [-key-id id]        # form + signature standing
 ";
 
 /// Aus args einen Flag-Wert ziehen (Positionale bleiben in Reihenfolge).
@@ -79,6 +84,7 @@ fn main() -> Result<()> {
         "doctor" => cmd_doctor(args),
         "ross" => cmd_ross(args),
         "ross-check" => cmd_ross_check(args),
+        "rex" => cmd_rex(args),
         "-h" | "--help" | "help" => {
             print!("{USAGE}");
             Ok(())
@@ -347,6 +353,69 @@ fn cmd_ross_check(args: &[String]) -> Result<()> {
             manifest.class.as_str(),
             inhalt.entries.len()
         );
+    }
+    Ok(())
+}
+
+// ---------- Ross-Last (.rex) ----------
+
+fn cmd_rex(args: &[String]) -> Result<()> {
+    let Some((unter, rest)) = args.split_first().map(|(u, r)| (u.as_str(), r.to_vec())) else {
+        anyhow::bail!("rex braucht sign <elf> -o <spiel.rex> oder check <spiel.rex>...");
+    };
+    match unter {
+        "sign" => cmd_rex_sign(&rest),
+        "check" => cmd_rex_check(&rest),
+        other => anyhow::bail!("rex kennt nur sign und check, nicht {other:?}"),
+    }
+}
+
+fn cmd_rex_sign(args: &[String]) -> Result<()> {
+    let (args, out) = take_flag(args, "-o");
+    let (args, key) = take_flag(&args, "-key-id");
+    let [elf] = args.as_slice() else {
+        anyhow::bail!("rex sign braucht <elf> -o <spiel.rex> [-key-id kennung]");
+    };
+    let daten = std::fs::read(elf).with_context(|| format!("lesen {elf}"))?;
+    let key_id = key.unwrap_or_else(|| "re-pack-dev".into());
+    let signer = re_pack::ross::DevSigner::new(&key_id);
+    let gepackt = re_pack::rex::signiere(&daten, &re_pack::ross::Sha256, &signer)?;
+    let ausgang = out.ok_or_else(|| anyhow::anyhow!("rex sign braucht -o <spiel.rex>"))?;
+    std::fs::write(&ausgang, &gepackt).with_context(|| format!("schreibe {ausgang}"))?;
+    println!(
+        "{elf} -> {ausgang} (Ross .rex: ELF64 bestaetigt, Signatursatz {key_id:?} — \
+         Platzhalter bis zur Ross-Krypto-Freigabe)"
+    );
+    Ok(())
+}
+
+fn cmd_rex_check(args: &[String]) -> Result<()> {
+    let (rest, key) = take_flag(args, "-key-id");
+    anyhow::ensure!(!rest.is_empty(), "rex check braucht <spiel.rex>...");
+    let key_id = key.unwrap_or_else(|| "re-pack-dev".into());
+    for p in &rest {
+        let daten = std::fs::read(p).with_context(|| format!("lesen {p}"))?;
+        // Erst die Form: ohne tragfaehiges ELF64 ist alles Weitere müßig.
+        if re_pack::rex::hat_sig(&daten) {
+            let rex = re_pack::rex::untersuchen(&daten)?;
+            let info = re_pack::rex::elf64_pruefen(rex.elf)?;
+            let eigen = re_pack::ross::DevVerifier::new(&key_id);
+            let stand = match re_pack::rex::pruefe_signatur(&daten, &eigen, &re_pack::ross::Sha256)
+            {
+                Ok(_) => "Eigenbau-Echo bestaetigt".to_string(),
+                Err(_) => format!(
+                    "fremd oder offen (schluessel {:?}) — die Verlegerliste entscheidet",
+                    String::from_utf8_lossy(rex.key_id)
+                ),
+            };
+            println!("{p}: {} {} — Signatur: {stand}", info.typ, info.maschine);
+        } else {
+            let info = re_pack::rex::elf64_pruefen(&daten)?;
+            println!(
+                "{p}: {} {} — offen (kein Signatursatz); .rex will die Signatur vor dem Start",
+                info.typ, info.maschine
+            );
+        }
     }
     Ok(())
 }
