@@ -1850,8 +1850,9 @@ M17.*
       Kern bleibt unangetastet) — `re-platform::pace`
 - [x] Optionen-Menü im Spiel: Grafik/Ton/Steuerung lesen genau das
       Einstellungs-Dokument, das der Editor editiert — `re-platform::options`
-- [ ] Bild-Aufnahme und Foto-Modus; Erfolgs- und Statistik-Nähte für
-      die Beglaubigungs-Nachbarn (M10)
+- [x] Bild-Aufnahme und Foto-Modus; Erfolgs- und Statistik-Nähte für
+      die Beglaubigungs-Nachbarn (M10) — `re-platform::photo`
+      + `WgpuBackend::shoot_png`, `re-platform::achievements`
 - [ ] Spieler-HUD und Widget-Kasten: Knöpfe, Listen, Ziehen — der
       Front-Baukasten des Editors (M3) zum Laufzeit-Kasten für
       Spieler verkleinert (Lücken-Abgleich 2026-12-16)

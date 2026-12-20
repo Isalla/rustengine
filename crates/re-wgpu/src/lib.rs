@@ -801,6 +801,11 @@ pub struct WgpuBackend {
     /// M18 Kiste 1: vor/seit `init` gesetztes Licht der Weltuhr
     /// (Richtung + Tagesphase); Vorgabe bleibt `LIGHT_DIR`/0.
     licht_pending: Option<([f32; 3], f32)>,
+    /// M21 Kiste 6: Schuss-Auftrag — der nächste gerenderte Frame wird
+    /// als PNG dorthin gelegt (Fenster wie Offscreen).
+    schuss: Option<std::path::PathBuf>,
+    /// Ergebnis des letzten Schusses; einmalig abholbar.
+    schuss_bericht: Option<Result<std::path::PathBuf, String>>,
     /// Der echte Backend-Pfad nach init (z. B. `webgpu`/`webgl`), als
     /// owneder String fürs Browser-Boot-Log; nativ `None`.
     #[cfg(feature = "web")]
@@ -1140,6 +1145,19 @@ impl WgpuBackend {
 
     pub fn rendered_frames(&self) -> u64 {
         self.frames
+    }
+
+    /// M21 Kiste 6: nächsten gerenderten Frame als PNG dort ablegen.
+    /// Der Bericht (Ok = Datei geschrieben) kommt per
+    /// [`take_shot_report`](Self::take_shot_report); die Foto-Naht des
+    /// Spiels (`re_platform::photo`) plant Namen und HUD-Freiräumen.
+    pub fn shoot_png(&mut self, path: impl Into<std::path::PathBuf>) {
+        self.schuss = Some(path.into());
+    }
+
+    /// Einmaliger Bericht des letzten Schusses.
+    pub fn take_shot_report(&mut self) -> Option<Result<std::path::PathBuf, String>> {
+        self.schuss_bericht.take()
     }
 
     /// Hochgeladene Texturen: Albedo-Dateien + Billboard-Sheets.
@@ -3033,10 +3051,14 @@ impl WgpuBackend {
         batches: &[DrawBatch],
         ui_dl: Option<(&re_render::ui::DrawList, &re_render::ui::FontAtlas)>,
     ) -> Result<(), GfxError> {
-        let inner = self
-            .inner
-            .as_mut()
-            .ok_or_else(|| GfxError::Device("init nicht ausgeführt".into()))?;
+        // M21 Kiste 6: laufenden Schuss-Auftrag vorlesen; er bleibt
+        // bewaffnet, bis ein Frame wirklich durchgemalt und geschossen
+        // wurde (übersprungene Frames — verdeckt, Outdated — kosten ihn nicht).
+        let shot = self.schuss.clone();
+        let inner = match self.inner.as_mut() {
+            Some(i) => i,
+            None => return Err(GfxError::Device("init nicht ausgeführt".into())),
+        };
 
         let cam = CamUni {
             view_proj: mat4(camera.view_proj()),
@@ -3388,9 +3410,48 @@ impl WgpuBackend {
                 });
             inner.clock.mark_in_flight();
         }
+        // M21 Kiste 6: Schuss-Auftrag? Die gerenderte Farbziel-Textur ist
+        // noch alive (Swapchain-Stück bis present, Offscreen-Ziel fest) —
+        // auslesen und als PNG schreiben, bevor präsentiert wird.
+        let mut shot_heim: Option<Result<std::path::PathBuf, String>> = None;
+        if let Some(ziel) = shot.as_ref() {
+            let (w, h) = inner.size;
+            let ger = (|| -> Result<(), GfxError> {
+                let quelle = match &frame {
+                    Some(st) => &st.texture,
+                    None => &inner.color,
+                };
+                let bpp = quelle
+                    .format()
+                    .block_copy_size(None)
+                    .ok_or_else(|| GfxError::Device("Farbziel nicht blockkopierbar".into()))?;
+                if bpp != 4 {
+                    return Err(GfxError::Device(format!(
+                        "Farbziel {bpp} Bytes/Pixel — PNG will RGBA8"
+                    )));
+                }
+                let mut raw = readback_texture(&inner.device, &inner.queue, quelle, w, h, 4)?;
+                if matches!(
+                    quelle.format(),
+                    wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+                ) {
+                    for px in raw.chunks_exact_mut(4) {
+                        px.swap(0, 2);
+                    }
+                }
+                re_io::png::write_png_rgba8(ziel, w, h, &raw)
+                    .map_err(|e| GfxError::Device(format!("PNG {ziel:?}: {e}")))?;
+                Ok(())
+            })();
+            shot_heim = Some(ger.map(|()| ziel.clone()).map_err(|e| e.to_string()));
+        }
         if let Some(st) = frame {
             // wgpu 30: Presenten ist ein Queue-Schritt NACH dem Submit.
             queue.present(st);
+        }
+        if let Some(r) = shot_heim {
+            self.schuss = None;
+            self.schuss_bericht = Some(r);
         }
         self.frames += 1;
         Ok(())

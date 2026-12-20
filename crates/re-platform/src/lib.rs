@@ -16,15 +16,18 @@
 //! Konsolen-Module eingeklinkt werden koennen.
 
 pub mod a11y;
+pub mod achievements;
 pub mod actions;
 pub mod app;
 pub mod haptics;
 pub mod input;
 pub mod options;
 pub mod pace;
+pub mod photo;
 pub mod saves;
 
 pub use a11y::{AccessAction, AccessNode, AccessRole};
+pub use achievements::{Achievements, Stats};
 pub use actions::{ActionMap, Atom, Frame as ActionFrame, Pole, Seam};
 pub use app::{
     block_on, run_app, run_headless, App, AppResponse, Clock, PlatformEvent, SyntheticClock,
@@ -40,6 +43,7 @@ pub use options::{
     Controls, Gfx, JValue, LadeBoot, Options, OptionsDoc,
 };
 pub use pace::{Pace, PaceTick};
+pub use photo::{Photo, Shot};
 pub use saves::{Autosave, SaveDoc, SaveError, Saves, SlotInfo};
 
 /// Desktop-Treiber (winit) — nur mit Feature `window` im Build.

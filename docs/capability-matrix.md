@@ -109,8 +109,8 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Pause / time scaling | ✅ | M21-4: `re-platform::pace` — picture-freeze + Zeitlupe on the Tick `dt`; the fixed-step core stays untouched |
 | In-game options menu | 🟡 | M21-5: `re-platform::options` — reads/writes the editor's own engine.json, typed gfx/audio/controls view, residue-preserving; the menu widget itself arrives with the kit in box 7 |
 | Split-screen | 🔜 | M21 — slotted 2026-12-16 |
-| Screenshot / photo mode | 🔜 | M21 |
-| Achievements, statistics | 🔜 | M21 seams |
+| Screenshot / photo mode | 🟡 | M21-6: `re-platform::photo` + `WgpuBackend::shoot_png` — real PNG capture proven on the software GPU in CI; web/console targets await their backends |
+| Achievements, statistics | ✅ | M21-6: `re-platform::achievements` — one-shot unlock events, stats-fed bars, deterministic RACH/RSTA state; console SDK adapters are the neighbours' own door |
 | Loading screens | 🟡 | async streaming shrinks the need; none exists |
 
 ## H. Online

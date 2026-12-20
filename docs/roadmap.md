@@ -1712,8 +1712,9 @@ demonstrably PLAYABLE — author's course: after the starter kit,
       stays untouched) — `re-platform::pace`
 - [x] In-game options menu: graphics/audio/controls reading the very
       settings document the editor edits — `re-platform::options`
-- [ ] Screenshot and photo mode; achievements and statistics seams
-      for the certification neighbours (M10)
+- [x] Screenshot and photo mode; achievements and statistics seams
+      for the certification neighbours (M10) — `re-platform::photo`
+      + `WgpuBackend::shoot_png`, `re-platform::achievements`
 - [ ] Player HUD and widget kit: buttons, lists, drag — the editor
       frontend's toolkit (M3) reduced to a runtime the player can
       hold (gap audit 2026-12-16)

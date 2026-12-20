@@ -109,8 +109,8 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Pause / Zeitlupe | ✅ | M21-4: `re-platform::pace` — Bildstill + Zeitlupe auf dem Tick-`dt`; der schritt-feste Kern bleibt unberührt |
 | Optionen-Menü im Spiel | 🟡 | M21-5: `re-platform::options` — liest/schreibt die eigene engine.json des Editors, typed Ansicht für Grafik/Ton/Steuerung, resteerhaltend; das Menü-Widget selbst bringt der Kasten 7 |
 | geteilte Fläche (Split-Screen) | 🔜 | M21 — eingestellt 2026-12-16 |
-| Bild-Aufnahme / Foto-Modus | 🔜 | M21 |
-| Erfolge, Statistiken | 🔜 | M21-Nähte |
+| Bild-Aufnahme / Foto-Modus | 🟡 | M21-6: `re-platform::photo` + `WgpuBackend::shoot_png` — echtes PNG auf der Software-GPU in der CI bewiesen; Web-/Konsolen-Ziele warten auf ihre Backends |
+| Erfolge, Statistiken | ✅ | M21-6: `re-platform::achievements` — einmalige Freigabe-Ereignisse, Stats-gespeiste Balken, deterministische RACH/RSTA-Zustände; Konsolen-SDK-Adapter sind deren eigene Tür |
 | Lade-Bilder | 🟡 | async-Streaming mindert die Not; keins da |
 
 ## H. Online
