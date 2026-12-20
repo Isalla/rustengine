@@ -10,6 +10,10 @@
 //! re-pack check   <archiv.rpak>...                # Seitenwagen nachprüfen
 //! re-pack assemble <release.toml> -o <auslage>    # Release-Baum bauen
 //! re-pack doctor  <auslage> [-strict]             # Abnahme-Hygiene
+//! re-pack ross    <baum> -name <id> -version <x.y.z>
+//!                 [-o <paket.rpp>] [-class optional] [-cap <c>]...
+//!                 [-key-id <kennung>]             # Ross-.rpp-Export
+//! re-pack ross-check <paket.rpp>... [-key-id <k>] # Struktur + Manifest
 //! ```
 //!
 //! Mehrere Archive sind ein Overlay-Stapel: das letzte gewinnt. Der
@@ -22,6 +26,7 @@
 
 use std::path::{Path, PathBuf};
 
+use anyhow::Context;
 use anyhow::Result;
 
 const USAGE: &str = "usage:
@@ -34,6 +39,8 @@ const USAGE: &str = "usage:
   re-pack check   <archive.rpak>...                  # recheck sidecars
   re-pack assemble <release.toml> -o <staging-dir>   # release staging
   re-pack doctor  <staging-dir> [-strict]            # cert hygiene audit
+  re-pack ross    <tree> -name <rev.dotted> -version <x.y.z> [-o <pkg.rpp>] [-class optional] [-cap c]... [-key-id id]
+  re-pack ross-check <pkg.rpp>... [-key-id id]
 ";
 
 /// Aus args einen Flag-Wert ziehen (Positionale bleiben in Reihenfolge).
@@ -70,6 +77,8 @@ fn main() -> Result<()> {
         "check" => cmd_check(args),
         "assemble" => cmd_assemble(args),
         "doctor" => cmd_doctor(args),
+        "ross" => cmd_ross(args),
+        "ross-check" => cmd_ross_check(args),
         "-h" | "--help" | "help" => {
             print!("{USAGE}");
             Ok(())
@@ -251,6 +260,93 @@ fn cmd_doctor(args: &[String]) -> Result<()> {
     }
     if strict {
         std::process::exit(1);
+    }
+    Ok(())
+}
+
+// ---------- Ross-Export (.rpp) ----------
+
+/// Mehrfach-Flag aus args ziehen (Positionale bleiben in Reihenfolge).
+fn take_all(args: &[String], name: &str) -> (Vec<String>, Vec<String>) {
+    let mut vals = Vec::new();
+    let mut rest = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == name && i + 1 < args.len() {
+            vals.push(args[i + 1].clone());
+            i += 2;
+            continue;
+        }
+        rest.push(args[i].clone());
+        i += 1;
+    }
+    (vals, rest)
+}
+
+fn cmd_ross(args: &[String]) -> Result<()> {
+    let (args, out) = take_flag(args, "-o");
+    let (args, name) = take_flag(&args, "-name");
+    let (args, version) = take_flag(&args, "-version");
+    let (args, class) = take_flag(&args, "-class");
+    let (args, key) = take_flag(&args, "-key-id");
+    let (caps, rest) = take_all(&args, "-cap");
+    let [tree] = rest.as_slice() else {
+        anyhow::bail!(
+            "ross braucht <baum> -name <umgekehrter.name> -version <x.y.z> [-o <paket.rpp>]"
+        );
+    };
+    let name = name.ok_or_else(|| anyhow::anyhow!("ross braucht -name <umgekehrter.name>"))?;
+    let version = version.ok_or_else(|| anyhow::anyhow!("ross braucht -version <x.y.z>"))?;
+    let mut manifest = re_pack::ross::Manifest::new(&name, &version);
+    if let Some(c) = &class {
+        manifest.class = re_pack::ross::Class::parse(c)?;
+    }
+    manifest.capabilities = caps;
+    // Ohne -o: der Name ist bereits dateiname-sicher (ASCII, Punkte).
+    let out = out.unwrap_or_else(|| format!("{name}.rpp"));
+    let key_id = key.unwrap_or_else(|| "re-pack-dev".into());
+    let signer = re_pack::ross::DevSigner::new(&key_id);
+    let n = re_pack::ross::export(
+        &PathBuf::from(tree),
+        &manifest,
+        &PathBuf::from(&out),
+        &re_pack::ross::Sha256,
+        &signer,
+    )?;
+    println!(
+        "{n} dateien -> {out} (Ross .rpp; Platzhalter-Signatur {key_id:?} — \
+         Verleger-Vertrauen gibt es erst mit der Ross-Krypto-Freigabe)"
+    );
+    Ok(())
+}
+
+fn cmd_ross_check(args: &[String]) -> Result<()> {
+    let (rest, key) = take_flag(args, "-key-id");
+    anyhow::ensure!(!rest.is_empty(), "ross-check braucht <paket.rpp>...");
+    let key_id = key.unwrap_or_else(|| "re-pack-dev".into());
+    for p in &rest {
+        let bytes = std::fs::read(p).with_context(|| format!("lesen {p}"))?;
+        let inhalt = re_pack::ross::inspect(&bytes)?;
+        let text = std::str::from_utf8(&inhalt.manifest)
+            .map_err(|_| anyhow::anyhow!("manifest kein UTF-8"))?;
+        let manifest = re_pack::ross::manifest_parse(text)?;
+        let (kid, _) = re_pack::ross::sig_block_parts(&inhalt.sig_block)?;
+        let eigen = re_pack::ross::DevVerifier::new(&key_id);
+        let signaturlage =
+            match re_pack::ross::verify_signature(&bytes, &eigen, &re_pack::ross::Sha256) {
+                Ok(()) => "Eigenbau-Echo bestätigt".to_string(),
+                Err(_) => format!(
+                    "fremd oder offen (schlüssel {:?}) — die verlegerliste entscheidet",
+                    String::from_utf8_lossy(kid)
+                ),
+            };
+        println!(
+            "{p}: {} {} ({}) — {} dateien, signatur: {signaturlage}",
+            manifest.name,
+            manifest.version,
+            manifest.class.as_str(),
+            inhalt.entries.len()
+        );
     }
     Ok(())
 }

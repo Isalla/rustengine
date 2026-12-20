@@ -15,9 +15,13 @@
 //! Archive (der Schreiber `zstd` ist versionsfixiert im Lock).
 //!
 //! Die Release-Seite (Siegeln, `release.toml`, Auslage, Arzt) lebt in
-//! [`release`].
+//! [`release`]. Die Ross-Seite ([`ross`]) exportiert dieselbe Auslage
+//! als `.rpp`-Install-Paket im Format des Betriebssystems Ross
+//! (`rossmod::container`, RPP1) — Krypto-Haken wie dort, Platzhalter
+//! bis zur Krypto-Freigabe.
 
 pub mod release;
+pub mod ross;
 
 use std::collections::BTreeMap;
 use std::fs::File;

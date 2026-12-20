@@ -1,0 +1,99 @@
+# Ross-Export — das `.rpp`-Install-Paket (re-pack)
+
+Die Engine zielt von Tag 1 an auf das Betriebssystem Ross
+(`Projekt/os/ross`, github.com/Isalla/RosS): der Export übernimmt das
+Paketformat, das Ross selbst einsetzt. Ross nennt seinen
+Install-Container **`.rpp` (Ross Program Package)** — `manifest.toml`
++ Dateien + Signaturblock, Format `RPP1`, auf der Ross-Seite gebaut
+von `rossmod::container` und `rossmod::manifest`.
+
+Das ersetzt kein Hausformat: `.rpak` (RPAK1,
+[Paket-Dateisystem](packagefs.de.md)) bleibt das montierbare
+Spieldaten-Archiv. Das `.rpp` ist das *Install*-Paket darum herum —
+eine Ross-Release ist ein `.rpp` mit dem Manifest plus der Auslage aus
+`re-pack assemble` (Rpakete, ausführbare Last, Icon).
+
+## Format-Spiegelung (`re_pack::ross`)
+
+Das Modul spiegelt Ross' Container Byte für Byte (little-endian):
+
+```text
+"RPP1" | manifest_len u32 | manifest | n_files u32 |
+  [ path_len u16 | path | data_len u32 | data ]* |
+  sig_block_len u32 | sig_block
+sig_block = key_id_len u16 | key_id | sig
+```
+
+Signiert wird alles vor dem Feld `sig_block_len`. Die Kappen sind die
+von Ross (1 MiB Manifest, 10 000 Dateien, 4 KiB Signatursatz), die
+Pfadregeln ebenso (relatives druckbares ASCII, kein `..`, kein `.`,
+kein führendes `/`, ≤ 255 Byte). `inspect` liest streng nach und
+verwirft doppelte Pfade; `verify_signature` prüft die Signatur, *bevor*
+jemand die Struktur auswertet — Ross hat diese Reihenfolge zur
+Sicherheitsentscheidung gemacht, der Export hält sie ein.
+
+## Manifest-Grammatik
+
+Ross' M1-Parser akzeptiert einen strengen, *flachen* TOML-Ausschnitt:
+`name`, `version`, `class`, `abi`, optional `capabilities` — keine
+`[Sektionen]`, keine unbekannten Schlüssel, keine Doppelungen. Die
+Sektionen `[id] [iface] [role] [grant]` aus dem Zielbild (docs/00 §3)
+sind künftige Ross-Stufen; sie zu schreiben versiegelte heute ein Bild,
+das Ross ablehnt. Darum prüft `Manifest` jedes Feld gegen Ross' exakte
+Regeln (umgekehrte Punkt-Notation klein, `x.y.z` ohne führende Nullen,
+`abi = "ross/1"`, Capability-Zeichen) und `to_toml` schreibt, was Ross
+*heute* annimmt. `manifest_parse` spiegelt dieselbe Grammatik in der
+Leserichtung.
+
+## Krypto-Haken
+
+Wie Ross selbst ist der Container krypto-Backend-frei: `Digester`,
+`Signer` und `SignatureVerifier` sind Traits. Ross läuft mit
+Platzhalter-Backends bis zur Krypto-Freigabe (docs/08: ed25519 +
+BLAKE3); die Engine liefert passende Platzhalter — `Sha256` als
+Digest, `DevSigner` gibt den Digest als Signatur zurück. Das ist
+*mechanisch echt ohne Vertrauen*: `ross-check` meldet fremde Schlüssel
+redlich als „fremd oder offen — die Verlegerliste entscheidet". Der
+Produktions-Backend ist ein impl-Block, sobald Ross seine Krypto
+einfriert.
+
+## Das Werkzeug
+
+```text
+re-pack ross <baum> -name game.raider -version 0.1.0 \
+        [-o paket.rpp] [-class optional] [-cap display]... [-key-id k]
+re-pack ross-check <paket.rpp>... [-key-id k]
+```
+
+`ross` verpackt einen Baum deterministisch (dieselbe Sortier-Disziplin
+wie `.rpak`: kein Zeitstempel, feste Reihenfolge — zwei Läufe sind
+bytegleich). `ross-check` liest Struktur und Manifest und meldet den
+Signaturstand redlich. Schlüsselkennung ohne `-key-id`: `re-pack-dev`.
+
+## Abgleich-Beweis
+
+`crates/re-pack/tests/ross.rs` nagelt das Layout an ein von Hand
+gebautes `RPP1`-Goldbild (Feldbreiten und -reihenfolge können nicht
+fortlaufen), schickt ein gezerrtes Byte durch die Abwehrkette und
+prüft die Manifest-Grammatik gegen Ross' Annahme- und Ablehnungsfälle.
+Gegen einen lebenden Ross-Auszug wurden beide Richtungen je einmal
+verifiziert (2026-12-20): ein engine-gepacktes `.rpp` lief durch
+`rossmod::container::Package::inspect` und `rossmod::manifest::parse`
+— angenommen; ein `Package::pack`-Bild von Ross lief durch
+`ross::inspect` und `manifest_parse` — angenommen, seine
+Toy-Signatur redlich als fremd gemeldet. Dieser Abgleich wohnt in
+`.tmp` (er pfad-abhängt vom Ross-Auszug) und ist nicht Teil der CI,
+die die Engine allein baut.
+
+## Ehrliche Ränder
+
+Ross' `verify_signature` erwartet *seinen* Digest-Backend; mit dem
+Engine-`Sha256` kreuzen sich die Echo-Signaturen nur innerhalb der
+Engine-Seite. Die ausführbare Last heißt in Ross `.rex` (docs/00 §17)
+— `.rex`-Binärs erzeugen ist Ross' Lader-Geschichte, nicht die dieses
+Moduls. Und die eigene Ausgabedatei eines Pakets darf nicht im
+eingepackten Baum liegen — `doctor` wacht über die Auslage-Hygiene.
+
+Verwandt: [Paket-Dateisystem](packagefs.de.md) ·
+[Console-Portierung](console-porting.de.md) ·
+[Ross-Anbindung](ross-docking.de.md)

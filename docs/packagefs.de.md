@@ -158,3 +158,5 @@ Auslage deren Datensätze und Fußzeile die Byte-für-Byte-Bäume
 treffen, release.toml das falsche Namen, falsches Semver und
 aussteigende Ziele abwehrt, und der Arzt der Pfad-Lecks,
 Binär-Eindringlinge und manipulierte Manifeste findet.
+
+Verwandt: [Ross-Export](ross-export.de.md) · [Buildfarm](buildfarm.de.md) · [Console-Portierung](console-porting.de.md)

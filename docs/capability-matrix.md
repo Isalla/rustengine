@@ -144,6 +144,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Crash reporting / minidumps | 🔜 | Werkbank — slotted 2026-12-16 |
 | Telemetry / analytics | ⬜ | absent — and privacy doctrine must be settled first |
 | Cert helpers, packaging pipeline | ✅ | `re-pack` |
+| Ross `.rpp` export (target OS from tag 1) | ✅ | `re-pack::ross` (RPP1 mirror of `rossmod::container`, strict manifest, CLI `ross`/`ross-check`) — docs/ross-export.md |
 | Benchmark scene / automated perf runs | 🟡 | demo scenes exist; the perf-regression gate rides the Werkbank |
 
 ## K. Platforms
