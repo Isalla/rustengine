@@ -76,7 +76,7 @@ pub mod vsm;
 
 pub use backend::{DrawBatch, GfxBackend, GfxBackendSend, GfxError, NullBackend, Sprite};
 pub use billboard::{billboard_matrix, unit_quad, uv_rect};
-pub use camera::Camera;
+pub use camera::{split_views, view_at, Camera, Viewport};
 pub use cluster::{
     cluster_view_aabb, cull_lights, log_z_bounds, sphere_intersects_aabb, ClusterGrid, SphereLight,
 };

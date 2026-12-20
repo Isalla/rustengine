@@ -1865,8 +1865,10 @@ M17.*
       Spiel bewegen, zielendes Stehen und Nach-Setzen der Schritte
       verfahren darüber
       (`re-core::anim` — `RootTracker`, `AdditiveLayer`, `aim`/`plant`)
-- [ ] Geteilte Fläche: zwei Spieler, eine Maschine — die
-      Kamera-Naht wächst um eine zweite Sicht
+- [x] Geteilte Fläche: zwei Spieler, eine Maschine — die
+      Kamera-Naht wächst um eine zweite Sicht (`re-render::camera` —
+      `Viewport`, `split_views`, `view_at`; `re-wgpu` — `SplitView`,
+      `render_splits`)
 
 ## M22 — Physik-Stufe II: Gelenke, Stepper, Räder ⬜
 

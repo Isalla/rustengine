@@ -527,6 +527,12 @@ struct Inner {
     cam_buf: wgpu::Buffer,
     g1: wgpu::BindGroupLayout,
     cam_bind: wgpu::BindGroup,
+    /// M21 Kiste 10: Reserve-Kamera-Slots für geteilte Fläche — je
+    /// Ansicht (k >= 1) ein eigener Uniform-Puffer mit eigener Bindung,
+    /// weil alle Kamera-Werte vor dem Submit geschrieben werden und ein
+    /// einzelner Puffer nur die letzte Aufnahme behält. Slot 0 ist immer
+    /// `cam_buf`/`cam_bind` — der Einkamera-Weg bleibt bitgleich.
+    split_cams: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
     /// Einmaliger Bone-Block mit `n = 0`: unhäutete Batches binden
     /// ihn — der Shader bleibt dann bitgleich zum Weg vor Box B.
     bone_identity: wgpu::Buffer,
@@ -1658,6 +1664,7 @@ impl WgpuBackend {
             cam_buf,
             g1,
             cam_bind,
+            split_cams: Vec::new(),
             bone_identity,
             pipe_opaque,
             pipe_blend,
@@ -2700,6 +2707,60 @@ impl Inner {
                 },
             ],
         });
+        // M21 Kiste 10: nach gebogener Layout-Umbiegung sind auch die
+        // Reserve-Slips veraltet — der nächste Split-Rahmen baut sie neu.
+        self.split_cams.clear();
+    }
+
+    /// M21 Kiste 10: Kamera-Slot `view` (view >= 1) sicherstellen und
+    /// als (Puffer, Bindung) leihen — Spiegelung der `cam_bind`-Einträge,
+    /// nur binding 0 zeigt auf den eigenen Uniform-Puffer. Wächst bei
+    /// Bedarf bis zur Zahl der Ansichten.
+    fn cam_slot(&mut self, view: usize) -> (wgpu::Buffer, wgpu::BindGroup) {
+        while self.split_cams.len() < view {
+            let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("cam-split"),
+                size: std::mem::size_of::<CamUni>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let (device, g0) = (self.device.clone(), self.g0.clone());
+            let (relief, splats, feuchte, schaum) = (
+                self.relief_view.clone(),
+                self.splats_view.clone(),
+                self.feuchte_view.clone(),
+                self.schaum_view.clone(),
+            );
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("cam-split-bind"),
+                layout: &g0,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&relief),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(&splats),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(&feuchte),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(&schaum),
+                    },
+                ],
+            });
+            self.split_cams.push((buf, bind));
+        }
+        let (buf, bind) = &self.split_cams[view - 1];
+        (buf.clone(), bind.clone())
     }
 
     /// Wertblatt-Kern (M17-B3): Raster-Eingaben pruefen und als
@@ -3041,6 +3102,15 @@ impl GfxBackend for WgpuBackend {
     }
 }
 
+/// Eine Ansicht auf dem geteilten Ziel (M21 Kiste 10): das
+/// Viewport-Rechteck, seine Kamera und die Batches, die dort zu
+/// sehen sein sollen.
+pub struct SplitView<'a> {
+    pub viewport: re_render::Viewport,
+    pub camera: Camera,
+    pub batches: &'a [DrawBatch<'a>],
+}
+
 impl WgpuBackend {
     /// Szenen-Bild mit optionalem UI-Overlay auf demselben Farbziel
     /// (M4 P1): erst Szenen-Pass, dann UI-Pass (LoadOp::Load), dann
@@ -3051,6 +3121,36 @@ impl WgpuBackend {
         batches: &[DrawBatch],
         ui_dl: Option<(&re_render::ui::DrawList, &re_render::ui::FontAtlas)>,
     ) -> Result<(), GfxError> {
+        // Der Einkamera-Fall: eine Ansicht über die ganze Fläche — so
+        // bleibt der gepinnte Weg auf exakt demselben Befehlsstrom.
+        let size = self.inner.as_ref().map(|i| i.size).unwrap_or((0, 0));
+        let views = [SplitView {
+            viewport: re_render::Viewport::full(size.0, size.1),
+            camera: *camera,
+            batches,
+        }];
+        self.render_frame(&views, ui_dl)
+    }
+
+    /// M21 Kiste 10: geteilte Fläche — zwei Spieler, eine Maschine.
+    /// Jede Ansicht malt ihre Batches mit eigener Kamera in ihr
+    /// Viewport-Rechteck; das UI-Overlay liegt wie üblich über die
+    /// ganze Fläche. Die Uhr stempelt den Szenen-Pass der ersten
+    /// Ansicht; ab Ansicht zwei startet nur die Tiefe neu — Lücken,
+    /// die eine Ansicht nicht ausmalen, behalten den Farbgrund der
+    /// ersten. Eine leere Ansichtensliste ist redlich verweigert.
+    pub fn render_splits(&mut self, views: &[SplitView<'_>]) -> Result<(), GfxError> {
+        self.render_frame(views, None)
+    }
+
+    /// Der eigentliche Frame-Umlauf für ein oder mehrere Ansichten:
+    /// Ansicht 0 klart das Farbziel, jede folgende lädt es und klart
+    /// nur die Tiefe. `render_with_ui` ist der Fall einer Ansicht.
+    fn render_frame(
+        &mut self,
+        views: &[SplitView<'_>],
+        ui_dl: Option<(&re_render::ui::DrawList, &re_render::ui::FontAtlas)>,
+    ) -> Result<(), GfxError> {
         // M21 Kiste 6: laufenden Schuss-Auftrag vorlesen; er bleibt
         // bewaffnet, bis ein Frame wirklich durchgemalt und geschossen
         // wurde (übersprungene Frames — verdeckt, Outdated — kosten ihn nicht).
@@ -3059,165 +3159,14 @@ impl WgpuBackend {
             Some(i) => i,
             None => return Err(GfxError::Device("init nicht ausgeführt".into())),
         };
-
-        let cam = CamUni {
-            view_proj: mat4(camera.view_proj()),
-            light_dir_time: [
-                inner.licht_dir[0],
-                inner.licht_dir[1],
-                inner.licht_dir[2],
-                inner.licht_phase,
-            ],
-            inv_view_proj: mat4(camera.view_proj().inverse()),
-            eye: CamUni::eye_of(camera),
-            relief: inner.relief_params,
-            feuchte: inner.feuchte_params,
-            schaum: inner.schaum_params,
-        };
-        inner.queue.write_buffer(&inner.cam_buf, 0, pod_bytes(&cam));
-
-        // Phase 1: Buffers/Textures/Bind-Groups vorbereiten (inner &mut).
-        // Opaque zuerst, Transparent danach (Konvention des Traits).
-        let mut prepared: Vec<Prepared> = Vec::with_capacity(batches.len());
-        for pass_kind in [false, true] {
-            for b in batches {
-                // Billboard-Sprites gehören immer in den Blend-Pass.
-                let transparent = b.sprite.is_some() || b.material.base_color[3] < 0.999;
-                if transparent != pass_kind || b.mesh.positions.is_empty() {
-                    continue;
-                }
-                // Zell-Batches zeichnen aus der GPU-Residenz (M3c):
-                // fehlt die Zelle, wird uebersprungen, nie nachgeladen.
-                let mg = match b.cell {
-                    Some(id) => match inner.cell_cache.get(&id) {
-                        Some(mg) => mg,
-                        None => continue,
-                    },
-                    None => {
-                        inner.ensure_mesh(b.mesh);
-                        let key = (b.mesh as *const Mesh) as usize;
-                        match inner.mesh_cache.get(&key) {
-                            Some(mg) => mg,
-                            None => continue,
-                        }
-                    }
-                };
-                let (Some(vbuf), ibuf) = (mg.vertex.clone(), mg.index.clone()) else {
-                    continue;
-                };
-                let (n_vertices, n_indices) = (mg.n_vertices, mg.n_indices);
-
-                let (tex_view, has_texture, uv_rect) = match &b.sprite {
-                    Some(sp) => match inner.sheet_cache.get(&sp.texture) {
-                        Some((_, v, w, h)) => {
-                            (v.clone(), [1u32, 1, 0, 0], re_render::uv_rect(sp, *w, *h))
-                        }
-                        None => (inner.white_view.clone(), [0u32; 4], [0.0, 0.0, 1.0, 1.0]),
-                    },
-                    None => {
-                        let has_tex = match &b.material.albedo_texture_id {
-                            Some(p) => inner.ensure_texture(p).is_some(),
-                            None => false,
-                        };
-                        let v = b
-                            .material
-                            .albedo_texture_id
-                            .as_ref()
-                            .and_then(|p| inner.tex_cache.get(p).map(|(_, v)| v.clone()))
-                            .unwrap_or_else(|| inner.white_view.clone());
-                        (v, [has_tex as u32, 0, 0, 0], [0.0, 0.0, 1.0, 1.0])
-                    }
-                };
-
-                let uni = BatchUni {
-                    world: mat4(b.world),
-                    base_color: b.material.base_color,
-                    has_texture,
-                    uv_rect,
-                };
-                let uni_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("batch-uni"),
-                    size: std::mem::size_of::<BatchUni>() as u64,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                inner.queue.write_buffer(&uni_buf, 0, pod_bytes(&uni));
-                // Bones (Animation Box B): gehäutete Batches bekommen
-                // ihren Matrix-Block, alle übrigen binden den
-                // Identitäts-Puffer (n = 0) — deren Bild bleibt
-                // bitgleich zum Weg vor Box B.
-                let bone_buf = match (b.bones, b.mesh.skin.as_ref()) {
-                    (Some(list), Some(_)) => {
-                        let n = list.len().min(MAX_BONES);
-                        let mut uni = BoneUni {
-                            n: n as u32,
-                            _pad: [0; 3],
-                            mats: [[[0.0; 4]; 4]; MAX_BONES],
-                        };
-                        for (slot, m) in uni.mats[..n].iter_mut().zip(list) {
-                            *slot = m.to_cols_array_2d();
-                        }
-                        let buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
-                            label: Some("bones-uni"),
-                            size: std::mem::size_of::<BoneUni>() as u64,
-                            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                            mapped_at_creation: false,
-                        });
-                        inner.queue.write_buffer(&buf, 0, pod_bytes(&uni));
-                        buf
-                    }
-                    _ => inner.bone_identity.clone(),
-                };
-                let sampler = inner.sampler.clone();
-                let sampler_kachel = inner.sampler_kachel.clone();
-                let bind = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("batch-bind"),
-                    layout: &inner.g1,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: uni_buf.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::TextureView(&tex_view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&sampler),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: bone_buf.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 4,
-                            resource: wgpu::BindingResource::Sampler(&sampler_kachel),
-                        },
-                    ],
-                });
-
-                prepared.push(Prepared {
-                    blend: transparent,
-                    prog: if b.sprite.is_some() {
-                        Programm::Basis
-                    } else if b.terrain && inner.terrain_text.is_some() {
-                        Programm::Gelaende
-                    } else if inner.graph_text.is_some() {
-                        Programm::Ansicht
-                    } else {
-                        Programm::Basis
-                    },
-                    vbuf,
-                    ibuf,
-                    n_vertices,
-                    n_indices,
-                    bind,
-                });
-            }
+        if views.is_empty() {
+            return Err(GfxError::Device("Rahmen ohne Ansichten".into()));
         }
+        let multi = views.len() > 1;
 
-        // Phase 2: ein Render-Pass mit geklonten Handles (inner wird frei).
+        // Farbziel und Griffe vorlesen: alle Ansichten teilen sich
+        // ein Ziel und einen Submit; inner bleibt frei, weil jede
+        // Ansicht Uniform und Batches vor ihrem Pass selbst vorbereitet.
         let device = inner.device.clone();
         let queue = inner.queue.clone();
         let depth_view = inner.depth_view.clone();
@@ -3250,7 +3199,6 @@ impl WgpuBackend {
             },
             None => inner.color_view.clone(),
         };
-        let cam_bind = inner.cam_bind.clone();
         let pipe_opaque = inner.pipe_opaque.clone();
         let pipe_blend = inner.pipe_blend.clone();
         let ansicht = inner
@@ -3271,82 +3219,269 @@ impl WgpuBackend {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("re-frame"),
         });
-        {
-            let c = camera.clear_color;
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("re-pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &color_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: c[0] as f64,
-                            g: c[1] as f64,
-                            b: c[2] as f64,
-                            a: c[3] as f64,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: clocked.as_ref().map(|c| wgpu::RenderPassTimestampWrites {
-                    query_set: &c.query_set,
-                    beginning_of_pass_write_index: Some(0),
-                    end_of_pass_write_index: Some(1),
-                }),
-                ..Default::default()
-            });
 
-            let mut current_pipe: Option<(bool, Programm)> = None;
-            for p in &prepared {
-                // M16 Kiste 7: Terrain-Batches fallen ehrlich ab — ohne
-                // Terrain-Programm malen sie im Viewport-Programm,
-                // ohne das seine die Basis-Pipeline.
-                let prog = match p.prog {
-                    Programm::Gelaende => {
-                        if gelaende.is_some() {
+        for (k, view) in views.iter().enumerate() {
+            let cam = CamUni {
+                view_proj: mat4(view.camera.view_proj()),
+                light_dir_time: [
+                    inner.licht_dir[0],
+                    inner.licht_dir[1],
+                    inner.licht_dir[2],
+                    inner.licht_phase,
+                ],
+                inv_view_proj: mat4(view.camera.view_proj().inverse()),
+                eye: CamUni::eye_of(&view.camera),
+                relief: inner.relief_params,
+                feuchte: inner.feuchte_params,
+                schaum: inner.schaum_params,
+            };
+            let cam_bind = if k == 0 {
+                inner.queue.write_buffer(&inner.cam_buf, 0, pod_bytes(&cam));
+                inner.cam_bind.clone()
+            } else {
+                let (buf, bind) = inner.cam_slot(k);
+                inner.queue.write_buffer(&buf, 0, pod_bytes(&cam));
+                bind
+            };
+
+            // Phase 1: Buffers/Textures/Bind-Groups vorbereiten (inner &mut).
+            // Opaque zuerst, Transparent danach (Konvention des Traits).
+            let mut prepared: Vec<Prepared> = Vec::with_capacity(view.batches.len());
+            for pass_kind in [false, true] {
+                for b in view.batches {
+                    // Billboard-Sprites gehören immer in den Blend-Pass.
+                    let transparent = b.sprite.is_some() || b.material.base_color[3] < 0.999;
+                    if transparent != pass_kind || b.mesh.positions.is_empty() {
+                        continue;
+                    }
+                    // Zell-Batches zeichnen aus der GPU-Residenz (M3c):
+                    // fehlt die Zelle, wird uebersprungen, nie nachgeladen.
+                    let mg = match b.cell {
+                        Some(id) => match inner.cell_cache.get(&id) {
+                            Some(mg) => mg,
+                            None => continue,
+                        },
+                        None => {
+                            inner.ensure_mesh(b.mesh);
+                            let key = (b.mesh as *const Mesh) as usize;
+                            match inner.mesh_cache.get(&key) {
+                                Some(mg) => mg,
+                                None => continue,
+                            }
+                        }
+                    };
+                    let (Some(vbuf), ibuf) = (mg.vertex.clone(), mg.index.clone()) else {
+                        continue;
+                    };
+                    let (n_vertices, n_indices) = (mg.n_vertices, mg.n_indices);
+
+                    let (tex_view, has_texture, uv_rect) = match &b.sprite {
+                        Some(sp) => match inner.sheet_cache.get(&sp.texture) {
+                            Some((_, v, w, h)) => {
+                                (v.clone(), [1u32, 1, 0, 0], re_render::uv_rect(sp, *w, *h))
+                            }
+                            None => (inner.white_view.clone(), [0u32; 4], [0.0, 0.0, 1.0, 1.0]),
+                        },
+                        None => {
+                            let has_tex = match &b.material.albedo_texture_id {
+                                Some(p) => inner.ensure_texture(p).is_some(),
+                                None => false,
+                            };
+                            let v = b
+                                .material
+                                .albedo_texture_id
+                                .as_ref()
+                                .and_then(|p| inner.tex_cache.get(p).map(|(_, v)| v.clone()))
+                                .unwrap_or_else(|| inner.white_view.clone());
+                            (v, [has_tex as u32, 0, 0, 0], [0.0, 0.0, 1.0, 1.0])
+                        }
+                    };
+
+                    let uni = BatchUni {
+                        world: mat4(b.world),
+                        base_color: b.material.base_color,
+                        has_texture,
+                        uv_rect,
+                    };
+                    let uni_buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("batch-uni"),
+                        size: std::mem::size_of::<BatchUni>() as u64,
+                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                    inner.queue.write_buffer(&uni_buf, 0, pod_bytes(&uni));
+                    // Bones (Animation Box B): gehäutete Batches bekommen
+                    // ihren Matrix-Block, alle übrigen binden den
+                    // Identitäts-Puffer (n = 0) — deren Bild bleibt
+                    // bitgleich zum Weg vor Box B.
+                    let bone_buf = match (b.bones, b.mesh.skin.as_ref()) {
+                        (Some(list), Some(_)) => {
+                            let n = list.len().min(MAX_BONES);
+                            let mut uni = BoneUni {
+                                n: n as u32,
+                                _pad: [0; 3],
+                                mats: [[[0.0; 4]; 4]; MAX_BONES],
+                            };
+                            for (slot, m) in uni.mats[..n].iter_mut().zip(list) {
+                                *slot = m.to_cols_array_2d();
+                            }
+                            let buf = inner.device.create_buffer(&wgpu::BufferDescriptor {
+                                label: Some("bones-uni"),
+                                size: std::mem::size_of::<BoneUni>() as u64,
+                                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                                mapped_at_creation: false,
+                            });
+                            inner.queue.write_buffer(&buf, 0, pod_bytes(&uni));
+                            buf
+                        }
+                        _ => inner.bone_identity.clone(),
+                    };
+                    let sampler = inner.sampler.clone();
+                    let sampler_kachel = inner.sampler_kachel.clone();
+                    let bind = inner.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("batch-bind"),
+                        layout: &inner.g1,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: uni_buf.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&tex_view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: bone_buf.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 4,
+                                resource: wgpu::BindingResource::Sampler(&sampler_kachel),
+                            },
+                        ],
+                    });
+
+                    prepared.push(Prepared {
+                        blend: transparent,
+                        prog: if b.sprite.is_some() {
+                            Programm::Basis
+                        } else if b.terrain && inner.terrain_text.is_some() {
                             Programm::Gelaende
-                        } else if ansicht.is_some() {
+                        } else if inner.graph_text.is_some() {
                             Programm::Ansicht
                         } else {
                             Programm::Basis
-                        }
-                    }
-                    Programm::Ansicht if ansicht.is_some() => Programm::Ansicht,
-                    _ => Programm::Basis,
-                };
-                let key = (p.blend, prog);
-                if current_pipe != Some(key) {
-                    let (op, bl) = match prog {
-                        Programm::Gelaende => {
-                            let (o, b) = gelaende.as_ref().expect("Slot abgefragt");
-                            (o, b)
-                        }
-                        Programm::Ansicht => {
-                            let (o, b) = ansicht.as_ref().expect("Slot abgefragt");
-                            (o, b)
-                        }
-                        Programm::Basis => (&pipe_opaque, &pipe_blend),
-                    };
-                    pass.set_pipeline(if key.0 { bl } else { op });
-                    pass.set_bind_group(0, &cam_bind, &[]);
-                    current_pipe = Some(key);
+                        },
+                        vbuf,
+                        ibuf,
+                        n_vertices,
+                        n_indices,
+                        bind,
+                    });
                 }
-                pass.set_bind_group(1, &p.bind, &[]);
-                pass.set_vertex_buffer(0, p.vbuf.slice(..));
-                if let Some(ib) = &p.ibuf {
-                    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..p.n_indices, 0, 0..1);
-                } else {
-                    pass.draw(0..p.n_vertices, 0..1);
+            }
+
+            {
+                let c = view.camera.clear_color;
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some(if multi { "re-split" } else { "re-pass" }),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &color_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: if k == 0 {
+                                wgpu::LoadOp::Clear(wgpu::Color {
+                                    r: c[0] as f64,
+                                    g: c[1] as f64,
+                                    b: c[2] as f64,
+                                    a: c[3] as f64,
+                                })
+                            } else {
+                                // Die Fläche folgt aus dem ersten Clear —
+                                // nur die Tiefe startet neu.
+                                wgpu::LoadOp::Load
+                            },
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: clocked.as_ref().filter(|_| k == 0).map(|c| {
+                        wgpu::RenderPassTimestampWrites {
+                            query_set: &c.query_set,
+                            beginning_of_pass_write_index: Some(0),
+                            end_of_pass_write_index: Some(1),
+                        }
+                    }),
+                    ..Default::default()
+                });
+
+                if multi {
+                    let v = view.viewport;
+                    pass.set_viewport(
+                        v.x as f32,
+                        v.y as f32,
+                        v.width as f32,
+                        v.height as f32,
+                        0.0,
+                        1.0,
+                    );
+                    pass.set_scissor_rect(v.x, v.y, v.width, v.height);
+                }
+                let mut current_pipe: Option<(bool, Programm)> = None;
+                for p in &prepared {
+                    // M16 Kiste 7: Terrain-Batches fallen ehrlich ab — ohne
+                    // Terrain-Programm malen sie im Viewport-Programm,
+                    // ohne das seine die Basis-Pipeline.
+                    let prog = match p.prog {
+                        Programm::Gelaende => {
+                            if gelaende.is_some() {
+                                Programm::Gelaende
+                            } else if ansicht.is_some() {
+                                Programm::Ansicht
+                            } else {
+                                Programm::Basis
+                            }
+                        }
+                        Programm::Ansicht if ansicht.is_some() => Programm::Ansicht,
+                        _ => Programm::Basis,
+                    };
+                    let key = (p.blend, prog);
+                    if current_pipe != Some(key) {
+                        let (op, bl) = match prog {
+                            Programm::Gelaende => {
+                                let (o, b) = gelaende.as_ref().expect("Slot abgefragt");
+                                (o, b)
+                            }
+                            Programm::Ansicht => {
+                                let (o, b) = ansicht.as_ref().expect("Slot abgefragt");
+                                (o, b)
+                            }
+                            Programm::Basis => (&pipe_opaque, &pipe_blend),
+                        };
+                        pass.set_pipeline(if key.0 { bl } else { op });
+                        pass.set_bind_group(0, &cam_bind, &[]);
+                        current_pipe = Some(key);
+                    }
+                    pass.set_bind_group(1, &p.bind, &[]);
+                    pass.set_vertex_buffer(0, p.vbuf.slice(..));
+                    if let Some(ib) = &p.ibuf {
+                        pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..p.n_indices, 0, 0..1);
+                    } else {
+                        pass.draw(0..p.n_vertices, 0..1);
+                    }
                 }
             }
         }

@@ -108,7 +108,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | **Spielstände: Plätze, Auto-Rettung, Versionierung** | 🟡 | M21-3: `re-platform::saves` — Hülle RSAV1, atomare Plätze, Auto-Retter-Ring, Zwilling bytegleich in der CI; Web-/Konsolen-Wurzeln warten auf ihre Backends |
 | Pause / Zeitlupe | ✅ | M21-4: `re-platform::pace` — Bildstill + Zeitlupe auf dem Tick-`dt`; der schritt-feste Kern bleibt unberührt |
 | Optionen-Menü im Spiel | ✅ | M21-5 + M21-7: `re-platform::options` liest/schreibt die eigene engine.json des Editors, typed Ansicht für Grafik/Ton/Steuerung, resteerhaltend; die Menü-Widgets selbst reiten in `re-hud` |
-| geteilte Fläche (Split-Screen) | 🔜 | M21 — eingestellt 2026-12-16 |
+| geteilte Fläche (Split-Screen) | ✅ | M21-10: `re-render::camera` (`Viewport`, `split_views`, `view_at`) + `re-wgpu::WgpuBackend::render_splits` (Kamera-Slots je Ansicht, Vorwärtsstufe; Verzögerung bleibt ganzrahmig) |
 | Bild-Aufnahme / Foto-Modus | 🟡 | M21-6: `re-platform::photo` + `WgpuBackend::shoot_png` — echtes PNG auf der Software-GPU in der CI bewiesen; Web-/Konsolen-Ziele warten auf ihre Backends |
 | Erfolge, Statistiken | ✅ | M21-6: `re-platform::achievements` — einmalige Freigabe-Ereignisse, Stats-gespeiste Balken, deterministische RACH/RSTA-Zustände; Konsolen-SDK-Adapter sind deren eigene Tür |
 | Lade-Bilder | 🟡 | async-Streaming mindert die Not; keins da |

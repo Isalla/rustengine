@@ -1725,8 +1725,10 @@ demonstrably PLAYABLE — author's course: after the starter kit,
 - [x] Root motion and additive layers: clips that move the body in
       gameplay, procedural aim and foot placement on top
       (`re-core::anim` — `RootTracker`, `AdditiveLayer`, `aim`/`plant`)
-- [ ] Split-screen: two players, one machine — the camera seam
-      grows a second view
+- [x] Split-screen: two players, one machine — the camera seam
+      grows a second view (`re-render::camera` — `Viewport`,
+      `split_views`, `view_at`; `re-wgpu` — `SplitView`,
+      `render_splits`)
 
 ## M22 — Physics stage II: joints, movers, wheels ⬜
 

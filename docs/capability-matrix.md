@@ -108,7 +108,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | **Save games: slots, autosave, versioning** | 🟡 | M21-3: `re-platform::saves` — RSAV1 envelope, atomic slots, autosave ring, twin byte-equal in CI; web/console roots await their backends |
 | Pause / time scaling | ✅ | M21-4: `re-platform::pace` — picture-freeze + Zeitlupe on the Tick `dt`; the fixed-step core stays untouched |
 | In-game options menu | ✅ | M21-5 + M21-7: `re-platform::options` reads/writes the editor's own engine.json, typed gfx/audio/controls view, residue-preserving; the menu widgets themselves ride in `re-hud` |
-| Split-screen | 🔜 | M21 — slotted 2026-12-16 |
+| Split-screen | ✅ | M21-10: `re-render::camera` (`Viewport`, `split_views`, `view_at`) + `re-wgpu::WgpuBackend::render_splits` (per-view camera slots, forward path; deferred stays full-frame) |
 | Screenshot / photo mode | 🟡 | M21-6: `re-platform::photo` + `WgpuBackend::shoot_png` — real PNG capture proven on the software GPU in CI; web/console targets await their backends |
 | Achievements, statistics | ✅ | M21-6: `re-platform::achievements` — one-shot unlock events, stats-fed bars, deterministic RACH/RSTA state; console SDK adapters are the neighbours' own door |
 | Loading screens | 🟡 | async streaming shrinks the need; none exists |

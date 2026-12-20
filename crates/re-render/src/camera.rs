@@ -68,9 +68,198 @@ impl Camera {
     }
 }
 
+/// Ein Pixelrechteck auf dem Ziel: Ursprung oben links, Y-Achse nach
+/// unten (wie im Bildpuffer und bei wgpu). Mehrere Viewports teilen die
+/// Fläche — geteilter Bildschirm ist genau das: jede Kamera bekommt einen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Viewport {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Viewport {
+    /// Die ganze Fläche — der Fall „ein Spieler".
+    pub fn full(w: u32, h: u32) -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            width: w,
+            height: h,
+        }
+    }
+
+    /// Breite/Höhe — als `aspect` in [`Camera::perspective`] geben, damit
+    /// jeder Teil auch über der Naht proportional richtig aussieht.
+    pub fn aspect(&self) -> f32 {
+        self.width as f32 / self.height.max(1) as f32
+    }
+
+    /// Liegt der Pixel (x rechts, y unten) in diesem Viewport?
+    pub fn contains(&self, x: i64, y: i64) -> bool {
+        x >= self.x as i64
+            && x < (self.x + self.width) as i64
+            && y >= self.y as i64
+            && y < (self.y + self.height) as i64
+    }
+}
+
+/// Teilt die Fläche (w, h) in n Viewports: 1 = ganz; 2 = linke/rechte
+/// Hälfte; 3 = ganze linke Hälfte plus rechte Hälfte oben/unten;
+/// 4 = Viertel (Lesereihenfolge: oben links, oben rechts, unten links,
+/// unten rechts). n = 0 liefert die leere Liste, n > 4 bleibt bei 4 —
+/// die Vierer-Konvention des lokalen Zusammenspiels. Bei ungerader
+/// Breite/Höhe bekommt der niedriger nummerierte Teil das Extra-Pixel,
+/// damit liegt die Naht auf allen Plattformen gleich. Die Viewports
+/// kacheln lückenlos und überlappungsfrei; auf einer 1-Pixel-Achse kann
+/// ein Teil leer (breite/höhe 0) werden — ehrlicher als ein halbierter
+/// Pixel.
+pub fn split_views(n: usize, w: u32, h: u32) -> Vec<Viewport> {
+    match n {
+        0 => Vec::new(),
+        1 => vec![Viewport::full(w, h)],
+        2 => {
+            let a = w.div_ceil(2);
+            vec![
+                Viewport {
+                    x: 0,
+                    y: 0,
+                    width: a,
+                    height: h,
+                },
+                Viewport {
+                    x: a,
+                    y: 0,
+                    width: w - a,
+                    height: h,
+                },
+            ]
+        }
+        3 => {
+            let a = w.div_ceil(2);
+            let b = h.div_ceil(2);
+            vec![
+                Viewport {
+                    x: 0,
+                    y: 0,
+                    width: a,
+                    height: h,
+                },
+                Viewport {
+                    x: a,
+                    y: 0,
+                    width: w - a,
+                    height: b,
+                },
+                Viewport {
+                    x: a,
+                    y: b,
+                    width: w - a,
+                    height: h - b,
+                },
+            ]
+        }
+        _ => {
+            let a = w.div_ceil(2);
+            let b = h.div_ceil(2);
+            vec![
+                Viewport {
+                    x: 0,
+                    y: 0,
+                    width: a,
+                    height: b,
+                },
+                Viewport {
+                    x: a,
+                    y: 0,
+                    width: w - a,
+                    height: b,
+                },
+                Viewport {
+                    x: 0,
+                    y: b,
+                    width: a,
+                    height: h - b,
+                },
+                Viewport {
+                    x: a,
+                    y: b,
+                    width: w - a,
+                    height: h - b,
+                },
+            ]
+        }
+    }
+}
+
+/// Welcher Viewport den Pixel (x, y) traegt — die Tür der Eingabe-
+/// verteilung: Maus, Touch oder der Cursor des Gastfensters gehören dem
+/// Spieler, dessen Fläche den Punkt trägt. Da [`split_views`] lückenlos
+/// legt, hoechstens einer trifft; außerhalb aller ergibt `None`.
+pub fn view_at(views: &[Viewport], x: i64, y: i64) -> Option<usize> {
+    views.iter().position(|v| v.contains(x, y))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn splits_kacheln_luecken_und_ueberlappungsfrei() {
+        for &(w, h) in &[(64u32, 32u32), (37u32, 23u32), (3u32, 5u32), (1u32, 1u32)] {
+            for n in 1..=4usize {
+                let v = split_views(n, w, h);
+                assert_eq!(v.len(), n, "{n} Teile bei {w}x{h}");
+                let flaeche: u64 = v.iter().map(|r| r.width as u64 * r.height as u64).sum();
+                assert_eq!(flaeche, w as u64 * h as u64, "{n} deckt {w}x{h} ganz");
+                // Jeder Pixel gehoert genau einem Teil (kein Loch, kein
+                // Ueberlappen — die Flaechensumme oben faengt beides).
+                for py in 0..h as i64 {
+                    for px in 0..w as i64 {
+                        let treffer = v.iter().filter(|r| r.contains(px, py)).count();
+                        assert_eq!(treffer, 1, "Pixel ({px},{py}) bei {n}/{w}x{h}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn split_regeln_liegen_wie_beschrieben() {
+        // 2: linke Haelfte bekommt das Extra-Pixel, Naht bei (w+1)/2.
+        let v = split_views(2, 37, 23);
+        assert_eq!((v[0].x, v[0].width, v[1].x, v[1].width), (0, 19, 19, 18));
+        // 3: links ganz hoch, rechts oben/unten geteilt.
+        let v = split_views(3, 64, 30);
+        assert_eq!((v[0].width, v[0].height), (32, 30));
+        assert_eq!((v[1].x, v[1].y, v[1].height), (32, 0, 15));
+        assert_eq!((v[2].x, v[2].y, v[2].height), (32, 15, 15));
+        // 4: Viertel in Lesereihenfolge.
+        let v = split_views(4, 40, 24);
+        assert_eq!(
+            v.iter().map(|r| (r.x, r.y)).collect::<Vec<_>>(),
+            vec![(0, 0), (20, 0), (0, 12), (20, 12)]
+        );
+        // 0 und > 4: leere Liste bzw. Vierer-Konvention.
+        assert!(split_views(0, 8, 8).is_empty());
+        assert_eq!(split_views(6, 8, 8).len(), 4);
+    }
+
+    #[test]
+    fn view_at_traegt_eingaben_zum_richtigen_spieler() {
+        let v = split_views(2, 64, 32);
+        assert_eq!(view_at(&v, 10, 16), Some(0), "links hoert Spieler 1");
+        assert_eq!(view_at(&v, 50, 16), Some(1), "rechts hoert Spieler 2");
+        assert_eq!(view_at(&v, 31, 0), Some(0), "Naht-Pixel zaehlt zur linken");
+        assert_eq!(view_at(&v, 32, 0), Some(1));
+        assert_eq!(view_at(&v, -1, 5), None, "außerhalb: niemand");
+        assert_eq!(view_at(&v, 64, 5), None, "rand aussen ist aussen");
+        assert_eq!(view_at(&[], 5, 5), None);
+        // Aspekt je Flaeche: die Hälften stehen schmaler als das Ganze.
+        assert!((Viewport::full(64, 32).aspect() - 2.0).abs() < 1e-6);
+        assert!((v[0].aspect() - 1.0).abs() < 1e-6);
+    }
 
     #[test]
     fn perspektiv_matrix_ist_nicht_entartet() {
