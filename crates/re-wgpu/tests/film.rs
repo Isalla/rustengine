@@ -15,7 +15,12 @@ fn within(a: f32, b: f32) -> bool {
     (a - b).abs() <= 1e-3 + 1e-5 * a.abs().max(b.abs())
 }
 
-fn vergleiche(erwartet: &re_render::film::Bild, got: &re_render::film::Bild, fall: &str, faelle: &mut usize) {
+fn vergleiche(
+    erwartet: &re_render::film::Bild,
+    got: &re_render::film::Bild,
+    fall: &str,
+    faelle: &mut usize,
+) {
     assert_eq!(got.texel.len(), erwartet.texel.len(), "{fall}: Groesse");
     for (i, (e, g)) in erwartet.texel.iter().zip(&got.texel).enumerate() {
         for k in 0..3 {
@@ -45,7 +50,12 @@ fn film_sechs_pfade_eine_rechnung() {
     for (schwelle, rand, staeke) in [(1.0f32, 3u32, 1.0f32), (0.5, 5, 0.5), (2.0, 2, 2.0)] {
         let k = bloom(&b, schwelle, rand, staeke).unwrap();
         let g = gpu.bloom(&b, schwelle, rand, staeke).expect("bloom");
-        vergleiche(&k, &g, &format!("bloom {schwelle}/{rand}/{staeke}"), &mut faelle);
+        vergleiche(
+            &k,
+            &g,
+            &format!("bloom {schwelle}/{rand}/{staeke}"),
+            &mut faelle,
+        );
     }
 
     // 2) Tiefenunschärfe: Rampe, Fokus mittig — die Fokalebene muss
@@ -93,7 +103,11 @@ fn film_sechs_pfade_eine_rechnung() {
     vergleiche(&k, &g, "fxaa", &mut faelle);
     for y in 1..9u32 {
         for x in 29..39u32 {
-            assert_eq!(g.texel[tp.index(x, y)], tp.texel[tp.index(x, y)], "GPU rubert die glatte Flaeche");
+            assert_eq!(
+                g.texel[tp.index(x, y)],
+                tp.texel[tp.index(x, y)],
+                "GPU rubert die glatte Flaeche"
+            );
         }
     }
 

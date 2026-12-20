@@ -83,11 +83,7 @@ pub struct GlanzGpu {
 
 /// Bindungs-Paare: (uniform, lesen, schreiben) — je Pipeline eine
 /// eigene Layout, die Nummern folgen dem Shader.
-fn bgl(
-    device: &wgpu::Device,
-    label: &str,
-    nummern: [u32; 3],
-) -> wgpu::BindGroupLayout {
+fn bgl(device: &wgpu::Device, label: &str, nummern: [u32; 3]) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(label),
         entries: &[
@@ -271,7 +267,12 @@ impl GlanzGpu {
             spreizung,
             dicke: g.dicke,
         };
-        let uni_buf = self.buffer("glanz-uni", std::mem::size_of::<GlanzUni>() as u64, true, false)?;
+        let uni_buf = self.buffer(
+            "glanz-uni",
+            std::mem::size_of::<GlanzUni>() as u64,
+            true,
+            false,
+        )?;
         self.queue.write_buffer(&uni_buf, 0, pod_bytes(&uni));
         let ein_buf = self.buffer("glanz-ein", (n * 7 * 4) as u64, true, false)?;
         self.queue.write_buffer(&ein_buf, 0, pod_vec_bytes(&ein));
@@ -366,10 +367,16 @@ impl GlanzGpu {
             radius: d.radius,
             staerke: d.staerke,
         };
-        let uni_buf = self.buffer("glanz-dmp-uni", std::mem::size_of::<DmpUni>() as u64, true, false)?;
+        let uni_buf = self.buffer(
+            "glanz-dmp-uni",
+            std::mem::size_of::<DmpUni>() as u64,
+            true,
+            false,
+        )?;
         self.queue.write_buffer(&uni_buf, 0, pod_bytes(&uni));
         let tiefen_buf = self.buffer("glanz-tiefen", (n * 4) as u64, true, false)?;
-        self.queue.write_buffer(&tiefen_buf, 0, pod_vec_bytes(tiefen));
+        self.queue
+            .write_buffer(&tiefen_buf, 0, pod_vec_bytes(tiefen));
         let ao_buf = self.buffer("glanz-ao", (n * 4) as u64, false, true)?;
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("glanz-bind-daempfen"),

@@ -55,9 +55,7 @@ fn glanz_spiegel_und_kern_eine_spur() {
         // Modus 1: Streuung mit Spreizung und Samen.
         for (spreizung, samen) in [(0.35f32, 7u32), (0.8, 12345)] {
             let cpu = ausleuchtung(&feld, &g, spreizung, samen).expect("Kern");
-            let gpu_aus = gpu
-                .streuung(&feld, &g, spreizung, samen)
-                .expect("Spiegel");
+            let gpu_aus = gpu.streuung(&feld, &g, spreizung, samen).expect("Spiegel");
             for (c, d) in cpu.iter().zip(&gpu_aus) {
                 for k in 0..3 {
                     if !within(c[k], d[k]) {

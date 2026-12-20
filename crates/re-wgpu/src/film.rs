@@ -68,11 +68,12 @@ fn rgb_worte(bild: &Bild) -> Vec<f32> {
 }
 
 fn aus_bild(breite: u32, hohe: u32, worte: Vec<f32>) -> Bild {
-    let texel = worte
-        .chunks_exact(3)
-        .map(|c| [c[0], c[1], c[2]])
-        .collect();
-    Bild { breite, hohe, texel }
+    let texel = worte.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    Bild {
+        breite,
+        hohe,
+        texel,
+    }
 }
 
 /// Der GPU-Spiegel: eigener headless-Gerätesatz (kein Surface).
@@ -148,17 +149,26 @@ impl FilmGpu {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let names = ["cs_bloomh", "cs_bloomv", "cs_schaerfe", "cs_zug", "cs_korn", "cs_fxaa"];
+        let names = [
+            "cs_bloomh",
+            "cs_bloomv",
+            "cs_schaerfe",
+            "cs_zug",
+            "cs_korn",
+            "cs_fxaa",
+        ];
         let mut pipes = Vec::with_capacity(6);
         for name in names {
-            pipes.push(device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(name),
-                layout: Some(&layout),
-                module: &module,
-                entry_point: Some(name),
-                compilation_options: Default::default(),
-                cache: None,
-            }));
+            pipes.push(
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(name),
+                    layout: Some(&layout),
+                    module: &module,
+                    entry_point: Some(name),
+                    compilation_options: Default::default(),
+                    cache: None,
+                }),
+            );
         }
         let pipes: [wgpu::ComputePipeline; 6] = pipes.try_into().expect("sechs Pipelines");
         Ok(Self {
@@ -237,11 +247,7 @@ impl FilmGpu {
                 });
                 cp.set_pipeline(pipeline);
                 cp.set_bind_group(0, &bind, &[]);
-                cp.dispatch_workgroups(
-                    uni.breite.div_ceil(WG),
-                    uni.hohe.div_ceil(WG),
-                    1,
-                );
+                cp.dispatch_workgroups(uni.breite.div_ceil(WG), uni.hohe.div_ceil(WG), 1);
             }
             self.queue.submit(std::iter::once(enc.finish()));
         }
@@ -262,7 +268,12 @@ impl FilmGpu {
         rand: u32,
         staeke: f32,
     ) -> Result<Bild, GfxError> {
-        let uni = FilmUni { rand, schwelle, staeke, ..nulluni(bild.breite, bild.hohe) };
+        let uni = FilmUni {
+            rand,
+            schwelle,
+            staeke,
+            ..nulluni(bild.breite, bild.hohe)
+        };
         let rgb = rgb_worte(bild);
         let n = bild.texel.len();
         let zw = self.durchgang(&self.pipes[0], &uni, &rgb, n)?;
@@ -302,12 +313,7 @@ impl FilmGpu {
     }
 
     /// Bewegungsunschärfe entlang eines Geschwindigkeitsfeldes.
-    pub fn zug(
-        &self,
-        bild: &Bild,
-        gesch: &[[f32; 2]],
-        schritte: u32,
-    ) -> Result<Bild, GfxError> {
+    pub fn zug(&self, bild: &Bild, gesch: &[[f32; 2]], schritte: u32) -> Result<Bild, GfxError> {
         if gesch.len() != bild.texel.len() {
             return Err(GfxError::Device(format!(
                 "film-gpu: Geschwindigkeit hat {} Worte, erwartet {}",
@@ -315,7 +321,10 @@ impl FilmGpu {
                 bild.texel.len()
             )));
         }
-        let uni = FilmUni { rand: schritte, ..nulluni(bild.breite, bild.hohe) };
+        let uni = FilmUni {
+            rand: schritte,
+            ..nulluni(bild.breite, bild.hohe)
+        };
         let mut daten = rgb_worte(bild);
         for v in gesch {
             daten.extend_from_slice(v);

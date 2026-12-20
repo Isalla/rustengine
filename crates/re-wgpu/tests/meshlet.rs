@@ -192,7 +192,11 @@ fn instances() -> Vec<GdrInstance> {
 
 /// Dieselbe Szene im klassischen Pfad — identische Materialwerte je
 /// Objekt, damit das vierte Tor Kanalgleichheit fordert, nicht Zufall.
-fn classic_batches<'m>(cb: &'m Mesh, gr: &'m Mesh, wl: &'m Mesh) -> Vec<re_wgpu::DeferredBatch<'m>> {
+fn classic_batches<'m>(
+    cb: &'m Mesh,
+    gr: &'m Mesh,
+    wl: &'m Mesh,
+) -> Vec<re_wgpu::DeferredBatch<'m>> {
     let t = |x: f32, z: f32| glam::Mat4::from_translation(glam::Vec3::new(x, 0.0, z));
     let stand = glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.0, -26.0))
         * glam::Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2);
@@ -271,9 +275,18 @@ fn meshlet_pfad_cullt_auf_der_gpu_und_malt_kanalgleich() {
     // Die Zerlegung selbst ist Teil des Beweises: Würfel und Wand
     // bleiben ein Ballen, das Gitter reißt in viele.
     assert_eq!(geo.ranges.len(), 3);
-    let (f0, n0) = (geo.ranges[0].first_msl as usize, geo.ranges[0].n_msl as usize);
-    let (f1, n1) = (geo.ranges[1].first_msl as usize, geo.ranges[1].n_msl as usize);
-    let (f2, n2) = (geo.ranges[2].first_msl as usize, geo.ranges[2].n_msl as usize);
+    let (f0, n0) = (
+        geo.ranges[0].first_msl as usize,
+        geo.ranges[0].n_msl as usize,
+    );
+    let (f1, n1) = (
+        geo.ranges[1].first_msl as usize,
+        geo.ranges[1].n_msl as usize,
+    );
+    let (f2, n2) = (
+        geo.ranges[2].first_msl as usize,
+        geo.ranges[2].n_msl as usize,
+    );
     assert_eq!((n0, n2), (1, 1), "Würfel und Wand je ein Ballen");
     assert!(n1 >= 8, "das Gitter zerlegt in {n1} Ballen (≥ 8)");
     let insts = instances();
@@ -384,13 +397,19 @@ fn meshlet_pfad_cullt_auf_der_gpu_und_malt_kanalgleich() {
     let cpu_culled: Vec<usize> = (0..n1)
         .filter(|m| r.args[f1 + m].instance_count == 0)
         .collect();
-    assert_eq!(cpu_culled, gpu_culled, "welche Ballen fallen, sagt der Kern gleich");
+    assert_eq!(
+        cpu_culled, gpu_culled,
+        "welche Ballen fallen, sagt der Kern gleich"
+    );
     for (k, d) in geo.descs.iter().enumerate() {
         assert_eq!(r.args[k].instance_count, args2[k].1, "Anzahl Meshlet {k}");
         assert_eq!(r.args[k].index_count, args2[k].0);
         assert_eq!(r.args[k].first_index, args2[k].2);
         assert_eq!(r.args[k].base_vertex, args2[k].3);
-        assert_eq!(r.args[k].first_instance, args2[k].4, "Listenbasis Meshlet {k}");
+        assert_eq!(
+            r.args[k].first_instance, args2[k].4,
+            "Listenbasis Meshlet {k}"
+        );
         assert_eq!(r.capacity[k] as usize, {
             let m = d.mesh as usize;
             insts.iter().filter(|i| i.mesh == m).count()
@@ -399,8 +418,7 @@ fn meshlet_pfad_cullt_auf_der_gpu_und_malt_kanalgleich() {
             let base = r.bases[k] as usize;
             let mut cpu_ids = r.list[base..base + args2[k].1 as usize].to_vec();
             cpu_ids.sort_unstable();
-            let mut gpu_ids =
-                list2(&list1_all, args2[k].4 as usize, args2[k].1 as usize);
+            let mut gpu_ids = list2(&list1_all, args2[k].4 as usize, args2[k].1 as usize);
             gpu_ids.sort_unstable();
             assert_eq!(cpu_ids, gpu_ids, "sichtbare Mengen Meshlet {k} gleich");
         }

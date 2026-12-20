@@ -60,7 +60,10 @@ fn belag_kanne_und_abzug_eine_rechnung() {
                         if !within(a[c], b[c]) {
                             faelle += 1;
                             if faelle <= 5 {
-                                eprintln!("abzug {art:?}/{staeke} #{i}[{c}]: Kern {} GPU {}", a[c], b[c]);
+                                eprintln!(
+                                    "abzug {art:?}/{staeke} #{i}[{c}]: Kern {} GPU {}",
+                                    a[c], b[c]
+                                );
                             }
                         }
                     }
@@ -74,7 +77,10 @@ fn belag_kanne_und_abzug_eine_rechnung() {
     // Eingangswort bitgleich — und der vergangene Wurf rubert nirgends.
     let frisch = Abdruck::kanon(Art::Blut);
     let ge = gpu.abzug(&w, &frisch, 1.0, 1).expect("abzug frisch");
-    let vergangen = Abdruck { alter: 60.0, ..frisch };
+    let vergangen = Abdruck {
+        alter: 60.0,
+        ..frisch
+    };
     let gv = gpu.abzug(&w, &vergangen, 1.0, 1).expect("abzug alt");
     for (i, (o, g)) in w.albedo.iter().zip(&gv.albedo).enumerate() {
         assert_eq!(*o, *g, "vergangener Wurf rubert #{i}");

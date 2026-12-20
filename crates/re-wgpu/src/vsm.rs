@@ -210,10 +210,17 @@ impl VsmGpu {
             daten.push(if p == VERLETZT { -1.0 } else { p as f32 });
         }
         daten.extend_from_slice(pool);
-        let uni_buf = self.buffer("vsm-uni", std::mem::size_of::<VsmUni>() as u64, true, false, true)?;
+        let uni_buf = self.buffer(
+            "vsm-uni",
+            std::mem::size_of::<VsmUni>() as u64,
+            true,
+            false,
+            true,
+        )?;
         self.queue.write_buffer(&uni_buf, 0, pod_bytes(&uni));
         let daten_buf = self.buffer("vsm-daten", (daten.len() * 4) as u64, true, false, false)?;
-        self.queue.write_buffer(&daten_buf, 0, pod_vec_bytes(&daten));
+        self.queue
+            .write_buffer(&daten_buf, 0, pod_vec_bytes(&daten));
         let sicht_buf = self.buffer("vsm-sicht", (n * 4) as u64, false, true, false)?;
         let spur_buf = self.buffer("vsm-spur", (n * 3 * 4) as u64, false, true, false)?;
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -263,7 +270,11 @@ impl VsmGpu {
         }
         let mut spur = vec![[0u32; 3]; n];
         for (k, wort) in spur.iter_mut().zip(worte.chunks_exact(3)) {
-            k[0] = if wort[0] < 0.0 { VERLETZT } else { wort[0] as u32 };
+            k[0] = if wort[0] < 0.0 {
+                VERLETZT
+            } else {
+                wort[0] as u32
+            };
             k[1] = wort[1] as u32;
             k[2] = wort[2] as u32;
         }

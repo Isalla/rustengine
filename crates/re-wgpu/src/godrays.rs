@@ -174,8 +174,7 @@ impl GlowGpu {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        self.queue
-            .write_buffer(&maske_buf, 0, pod_vec_bytes(maske));
+        self.queue.write_buffer(&maske_buf, 0, pod_vec_bytes(maske));
         let ausgang_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glow-ausgang"),
             size: (n * 4) as u64,

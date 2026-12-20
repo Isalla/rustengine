@@ -152,17 +152,24 @@ impl BelagGpu {
         let names = ["cs_deckung", "cs_abzug"];
         let mut pipes = Vec::with_capacity(2);
         for name in names {
-            pipes.push(device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(name),
-                layout: Some(&layout),
-                module: &module,
-                entry_point: Some(name),
-                compilation_options: Default::default(),
-                cache: None,
-            }));
+            pipes.push(
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(name),
+                    layout: Some(&layout),
+                    module: &module,
+                    entry_point: Some(name),
+                    compilation_options: Default::default(),
+                    cache: None,
+                }),
+            );
         }
         let pipes: [wgpu::ComputePipeline; 2] = pipes.try_into().expect("zwei Pipelines");
-        Ok(Self { device, queue, instance, pipes })
+        Ok(Self {
+            device,
+            queue,
+            instance,
+            pipes,
+        })
     }
 
     fn buffer(
@@ -210,9 +217,18 @@ impl BelagGpu {
             label: Some("belag-bind"),
             layout: &pipeline.get_bind_group_layout(0),
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uni_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: daten_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: aus_buf.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uni_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: daten_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: aus_buf.as_entire_binding(),
+                },
             ],
         });
         {
@@ -238,12 +254,7 @@ impl BelagGpu {
 
     /// Die Deckungs-Karte eines Wurfs — Zug für Zug wie
     /// [`re_render::belag::deckung_karte`] (Kern-Ausgabe gegen Kanal 0).
-    pub fn deckung(
-        &self,
-        wand: &Wand,
-        d: &Abdruck,
-        teilung: u32,
-    ) -> Result<Vec<f32>, GfxError> {
+    pub fn deckung(&self, wand: &Wand, d: &Abdruck, teilung: u32) -> Result<Vec<f32>, GfxError> {
         let uni = uni_fuer(wand, d, teilung, 0.0);
         let n = wand.albedo.len();
         let worte = self.durchgang(&self.pipes[0], &uni, &daten_worte(wand), n)?;
@@ -264,6 +275,11 @@ impl BelagGpu {
         let n = wand.albedo.len();
         let worte = self.durchgang(&self.pipes[1], &uni, &daten_worte(wand), n)?;
         let albedo = worte.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
-        Ok(Wand { breite: wand.breite, hohe: wand.hohe, albedo, tiefe: wand.tiefe.clone() })
+        Ok(Wand {
+            breite: wand.breite,
+            hohe: wand.hohe,
+            albedo,
+            tiefe: wand.tiefe.clone(),
+        })
     }
 }
