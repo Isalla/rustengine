@@ -51,7 +51,12 @@ impl Wand {
             return Err("belag: Breite und Hoehe müssen zwischen 4 und 2048 liegen".into());
         }
         let n = (breite * hohe) as usize;
-        Ok(Self { breite, hohe, albedo: vec![[0.5, 0.5, 0.45]; n], tiefe: vec![0.5; n] })
+        Ok(Self {
+            breite,
+            hohe,
+            albedo: vec![[0.5, 0.5, 0.45]; n],
+            tiefe: vec![0.5; n],
+        })
     }
 
     #[inline]
@@ -93,14 +98,24 @@ pub fn kanonwand() -> Wand {
                 albedo.push([0.44, 0.41, 0.37]);
                 tiefe.push(0.55);
             } else {
-                let n = unif(hash32(0x5eef ^ (x / 4).wrapping_mul(374761393).wrapping_add((y / 4).wrapping_mul(668265263))));
+                let n = unif(hash32(
+                    0x5eef
+                        ^ (x / 4)
+                            .wrapping_mul(374761393)
+                            .wrapping_add((y / 4).wrapping_mul(668265263)),
+                ));
                 let s = 0.50 + 0.10 * n;
                 albedo.push([s, s * 0.55, s * 0.35]);
                 tiefe.push(0.50);
             }
         }
     }
-    Wand { breite, hohe, albedo, tiefe }
+    Wand {
+        breite,
+        hohe,
+        albedo,
+        tiefe,
+    }
 }
 
 // ── Der Abdruck ───────────────────────────────────────────────────────
@@ -217,7 +232,9 @@ pub fn vergehen(d: &Abdruck, zeit: f32) -> Option<Abdruck> {
 /// erst `n`, dann die art-Eigenrechnung.
 pub fn muster(art: Art, qx: u32, qy: u32, saat: u32, dd: f32) -> f32 {
     let n = unif(hash32(
-        saat ^ (qx.wrapping_mul(2246822519).wrapping_add(qy.wrapping_mul(3266489917))),
+        saat ^ (qx
+            .wrapping_mul(2246822519)
+            .wrapping_add(qy.wrapping_mul(3266489917))),
     ));
     match art {
         Art::Blut => {
@@ -355,9 +372,15 @@ pub struct BelagStufe {
 /// halb und 16 — beide durch denselben [`fuellen`]-Kernel.
 pub fn stufe_fuer(browser: bool) -> BelagStufe {
     if browser {
-        BelagStufe { muster_teilung: 2, max_pro_wand: 16 }
+        BelagStufe {
+            muster_teilung: 2,
+            max_pro_wand: 16,
+        }
     } else {
-        BelagStufe { muster_teilung: 1, max_pro_wand: 64 }
+        BelagStufe {
+            muster_teilung: 1,
+            max_pro_wand: 64,
+        }
     }
 }
 
@@ -403,7 +426,11 @@ pub fn heilen(decals: &[Abdruck], x: u32, y: u32, radius: u32) -> (Vec<Abdruck>,
 
 /// Wie viele Albedo-Texel zweier Wände bitgleich sind.
 pub fn heilig(a: &Wand, b: &Wand) -> usize {
-    a.albedo.iter().zip(&b.albedo).filter(|(x, y)| x == y).count()
+    a.albedo
+        .iter()
+        .zip(&b.albedo)
+        .filter(|(x, y)| x == y)
+        .count()
 }
 
 // ── Beweise ───────────────────────────────────────────────────────────
@@ -428,7 +455,15 @@ mod tests {
         assert!(deckung_karte(&w, &Abdruck { rand: 0, ..d }, 1).is_err());
         assert!(deckung_karte(&w, &Abdruck { rand: 33, ..d }, 1).is_err());
         assert!(deckung_karte(&w, &Abdruck { tiefe: 1.5, ..d }, 1).is_err());
-        assert!(deckung_karte(&w, &Abdruck { lebensdauer: 0.0, ..d }, 1).is_err());
+        assert!(deckung_karte(
+            &w,
+            &Abdruck {
+                lebensdauer: 0.0,
+                ..d
+            },
+            1
+        )
+        .is_err());
         assert!(deckung_karte(&w, &d, 0).is_err());
         assert!(deckung_karte(&w, &d, 5).is_err());
         assert!(abziehen(&w, &d, 2.0, 1).is_err());
@@ -450,7 +485,11 @@ mod tests {
         }
         // In der Mitte (ein Stein) muss Farbe ankommen.
         assert!(k[w.index(24, 16)] > 0.0, "die Kanne trocknet in der Mitte");
-        assert!(treffende(&k) > 50, "zu wenige Texel getroffen: {}", treffende(&k));
+        assert!(
+            treffende(&k) > 50,
+            "zu wenige Texel getroffen: {}",
+            treffende(&k)
+        );
     }
 
     #[test]
@@ -462,7 +501,10 @@ mod tests {
         // Deckung ab als bei mittig 0.50 gelegter Box.
         let flach = deckung_karte(&w, &Abdruck { tiefe: 0.50, ..d }, 1).unwrap();
         let fern = deckung_karte(&w, &Abdruck { tiefe: 0.80, ..d }, 1).unwrap();
-        assert!(gewicht(&flach) > gewicht(&fern), "die Tiefenblende zeigt kein Gefaelle");
+        assert!(
+            gewicht(&flach) > gewicht(&fern),
+            "die Tiefenblende zeigt kein Gefaelle"
+        );
         // Ein Fugen-Texel (y = 0 ist Mörtel) bei mittiger Kanne:
         let fugen_texel = (0..48).filter(|x| flach[w.index(*x, 0)] > 0.0).count() as f64;
         let stein_texel = (0..48).filter(|x| flach[w.index(*x, 4)] > 0.0).count() as f64;
@@ -490,8 +532,10 @@ mod tests {
         }
         // Die drei Würfe treffen unterschiedlich viel — sonst wäre das
         // Muster nur ein Farbfleck.
-        assert!(getroffen[0] != getroffen[1] && getroffen[1] != getroffen[2],
-            "Arten ununterscheidbar: {getroffen:?}");
+        assert!(
+            getroffen[0] != getroffen[1] && getroffen[1] != getroffen[2],
+            "Arten ununterscheidbar: {getroffen:?}"
+        );
         // Teilung 2 mustert gröber und muss trotzdem sitzen.
         let grob = deckung_karte(&w, &Abdruck::kanon(Art::Spray), 2).unwrap();
         assert!(treffende(&grob) > 20);
@@ -499,7 +543,11 @@ mod tests {
 
     #[test]
     fn alter_nagt_und_vergibt_nicht() {
-        let d = Abdruck { alter: 0.0, lebensdauer: 5.0, ..Abdruck::kanon(Art::Blut) };
+        let d = Abdruck {
+            alter: 0.0,
+            lebensdauer: 5.0,
+            ..Abdruck::kanon(Art::Blut)
+        };
         assert_eq!(d.frisch(), 1.0);
         let halb = Abdruck { alter: 2.5, ..d };
         assert_eq!(halb.frisch(), 0.5); // exakt — 2.5/5.0 ist eine Zweierpotenz
@@ -512,7 +560,10 @@ mod tests {
         let w = kanonwand();
         let frisch = gewicht(&deckung_karte(&w, &d, 1).unwrap());
         let vergeht = gewicht(&deckung_karte(&w, &halb, 1).unwrap());
-        assert!((frisch * 0.5 - vergeht).abs() < 1e-9, "die Zeit rechnet krumm");
+        assert!(
+            (frisch * 0.5 - vergeht).abs() < 1e-9,
+            "die Zeit rechnet krumm"
+        );
     }
 
     #[test]
@@ -549,7 +600,10 @@ mod tests {
         let w = kanonwand();
         let grund = Abdruck::kanon(Art::Spray);
         let decals: Vec<Abdruck> = (0..100)
-            .map(|i| Abdruck { mittelpunkt: (4 + (i % 40) as u32, 4 + (i / 40) as u32), ..grund })
+            .map(|i| Abdruck {
+                mittelpunkt: (4 + (i % 40) as u32, 4 + (i / 40) as u32),
+                ..grund
+            })
             .collect();
         let (_, kap_d) = fuellen(&w, &decals, 1.0, &d).unwrap();
         let (_, kap_b) = fuellen(&w, &decals, 1.0, &b).unwrap();
@@ -569,6 +623,9 @@ mod tests {
         let keine = abziehen(&w, &Abdruck::kanon(Art::Blut), 0.0, 1).unwrap();
         assert_eq!(keine.albedo, w.albedo, "Staerke 0 rubert");
         // Und auch mit Kraft bleibt außerhalb der Box alles heilig.
-        assert!(heilig(&w, &blut) > w.albedo.len() - 400, "Blut sickert aus der Box");
+        assert!(
+            heilig(&w, &blut) > w.albedo.len() - 400,
+            "Blut sickert aus der Box"
+        );
     }
 }

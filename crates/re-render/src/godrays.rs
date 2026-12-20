@@ -87,7 +87,10 @@ pub fn gluhen(maske: &[f32], g: &Glow) -> Result<Vec<f32>, String> {
     g.pruefen()?;
     let n = (g.breit * g.hoch) as usize;
     if maske.len() != n {
-        return Err(format!("godrays: Maske hat {} Worte, erwartet {n}", maske.len()));
+        return Err(format!(
+            "godrays: Maske hat {} Worte, erwartet {n}",
+            maske.len()
+        ));
     }
     let mut ausgabe = vec![0.0f32; n];
     let schritt = g.dichte / (g.stiche as f32);
@@ -178,7 +181,11 @@ mod tests {
         let out = gluhen(&maske, &g).unwrap();
         let wert = |x: u32, y: u32| out[(y * w + x) as usize];
         // Auf der Sonnenzeile selbst: volle Helligkeit (Himmel ringsum).
-        assert!(wert(w / 2, h / 2) > 0.9, "Sonnenkern {}", wert(w / 2, h / 2));
+        assert!(
+            wert(w / 2, h / 2) > 0.9,
+            "Sonnenkern {}",
+            wert(w / 2, h / 2)
+        );
         // Unter dem Balken, von ihm zur Sonne verstellt: klar dunkler.
         let dunkel = wert(4, h - 3);
         assert!(dunkel < 0.6, "hinter dem Balken {dunkel}");
@@ -203,7 +210,10 @@ mod tests {
         };
         let maske = vec![1.0; (w * h) as usize];
         let out = gluhen(&maske, &g).unwrap();
-        let reihe: Vec<f32> = [2u32, 8, 16, 24, 30].iter().map(|x| out[*x as usize]).collect();
+        let reihe: Vec<f32> = [2u32, 8, 16, 24, 30]
+            .iter()
+            .map(|x| out[*x as usize])
+            .collect();
         for pair in reihe.windows(2) {
             assert!(pair[1] >= pair[0] - 1e-6, "fällt {reihe:?}");
         }
@@ -217,7 +227,10 @@ mod tests {
         assert!(gluhen(&[0.0; 64], &kaputt).is_err());
         let kaputt = Glow { dichte: 2.0, ..g };
         assert!(gluhen(&[0.0; 64], &kaputt).is_err());
-        let kaputt = Glow { sonne: [f32::NAN, 0.0], ..g };
+        let kaputt = Glow {
+            sonne: [f32::NAN, 0.0],
+            ..g
+        };
         assert!(gluhen(&[0.0; 64], &kaputt).is_err());
         let breit = Glow { breit: 4096, ..g };
         assert!(gluhen(&[0.0; 64], &breit).is_err(), "breit ausser Rahmen");

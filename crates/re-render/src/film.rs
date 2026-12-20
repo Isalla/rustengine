@@ -48,7 +48,11 @@ impl Bild {
         if !(4..=2048).contains(&breite) || !(4..=2048).contains(&hohe) {
             return Err("film: Breite und Hoehe müssen zwischen 4 und 2048 liegen".into());
         }
-        Ok(Self { breite, hohe, texel: vec![rand; (breite * hohe) as usize] })
+        Ok(Self {
+            breite,
+            hohe,
+            texel: vec![rand; (breite * hohe) as usize],
+        })
     }
 
     #[inline]
@@ -97,7 +101,11 @@ pub fn nachtgrund() -> Bild {
             texel.push(c);
         }
     }
-    Bild { breite, hohe, texel }
+    Bild {
+        breite,
+        hohe,
+        texel,
+    }
 }
 
 /// Referenz-Tiefenrampe: links nah (0), rechts fern (1).
@@ -142,7 +150,11 @@ pub fn treppenbild() -> Bild {
             texel.push(c);
         }
     }
-    Bild { breite, hohe, texel }
+    Bild {
+        breite,
+        hohe,
+        texel,
+    }
 }
 
 // ── Stufen ────────────────────────────────────────────────────────────
@@ -225,8 +237,8 @@ pub fn abzug(bild: &Bild, fx: f32, fy: f32) -> [f32; 3] {
     let b1 = bild.klemm(x1, y1);
     let mut out = [0.0f32; 3];
     for k in 0..3 {
-        let o = (a0[k] * (1.0 - tx) + a1[k] * tx) * (1.0 - ty)
-            + (b0[k] * (1.0 - tx) + b1[k] * tx) * ty;
+        let o =
+            (a0[k] * (1.0 - tx) + a1[k] * tx) * (1.0 - ty) + (b0[k] * (1.0 - tx) + b1[k] * tx) * ty;
         out[k] = o;
     }
     out
@@ -236,7 +248,11 @@ pub fn abzug(bild: &Bild, fx: f32, fy: f32) -> [f32; 3] {
 /// Schritten — die GPU rechnet mit denselben Ganzzahlworten.
 #[inline]
 pub fn korn_wert(saat: u32, x: u32, y: u32) -> f32 {
-    let h = hash32(saat ^ (x.wrapping_mul(374761393).wrapping_add(y.wrapping_mul(668265263))));
+    let h = hash32(
+        saat ^ (x
+            .wrapping_mul(374761393)
+            .wrapping_add(y.wrapping_mul(668265263))),
+    );
     unif(h) * 2.0 - 1.0
 }
 
@@ -319,7 +335,11 @@ pub fn verstaerken(bild: &Bild, bloom: &Bild, staeke: f32) -> Result<Bild, Strin
     for i in 0..aus.texel.len() {
         let a = bild.texel[i];
         let b = bloom.texel[i];
-        aus.texel[i] = [a[0] + b[0] * staeke, a[1] + b[1] * staeke, a[2] + b[2] * staeke];
+        aus.texel[i] = [
+            a[0] + b[0] * staeke,
+            a[1] + b[1] * staeke,
+            a[2] + b[2] * staeke,
+        ];
     }
     Ok(aus)
 }
@@ -349,7 +369,11 @@ pub fn unschaerfe(
             bild.texel.len()
         ));
     }
-    if !fokus.is_finite() || !skala.is_finite() || !(0.0..=1.0).contains(&fokus) || !(0.0..=16.0).contains(&skala) {
+    if !fokus.is_finite()
+        || !skala.is_finite()
+        || !(0.0..=1.0).contains(&fokus)
+        || !(0.0..=16.0).contains(&skala)
+    {
         return Err("film: 'fokus' muss in 0..=1, 'skala' in 0..=16 liegen".into());
     }
     if !(0..=16).contains(&max_rand) {
@@ -360,7 +384,11 @@ pub fn unschaerfe(
         for x in 0..bild.breite {
             let i = bild.index(x, y);
             let coc = (tiefe[i] - fokus).abs() * skala;
-            let r = if coc >= 1.0 { (coc as u32).min(max_rand) } else { 0 };
+            let r = if coc >= 1.0 {
+                (coc as u32).min(max_rand)
+            } else {
+                0
+            };
             if r == 0 {
                 aus.texel[i] = bild.texel[i];
                 continue;
@@ -428,7 +456,11 @@ pub fn rand(
     aberration: f32,
 ) -> Result<Bild, String> {
     bild.pruefen()?;
-    for (n, v) in [("stoerung", stoerung), ("korn", korn), ("aberration", aberration)] {
+    for (n, v) in [
+        ("stoerung", stoerung),
+        ("korn", korn),
+        ("aberration", aberration),
+    ] {
         if !v.is_finite() || !(0.0..=1.0).contains(&v) {
             return Err(format!("film: '{n}' muss zwischen 0 und 1 liegen"));
         }
@@ -489,16 +521,14 @@ pub fn fxaa(bild: &Bild) -> Result<Bild, String> {
             let span_max = l_m.max(l_n.max(l_s).max(l_w.max(l_e)));
             let spanne = span_max - span_min;
             if spanne < FXAA_SPANN_MIN.max(span_max * FXAA_SPANN) {
-                let ai = aus.index(x, y); aus.texel[ai] = m; // bitgleicher Durchgriff
+                let ai = aus.index(x, y);
+                aus.texel[ai] = m; // bitgleicher Durchgriff
                 continue;
             }
             let l_nw = luma(bild.klemm(x.saturating_sub(1), y.saturating_sub(1)));
             let l_ne = luma(bild.klemm((x + 1).min(bild.breite - 1), y.saturating_sub(1)));
             let l_sw = luma(bild.klemm(x.saturating_sub(1), (y + 1).min(bild.hohe - 1)));
-            let l_se = luma(bild.klemm(
-                (x + 1).min(bild.breite - 1),
-                (y + 1).min(bild.hohe - 1),
-            ));
+            let l_se = luma(bild.klemm((x + 1).min(bild.breite - 1), (y + 1).min(bild.hohe - 1)));
             let dir_x = -((l_nw + l_ne) - (l_sw + l_se));
             let dir_y = (l_nw + l_sw) - (l_ne + l_se);
             let reduce = (l_nw + l_ne + l_sw + l_se) * (0.25 * FXAA_REDUCE);
@@ -508,8 +538,16 @@ pub fn fxaa(bild: &Bild) -> Result<Bild, String> {
             // dir mal reziproker Untergrenze, pro Achse auf +-8 gedeckelt.
             let dx = (dir_x * rcp).clamp(-FXAA_SCHRITT, FXAA_SCHRITT);
             let dy = (dir_y * rcp).clamp(-FXAA_SCHRITT, FXAA_SCHRITT);
-            let a = abzug(bild, x as f32 + dx * (1.0 / 3.0 - 0.5), y as f32 + dy * (1.0 / 3.0 - 0.5));
-            let b = abzug(bild, x as f32 + dx * (2.0 / 3.0 - 0.5), y as f32 + dy * (2.0 / 3.0 - 0.5));
+            let a = abzug(
+                bild,
+                x as f32 + dx * (1.0 / 3.0 - 0.5),
+                y as f32 + dy * (1.0 / 3.0 - 0.5),
+            );
+            let b = abzug(
+                bild,
+                x as f32 + dx * (2.0 / 3.0 - 0.5),
+                y as f32 + dy * (2.0 / 3.0 - 0.5),
+            );
             let mut rgb_a = [0.0f32; 3];
             for k in 0..3 {
                 rgb_a[k] = 0.5 * (a[k] + b[k]);
@@ -522,7 +560,11 @@ pub fn fxaa(bild: &Bild) -> Result<Bild, String> {
             }
             let l_b = luma(rgb_b);
             let i = bild.index(x, y);
-            aus.texel[i] = if l_b < span_min || l_b > span_max { rgb_a } else { rgb_b };
+            aus.texel[i] = if l_b < span_min || l_b > span_max {
+                rgb_a
+            } else {
+                rgb_b
+            };
         }
     }
     Ok(aus)
@@ -555,7 +597,7 @@ pub fn kantig(bild: &Bild, schwelle: f32) -> usize {
                 }
             }
             if y + 1 < bild.hohe {
-            let u = luma(bild.texel[x as usize + (y as usize + 1) * bild.breite as usize]);
+                let u = luma(bild.texel[x as usize + (y as usize + 1) * bild.breite as usize]);
                 if (u - l).abs() > schwelle {
                     n += 1;
                 }
@@ -578,7 +620,11 @@ mod tests {
                 texel.push(f(x, y));
             }
         }
-        Bild { breite, hohe, texel }
+        Bild {
+            breite,
+            hohe,
+            texel,
+        }
     }
 
     #[test]
@@ -587,7 +633,11 @@ mod tests {
         assert!(Bild::neu(8, 4096, [0.0; 3]).is_err());
         let b = nachtgrund();
         assert!(b.pruefen().is_ok());
-        let kaputt = Bild { breite: 8, hohe: 8, texel: vec![[0.0; 3]; 7] };
+        let kaputt = Bild {
+            breite: 8,
+            hohe: 8,
+            texel: vec![[0.0; 3]; 7],
+        };
         assert!(kaputt.pruefen().is_err());
         assert!(bloom(&b, 1.0, 0, 1.0).is_err());
         assert!(bloom(&b, 1.0, 17, 1.0).is_err());
@@ -635,7 +685,11 @@ mod tests {
         // Tiefe = (x+0.5)/48 — bei x = 22..=25 ist coc < 1.
         for x in 22..=25 {
             for y in 0..b.hohe {
-                assert_eq!(v.texel[b.index(x, y)], b.texel[b.index(x, y)], "Fokalebene rubert");
+                assert_eq!(
+                    v.texel[b.index(x, y)],
+                    b.texel[b.index(x, y)],
+                    "Fokalebene rubert"
+                );
             }
         }
         // Ganz rechts (coc = 4) muss die lokale Spannweite sinken.
@@ -644,14 +698,20 @@ mod tests {
             let mut hi = f32::MIN;
             for dy in 0..5u32 {
                 for dx in 0..5u32 {
-                    let l = luma(bild.texel[(x0 + dx) as usize + ((y0 + dy) as usize) * bild.breite as usize]);
+                    let l = luma(
+                        bild.texel
+                            [(x0 + dx) as usize + ((y0 + dy) as usize) * bild.breite as usize],
+                    );
                     lo = lo.min(l);
                     hi = hi.max(l);
                 }
             }
             hi - lo
         };
-        assert!(span(&v, 40, 12) < span(&b, 40, 12), "Fernsaum bleibt kantig");
+        assert!(
+            span(&v, 40, 12) < span(&b, 40, 12),
+            "Fernsaum bleibt kantig"
+        );
     }
 
     #[test]
@@ -664,7 +724,11 @@ mod tests {
         // (Geschwindigkeit 0 bei y = hohe/2).
         let y0 = b.hohe / 2;
         for x in 0..b.breite {
-            assert_eq!(v.texel[b.index(x, y0)], b.texel[b.index(x, y0)], "ruhe Zeile rubert");
+            assert_eq!(
+                v.texel[b.index(x, y0)],
+                b.texel[b.index(x, y0)],
+                "ruhe Zeile rubert"
+            );
         }
         let kantig_x = |bild: &Bild, y: u32| -> f32 {
             let mut s = 0.0;
@@ -674,7 +738,10 @@ mod tests {
             }
             s
         };
-        assert!(kantig_x(&v, 4) < kantig_x(&b, 4), "Scherung haelt die Kanten");
+        assert!(
+            kantig_x(&v, 4) < kantig_x(&b, 4),
+            "Scherung haelt die Kanten"
+        );
     }
 
     #[test]
@@ -709,13 +776,23 @@ mod tests {
         // Der Boden mildert die Treppe: er erfindet Zwischenwerte,
         // wo vorher nur Schwarz und Weiß war — und erfaellt sie nicht
         // bis zur Unkenntlichkeit (Kanten bleiben sitzen).
-        assert!(zwischen(&v) > zwischen(&b), "FXAA bringt keine Zwischenwerte");
-        assert!(kantig(&v, 0.5) * 2 >= kantig(&b, 0.5), "FXAA zerfliesst die Kanten");
+        assert!(
+            zwischen(&v) > zwischen(&b),
+            "FXAA bringt keine Zwischenwerte"
+        );
+        assert!(
+            kantig(&v, 0.5) * 2 >= kantig(&b, 0.5),
+            "FXAA zerfliesst die Kanten"
+        );
         // Der glatte Block (x >= 28, y < 10) bleibt, wie er war —
         // Durchgriff bei Spanne null, bitgleich.
         for y in 1..9 {
             for x in 29..39 {
-                assert_eq!(v.texel[b.index(x, y)], b.texel[b.index(x, y)], "glatte Flaeche rubert");
+                assert_eq!(
+                    v.texel[b.index(x, y)],
+                    b.texel[b.index(x, y)],
+                    "glatte Flaeche rubert"
+                );
             }
         }
     }

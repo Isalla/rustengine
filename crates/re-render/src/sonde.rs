@@ -171,7 +171,12 @@ pub fn sammeln(scene: &SdfScene, pos: [f32; 3], richtungen: &[[f32; 3]], cfg: &S
 }
 
 /// Das Volumen backen: je Sonde ein Fächer, Zeile-major geordnet.
-pub fn backen(volumen: &Sondenvolumen, scene: &SdfScene, richtungen: &[[f32; 3]], cfg: &SammelCfg) -> Vec<Sonde> {
+pub fn backen(
+    volumen: &Sondenvolumen,
+    scene: &SdfScene,
+    richtungen: &[[f32; 3]],
+    cfg: &SammelCfg,
+) -> Vec<Sonde> {
     let mut feld = Vec::with_capacity(volumen.sonden());
     for iz in 0..volumen.kanten[2] {
         for iy in 0..volumen.kanten[1] {
@@ -216,9 +221,7 @@ pub fn abfragen(
     let (iz, fz) = linear(lokal[2], volumen.kanten[2]);
     let [kx, ky, _kz] = volumen.kanten;
     let hol = |dx: usize, dy: usize, dz: usize| -> &Sonde {
-        &feld[(iz + dz) * ky as usize * kx as usize
-            + (iy + dy) * kx as usize
-            + ix + dx]
+        &feld[(iz + dz) * ky as usize * kx as usize + (iy + dy) * kx as usize + ix + dx]
     };
     let mut out = [0.0f32; 3];
     for dz in 0..2 {
@@ -297,7 +300,10 @@ mod tests {
         assert_eq!(a, b, "zwei Laeufe, ein Faecher");
         for d in &a {
             let laenge = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-            assert!((laenge - 1.0).abs() < 1e-5, "Richtung nicht einheitslang: {laenge}");
+            assert!(
+                (laenge - 1.0).abs() < 1e-5,
+                "Richtung nicht einheitslang: {laenge}"
+            );
         }
         // Die Pole sind dabei, und kein Punkt haengt weit isoliert:
         let summe_z: f32 = a.iter().map(|d| d[2]).sum();
@@ -343,14 +349,21 @@ mod tests {
         for s in &feld {
             for k in 0..3 {
                 assert!((s.sh[0][k] - 0.2).abs() < 1e-6, "Mittelterm: {:?}", s.sh[0]);
-                assert!(s.sh[1][k].abs() < 5e-3, "Richtungsterm zu grob: {:?}", s.sh[1]);
+                assert!(
+                    s.sh[1][k].abs() < 5e-3,
+                    "Richtungsterm zu grob: {:?}",
+                    s.sh[1]
+                );
             }
         }
         // Abfrage in der Mitte ohne Richtung: der reine Mittelterm,
         // treu interpoliert (die Richtungsterne der Nachbarschaft
         // blenden aus).
         let farbe = abfragen(&v, &feld, [0.0, 2.0, 0.0], [0.0, 0.0, 0.0]).expect("innen");
-        assert!((farbe[0] - 0.2).abs() < 1e-5, "Wuerfel-Mitte abweicht: {farbe:?}");
+        assert!(
+            (farbe[0] - 0.2).abs() < 1e-5,
+            "Wuerfel-Mitte abweicht: {farbe:?}"
+        );
         // Ausserhalb: None, kein Raten.
         assert!(abfragen(&v, &feld, [-4.1, 2.0, 0.0], [0.0, 1.0, 0.0]).is_none());
         assert!(abfragen(&v, &feld, [0.0, 4.3, 0.0], [0.0, 1.0, 0.0]).is_none());

@@ -30,7 +30,7 @@
 use crate::cull::{Frustum, HiZPyramid};
 use crate::gdr::{GdrArgs, GdrInstance, ScreenWindow};
 use glam::{Mat4, Vec3};
-use re_core::mesh::{Mesh, new_mesh_stamp};
+use re_core::mesh::{new_mesh_stamp, Mesh};
 
 /// Hochstzahl Dreiecke je Meshlet — dieselbe Groessenordnung wie die
 /// Hardware-Mesh-Shader-Granularitaet (16..=32), damit der Pfad auf

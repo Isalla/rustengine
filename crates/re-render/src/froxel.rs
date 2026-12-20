@@ -500,11 +500,7 @@ pub fn stufe_fuer(browser: bool, volumen: bool, breit: u32, hoch: u32) -> NebelS
         },
         (true, true) => NebelStufe {
             stufe: Stufe::Halb,
-            grid: [
-                zellen(breit).div_ceil(2),
-                zellen(hoch).div_ceil(2),
-                24,
-            ],
+            grid: [zellen(breit).div_ceil(2), zellen(hoch).div_ceil(2), 24],
             zeit: true,
             alpha: 0.25,
             godrays: false,

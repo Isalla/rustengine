@@ -184,7 +184,14 @@ pub struct Szenefeld {
 /// in Sichtkoordinaten, ohne Kamera-Matrix. Normale, Tiefe und Farbe
 /// sind geschlossene Ausdrücke, darum läuft jede Stufe (Tür, Kern,
 /// GPU-Spiegel) auf exakt derselben Szene.
-pub fn kabinett(breit: u32, hohe: u32, nah: f32, fern: f32, tangens: f32, format: f32) -> Szenefeld {
+pub fn kabinett(
+    breit: u32,
+    hohe: u32,
+    nah: f32,
+    fern: f32,
+    tangens: f32,
+    format: f32,
+) -> Szenefeld {
     let n = (breit * hohe) as usize;
     let mut farbe = vec![[0.0f32; 3]; n];
     let mut tiefe = vec![1.0f32; n];
@@ -289,11 +296,7 @@ fn marsch(p: [f32; 3], r: [f32; 3], feld: &Szenefeld, g: &Glanz) -> ([f32; 4], f
     let mut i = 1u32;
     while i <= g.schritte {
         let d = g.weite * (i as f32 / g.schritte as f32);
-        let q = [
-            p[0] + r[0] * d,
-            p[1] + r[1] * d,
-            p[2] + r[2] * d,
-        ];
+        let q = [p[0] + r[0] * d, p[1] + r[1] * d, p[2] + r[2] * d];
         let treffer = match projiziere(q, g) {
             Some(k) => {
                 let td = feld.tiefe[k as usize];
@@ -317,11 +320,7 @@ fn marsch(p: [f32; 3], r: [f32; 3], feld: &Szenefeld, g: &Glanz) -> ([f32; 4], f
             let (mut lo, mut hi) = (vorher, d);
             for _ in 0..4 {
                 let mi = (lo + hi) * 0.5;
-                let mq = [
-                    p[0] + r[0] * mi,
-                    p[1] + r[1] * mi,
-                    p[2] + r[2] * mi,
-                ];
+                let mq = [p[0] + r[0] * mi, p[1] + r[1] * mi, p[2] + r[2] * mi];
                 match projiziere(mq, g) {
                     Some(k2) => {
                         let td = feld.tiefe[k2 as usize];
@@ -353,10 +352,7 @@ fn marsch(p: [f32; 3], r: [f32; 3], feld: &Szenefeld, g: &Glanz) -> ([f32; 4], f
             let blende = (1.0 - dt / g.weite).clamp(0.0, 1.0);
             let f = feld.farbe[kt];
             let gw = winkeleinwand * kante * blende;
-            return (
-                [f[0] * gw, f[1] * gw, f[2] * gw, gw],
-                dt,
-            );
+            return ([f[0] * gw, f[1] * gw, f[2] * gw, gw], dt);
         }
         vorher = d;
         i += 1;
@@ -626,7 +622,10 @@ mod tests {
         // Oben (Zeile 0) Himmel, in der Mitte die Kugel, unten der Boden.
         assert!(f.tiefe[mitte(0)] >= 1.0, "oben fehlt der Himmel");
         assert!(f.tiefe[mitte(8)] < 1.0, "Kugel fehlt");
-        assert!(f.normalen[mitte(8)][2] > 0.5, "Kugelnormale zeigt nicht zur Kamera");
+        assert!(
+            f.normalen[mitte(8)][2] > 0.5,
+            "Kugelnormale zeigt nicht zur Kamera"
+        );
         assert_eq!(f.farbe[mitte(8)], [0.8, 0.25, 0.15]);
         let unten = mitte(g.hohe - 2);
         assert!(f.tiefe[unten] < 1.0, "unten fehlt der Boden");
@@ -666,9 +665,8 @@ mod tests {
         let f = kabi(&g);
         let sp = spiegelung(&f, &g).unwrap();
         let st = ausleuchtung(&f, &g, 0.6, 7).unwrap();
-        let summe = |v: &[[f32; 3]]| -> f32 {
-            v.iter().map(|c| c.iter().sum::<f32>()).sum::<f32>()
-        };
+        let summe =
+            |v: &[[f32; 3]]| -> f32 { v.iter().map(|c| c.iter().sum::<f32>()).sum::<f32>() };
         let a = summe(&sp);
         let b = summe(&st);
         assert!(b > 0.0 && b < a, "Streuung {b} nicht unter Spiegelung {a}");
@@ -748,8 +746,14 @@ mod tests {
         let falsch = Glanz { fern: 0.5, ..g };
         assert!(spiegelung(&kabi(&g), &falsch).is_err());
         let kurz = Glanz { breit: 16, ..g };
-        assert!(spiegelung(&kabi(&g), &kurz).is_err(), "Feldgroessen-Mismatch");
-        assert!(ausleuchtung(&kabi(&g), &g, 1.5, 0).is_err(), "Spreizung > 1");
+        assert!(
+            spiegelung(&kabi(&g), &kurz).is_err(),
+            "Feldgroessen-Mismatch"
+        );
+        assert!(
+            ausleuchtung(&kabi(&g), &g, 1.5, 0).is_err(),
+            "Spreizung > 1"
+        );
         let d = Dmpfung {
             breit: 48,
             hohe: 32,

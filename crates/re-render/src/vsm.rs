@@ -126,7 +126,12 @@ impl Bereich {
 /// (dieselbe Konvention wie [`crate::shadow::project_shadow`]: 8 Ecken,
 /// Min/Max in uv). `None`, wenn die Hülle vollständig außerhalb 0..1
 /// liegt.
-pub fn huelle(karte: &VirtuelleKarte, light_view_proj: &Mat4, min: Vec3, max: Vec3) -> Option<Bereich> {
+pub fn huelle(
+    karte: &VirtuelleKarte,
+    light_view_proj: &Mat4,
+    min: Vec3,
+    max: Vec3,
+) -> Option<Bereich> {
     let mut lo = [f32::MAX; 2];
     let mut hi = [f32::MIN; 2];
     for i in 0..8 {
@@ -476,7 +481,11 @@ mod tests {
         assert_eq!(k.seite_fuer_uv([0.0, 0.0]), Some(0));
         assert_eq!(k.seite_fuer_uv([0.5, 0.0]), Some(4));
         assert_eq!(k.seite_fuer_uv([0.999, 0.999]), Some(8 * 8 - 1));
-        assert_eq!(k.seite_fuer_uv([1.0, 0.5]), None, "Randkante liegt ausserhalb");
+        assert_eq!(
+            k.seite_fuer_uv([1.0, 0.5]),
+            None,
+            "Randkante liegt ausserhalb"
+        );
         assert_eq!(k.seite_fuer_uv([-0.1, 0.5]), None);
     }
 
@@ -562,7 +571,10 @@ mod tests {
         // Kaskade: Dichte faellt mit dem Quadrat des Kugelradius.
         let nah = dichte_kaskade(2048, 10.0);
         let fern = dichte_kaskade(2048, 160.0);
-        assert!(nah / fern > 200.0, "Kaskaden-Dichte faellt quadratisch: {nah}/{fern}");
+        assert!(
+            nah / fern > 200.0,
+            "Kaskaden-Dichte faellt quadratisch: {nah}/{fern}"
+        );
         // Karte: eine Seite von 2 m bei 128 Texeln — 4096 Texel/m²,
         // und diese Zahl ist ueberall dieselbe.
         assert_eq!(dichte_karte(128, 2.0), 4096.0);
