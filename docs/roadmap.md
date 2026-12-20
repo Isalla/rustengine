@@ -1719,8 +1719,9 @@ demonstrably PLAYABLE — author's course: after the starter kit,
       frontend's toolkit (M3) reduced to a runtime the player can
       hold (gap audit 2026-12-16) — the `re-hud` crate: event feed
       (mouse/touch/gamepad → `UiInput`) plus anchors, bars, lists
-- [ ] Localisation: text tables, RTL/CJK shaping, rich-text
+- [x] Localisation: text tables, RTL/CJK shaping, rich-text
       wrapping — starter content wants to ship talkable
+      (`re-platform::l10n`, `re-render::ui::script`)
 - [ ] Root motion and additive layers: clips that move the body in
       gameplay, procedural aim and foot placement on top
 - [ ] Split-screen: two players, one machine — the camera seam

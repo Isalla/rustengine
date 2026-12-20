@@ -21,6 +21,7 @@ pub mod actions;
 pub mod app;
 pub mod haptics;
 pub mod input;
+pub mod l10n;
 pub mod options;
 pub mod pace;
 pub mod photo;
@@ -38,6 +39,7 @@ pub use input::{
     key_from_scancode, GamepadAxis, GamepadButton, InputEvent, InputState, Key, MouseButton,
     PadState, TouchPhase,
 };
+pub use l10n::{Katalog, Mehrzahl, Richtung, Tabelle};
 pub use options::{
     laden as options_laden, speichern as options_speichern, standard_pfad as settings_pfad, Audio,
     Controls, Gfx, JValue, LadeBoot, Options, OptionsDoc,

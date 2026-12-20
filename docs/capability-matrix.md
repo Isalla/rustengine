@@ -96,8 +96,8 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Font glyph raster + atlas | ✅ | `re-render::ui` (ab_glyph) |
 | Editor panels, inspector, node graphs | ✅ | `re-editor` |
 | **Game HUD / widget kit (buttons, lists, drag)** | ✅ | M21-7: `re-hud` — platform events (mouse, touch, gamepad) fed to the editor's own `Ui`; anchors, progress bars, scrollable lists; D-pad/stick walk the tab ring, South activates |
-| **Localisation tables, RTL/CJK shaping** | 🔜 | M21 — slotted 2026-12-16 (the gap audit) |
-| Rich text layout | 🟡 | runs exist for panels; the wrapping/bidi kit rides M21 |
+| **Localisation tables, RTL/CJK shaping** | 🟡 | M21-8: `re-platform::l10n` (CLDR plurals, region chains, glyph inventory) + `ui::script` bidi & wrapping stand; OpenType Arabic contextual shaping awaits its tables |
+| Rich text layout | 🟡 | runs exist for panels; the wrapping/bidi kit shipped with M21-8 (`re-render::ui::script`) |
 
 ## G. The play loop
 

@@ -22,6 +22,7 @@
 //!   Zeile, Tab, Sektionskopf, Scroll, Textfeld): Eingabe als Daten,
 //!   Ereignisse als Rückgaben, Look nur aus dem Theme.
 
+pub mod script;
 pub mod widgets;
 
 use ab_glyph::{Font, ScaleFont};

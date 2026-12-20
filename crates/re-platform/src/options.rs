@@ -92,7 +92,8 @@ pub fn schluessel_pruefen(k: &str) -> Result<(), String> {
 
 /// JSON-Wert lesen — streng: kein Schweif, kein Hängekomma, kein
 /// rohes Steuerzeichen im Text.
-fn json_lesen(text: &str) -> Result<JValue, String> {
+/// Strenger JSON-Leser (auch für die Übersetzungs-Tabellen, M21-8).
+pub(crate) fn json_lesen(text: &str) -> Result<JValue, String> {
     let mut p = Parser {
         s: text.as_bytes(),
         i: 0,

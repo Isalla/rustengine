@@ -96,8 +96,8 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Zeichen-Rasterung + Glyphen-Atlas | ✅ | `re-render::ui` (ab_glyph) |
 | Editor-Panels, Inspektor, Knotengraphen | ✅ | `re-editor` |
 | **Spiel-HUD / Widget-Kasten (Knöpfe, Listen, Ziehen)** | ✅ | M21-7: `re-hud` — Plattform-Ereignisse (Maus, Touch, Gamepad) in das eigene `Ui` des Editors gegossen; Anker, Fortschritts-Balken, scrollende Listen; Kreuz/Stick schreiten den Tab-Ring ab, Süd zündet |
-| **Übersetzungs-Tabellen, RTL/CJK-Setzung** | 🔜 | M21 — eingestellt 2026-12-16 (der Lücken-Abgleich) |
-| Reiche Text-Setzung | 🟡 | Läufe für Panels da; der Umschlag-/Richtungs-Kasten reitet in M21 |
+| **Übersetzungs-Tabellen, RTL/CJK-Setzung** | 🟡 | M21-8: `re-platform::l10n` (CLDR-Mehrzahl, Regionen-Ketten, Zeichenvorrat) + `ui::script`-Richtung und -Umschlag stehen; die arabische OpenType-Shaping wartet auf ihre Tabellen |
+| Reiche Text-Setzung | 🟡 | Läufe für Panels da; der Umschlag-/Richtungs-Kasten lieferte M21-8 (`re-render::ui::script`) |
 
 ## G. Der Spiel-Kreislauf
 

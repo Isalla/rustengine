@@ -1858,8 +1858,9 @@ M17.*
       Spieler verkleinert (Lücken-Abgleich 2026-12-16) — die Crate
       `re-hud`: Ereignis-Brief (Maus/Touch/Gamepad → `UiInput`) plus
       Anker, Balken, Listen
-- [ ] Übersetzung: Text-Tabellen, RTL/CJK-Setzung, reiche
+- [x] Übersetzung: Text-Tabellen, RTL/CJK-Setzung, reiche
       Text-Umschläge — Anfangsinhalte wollen sprechbar auslaufen
+      (`re-platform::l10n`, `re-render::ui::script`)
 - [ ] Wurzelbewegung und Zu-Schichten: Clips, die den Körper im
       Spiel bewegen, zielendes Stehen und Nach-Setzen der Schritte
       verfahren darüber
