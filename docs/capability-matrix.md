@@ -107,7 +107,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | **Gamepad, touch, key remapping, haptics** | 🟡 | M21-1/2: action seam (`re-platform::actions`) + Linux evdev gamepad, touch and rumble (`re-platform::haptics`) stand; console dialects await their SDKs |
 | **Save games: slots, autosave, versioning** | 🟡 | M21-3: `re-platform::saves` — RSAV1 envelope, atomic slots, autosave ring, twin byte-equal in CI; web/console roots await their backends |
 | Pause / time scaling | ✅ | M21-4: `re-platform::pace` — picture-freeze + Zeitlupe on the Tick `dt`; the fixed-step core stays untouched |
-| In-game options menu | 🔜 | M21 |
+| In-game options menu | 🟡 | M21-5: `re-platform::options` — reads/writes the editor's own engine.json, typed gfx/audio/controls view, residue-preserving; the menu widget itself arrives with the kit in box 7 |
 | Split-screen | 🔜 | M21 — slotted 2026-12-16 |
 | Screenshot / photo mode | 🔜 | M21 |
 | Achievements, statistics | 🔜 | M21 seams |

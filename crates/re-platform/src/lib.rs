@@ -20,6 +20,7 @@ pub mod actions;
 pub mod app;
 pub mod haptics;
 pub mod input;
+pub mod options;
 pub mod pace;
 pub mod saves;
 
@@ -33,6 +34,10 @@ pub use haptics::{Haptics, NullHaptics};
 pub use input::{
     key_from_scancode, GamepadAxis, GamepadButton, InputEvent, InputState, Key, MouseButton,
     PadState, TouchPhase,
+};
+pub use options::{
+    laden as options_laden, speichern as options_speichern, standard_pfad as settings_pfad, Audio,
+    Controls, Gfx, JValue, LadeBoot, Options, OptionsDoc,
 };
 pub use pace::{Pace, PaceTick};
 pub use saves::{Autosave, SaveDoc, SaveError, Saves, SlotInfo};

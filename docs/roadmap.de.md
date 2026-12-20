@@ -1848,8 +1848,8 @@ M17.*
       -Laden auf Byte-Gleichheit (`re-platform::saves`, Hülle RSAV1)
 - [x] Pausen-Naht und Zeitlupe für Spielende (der schritt-feste
       Kern bleibt unangetastet) — `re-platform::pace`
-- [ ] Optionen-Menü im Spiel: Grafik/Ton/Steuerung lesen genau das
-      Einstellungs-Dokument, das der Editor editiert
+- [x] Optionen-Menü im Spiel: Grafik/Ton/Steuerung lesen genau das
+      Einstellungs-Dokument, das der Editor editiert — `re-platform::options`
 - [ ] Bild-Aufnahme und Foto-Modus; Erfolgs- und Statistik-Nähte für
       die Beglaubigungs-Nachbarn (M10)
 - [ ] Spieler-HUD und Widget-Kasten: Knöpfe, Listen, Ziehen — der

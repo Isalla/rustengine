@@ -107,7 +107,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | **Gamepad, Touch, Tasten-Belegung, Haptik** | 🟡 | M21-1/2: Aktions-Naht (`re-platform::actions`) + Linux-evdev-Pads, Touch und Ruckeln (`re-platform::haptics`) stehen; Konsolen-Dialekte warten auf ihre SDKs |
 | **Spielstände: Plätze, Auto-Rettung, Versionierung** | 🟡 | M21-3: `re-platform::saves` — Hülle RSAV1, atomare Plätze, Auto-Retter-Ring, Zwilling bytegleich in der CI; Web-/Konsolen-Wurzeln warten auf ihre Backends |
 | Pause / Zeitlupe | ✅ | M21-4: `re-platform::pace` — Bildstill + Zeitlupe auf dem Tick-`dt`; der schritt-feste Kern bleibt unberührt |
-| Optionen-Menü im Spiel | 🔜 | M21 |
+| Optionen-Menü im Spiel | 🟡 | M21-5: `re-platform::options` — liest/schreibt die eigene engine.json des Editors, typed Ansicht für Grafik/Ton/Steuerung, resteerhaltend; das Menü-Widget selbst bringt der Kasten 7 |
 | geteilte Fläche (Split-Screen) | 🔜 | M21 — eingestellt 2026-12-16 |
 | Bild-Aufnahme / Foto-Modus | 🔜 | M21 |
 | Erfolge, Statistiken | 🔜 | M21-Nähte |

@@ -1710,8 +1710,8 @@ demonstrably PLAYABLE — author's course: after the starter kit,
       (`re-platform::saves`, RSAV1 envelope)
 - [x] Pause seam and time scaling for players (the fixed-step core
       stays untouched) — `re-platform::pace`
-- [ ] In-game options menu: graphics/audio/controls reading the very
-      settings document the editor edits
+- [x] In-game options menu: graphics/audio/controls reading the very
+      settings document the editor edits — `re-platform::options`
 - [ ] Screenshot and photo mode; achievements and statistics seams
       for the certification neighbours (M10)
 - [ ] Player HUD and widget kit: buttons, lists, drag — the editor
