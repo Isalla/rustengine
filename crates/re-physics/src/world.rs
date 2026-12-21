@@ -8,14 +8,15 @@
 //! 2. Welt-Trägheit und Hüllen der Körper neu einmessen.
 //! 3. Broadphase: feste Indexpaarschleife `i < j` mit
 //!    Hüllenausschluss; statisch/statisch und schlafend/schlafend
-//!    fallen raus. Enge Paare erzeugen Kontakte (Formpaare in
-//!    `contact`).
+//!    fallen raus; direkte Partner starrer Fügungen sind kollisionsfrei.
+//!    Enge Paare erzeugen Kontakte (Formpaare in `contact`).
 //! 4. Löser: Warmlauf — die Endimpulse der Vorkontakte werden zuerst
 //!    gegeben (nur Ruhestützung, nie Prallimpulse), dann `iterations`
 //!    Sätze Sequential Impulse auf dem echten Tempo (Akkumulator darf
-//!    bis null abbauen), danach `position_iterations` Sätze auf den
+//!    bis null abbauen). Die starren Gelenke reiten auf derselben
+//!    Iterationsfolge; danach folgen `position_iterations` Sätze auf den
 //!    Pseudogeschwindigkeiten (Baumgarte mit Slop — ohne
-//!    Energieinjektion, siehe `solver`).
+//!    Energieinjektion, siehe `solver` und `joint`).
 //! 5. Lageintegration: `pos += (lin + plin)·dt`, Quaternion aus der
 //!    Winkelgeschwindigkeit plus Korrektur, dann normiert; die
 //!    Pseudos werden verworfen.
@@ -30,6 +31,7 @@
 //! Indexpaarsorte.
 
 use crate::contact::{generate, Contact};
+use crate::joint::{self, Joint, JointVelocityState};
 use crate::rigid::Body;
 use crate::solver::{solve, solve_position, SolverCfg};
 use glam::{Quat, Vec3};
@@ -66,6 +68,8 @@ impl Default for WorldCfg {
 pub struct World {
     pub cfg: WorldCfg,
     bodies: Vec<Body>,
+    joints: Vec<Joint>,
+    joint_velocity: Vec<JointVelocityState>,
     frame: u64,
     scratch: Vec<Contact>,
     /// Kontakte des Vorhalts mit ihren Endimpulsen — der Warmlauf
@@ -80,6 +84,8 @@ impl World {
         Self {
             cfg,
             bodies: Vec::new(),
+            joints: Vec::new(),
+            joint_velocity: Vec::new(),
             frame: 0,
             scratch: Vec::new(),
             warm: Vec::new(),
@@ -95,6 +101,37 @@ impl World {
     /// Bequemlichkeit: statische Ebene, freie Seite zeigt entlang `n`.
     pub fn add_plane(&mut self, normal: Vec3, offset: f32) -> usize {
         self.add(Body::plane(normal, offset))
+    }
+
+    /// Fügung anhängen; liefert ihren Index in der festen Löser-Reihenfolge.
+    ///
+    /// Die Körperindizes müssen bereits in der Welt stehen. Ungültige
+    /// Achsen, nicht endliche Anker oder ungültige Federparameter werden
+    /// bereits beim Konstruktor beziehungsweise hier abgelehnt. Beim
+    /// Anhängen werden beide dynamischen Partner geweckt, damit eine neu
+    /// eingefügte Fügung nicht in einem Schlafzustand stehen bleibt.
+    pub fn add_joint(&mut self, joint: Joint) -> usize {
+        let joint = joint.normalized().ordered();
+        assert!(
+            joint.b < self.bodies.len(),
+            "Gelenk verweist auf einen Körper außerhalb der Welt"
+        );
+        let index = self.joints.len();
+        self.joints.push(joint);
+        self.joint_velocity.push(JointVelocityState::default());
+        for i in [joint.a, joint.b] {
+            let body = &mut self.bodies[i];
+            if !body.is_static() {
+                body.sleeping = false;
+                body.sleep_timer = 0;
+            }
+        }
+        index
+    }
+
+    /// Fügungen in ihrer deterministischen Löser-Reihenfolge.
+    pub fn joints(&self) -> &[Joint] {
+        &self.joints
     }
 
     pub fn bodies(&self) -> &[Body] {
@@ -126,10 +163,37 @@ impl World {
         &self.scratch
     }
 
+    /// Ein schlafender dynamischer Partner wird von einem wachen dynamischen
+    /// Gelenkpartner geweckt. Statische Partner zählen nicht als Aufweckimpuls:
+    /// sonst würde ein Anker an der Welt einen Körper nie schlafen lassen.
+    /// Die Schleife propagiert das Wecken auch durch eine Kette, unabhängig
+    /// von der Einfügereihenfolge der Gelenke.
+    fn wake_joint_partners(&mut self) {
+        loop {
+            let mut woke = false;
+            for joint in &self.joints {
+                let a = self.bodies[joint.a];
+                let b = self.bodies[joint.b];
+                if a.is_static() || b.is_static() || a.sleeping == b.sleeping {
+                    continue;
+                }
+                let i = if a.sleeping { joint.a } else { joint.b };
+                let body = &mut self.bodies[i];
+                body.sleeping = false;
+                body.sleep_timer = 0;
+                woke = true;
+            }
+            if !woke {
+                break;
+            }
+        }
+    }
+
     /// Ein fester Simulationsschritt.
     pub fn step(&mut self) {
         let dt = self.cfg.fixed_dt;
         let g = self.cfg.gravity;
+        self.wake_joint_partners();
 
         // 1. Kräfte (schlafende und statische Körper bleiben, wie sie sind)
         for b in self.bodies.iter_mut() {
@@ -146,6 +210,11 @@ impl World {
             b.sync_aabb();
         }
 
+        // Federn sind Kräfte auf der bereits eingemessenen Weltlage. Sie
+        // werden vor den Kontakten aufgebracht, damit deren Warmlauf die
+        // resultierenden Geschwindigkeiten sieht.
+        joint::apply_springs(&self.joints, &mut self.bodies, dt);
+
         // 3. Broadphase + Kontakte
         self.scratch.clear();
         let schwelle = self.cfg.solver.restitution_threshold;
@@ -153,6 +222,9 @@ impl World {
         let n = self.bodies.len();
         for i in 0..n {
             for j in (i + 1)..n {
+                if joint::rigidly_connected(&self.joints, i, j) {
+                    continue;
+                }
                 let (a, b) = (&self.bodies[i], &self.bodies[j]);
                 if (a.is_static() && b.is_static())
                     || (a.sleeping && b.sleeping)
@@ -216,9 +288,17 @@ impl World {
             }
         }
 
-        // 4. Lösen: erst Tempo, dann Lage auf Pseudoschiene
+        // 4. Lösen: erst Tempo, dann Lage auf Pseudoschiene. Kontakte und
+        // Gelenke teilen sich die Iterationszahl, aber nicht ihre Akkumulatoren.
         solve(&mut self.scratch, &mut self.bodies, &self.cfg.solver);
+        joint::solve_velocity(
+            &self.joints,
+            &mut self.joint_velocity,
+            &mut self.bodies,
+            &self.cfg.solver,
+        );
         solve_position(&mut self.scratch, &mut self.bodies, &self.cfg.solver, dt);
+        joint::solve_position(&self.joints, &mut self.bodies, &self.cfg.solver, dt);
 
         // 5. Lageintegration — echtes Tempo plus Korrektur
         for b in self.bodies.iter_mut() {

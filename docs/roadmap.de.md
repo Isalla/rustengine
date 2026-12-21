@@ -1876,9 +1876,10 @@ M17.*
 Löser-Naht reitet, die M14 Posten 4 (Wasser-Physik) bewiesen haben
 wird. Läuft nach M21.*
 
-- [ ] Gelenk-Fügung: Scharniere, Kugelgelenke, Federn — Türen und
+- [x] Gelenk-Fügung: Scharniere, Kugelgelenke, Federn — Türen und
       Ragdolls; eine deterministische Zwangs-Kette im
-      Zwillingslauf-Beweis
+      Zwillingslauf-Beweis (`re-physics`: `Joint`, `World::add_joint`,
+      `tests/joints.rs`)
 - [ ] Figuren-Stepper: Kapsel gegen Relief und Wasser; Hänge,
       Stufen, Sprünge — Parität mit den Wasser-Kästen
 - [ ] Fahrzeuge: Rad-Bewegung auf demselben Löser; Boote koppeln

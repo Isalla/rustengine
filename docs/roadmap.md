@@ -1735,8 +1735,9 @@ demonstrably PLAYABLE — author's course: after the starter kit,
 *Decision 2026-12-10: its own milestone, riding the solver seam that
 M14 post 4 (water physics) will have proven. Runs after M21.*
 
-- [ ] Joint articulation: hinges, ball sockets, springs — doors and
+- [x] Joint articulation: hinges, ball sockets, springs — doors and
       ragdolls; a deterministic constraint chain in twin-run proofs
+      (`re-physics`: `Joint`, `World::add_joint`, `tests/joints.rs`)
 - [ ] Character controller: capsule against relief and water; slopes,
       steps, jumps — parity with the water boxes
 - [ ] Vehicles: wheeled motion on the same solver; boats coupling to

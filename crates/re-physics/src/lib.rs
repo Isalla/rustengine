@@ -16,24 +16,28 @@
 //! kein FMA, kein transzendentes `sin`/`exp` im Schritt (Sinus
 //! nur beim *Bauen* von Szenen, nie im Takt).
 //!
-//! ## Geplante Boxen (roadmap M8)
+//! ## Gelenke (roadmap M22, Kiste 1)
 //!
-//! * **Box B**: Broadphase mit Sweep-and-Prune/Gitter,
-//!   Anbindung an `re-ecs` (Transform-Sync als System),
-//!   kinematische Charakterkörper (Ragdoll) und
-//!   Fahrzeug-Raycast-Räder.
-//! * **Box C**: Gelenke (Streck-, Dreh-, Kugelgelenk), Dämpfer,
-//!   Material-Tabellen, Profiling-Haken für den Editor.
-//! * Soft-Body/Flüssigkeiten bleiben eigene spätere Kästen —
-//!   M14 (Wasser) koppelt zweistufig über Kräfte, nicht über
-//!   Teilchen-Zwänge.
+//! `Joint` ergänzt die Kontakt-Naht um Kugelgelenke, Scharniere und
+//! gedämpfte Federn. Die Fügungen werden in fester Einfügereihenfolge
+//! zusammen mit dem Sequential-Impuls-Löser behandelt; der Zwillingslauf-
+//! Beweis liegt in `tests/joints.rs`.
+//!
+//! ## Weitere Boxen
+//!
+//! * Broadphase mit Sweep-and-Prune/Gitter und Anbindung an `re-ecs`.
+//! * Figuren-Stepper und Fahrzeuge auf derselben Löser-Naht (M22).
+//! * Soft-Body/Flüssigkeiten bleiben eigene spätere Kästen — M14 (Wasser)
+//!   koppelt zweistufig über Kräfte, nicht über Teilchen-Zwänge.
 
 mod contact;
+mod joint;
 mod rigid;
 mod solver;
 mod world;
 
 pub use contact::Contact;
+pub use joint::{Joint, JointKind};
 pub use rigid::{Aabb, Body, Shape};
 pub use solver::SolverCfg;
 pub use world::{World, WorldCfg};
