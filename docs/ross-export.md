@@ -44,6 +44,29 @@ lowercase names, `x.y.z` without leading zeros, `abi = "ross/1"`,
 capability charset) and `to_toml` writes what Ross accepts *today*.
 `manifest_parse` mirrors the same grammar in the reading direction.
 
+## Publisher certification
+
+`PublisherList` mirrors Ross' `Verlegerliste`: keys are 1..=32 bytes of
+printable ASCII, publisher names are 1..=48 bytes of printable ASCII, and a
+duplicate key is rejected. `publisher(key_id)` returns a name only for an
+exact certified key; an unknown key stays `None`. `PublisherVerifier` wraps
+another `SignatureVerifier`, checks this certification first, and only then
+calls the crypto backend. It works for both RPP1 and the engine's REX1
+trailer.
+
+For the CLI, `-publishers <file>` reads a deliberately local, strict text
+configuration — not a field in a Ross package:
+
+```text
+key_id<TAB>publisher name
+```
+
+There is one entry per line; empty lines are ignored and CRLF is accepted.
+There are no comments, quoting, or trimming: a tab is the only separator,
+and every other character must satisfy the limits above. The file is an
+engine-side trust configuration and must be protected/authenticated by the
+operator; it is never read from the package being checked.
+
 ## Crypto hooks
 
 Like Ross itself, the container is crypto-backend-free: `Digester`,
@@ -52,8 +75,10 @@ backends until its crypto release (docs/08: ed25519 + BLAKE3); the
 engine ships matching placeholders — `Sha256` as digest, `DevSigner`
 echoes the digest as signature. That is *mechanics without trust*:
 `ross-check` honestly reports foreign keys as "foreign or open — the
-publisher list decides". Swapping in the production backend is one
-impl block once Ross freezes its crypto.
+publisher list decides". With `-publishers`, `DevEchoVerifier` checks only
+the echo and `PublisherVerifier` supplies the certification gate; neither
+makes the placeholder a production signature. Swapping in the production
+backend is one impl block once Ross freezes its crypto.
 
 ## The `.rex` payload (Ross §17)
 
@@ -91,10 +116,10 @@ trailer swaps clothes; the validation logic and traits stay.
 
 ```text
 re-pack rex sign <elf> -o spiel.rex [-key-id k]
-re-pack rex check <spiel.rex>... [-key-id k]
+re-pack rex check <spiel.rex>... [-key-id k] [-publishers file]
 re-pack ross <baum> -name game.raider -version 0.1.0 \
         [-o paket.rpp] [-class optional] [-cap display]... [-key-id k]
-re-pack ross-check <paket.rpp>... [-key-id k]
+re-pack ross-check <paket.rpp>... [-key-id k] [-publishers file]
 ```
 
 The full Ross chain: build the game (`x86_64-unknown-linux-gnu` is the
@@ -105,7 +130,12 @@ engine's main target — its output is a valid `.rex` candidate),
 `ross` packs a whole tree deterministically (same sort discipline as
 `.rpak`: no timestamps, fixed order — two runs are byte-identical).
 `ross-check` reads structure + manifest and reports the signature
-standing honestly. Default key id is `re-pack-dev`.
+standing honestly. Default key id is `re-pack-dev`. With `-publishers`,
+both check commands report the publisher name from the certified key and
+reject an uncertified key before calling the placeholder verifier. In this
+explicit trust mode, an invalid, uncertified, or missing signature makes the
+command exit with status 1 (after checking all supplied files). Without
+`-publishers`, the commands remain informational reports.
 
 ## Interop proof
 

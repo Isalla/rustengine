@@ -7,7 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use re_pack::ross::{
-    self, Class, Contents, DevSigner, DevVerifier, Manifest, MAGIC, SUPPORTED_ABI,
+    self, Class, Contents, DevSigner, DevVerifier, Manifest, PublisherList, PublisherVerifier,
+    MAGIC, SUPPORTED_ABI,
 };
 
 fn probe(tag: &str) -> PathBuf {
@@ -365,4 +366,136 @@ fn export_weist_unzulaessige_baeume_ab() {
     )
     .is_err());
     std::fs::remove_dir_all(&welt).unwrap();
+}
+
+#[test]
+fn verlegerliste_spiegelt_ross_grenzen() {
+    let mut liste = PublisherList::new();
+    assert!(liste.is_empty());
+    liste.add(b"dev-1", "Engine Dev").expect("gültiger Eintrag");
+    assert_eq!(liste.len(), 1);
+    assert_eq!(liste.publisher(b"dev-1"), Some("Engine Dev"));
+    assert_eq!(liste.publisher(b"DEV-1"), None);
+    assert_eq!(liste.publisher(b"fremd"), None);
+    assert!(
+        liste.add(b"dev-1", "Anderer Name").is_err(),
+        "zwei Namen auf einem Schlüssel sind verboten"
+    );
+    assert_eq!(liste.publisher(b"dev-1"), Some("Engine Dev"));
+
+    for schluessel in [
+        Vec::new(),
+        vec![b'k'; 33],
+        vec![0x7f, 0x01],
+        b"mit\ttab".to_vec(),
+        "mit-ü".as_bytes().to_vec(),
+    ] {
+        assert!(
+            liste.add(&schluessel, "Name").is_err(),
+            "Schlüssel {schluessel:?} muss abgelehnt werden"
+        );
+    }
+    for name in ["", &"n".repeat(49), "mit\tTab", "mit-ü", "Steuerung\n"] {
+        assert!(
+            liste.add(b"anderer-schluessel", name).is_err(),
+            "Name {name:?} muss abgelehnt werden"
+        );
+    }
+
+    // Die Grenzen selbst sind erlaubt; Leerzeichen und '=' sind druckbares
+    // ASCII und darum Teil des Ross-Werts, nicht Syntax zum Trimmen.
+    let schluessel = vec![b'k'; 32];
+    let name = "n".repeat(48);
+    liste.add(&schluessel, &name).expect("Grenzwert erlaubt");
+    liste
+        .add(b"key with spaces", "Name = mit =")
+        .expect("ASCII erlaubt");
+    assert_eq!(liste.publisher(&schluessel), Some(name.as_str()));
+}
+
+#[test]
+fn verlegerliste_datei_ist_streng() {
+    let liste = PublisherList::parse("dev-1\tEngine Dev\n\nother key\tOther = Publisher\r\n")
+        .expect("Tab-getrennte Liste");
+    assert_eq!(liste.len(), 2);
+    assert_eq!(liste.publisher(b"dev-1"), Some("Engine Dev"));
+    assert_eq!(liste.publisher(b"other key"), Some("Other = Publisher"));
+
+    for text in [
+        "dev-1 Engine Dev\n",            // Tabulator fehlt
+        "dev-1\tName\textra\n",          // zu viele Felder
+        "# Kommentar\n",                 // kein Kommentarformat
+        "dev-1\tName\ndev-1\tAnderer\n", // Doppelung
+        "dev-1\t\n",                     // leerer Name
+        "\tName\n",                      // leerer Schlüssel
+        "   \n",                         // kein stilles Trimmen
+        "dev-1\tName\r",                 // CR ohne LF ist kein Zeilenende
+    ] {
+        assert!(
+            PublisherList::parse(text).is_err(),
+            "Listendatei muss abgelehnt werden: {text:?}"
+        );
+    }
+    assert!(PublisherList::parse("").expect("leere Liste").is_empty());
+}
+
+#[test]
+fn verleger_pruefung_geht_der_signatur_voran() {
+    use std::cell::Cell;
+
+    struct EchoZaehler(Cell<usize>);
+    impl ross::SignatureVerifier for EchoZaehler {
+        fn verify(&self, _key_id: &[u8], digest: &[u8; 32], sig: &[u8]) -> bool {
+            self.0.set(self.0.get() + 1);
+            sig == digest
+        }
+    }
+
+    let blob = ross::pack(
+        b"m",
+        &[("x".to_string(), b"a".to_vec())],
+        &ross::Sha256,
+        &DevSigner::new("dev-1"),
+    )
+    .unwrap();
+    let mut liste = PublisherList::new();
+    liste.add(b"dev-1", "Engine Dev").unwrap();
+    let zaehler = EchoZaehler(Cell::new(0));
+    let verifier = PublisherVerifier::new(&liste, &zaehler);
+    ross::verify_signature(&blob, &verifier, &ross::Sha256).expect("beglaubigt und echo-gültig");
+    assert_eq!(
+        zaehler.0.get(),
+        1,
+        "beglaubigter Schlüssel erreicht Backend"
+    );
+
+    // Derselbe Echo-Verifier würde den fremden Schlüssel sonst akzeptieren.
+    // Die leere Liste muss ihn vor dem Backend stoppen.
+    let fremd = ross::pack(
+        b"m",
+        &[("x".to_string(), b"a".to_vec())],
+        &ross::Sha256,
+        &DevSigner::new("fremd"),
+    )
+    .unwrap();
+    let leer = PublisherList::new();
+    let verifier = PublisherVerifier::new(&leer, &zaehler);
+    assert!(ross::verify_signature(&fremd, &verifier, &ross::Sha256).is_err());
+    assert_eq!(
+        zaehler.0.get(),
+        1,
+        "unbeglaubigter Schlüssel wird nicht geprüft"
+    );
+
+    // Beglaubigung allein reicht nicht: ein geändertes Byte bricht das Echo.
+    let mut gezerrt = blob;
+    let treffer = gezerrt.windows(1).position(|w| w == b"a").unwrap();
+    gezerrt[treffer] = b'b';
+    let verifier = PublisherVerifier::new(&liste, &zaehler);
+    assert!(ross::verify_signature(&gezerrt, &verifier, &ross::Sha256).is_err());
+    assert_eq!(
+        zaehler.0.get(),
+        2,
+        "beglaubigter Schlüssel erreicht Backend"
+    );
 }

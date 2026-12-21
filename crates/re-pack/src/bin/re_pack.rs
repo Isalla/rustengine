@@ -13,10 +13,12 @@
 //! re-pack ross    <baum> -name <id> -version <x.y.z>
 //!                 [-o <paket.rpp>] [-class optional] [-cap <c>]...
 //!                 [-key-id <kennung>]             # Ross-.rpp-Export
-//! re-pack ross-check <paket.rpp>... [-key-id <k>] # Struktur + Manifest
+//! re-pack ross-check <paket.rpp>... [-key-id <k>] [-publishers <datei>]
+//!                 # Struktur + Manifest + optionaler Verlegerliste
 //! re-pack rex sign <elf> -o <spiel.rex> [-key-id <kennung>]
 //!                 # Ross-.rex-Last: ELF64 pruefen + Signatursatz
-//! re-pack rex check <spiel.rex>... [-key-id <k>]  # Form + Signaturstand
+//! re-pack rex check <spiel.rex>... [-key-id <k>] [-publishers <datei>]
+//!                 # Form + Signaturstand
 //! ```
 //!
 //! Mehrere Archive sind ein Overlay-Stapel: das letzte gewinnt. Der
@@ -43,9 +45,9 @@ const USAGE: &str = "usage:
   re-pack assemble <release.toml> -o <staging-dir>   # release staging
   re-pack doctor  <staging-dir> [-strict]            # cert hygiene audit
   re-pack ross    <tree> -name <rev.dotted> -version <x.y.z> [-o <pkg.rpp>] [-class optional] [-cap c]... [-key-id id]
-  re-pack ross-check <pkg.rpp>... [-key-id id]
+  re-pack ross-check <pkg.rpp>... [-key-id id] [-publishers file]
   re-pack rex sign <elf> -o <game.rex> [-key-id id]   # Ross .rex payload: ELF64 check + sig trailer
-  re-pack rex check <game.rex>... [-key-id id]        # form + signature standing
+  re-pack rex check <game.rex>... [-key-id id] [-publishers file]  # form + signature standing
 ";
 
 /// Aus args einen Flag-Wert ziehen (Positionale bleiben in Reihenfolge).
@@ -272,6 +274,15 @@ fn cmd_doctor(args: &[String]) -> Result<()> {
 
 // ---------- Ross-Export (.rpp) ----------
 
+/// Liest die lokale, strikte Verlegerliste. Sie ist eine Engine-Einstellung,
+/// keine Angabe aus dem zu prüfenden Paket.
+fn read_publisher_list(path: &str) -> Result<re_pack::ross::PublisherList> {
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("Verlegerliste {} lesen", path))?;
+    re_pack::ross::PublisherList::parse(&text)
+        .with_context(|| format!("Verlegerliste {} parsen", path))
+}
+
 /// Mehrfach-Flag aus args ziehen (Positionale bleiben in Reihenfolge).
 fn take_all(args: &[String], name: &str) -> (Vec<String>, Vec<String>) {
     let mut vals = Vec::new();
@@ -328,8 +339,11 @@ fn cmd_ross(args: &[String]) -> Result<()> {
 
 fn cmd_ross_check(args: &[String]) -> Result<()> {
     let (rest, key) = take_flag(args, "-key-id");
+    let (rest, publishers) = take_flag(&rest, "-publishers");
     anyhow::ensure!(!rest.is_empty(), "ross-check braucht <paket.rpp>...");
     let key_id = key.unwrap_or_else(|| "re-pack-dev".into());
+    let publisher_list = publishers.as_deref().map(read_publisher_list).transpose()?;
+    let mut trust_failures = 0usize;
     for p in &rest {
         let bytes = std::fs::read(p).with_context(|| format!("lesen {p}"))?;
         let inhalt = re_pack::ross::inspect(&bytes)?;
@@ -337,15 +351,33 @@ fn cmd_ross_check(args: &[String]) -> Result<()> {
             .map_err(|_| anyhow::anyhow!("manifest kein UTF-8"))?;
         let manifest = re_pack::ross::manifest_parse(text)?;
         let (kid, _) = re_pack::ross::sig_block_parts(&inhalt.sig_block)?;
-        let eigen = re_pack::ross::DevVerifier::new(&key_id);
-        let signaturlage =
+        let signaturlage = if let Some(list) = &publisher_list {
+            // Die Liste entscheidet zuerst; DevEchoVerifier prüft nur das Toy-Echo.
+            let eigen = re_pack::ross::DevEchoVerifier;
+            let verifier = re_pack::ross::PublisherVerifier::new(list, &eigen);
+            match re_pack::ross::verify_signature(&bytes, &verifier, &re_pack::ross::Sha256) {
+                Ok(()) => format!(
+                    "Verleger {:?} beglaubigt; Eigenbau-Echo bestätigt",
+                    list.publisher(kid).unwrap_or("unbekannt")
+                ),
+                Err(_) => {
+                    trust_failures += 1;
+                    format!(
+                        "verworfen oder nicht beglaubigt (schlüssel {:?})",
+                        String::from_utf8_lossy(kid)
+                    )
+                }
+            }
+        } else {
+            let eigen = re_pack::ross::DevVerifier::new(&key_id);
             match re_pack::ross::verify_signature(&bytes, &eigen, &re_pack::ross::Sha256) {
                 Ok(()) => "Eigenbau-Echo bestätigt".to_string(),
                 Err(_) => format!(
                     "fremd oder offen (schlüssel {:?}) — die verlegerliste entscheidet",
                     String::from_utf8_lossy(kid)
                 ),
-            };
+            }
+        };
         println!(
             "{p}: {} {} ({}) — {} dateien, signatur: {signaturlage}",
             manifest.name,
@@ -353,6 +385,9 @@ fn cmd_ross_check(args: &[String]) -> Result<()> {
             manifest.class.as_str(),
             inhalt.entries.len()
         );
+    }
+    if trust_failures > 0 {
+        std::process::exit(1);
     }
     Ok(())
 }
@@ -391,31 +426,57 @@ fn cmd_rex_sign(args: &[String]) -> Result<()> {
 
 fn cmd_rex_check(args: &[String]) -> Result<()> {
     let (rest, key) = take_flag(args, "-key-id");
+    let (rest, publishers) = take_flag(&rest, "-publishers");
     anyhow::ensure!(!rest.is_empty(), "rex check braucht <spiel.rex>...");
     let key_id = key.unwrap_or_else(|| "re-pack-dev".into());
+    let publisher_list = publishers.as_deref().map(read_publisher_list).transpose()?;
+    let mut trust_failures = 0usize;
     for p in &rest {
         let daten = std::fs::read(p).with_context(|| format!("lesen {p}"))?;
         // Erst die Form: ohne tragfaehiges ELF64 ist alles Weitere müßig.
         if re_pack::rex::hat_sig(&daten) {
             let rex = re_pack::rex::untersuchen(&daten)?;
             let info = re_pack::rex::elf64_pruefen(rex.elf)?;
-            let eigen = re_pack::ross::DevVerifier::new(&key_id);
-            let stand = match re_pack::rex::pruefe_signatur(&daten, &eigen, &re_pack::ross::Sha256)
-            {
-                Ok(_) => "Eigenbau-Echo bestaetigt".to_string(),
-                Err(_) => format!(
-                    "fremd oder offen (schluessel {:?}) — die Verlegerliste entscheidet",
-                    String::from_utf8_lossy(rex.key_id)
-                ),
+            let stand = if let Some(list) = &publisher_list {
+                let eigen = re_pack::ross::DevEchoVerifier;
+                let verifier = re_pack::ross::PublisherVerifier::new(list, &eigen);
+                match re_pack::rex::pruefe_signatur(&daten, &verifier, &re_pack::ross::Sha256) {
+                    Ok(_) => format!(
+                        "Verleger {:?} beglaubigt; Eigenbau-Echo bestaetigt",
+                        list.publisher(rex.key_id).unwrap_or("unbekannt")
+                    ),
+                    Err(_) => {
+                        trust_failures += 1;
+                        format!(
+                            "verworfen oder nicht beglaubigt (schluessel {:?})",
+                            String::from_utf8_lossy(rex.key_id)
+                        )
+                    }
+                }
+            } else {
+                let eigen = re_pack::ross::DevVerifier::new(&key_id);
+                match re_pack::rex::pruefe_signatur(&daten, &eigen, &re_pack::ross::Sha256) {
+                    Ok(_) => "Eigenbau-Echo bestaetigt".to_string(),
+                    Err(_) => format!(
+                        "fremd oder offen (schluessel {:?}) — die Verlegerliste entscheidet",
+                        String::from_utf8_lossy(rex.key_id)
+                    ),
+                }
             };
             println!("{p}: {} {} — Signatur: {stand}", info.typ, info.maschine);
         } else {
             let info = re_pack::rex::elf64_pruefen(&daten)?;
+            if publisher_list.is_some() {
+                trust_failures += 1;
+            }
             println!(
                 "{p}: {} {} — offen (kein Signatursatz); .rex will die Signatur vor dem Start",
                 info.typ, info.maschine
             );
         }
+    }
+    if trust_failures > 0 {
+        std::process::exit(1);
     }
     Ok(())
 }

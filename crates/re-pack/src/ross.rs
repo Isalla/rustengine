@@ -124,6 +124,152 @@ impl SignatureVerifier for DevVerifier {
     }
 }
 
+/// Toy-Verifier, der nur das Echo prüft und die Schlüsselkennung offenlässt.
+/// Er ist ausschließlich für [`PublisherVerifier`] gedacht: Ohne die Liste
+/// wäre dies kein Vertrauensanker, sondern nur der bekannte Toy-Backend.
+pub struct DevEchoVerifier;
+
+impl SignatureVerifier for DevEchoVerifier {
+    fn verify(&self, key_id: &[u8], digest: &[u8; 32], sig: &[u8]) -> bool {
+        !key_id.is_empty() && sig == digest
+    }
+}
+
+// ---------- Verlegerliste (Spiegel von Ross `verlag`) ----------
+
+/// Größte Länge einer beglaubigten Schlüsselkennung (Bytes).
+pub const PUBLISHER_KEY_MAX: usize = 32;
+/// Größte Länge eines Herausgeber-Namens (Bytes; bei ASCII gleich Zeichen).
+pub const PUBLISHER_NAME_MAX: usize = 48;
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct PublisherEntry {
+    key_id: Vec<u8>,
+    name: String,
+}
+
+/// Beglaubigte Schlüssel → Herausgeber-Namen, wie Ross' `Verlegerliste`.
+///
+/// Der Name ist nur ein Anzeigewert. Der Vertrauensanker bleibt der exakt
+/// beglaubigte Schlüssel; ein Name im Paket oder in der Dateiname-Endung
+/// hat hier keinen Einfluss.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct PublisherList {
+    entries: Vec<PublisherEntry>,
+}
+
+impl PublisherList {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Nimmt einen Schlüssel auf. Die Grenzen sind hart und entsprechen
+    /// Ross: 1..=32 Bytes druckbares ASCII für den Schlüssel,
+    /// 1..=48 Bytes druckbares ASCII für den Namen, kein Doppelschlüssel.
+    pub fn add(&mut self, key_id: &[u8], name: &str) -> Result<()> {
+        if key_id.is_empty()
+            || key_id.len() > PUBLISHER_KEY_MAX
+            || !key_id.iter().all(|b| b.is_ascii_graphic() || *b == b' ')
+        {
+            bail!("rpp: Verleger-Schlüssel unzulässig (1..={PUBLISHER_KEY_MAX} Bytes, druckbares ASCII)");
+        }
+        if name.is_empty()
+            || name.len() > PUBLISHER_NAME_MAX
+            || !name.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
+        {
+            bail!(
+                "rpp: Verleger-Name unzulässig (1..={PUBLISHER_NAME_MAX} Bytes, druckbares ASCII)"
+            );
+        }
+        if self.entries.iter().any(|e| e.key_id == key_id) {
+            bail!("rpp: doppelter Verleger-Schlüssel");
+        }
+        self.entries.push(PublisherEntry {
+            key_id: key_id.to_vec(),
+            name: name.to_string(),
+        });
+        Ok(())
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Der einzige Weg zu einem Herausgeber-Namen: ein exakt beglaubigter
+    /// Schlüssel. Unbeglaubigte Schlüssel bleiben `None`.
+    pub fn publisher(&self, key_id: &[u8]) -> Option<&str> {
+        self.entries
+            .iter()
+            .find(|e| e.key_id == key_id)
+            .map(|e| e.name.as_str())
+    }
+
+    /// Strenge lokale Listendatei: eine Zeile `key_id<TAB>Herausgeber`,
+    /// leere Zeilen werden ignoriert. Keine Kommentare, kein Quoting und
+    /// kein Trimmen — beides würde Schlüssel oder Namen still verändern.
+    /// CRLF wird als Zeilenende akzeptiert.
+    pub fn parse(input: &str) -> Result<Self> {
+        let mut list = Self::new();
+        let mut lines = input.split('\n').peekable();
+        let mut line_no = 0usize;
+        while let Some(raw) = lines.next() {
+            line_no += 1;
+            // Nur ein LF, optional mit einem vorangehenden CR, ist Zeilenende.
+            // Ein finales CR ohne LF bleibt im Wert und wird abgelehnt.
+            let terminated = lines.peek().is_some();
+            let line = if terminated {
+                raw.strip_suffix('\r').unwrap_or(raw)
+            } else {
+                raw
+            };
+            if line.is_empty() {
+                continue;
+            }
+            let mut fields = line.split('\t');
+            let key_id = fields.next().unwrap_or_default();
+            let Some(name) = fields.next() else {
+                bail!(
+                    "rpp: Verlegerliste Zeile {}: key_id<TAB>Herausgeber erwartet",
+                    line_no
+                );
+            };
+            if fields.next().is_some() {
+                bail!(
+                    "rpp: Verlegerliste Zeile {}: genau ein Tabulator erlaubt",
+                    line_no
+                );
+            }
+            list.add(key_id.as_bytes(), name)
+                .with_context(|| format!("rpp: Verlegerliste Zeile {}", line_no))?;
+        }
+        Ok(list)
+    }
+}
+
+/// Ein [`SignatureVerifier`], der zuerst die Beglaubigung prüft und erst
+/// danach den eigentlichen Krypto-Verifier aufruft. Ein unbekannter
+/// Schlüssel wird daher nicht an das Backend durchgereicht.
+pub struct PublisherVerifier<'a, V> {
+    publishers: &'a PublisherList,
+    inner: &'a V,
+}
+
+impl<'a, V> PublisherVerifier<'a, V> {
+    pub fn new(publishers: &'a PublisherList, inner: &'a V) -> Self {
+        Self { publishers, inner }
+    }
+}
+
+impl<V: SignatureVerifier> SignatureVerifier for PublisherVerifier<'_, V> {
+    fn verify(&self, key_id: &[u8], digest: &[u8; 32], sig: &[u8]) -> bool {
+        self.publishers.publisher(key_id).is_some() && self.inner.verify(key_id, digest, sig)
+    }
+}
+
 // ---------- Pfadregeln (Spiegel von Ross `path_ok`) ----------
 
 /// Nur relativ, nur druckbares ASCII (Leerzeichen erlaubt), kein `..`,

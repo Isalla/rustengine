@@ -4,7 +4,9 @@
 //! und der Rundlauf am echten ELF64 — dem Testbinär selbst.
 
 use re_pack::rex::{self, MAGIC};
-use re_pack::ross::{DevSigner, DevVerifier, Sha256};
+use re_pack::ross::{
+    DevEchoVerifier, DevSigner, DevVerifier, PublisherList, PublisherVerifier, Sha256,
+};
 
 /// Elf-Kopf von Hand: 64 Byte, little-endian, Felder an den ELF-Orten.
 fn kopf(klasse: u8, ordnung: u8, version: u8, typ: u16, maschine: u16) -> Vec<u8> {
@@ -170,5 +172,25 @@ fn echter_elf64_runderlauf() {
         rex::ohne_sig(&rex).unwrap(),
         elf.as_slice(),
         "Losschnitt bytegleich"
+    );
+}
+
+#[test]
+fn verlegerliste_gilt_auch_fuer_rex() {
+    let rex = rex::signiere(&elf64_gut(), &Sha256, &DevSigner::new("dev-1")).unwrap();
+    let mut liste = PublisherList::new();
+    liste.add(b"dev-1", "Engine Dev").unwrap();
+    let eigen = DevEchoVerifier;
+    let verifier = PublisherVerifier::new(&liste, &eigen);
+    assert!(
+        rex::pruefe_signatur(&rex, &verifier, &Sha256).is_ok(),
+        "beglaubigter Schlüssel und gültiges Echo"
+    );
+
+    let leer = PublisherList::new();
+    let verifier = PublisherVerifier::new(&leer, &eigen);
+    assert!(
+        rex::pruefe_signatur(&rex, &verifier, &Sha256).is_err(),
+        "auch ein gültiges Echo ist ohne Beglaubigung nicht vertrauenswürdig"
     );
 }

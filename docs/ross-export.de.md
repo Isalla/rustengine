@@ -45,6 +45,30 @@ Regeln (umgekehrte Punkt-Notation klein, `x.y.z` ohne führende Nullen,
 *heute* annimmt. `manifest_parse` spiegelt dieselbe Grammatik in der
 Leserichtung.
 
+## Verleger-Beglaubigung
+
+`PublisherList` spiegelt Ross' `Verlegerliste`: Schlüssel sind 1..=32 Bytes
+druckbares ASCII, Herausgeber-Namen 1..=48 Bytes druckbares ASCII, ein
+Doppelschlüssel wird abgelehnt. `publisher(key_id)` liefert einen Namen nur
+für einen exakt beglaubigten Schlüssel; ein unbekannter Schlüssel bleibt
+`None`. `PublisherVerifier` umhüllt einen anderen `SignatureVerifier`,
+prüft zuerst diese Beglaubigung und ruft erst danach das Krypto-Backend
+auf. Das gilt für RPP1 und den Engine-REX1-Schweif.
+
+Für die CLI liest `-publishers <datei>` eine bewusst lokale, strenge
+Textkonfiguration — kein Feld im Ross-Paket:
+
+```text
+key_id<TAB>Herausgeber-Name
+```
+
+Pro Zeile steht ein Eintrag; leere Zeilen werden ignoriert, CRLF wird
+akzeptiert. Es gibt keine Kommentare, kein Quoting und kein Trimmen: Der
+Tabulator ist der einzige Trenner, alle übrigen Zeichen müssen die obigen
+Grenzen erfüllen. Die Datei ist eine Engine-seitige Vertrauenskonfiguration
+und muss vom Bediener geschützt/authentifiziert werden; sie wird niemals
+aus dem zu prüfenden Paket gelesen.
+
 ## Krypto-Haken
 
 Wie Ross selbst ist der Container krypto-Backend-frei: `Digester`,
@@ -53,7 +77,10 @@ Platzhalter-Backends bis zur Krypto-Freigabe (docs/08: ed25519 +
 BLAKE3); die Engine liefert passende Platzhalter — `Sha256` als
 Digest, `DevSigner` gibt den Digest als Signatur zurück. Das ist
 *mechanisch echt ohne Vertrauen*: `ross-check` meldet fremde Schlüssel
-redlich als „fremd oder offen — die Verlegerliste entscheidet". Der
+redlich als „fremd oder offen — die Verlegerliste entscheidet". Mit
+`-publishers` prüft `DevEchoVerifier` nur das Echo und
+`PublisherVerifier` liefert das Beglaubigungs-Gate; weder das eine noch
+das andere macht den Platzhalter zu einer Produktions-Signatur. Der
 Produktions-Backend ist ein impl-Block, sobald Ross seine Krypto
 einfriert.
 
@@ -94,10 +121,10 @@ bleiben.
 
 ```text
 re-pack rex sign <elf> -o spiel.rex [-key-id k]
-re-pack rex check <spiel.rex>... [-key-id k]
+re-pack rex check <spiel.rex>... [-key-id k] [-publishers datei]
 re-pack ross <baum> -name game.raider -version 0.1.0 \
         [-o paket.rpp] [-class optional] [-cap display]... [-key-id k]
-re-pack ross-check <paket.rpp>... [-key-id k]
+re-pack ross-check <paket.rpp>... [-key-id k] [-publishers datei]
 ```
 
 Die volle Ross-Kette: das Spiel bauen (`x86_64-unknown-linux-gnu` ist
@@ -110,6 +137,12 @@ installierbares `.rpp`.
 wie `.rpak`: kein Zeitstempel, feste Reihenfolge — zwei Läufe sind
 bytegleich). `ross-check` liest Struktur und Manifest und meldet den
 Signaturstand redlich. Schlüsselkennung ohne `-key-id`: `re-pack-dev`.
+Mit `-publishers` nennen beide Prüfbefehle den Herausgeber-Namen aus dem
+beglaubigten Schlüssel und weisen einen unbeglaubigten Schlüssel ab, bevor
+der Platzhalter-Verifier aufgerufen wird. In diesem ausdrücklichen
+Trust-Modus endet der Befehl mit Status 1, wenn eine Signatur ungültig,
+unbeglaubigt oder fehlt (nach Prüfung aller übergebenen Dateien). Ohne
+`-publishers` bleiben die Befehle reine Informationsmeldungen.
 
 ## Abgleich-Beweis
 
