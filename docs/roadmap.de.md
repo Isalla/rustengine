@@ -1880,8 +1880,9 @@ wird. Läuft nach M21.*
       Ragdolls; eine deterministische Zwangs-Kette im
       Zwillingslauf-Beweis (`re-physics`: `Joint`, `World::add_joint`,
       `tests/joints.rs`)
-- [ ] Figuren-Stepper: Kapsel gegen Relief und Wasser; Hänge,
-      Stufen, Sprünge — Parität mit den Wasser-Kästen
+- [x] Figuren-Stepper: Kapsel gegen Relief und Wasser; Hänge,
+      Stufen, Sprünge — Parität mit den Wasser-Kästen (`re-physics`:
+      `Stepper`, `tests/stepper.rs` bis zum bitgenauen Zwillingslauf)
 - [ ] Fahrzeuge: Rad-Bewegung auf demselben Löser; Boote koppeln
       ans M14-Meer
 - [ ] Stoff und weiche Körper als späterer Kasten, wenn die

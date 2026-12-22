@@ -1738,8 +1738,9 @@ M14 post 4 (water physics) will have proven. Runs after M21.*
 - [x] Joint articulation: hinges, ball sockets, springs — doors and
       ragdolls; a deterministic constraint chain in twin-run proofs
       (`re-physics`: `Joint`, `World::add_joint`, `tests/joints.rs`)
-- [ ] Character controller: capsule against relief and water; slopes,
-      steps, jumps — parity with the water boxes
+- [x] Character controller: capsule against relief and water; slopes,
+      steps, jumps — parity with the water boxes (`re-physics`:
+      `Stepper`, `tests/stepper.rs` up to a bit-exact twin run)
 - [ ] Vehicles: wheeled motion on the same solver; boats coupling to
       the M14 sea
 - [ ] Cloth and soft bodies as a later box, once demand names it

@@ -23,10 +23,17 @@
 //! zusammen mit dem Sequential-Impuls-Löser behandelt; der Zwillingslauf-
 //! Beweis liegt in `tests/joints.rs`.
 //!
+//! ## Figuren-Stepper (roadmap M22, Kiste 2)
+//!
+//! `Stepper` ist eine kinematische Kapsel neben der Welt: Relief und
+//! Wasser kommen als Lesefunktionen herein, der Takt nutzt nur
+//! Grundrechenarten und `sqrt`. Hänge, Stufen, Sprünge und Schwimmen
+//! beweist `tests/stepper.rs` bis zum Zwillingslauf.
+//!
 //! ## Weitere Boxen
 //!
 //! * Broadphase mit Sweep-and-Prune/Gitter und Anbindung an `re-ecs`.
-//! * Figuren-Stepper und Fahrzeuge auf derselben Löser-Naht (M22).
+//! * Fahrzeuge auf derselben Löser-Naht (M22).
 //! * Soft-Body/Flüssigkeiten bleiben eigene spätere Kästen — M14 (Wasser)
 //!   koppelt zweistufig über Kräfte, nicht über Teilchen-Zwänge.
 
@@ -34,10 +41,12 @@ mod contact;
 mod joint;
 mod rigid;
 mod solver;
+mod stepper;
 mod world;
 
 pub use contact::Contact;
 pub use joint::{Joint, JointKind};
 pub use rigid::{Aabb, Body, Shape};
 pub use solver::SolverCfg;
+pub use stepper::{Stepper, StepperCfg, StepperReport};
 pub use world::{World, WorldCfg};
