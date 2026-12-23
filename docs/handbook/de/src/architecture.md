@@ -13,7 +13,7 @@
 | `re-native` | Natives Vulkan-Backend (ash): Hardware-Raytracing als optionaler Qualitätsschalter |
 | `re-platform` | Fenster, Eingabe, Event-Loop (`App`-Trait), Zeit |
 | `re-audio` | Dependency-freier Mischer: Busse, Effekte, räumliche Layouts, Stimmen-Schiene; Geräteausgabe hinter einem Feature |
-| `re-physics` | Starre Körper: Zwei-Pass-Löser, Schlaf — bitgenaues Replay |
+| `re-physics` | Starre Körper und Stoff: Zwei-Pass-Löser, Gelenke, Stepper, Verlet-Netze — bitgenaues Replay |
 | `re-vfx` | Deterministische Teilchen und Effekt-Graphen — CPU-Kern mit pixelgenauem GPU-Spiegel |
 | `re-script` | Lua-Naht (ADR-0008): eine Tür, vendored Interpreter |
 | `re-plugin` | Plug-in-Naht (ADR-0007): Stufen statisch / dynamisch / Wasm, alle opt-in |

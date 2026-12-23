@@ -13,7 +13,7 @@
 | `re-native` | Native Vulkan path (ash): hardware ray tracing as an optional quality switch |
 | `re-platform` | Windows, input, event loop (`App` trait), time |
 | `re-audio` | Dependency-free mixer: buses, effects, spatial layouts, voice rail; device output behind a feature |
-| `re-physics` | Rigid bodies: two-pass solver, sleeping — bit-exact replay |
+| `re-physics` | Rigid bodies and cloth: two-pass solver, joints, stepper, Verlet nets — bit-exact replay |
 | `re-vfx` | Deterministic particles and effect graphs — CPU core with a pixel-exact GPU mirror |
 | `re-script` | Lua seam (ADR-0008): one door, vendored interpreter |
 | `re-plugin` | Plugin seam (ADR-0007): static / dynamic / Wasm tiers, all opt-in |

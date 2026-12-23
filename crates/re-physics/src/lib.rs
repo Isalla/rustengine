@@ -38,6 +38,17 @@
 //! derselben Löser-Naht. Boote koppeln wie M14 außerhalb des Takts.
 //! `tests/vehicle.rs` beweist Fahrt, Lenkung und Zwillingslauf.
 //!
+//! ## Stoff und weiche Körper (roadmap M22, Kiste 4)
+//!
+//! `Stoff` ist ein Punktnetz mit Streck-, Scher- und Biegezwingen
+//! (Tischtuch, Flagge), `DruckKoerper` ein acht Knoten großer
+//! Quader mit Kanten-, Diagonal- und Volumen-Zwang (ein praller
+//! Beutel, der sich knüllt und aufrichtet). Beide takten als
+//! kinematische Insassen neben dem Löser — Verlet mit
+//! Positions-Projektion, Grundrechenarten und `sqrt` in fester
+//! Reihenfolge; Eigenkontakt ist bewusst nicht dabei. Der
+//! Zwillingslauf-Beweis liegt in `tests/stoff.rs`.
+//!
 //! ## Weitere Boxen
 //!
 //! * Broadphase mit Sweep-and-Prune/Gitter und Anbindung an `re-ecs`.
@@ -49,6 +60,7 @@ mod joint;
 mod rigid;
 mod solver;
 mod stepper;
+mod stoff;
 mod vehicle;
 mod world;
 
@@ -57,5 +69,6 @@ pub use joint::{Joint, JointKind};
 pub use rigid::{Aabb, Body, Shape};
 pub use solver::SolverCfg;
 pub use stepper::{Stepper, StepperCfg, StepperReport};
+pub use stoff::{DruckCfg, DruckKoerper, Ort, Stoff, StoffCfg};
 pub use vehicle::Kart;
 pub use world::{World, WorldCfg};

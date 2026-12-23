@@ -1788,7 +1788,7 @@ demonstrably PLAYABLE — author's course: after the starter kit,
       `split_views`, `view_at`; `re-wgpu` — `SplitView`,
       `render_splits`)
 
-## M22 — Physics stage II: joints, movers, wheels ⬜
+## M22 — Physics stage II: joints, movers, wheels ✅
 
 *Decision 2026-12-10: its own milestone, riding the solver seam that
 M14 post 4 (water physics) will have proven. Runs after M21.*
@@ -1802,7 +1802,15 @@ M14 post 4 (water physics) will have proven. Runs after M21.*
 - [x] Vehicles: wheeled motion on the same solver; boats coupling to
       the M14 sea (`re-physics`: `World::add_kart`, `kart_drive`, hinge
       motors, `tests/vehicle.rs` up to a bit-exact twin run)
-- [ ] Cloth and soft bodies as a later box, once demand names it
+- [x] Cloth and soft bodies as a later box, once demand names it
+      *(named 2026-12-23 and landed: `Stoff` — a point net with
+      stretch, shear and bend constraints as tablecloth and flag,
+      pinbable, caught by planes and spheres with friction — and
+      `DruckKoerper`, an eight-node cuboid whose rest volume breathes
+      through an invisible lung; both Verlet with position projection,
+      pure basic arithmetic and `sqrt` in fixed order, self-collision
+      deliberately left out; `tests/stoff.rs` through a bit-exact
+      twin run)*
 
 ## M23 — Realities: VR and XR ⬜
 

@@ -1929,7 +1929,7 @@ M17.*
       `Viewport`, `split_views`, `view_at`; `re-wgpu` — `SplitView`,
       `render_splits`)
 
-## M22 — Physik-Stufe II: Gelenke, Stepper, Räder ⬜
+## M22 — Physik-Stufe II: Gelenke, Stepper, Räder ✅
 
 *Beschluss 2026-12-10: ein eigener Meilenstein, der auf der
 Löser-Naht reitet, die M14 Posten 4 (Wasser-Physik) bewiesen haben
@@ -1946,8 +1946,15 @@ wird. Läuft nach M21.*
       ans M14-Meer (`re-physics`: `World::add_kart`, `kart_drive`,
       Scharnier-Motoren, `tests/vehicle.rs` bis zum bitgenauen
       Zwillingslauf)
-- [ ] Stoff und weiche Körper als späterer Kasten, wenn die
-      Nachfrage ihn nennt
+- [x] Stoff und weiche Körper als späterer Kasten, wenn die
+      Nachfrage ihn nennt *(genannt 2026-12-23 und gelandet: `Stoff` —
+      ein Punktnetz mit Streck-, Scher- und Biegezwingen als Tischtuch
+      und Flagge, festhaltbar, von Ebenen und Kugeln mit Reibung
+      gefangen — und `DruckKoerper`, ein Acht-Knoten-Quader, dessen
+      Ruhevolumen eine unsichtbare Lunge atmet; beides Verlet mit
+      Positions-Projektion, reine Grundrechenarten und `sqrt` in
+      fester Reihenfolge, Eigenkontakt bewusst ausgespart;
+      `tests/stoff.rs` bis zum bitgenauen Zwillingslauf)*
 
 ## M23 — Wirklichkeiten: VR und XR ⬜
 
