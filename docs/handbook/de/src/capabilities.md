@@ -440,7 +440,11 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   `wirbel`-Block dreht sie zur Spiralarme-Zyklone mit blankem Auge,
   und ab hohem Drall steht der Tornadowolken-Trichter im Kern —
   melden doch der Kern `re_render::wolkenform`, sein WGSL-Spiegel und
-  die Tür Feldpunkt, Blenden und Dichte tapgenau.
+  die Tür Feldpunkt, Blenden und Dichte tapgenau. Und die See strömt:
+  `meer.stroemung` meldet an der Stelle die Oberflächen-Drift aus Wind
+  und Stokes-Schub, den seewärtigen Riss an der Brandung und einen Sog,
+  der mit dem Fetch wächst — in der ruhigen Welt bitgenau still, ehrlich
+  als erster Schlag ohne Verbraucher.
 - **Weltuhr (`weltuhr.*`)** — eine deterministische Zeitfunktion für
   die ganze Welt: aus Weltsekunden backt sie Sonnenstrahl,
   Himmelsfarbe, die Zeltgewichte der Jahreszeiten und ein PCG-Farbkleid

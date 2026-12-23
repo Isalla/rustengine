@@ -72,6 +72,7 @@ pub mod sdf;
 pub mod shadow;
 pub mod sichtpuffer;
 pub mod sonde;
+pub mod stroemung;
 pub mod temporal;
 pub mod tiefenlicht;
 pub mod tupscale;

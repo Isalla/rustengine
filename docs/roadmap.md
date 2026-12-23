@@ -1958,6 +1958,23 @@ behind the security phase unless the author decides otherwise.*
       mouse and agent through the same hand; `schwimmen` inherits the
       field instead of the coarse wind factor, and the drifter box
       taps the same reckoning
+      *(first strike landed 2026-12-23: the core
+      `re_render::stroemung` holds the four effects in house
+      arithmetic — wind drift (the same factor as in `schwimmen`, one
+      truth), first-order Stokes drift from the deep-water relation
+      `ω = sqrt(G·k)` (onshore, quadratic in height), a rip that
+      weathers away with fetch (surf zone only, seaward) and a
+      suction that grows with fetch — strongest on the open sea, per
+      the user's wish — all through the rational saturation curve
+      `abstand/(abstand+250)`, no transcendentals; the door
+      `meer.stroemung` reports the fetch factor, the drift parts, the
+      stream, its magnitude, the suction, a garment label (kaum to
+      gefaehrlich) and a value stamp — with zero wind, flat sea and
+      no rip everything sits bit-exactly at zero, twin calls report
+      bit-identically, four gold stamps pinned; honestly: the
+      `schwimmen` consumer, the WGSL mirror and the drifter box are
+      left to the consumer strike, the scene pipeline is untouched,
+      the idle image and all gold stamps stay bit-identical)*
 - [ ] Breakers against walls: where a wave meets quay, groyne head
       or hull it slams — impact point and jump height from the
       running wave's energy (saturated, never overshooting the

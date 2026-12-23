@@ -2198,6 +2198,7 @@ pub fn register_meer_tools(seam: &mut Seam) {
         },
     );
     register_wasser_optik_tools(seam);
+    register_stroemungs_tools(seam);
 }
 
 /// Die Optik-Türen der M25-Kiste-5-Box (Trübung und Befeuchtung) —
@@ -2339,6 +2340,81 @@ pub fn register_wasser_optik_tools(seam: &mut Seam) {
     );
 }
 
+/// Die Strom-Tuer der M25-Struemebox (Tragen und Ziehen) — an
+/// derselben Naht wie das Meer, Prefix `meer.`.
+pub fn register_stroemungs_tools(seam: &mut Seam) {
+    seam.register(
+        ToolSpec::new(
+            "meer.stroemung",
+            "Das Strombild an einer Stelle (M25 Stroemungs-Kiste, erster Schlag — dokumentierte grobe Stufe: Tiefe-Wasser-Relation, Stokes-Drift erster Ordnung, Sog als Melde-Zahl statt Wirbelfeld): 'abstand' Meter Landabstand (Pflicht, 0 = an der Brandungslinie, bis 1e6), 'wellenhoehe' 0..=30 (Vorgabe 1.0), 'wellenlaenge' 1..=20000 (Vorgabe 120), 'wind' [x,z] m/s (Vorgabe 0/0), 'seewaerts' Richtungszeiger aufs offene Meer [x,z] (Vorgabe 0/1, der Kern normiert selbst) und 'riss_dichte' 0..=1 (Vorgabe 0.3 — 0 = glatter Sandstrand, keiner rueckwaerts). Meldet 'fetch_faktor' (rationale Saettigung — bei 250 Metern exakt die Halfte), 'wind_drift' [x,z], 'wellen_drift' (Stokes erster Ordnung, immer landwaerts — als Betrag), 'riss' (m/s seewaerts, nur in Brandungsnahe), 'strom' [x,z] als Ueberlagerung samt 'betrag', den abwaerts gerichteten 'sog' (waechst mit dem Fetch — auf offener See am staerksten, Benutzerwunsch), das 'kleid' (kaum, sacht, maessig, stark, gefaehrlich) und einen Wertstempel; wind 0, glatte See und kein Riss geben bitgenau null — die ruhige Welt bleibt unbewegt, zweimal gleiche Gaben geben bitgleich Meldung. Kern `re_render::stroemung`; WGSL-Spiegel, `schwimmen`-Verbrauch und Treiber zapfen spaeter dieselbe Rechnung, Viewport und Bild bleiben unbewegt",
+            json!({ "typ": "object", "felder": {
+                "abstand": { "typ": "number" },
+                "wellenhoehe": { "typ": "number" },
+                "wellenlaenge": { "typ": "number" },
+                "wind": {},
+                "seewaerts": {},
+                "riss_dichte": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let abstand = args
+                .get("abstand")
+                .and_then(|v| v.as_f64())
+                .filter(|w| w.is_finite())
+                .ok_or("Parameter 'abstand' (Meter Landabstand) fehlt")?;
+            let cfg = re_render::stroemung::StroemCfg {
+                abstand: abstand as f32,
+                wellenhoehe: zahl_aus(&args, "wellenhoehe")?
+                    .map(|w| w as f32)
+                    .unwrap_or(1.0),
+                wellenlaenge: zahl_aus(&args, "wellenlaenge")?
+                    .map(|w| w as f32)
+                    .unwrap_or(120.0),
+                wind: zweier_aus(&args, "wind", [0.0, 0.0])?,
+                seewaerts: zweier_aus(&args, "seewaerts", [0.0, 1.0])?,
+                riss_dichte: zahl_aus(&args, "riss_dichte")?
+                    .map(|w| w as f32)
+                    .unwrap_or(0.3),
+            };
+            let s = re_render::stroemung::stroemung(&cfg)
+                .map_err(|e| e.replace("stroemung:", "meer.stroemung"))?;
+            let betrag = (s.strom[0] * s.strom[0] + s.strom[1] * s.strom[1]).sqrt();
+            let gefahr = betrag as f64 + s.sog as f64;
+            let kleid = if gefahr < 0.03 {
+                "kaum"
+            } else if gefahr < 0.12 {
+                "sacht"
+            } else if gefahr < 0.3 {
+                "maessig"
+            } else if gefahr < 0.6 {
+                "stark"
+            } else {
+                "gefaehrlich"
+            };
+            Ok(json!({
+                "fetch_faktor": s.fetch_faktor as f64,
+                "wind_drift": [s.wind_drift[0] as f64, s.wind_drift[1] as f64],
+                "wellen_drift": s.wellen_drift as f64,
+                "riss": s.riss as f64,
+                "strom": [s.strom[0] as f64, s.strom[1] as f64],
+                "betrag": betrag as f64,
+                "sog": s.sog as f64,
+                "kleid": kleid,
+                "wert_stempel": hex16(stempel(&[
+                    s.fetch_faktor as f64,
+                    s.wellen_drift as f64,
+                    s.riss as f64,
+                    s.strom[0] as f64,
+                    s.strom[1] as f64,
+                    s.sog as f64,
+                    s.wind_drift[0] as f64,
+                    s.wind_drift[1] as f64,
+                ])),
+            }))
+        },
+    );
+}
+
 /// Liest den optionalen `optik`-Block einer Tür in eine Optik — dieselbe
 /// Lesart wie bei `meer.tiefenlicht` (eine Wahrheit, nicht zwei Regler).
 fn fuehre_optik(
@@ -2377,6 +2453,30 @@ fn zahl_aus(args: &Value, feld: &str) -> Result<Option<f64>, String> {
             Some(w) if w.is_finite() => Ok(Some(w)),
             _ => Err(format!("Parameter '{feld}' keine endliche Zahl")),
         },
+    }
+}
+
+/// Eine optionale Liste aus zwei Zahlen (Vektor), sonst die Vorgabe.
+fn zweier_aus(args: &Value, feld: &str, vorgabe: [f32; 2]) -> Result<[f32; 2], String> {
+    match args.get(feld) {
+        None => Ok(vorgabe),
+        Some(v) => {
+            let liste = v
+                .as_array()
+                .ok_or(format!("Parameter '{feld}' (Liste aus zwei Zahlen) fehlt"))?;
+            if liste.len() != 2 {
+                return Err(format!("Parameter '{feld}' braucht genau zwei Zahlen"));
+            }
+            let mut out = [0.0f32; 2];
+            for (ziel, wert) in out.iter_mut().zip(liste) {
+                *ziel = wert
+                    .as_f64()
+                    .filter(|w| w.is_finite())
+                    .ok_or(format!("Parameter '{feld}' enthaelt keine endliche Zahl"))?
+                    as f32;
+            }
+            Ok(out)
+        }
     }
 }
 
@@ -4106,6 +4206,164 @@ mod tests {
                 ctx.call("meer.befeuchtung", gabe.clone()).is_err(),
                 "abgelehnt? {gabe}"
             );
+        }
+    }
+
+    // ── M25 Struemebox: `meer.stroemung` ─────────────────────────────
+
+    #[test]
+    fn stroemung_saettigt_und_saugt() {
+        let ctx = welt("stroemung-saettigt");
+        // Die rationale Fetch-Kurve: bei 250 Metern exakt die Haelfte,
+        // bei 0 null, auf grober See nahe eins — und der Sog waechst
+        // mit dem Fetch (Benutzerwunsch: auf offener See am staerksten).
+        let nahe = ctx
+            .call("meer.stroemung", json!({ "abstand": 0.0 }))
+            .unwrap();
+        let halb = ctx
+            .call("meer.stroemung", json!({ "abstand": 250.0 }))
+            .unwrap();
+        let offen = ctx
+            .call("meer.stroemung", json!({ "abstand": 50000.0 }))
+            .unwrap();
+        assert_eq!(nahe["fetch_faktor"], json!(0.0));
+        assert_eq!(halb["fetch_faktor"], json!(0.5));
+        assert!(offen["fetch_faktor"].as_f64().unwrap() > 0.99);
+        assert_eq!(nahe["sog"], json!(0.0));
+        let s_nahe = nahe["sog"].as_f64().unwrap();
+        let s_halb = halb["sog"].as_f64().unwrap();
+        let s_offen = offen["sog"].as_f64().unwrap();
+        assert!(
+            s_nahe < s_halb && s_halb < s_offen,
+            "Sog waechst: {s_offen}"
+        );
+        // Der Riss dagegen steht an der Brandung und verweht auf See.
+        let rand = ctx
+            .call(
+                "meer.stroemung",
+                json!({ "abstand": 0.0, "wellenhoehe": 0.0, "riss_dichte": 1.0 }),
+            )
+            .unwrap();
+        assert!(
+            (rand["riss"].as_f64().unwrap() - 0.9).abs() < 1e-6,
+            "{rand}"
+        );
+        assert!(
+            offen["riss"].as_f64().unwrap() * 100.0 < rand["riss"].as_f64().unwrap(),
+            "auf See verweht: {offen} vs {rand}"
+        );
+        // Und er zeigt seewaerts (+z beim Zeiger [0,1]).
+        assert!(rand["strom"][1].as_f64().unwrap() > 0.0, "{rand}");
+    }
+
+    #[test]
+    fn stroemung_ruhige_welt_ist_null() {
+        let ctx = welt("stroemung-ruhig");
+        let v = ctx
+            .call(
+                "meer.stroemung",
+                json!({ "abstand": 700.0, "wellenhoehe": 0.0, "riss_dichte": 0.0 }),
+            )
+            .unwrap();
+        assert_eq!(v["strom"], json!([0.0, 0.0]));
+        assert_eq!(v["betrag"], json!(0.0));
+        assert_eq!(v["sog"], json!(0.0));
+        assert_eq!(v["kleid"], json!("kaum"));
+    }
+
+    #[test]
+    fn stroemung_kleid_stufenweise_gefaehrlicher() {
+        let ctx = welt("stroemung-kleid");
+        let ruhig = ctx
+            .call(
+                "meer.stroemung",
+                json!({ "abstand": 10.0, "wellenhoehe": 0.0, "riss_dichte": 0.0 }),
+            )
+            .unwrap();
+        assert_eq!(ruhig["kleid"], json!("kaum"));
+        let sacht = ctx
+            .call(
+                "meer.stroemung",
+                json!({ "abstand": 10.0, "wellenhoehe": 0.0, "riss_dichte": 0.0,
+                        "wind": [5.0, 0.0] }),
+            )
+            .unwrap();
+        assert_eq!(sacht["kleid"], json!("sacht"));
+        let gefaehrlich = ctx
+            .call(
+                "meer.stroemung",
+                json!({ "abstand": 0.0, "wellenhoehe": 0.0, "riss_dichte": 1.0 }),
+            )
+            .unwrap();
+        assert_eq!(gefaehrlich["kleid"], json!("gefaehrlich"));
+        assert!(gefaehrlich["betrag"].as_f64().unwrap() > sacht["betrag"].as_f64().unwrap());
+    }
+
+    #[test]
+    fn stroemung_goldstempel_sitzen() {
+        // Festzunageln aus dem ersten ehrlichen Lauf (2026-12-23).
+        let ctx = welt("stroemung-gold");
+        let v = ctx
+            .call("meer.stroemung", json!({ "abstand": 0.0 }))
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("525369dea8d1bd55"));
+        let v = ctx
+            .call(
+                "meer.stroemung",
+                json!({ "abstand": 250.0, "wind": [10.0, 0.0] }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("b1c8604faac406a0"));
+        let v = ctx
+            .call(
+                "meer.stroemung",
+                json!({ "abstand": 5000.0, "wellenhoehe": 2.5, "wellenlaenge": 180.0,
+                        "wind": [-4.5, 7.25], "seewaerts": [1.0, 1.0], "riss_dichte": 0.8 }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("180bd3c42716fe28"));
+        let v = ctx
+            .call(
+                "meer.stroemung",
+                json!({ "abstand": 40.0, "wellenhoehe": 0.0, "riss_dichte": 1.0 }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("5a082bb7f67c77d5"));
+    }
+
+    #[test]
+    fn stroemung_waechter_wachen() {
+        let ctx = welt("stroemung-wachen");
+        // 'abstand' ist Pflicht; Muell und Randzahlen gehen als
+        // Fehler, nicht als Schweigen.
+        for gabe in [
+            json!({}),
+            json!({ "abstand": -1.0 }),
+            json!({ "abstand": "sand" }),
+            json!({ "abstand": null }),
+            json!({ "abstand": 1e9 }),
+            json!({ "abstand": 100.0, "wellenhoehe": 31.0 }),
+            json!({ "abstand": 100.0, "wellenlaenge": 0.0 }),
+            json!({ "abstand": 100.0, "wind": [101.0, 0.0] }),
+            json!({ "abstand": 100.0, "wind": [1.0] }),
+            json!({ "abstand": 100.0, "wind": "brisant" }),
+            json!({ "abstand": 100.0, "seewaerts": [0.0, 0.0] }),
+            json!({ "abstand": 100.0, "riss_dichte": 1.5 }),
+        ] {
+            assert!(
+                ctx.call("meer.stroemung", gabe.clone()).is_err(),
+                "abgelehnt? {gabe}"
+            );
+        }
+        // Zwillinge: zweimal gleiche Gaben, bitgleich Meldung.
+        for gabe in [
+            json!({ "abstand": 321.0 }),
+            json!({ "abstand": 4000.0, "wellenhoehe": 3.25, "riss_dichte": 0.6,
+                    "wind": [2.5, -6.75] }),
+        ] {
+            let a = ctx.call("meer.stroemung", gabe.clone()).unwrap();
+            let b = ctx.call("meer.stroemung", gabe).unwrap();
+            assert_eq!(a, b, "meer.stroemung meldete zwei Wahrheiten");
         }
     }
 }

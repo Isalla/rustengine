@@ -2115,6 +2115,23 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       und Agentin durch dieselbe Hand; `schwimmen` erbt das Feld statt
       des groben Wind-Faktors, und die Treiber-Kiste zapft dieselbe
       Rechnung
+      *(erster Schlag gelandet 2026-12-23: der Kern
+      `re_render::stroemung` haelt die vier Wirkungen in
+      Haus-Arithmetik zusammen — Wind-Drift (derselbe Faktor wie in
+      `schwimmen`, eine Wahrheit), Stokes-Drift erster Ordnung aus der
+      Tiefe-Wasser-Relation `ω = sqrt(G·k)` (landwaerts, quadratisch in
+      der Hoehe), Riss mit Fetch-Verwehung (nur in Brandungsnahe,
+      seewaerts) und Sog, der mit dem Fetch waechst — auf offener See
+      am staerksten, Benutzerwunsch — ueber die rationale
+      Saettigungskurve `abstand/(abstand+250)`, ohne Transzendente;
+      die Tuer `meer.stroemung` meldet Fetch-Faktor, Drift-Anteile,
+      Strom, Betrag, Sog, Kleidung (kaum bis gefaehrlich) und
+      Wertstempel — bei Wind 0, glatter See und ohne Riss liegt alles
+      bitgenau auf null, Zwillinge melden bitgleich, vier Goldstempel
+      festzunagelt; ehrlich: `schwimmen`-Verbrauch, WGSL-Spiegel und
+      die Treiber-Kiste bleiben dem Verbraucher-Schritt vorbehalten,
+      an der Szenen-Pipeline wurde nichts angefasst, Idle-Bild und
+      alle Goldstempel bleiben bitgleich)*
 - [ ] Brandung an Wänden: wo eine Welle auf Mauer, Buhnkopf oder Rumpf
       trifft, schlägt sie auf — Anschlagpunkt und Sprunghöhe aus der
       Energie der laufenden Welle (gesättigt, nie über das Ziel
