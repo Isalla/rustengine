@@ -421,7 +421,13 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   mit der Tiefe sterben; Kern `re_render::kaustik`, sein WGSL-Spiegel
   und die Tür melden Kurve, rohen Fokus, Helligkeit und Farbe
   tapgenau — ehrlich als Echtzeit-Näherung, nicht als getracktes
-  Licht. Und der Wind formt die
+  Licht. Und tief unten wird es finster: `meer.tiefenlicht` dämpft
+  den Blickweg zum Grund und bläut die Welt auf Kameratiefe —
+  Rot weicht zuerst, Trübung dunkelt alles — und legt im
+  Snell-Fenster um das Lot (Kosinus 0.75) die helle Haut der
+  Oberfläche frei, jenseits bleibt sie gespiegelt finster; Kern
+  `re_render::tiefenlicht`, sein WGSL-Spiegel und die Tür melden
+  Dämpfung, Umgebung, Fenster und Haut tapgenau. Und der Wind formt die
   Wolken: `meer.wetter_wolken` zieht die Hülle mit der Weltuhr, walzt
   Raumwind quer zu Strassen und reisst Löcher in die Decke; ein
   `wirbel`-Block dreht sie zur Spiralarme-Zyklone mit blankem Auge,

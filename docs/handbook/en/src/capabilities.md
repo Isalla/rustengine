@@ -394,7 +394,13 @@ Four eras joined the registry after the basics above:
   pattern die with depth; kernel `re_render::kaustik`, its WGSL
   mirror and the door report curvature, raw focus, brightness and
   colour tap-identically — honestly a real-time approximation, not
-  traced light. And the wind shapes
+  traced light. And deep down it grows dark: `meer.tiefenlicht`
+  dampens the view ray to the floor and blues the world at camera
+  depth — red leaves first, turbidity dims everything — and inside
+  the Snell window about the vertical (cosine 0.75) it lays bare
+  the bright surface skin, beyond it mirrored dark; kernel
+  `re_render::tiefenlicht`, its WGSL mirror and the door report
+  attenuation, ambient, window and skin tap-identically. And the wind shapes
   the clouds: `meer.wetter_wolken` drags the shell with the world
   clock, rolls fresh gales crosswind into streets and tears holes into
   the deck; a `wirbel` block winds it into a spiral-arm cyclone with a

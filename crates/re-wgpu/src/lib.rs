@@ -50,6 +50,7 @@ pub mod pt;
 pub mod rc;
 pub mod rr;
 pub mod sdf;
+pub mod tiefenlicht;
 pub mod ui;
 pub mod vsm;
 pub mod wolkenform;
@@ -71,6 +72,7 @@ pub use pt::PtGpu;
 pub use rc::RcGpu;
 pub use rr::RrGpu;
 pub use sdf::SdfGpu;
+pub use tiefenlicht::{TiefenSonde, TiefenlichtGpu};
 pub use vsm::VsmGpu;
 pub use wolkenform::{WolkenSonde, WolkenformGpu};
 

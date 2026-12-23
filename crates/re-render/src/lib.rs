@@ -72,6 +72,7 @@ pub mod shadow;
 pub mod sichtpuffer;
 pub mod sonde;
 pub mod temporal;
+pub mod tiefenlicht;
 pub mod tupscale;
 pub mod ui;
 pub mod vsm;

@@ -2096,6 +2096,108 @@ pub fn register_meer_tools(seam: &mut Seam) {
             }))
         },
     );
+    seam.register(
+        ToolSpec::new(
+            "meer.tiefenlicht",
+            "Das Tiefenlicht unterm Wasser (M25 Kiste 3, erster Schlag — ehrliche Echtzeit-Naeherung aus demselben Beer-Fade wie `meer.brechung`): der Blick 'blick' [x,y,z] mit y als Lot (Pflicht, jeder endliche Vektor außer null, intern normiert) und die Strecke 'strecke' zum getroffenen Grund in Metern (Vorgabe 0, 0..=10000) dampfen den Grund — 'dampfung' [r,g,b] ueber den Weg, laenger und quer kostet mehr, Rot stirbt zuerst; 'umgebung' [r,g,b] ist das Licht auf Kameratiefe 'tiefe' (Pflicht, 0..=10000) — mit der Tiefe blaut und dunkelt die Welt; der 'fenster'-Faktor 0..=1 misst, wie nah der Blick dem Lot durch die Haut ist (Snell-Fenster, Kosinus 0.75, jenseits: keine Haut), und 'haut' [r,g,b] ist das Umgebungslicht, von diesem Faktor geblendet. Optional 'optik' {rot, gruen, blau, truebung} wie bei `meer.brechung` (eine Wahrheit, nicht zwei Regler); meldet die Weg-Durchlaessigkeit zusätzlich als 'durchlaessigkeit' und einen Wertstempel",
+            json!({ "typ": "object", "felder": {
+                "blick": {},
+                "strecke": { "typ": "number" },
+                "tiefe": { "typ": "number" },
+                "optik": {}
+            } }),
+        ),
+        |args| {
+            let liste = args
+                .get("blick")
+                .and_then(|v| v.as_array())
+                .ok_or("Parameter 'blick' (Liste aus drei Zahlen) fehlt")?;
+            if liste.len() != 3 {
+                return Err("Parameter 'blick' braucht genau drei Zahlen".into());
+            }
+            let mut blick = [0.0f64; 3];
+            for (ziel, wert) in blick.iter_mut().zip(liste) {
+                *ziel = wert
+                    .as_f64()
+                    .filter(|w| w.is_finite())
+                    .ok_or("Parameter 'blick' enthaelt keine endliche Zahl")?;
+            }
+            let strecke = match args.get("strecke") {
+                None => 0.0,
+                Some(v) => v
+                    .as_f64()
+                    .ok_or("Parameter 'strecke' keine Zahl")?,
+            };
+            let tiefe = args
+                .get("tiefe")
+                .and_then(|v| v.as_f64())
+                .ok_or("Parameter 'tiefe' (Meter) fehlt")?;
+            let mut optik = re_render::brechung::BrechungOptik::default();
+            if let Some(o) = args.get("optik") {
+                let obj = o
+                    .as_object()
+                    .ok_or("Parameter 'optik' ist kein Objekt")?;
+                for (key, ziel) in [
+                    ("rot", &mut optik.rot),
+                    ("gruen", &mut optik.gruen),
+                    ("blau", &mut optik.blau),
+                    ("truebung", &mut optik.truebung),
+                ] {
+                    if let Some(w) = obj.get(key) {
+                        *ziel = w
+                            .as_f64()
+                            .filter(|w| w.is_finite())
+                            .ok_or(format!("Parameter 'optik.{key}' keine endliche Zahl"))?
+                            as f32;
+                    }
+                }
+            }
+            let b = re_render::tiefenlicht::tiefen_blick(
+                [blick[0] as f32, blick[1] as f32, blick[2] as f32],
+                strecke as f32,
+                tiefe as f32,
+                &optik,
+            )
+            .map_err(|e| e.replace("tiefenlicht:", "Tiefenlicht"))?;
+            Ok(json!({
+                "strecke": strecke,
+                "tiefe": tiefe,
+                "fenster": b.fenster as f64,
+                "dampfung": [
+                    b.dampfung[0] as f64,
+                    b.dampfung[1] as f64,
+                    b.dampfung[2] as f64,
+                ],
+                "durchlaessigkeit": [
+                    b.dampfung[0] as f64,
+                    b.dampfung[1] as f64,
+                    b.dampfung[2] as f64,
+                ],
+                "umgebung": [
+                    b.umgebung[0] as f64,
+                    b.umgebung[1] as f64,
+                    b.umgebung[2] as f64,
+                ],
+                "haut": [
+                    b.haut[0] as f64,
+                    b.haut[1] as f64,
+                    b.haut[2] as f64,
+                ],
+                "wert_stempel": hex16(stempel(&[
+                    b.fenster as f64,
+                    b.dampfung[0] as f64,
+                    b.dampfung[1] as f64,
+                    b.dampfung[2] as f64,
+                    b.umgebung[0] as f64,
+                    b.umgebung[1] as f64,
+                    b.umgebung[2] as f64,
+                    b.haut[0] as f64,
+                    b.haut[1] as f64,
+                    b.haut[2] as f64,
+                ])),
+            }))
+        },
+    );
 }
 
 /// Der Schaumwert in der Blatthaelfte (fester Pruefpunkt der Tuer
@@ -3430,5 +3532,139 @@ mod tests {
             )
             .unwrap();
         assert_eq!(v["wert_stempel"], json!("300c581885e23f9c"));
+    }
+
+    #[test]
+    fn tiefenlicht_waechter_wachen() {
+        let ctx = welt("tiefenlicht-wachen");
+        // Blick fehlt oder taugt nichts, Tiefe fehlt, Streckebock:
+        // alles ein Fehler, kein Schweigen.
+        assert!(ctx
+            .call("meer.tiefenlicht", json!({ "tiefe": 2.0 }))
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.tiefenlicht",
+                json!({ "blick": [0.0, 1.0], "tiefe": 2.0 })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.tiefenlicht",
+                json!({ "blick": [0.0, 0.0, 0.0], "tiefe": 2.0 })
+            )
+            .is_err());
+        assert!(ctx
+            .call("meer.tiefenlicht", json!({ "blick": [0.0, 1.0, 0.0] }))
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.tiefenlicht",
+                json!({ "blick": [0.0, 1.0, 0.0], "tiefe": 2.0, "strecke": -1.0 })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.tiefenlicht",
+                json!({ "blick": [0.0, 1.0, 0.0], "tiefe": 1e9 })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.tiefenlicht",
+                json!({ "blick": [0.0, 1.0, 0.0], "tiefe": 2.0, "optik": { "blau": -0.5 } })
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn tiefenlicht_lot_und_dach() {
+        // Im Lot steht die Haut weit offen, waagerecht bleibt sie zu;
+        // bei null Strecke kommt der Grund ungedaempft an.
+        let ctx = welt("tiefenlicht-lot");
+        let hell = ctx
+            .call(
+                "meer.tiefenlicht",
+                json!({ "blick": [0.0, 1.0, 0.0], "tiefe": 0.0 }),
+            )
+            .unwrap();
+        assert_eq!(hell["fenster"], json!(1.0));
+        assert_eq!(hell["haut"], json!([1.0, 1.0, 1.0]));
+        assert_eq!(hell["dampfung"], json!([1.0, 1.0, 1.0]));
+        assert_eq!(hell["durchlaessigkeit"], hell["dampfung"]);
+        let quer = ctx
+            .call(
+                "meer.tiefenlicht",
+                json!({ "blick": [1.0, 0.0, 0.0], "tiefe": 30.0, "strecke": 12.0 }),
+            )
+            .unwrap();
+        assert_eq!(quer["fenster"], json!(0.0));
+        assert_eq!(quer["haut"], json!([0.0, 0.0, 0.0]));
+        // Mit der Tiefe blaut die Welt — und der Wertstempel tanzt
+        // mit der Strecke.
+        let tief = ctx
+            .call(
+                "meer.tiefenlicht",
+                json!({ "blick": [1.0, 0.0, 0.0], "tiefe": 30.0, "strecke": 40.0 }),
+            )
+            .unwrap();
+        assert_ne!(
+            tief["wert_stempel"].as_str().unwrap(),
+            quer["wert_stempel"].as_str().unwrap(),
+            "der laengere Weg kostet nichts"
+        );
+    }
+
+    #[test]
+    fn tiefenlicht_spricht_dem_kern() {
+        // Tuer-Kern-Paritaet: dieselbe Sonde, bitgleiche Zahlen.
+        let ctx = welt("tiefenlicht-kern");
+        let v = ctx
+            .call(
+                "meer.tiefenlicht",
+                json!({ "blick": [0.3, 1.2, -0.9], "strecke": 12.5, "tiefe": 7.25,
+                        "optik": { "truebung": 0.7 } }),
+            )
+            .unwrap();
+        let optik = re_render::brechung::BrechungOptik {
+            truebung: 0.7,
+            ..re_render::brechung::BrechungOptik::default()
+        };
+        let b = re_render::tiefenlicht::tiefen_blick([0.3, 1.2, -0.9], 12.5, 7.25, &optik).unwrap();
+        assert_eq!(v["fenster"], json!(b.fenster as f64));
+        assert_eq!(
+            v["dampfung"],
+            json!([
+                b.dampfung[0] as f64,
+                b.dampfung[1] as f64,
+                b.dampfung[2] as f64
+            ])
+        );
+        assert_eq!(
+            v["umgebung"],
+            json!([
+                b.umgebung[0] as f64,
+                b.umgebung[1] as f64,
+                b.umgebung[2] as f64
+            ])
+        );
+        assert_eq!(
+            v["haut"],
+            json!([b.haut[0] as f64, b.haut[1] as f64, b.haut[2] as f64])
+        );
+    }
+
+    #[test]
+    fn tiefenlicht_goldstempel_sitzen() {
+        // Festzunageln aus dem ersten ehrlichen Lauf (2026-12-23).
+        let ctx = welt("tiefenlicht-gold");
+        let v = ctx
+            .call(
+                "meer.tiefenlicht",
+                json!({ "blick": [0.3, 1.2, -0.9], "strecke": 12.5, "tiefe": 7.25,
+                        "optik": { "truebung": 0.7 } }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("b0366321ddf6dcc4"));
     }
 }

@@ -1896,6 +1896,22 @@ behind the security phase unless the author decides otherwise.*
       turns blue-green and darker the deeper one swims, looking up
       shows the bright surface skin; turbidity scales the same
       coefficient, so a handful of sediment visibly darkens the world
+      *(first strike landed 2026-12-23: the depth-light kernel
+      `re_render::tiefenlicht` — attenuation along the view ray and
+      ambient light at camera depth, both through the very same
+      rational Beer form from `crate::brechung` (one truth, not two
+      knobs; red dies first, turbidity dims everything), plus a
+      Snell-window factor linear from the critical cosine 1/n to the
+      vertical — anyone looking flatter than 48.6° at the surface
+      sees no bright skin, only the mirrored dark; the WGSL mirror
+      `tiefenlicht.wgsl` (`re_wgpu::TiefenlichtGpu`) holds tap
+      parity — clean axis probes bit-exact, 997 wild LCG directions
+      within FMA-ulp drift; the opt-in door `meer.tiefenlicht`
+      reports attenuation, ambient, window, skin and a value stamp —
+      actually running the view ray against the scene and placing
+      the camera under water stays with the consumer, the viewport
+      stays untouched, the idle image and every evidence stamp stay
+      bit-identical)*
 - [ ] Turbidity and wetting as authoring doors: clear to milky water,
       wet sand darkening — one registry door each, mouse and agent
       through the same one (feeds M16's material era)

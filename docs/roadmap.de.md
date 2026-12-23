@@ -2048,7 +2048,23 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       blaugrün und dunkler, je tiefer man schwimmt, und nach oben
       sieht man die helle Haut der Oberfläche; Trübung skaliert
       denselben Koeffizienten, damit eine Handvoll Sediment die Welt
-      sichtbar verdüstert
+      sichtbar verdüstert *(erster Schlag gelandet 2026-12-23: der
+      Tiefenlicht-Kern `re_render::tiefenlicht` — Dämpfung entlang
+      der Blickstrecke und Umgebungslicht auf Kameratiefe, beide
+      durch dieselbe rationale Beer-Form aus `crate::brechung` (eine
+      Wahrheit, nicht zwei Regler; Rot stirbt zuerst, Trübung
+      dunkelt alles), dazu der Snell-Fenster-Faktor linear vom
+      Kritik-Kosinus 1/n zum Lot — wer flacher als 48,6° zur
+      Oberfläche schaut, sieht keine helle Haut, sondern die
+      gespiegelte Finsternis; der WGSL-Spiegel `tiefenlicht.wgsl`
+      (`re_wgpu::TiefenlichtGpu`) hält Tap-Parität — saubere
+      Achs-Sonden bitgenau, 997 wilde LCG-Richtungen innerhalb der
+      FMA-Ulps; die opt-in-Tür `meer.tiefenlicht` meldet Dämpfung,
+      Umgebung, Fenster, Haut und Wertstempel — den Blickstrahl
+      tatsächlich gegen die Szene zu laufen und die Kamera
+      unter Wasser zu setzen bleibt dem Verbraucher vorbehalten,
+      der Viewport bleibt unangetastet, Idle-Bild und alle
+      Beweis-Stempel bleiben bitgleich)*
 - [ ] Trübung und Befeuchtung als Autor-Türen: klares bis milchiges
       Wasser, dunkler werdender Sand — je eine Registry-Tür, Maus und
       Agentin durch dieselbe (füttert M16s Material-Zeit)
