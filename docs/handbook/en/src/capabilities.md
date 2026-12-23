@@ -424,7 +424,13 @@ Four eras joined the registry after the basics above:
   tube stands: `meer.walze` reports the breaker type from relative
   depth — spuelend, rollend, stossend — along with curl and tube
   measure as authoring numbers for camera, silhouette and surfer
-  station — a flat sea stands bit-exactly tubeless.
+  station — a flat sea stands bit-exactly tubeless. And whatever the
+  flow meets it carries: `meer.treiber` releases a piece of drift (a
+  world position, a depth, a density), advects it through the very
+  same current field as `meer.stroemung` and reports the new state,
+  velocity, sink rate and status — a leaf skims and drifts away, a
+  grain sinks and settles, a calm field at density 1 does not stir,
+  bit-exactly.
 - **World clock (`weltuhr.*`)** — one deterministic time function for
   the whole world: world seconds bake the sun ray, the sky colour, the
   season's tent weights and a PCG colour dress on house trigonometry,

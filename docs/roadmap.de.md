@@ -2179,6 +2179,20 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       Partikel-Pfad) — ein Blatt schommelt oben, ein schweres Körnchen
       sinkt langsam, die Dichte entscheidet; aussetzen, treiben und
       wieder einfangen über dieselben Türen, die die Strömung melden
+      *(erster Schlag gelandet 2026-12-24: der Kern `re_render::treiber`
+      führt einen Treiber-Zustand (Weltstelle, Tiefe, Dichte) durch den
+      Takt und zapft dafür denselben Strom-Kern an wie die Tür
+      `meer.stroemung` — volle Mitnahme ohne Schlupf, Sinkrate
+      `sog + (dichte−1)·0,05` mit Auftrieb unter 1, Oberfläche und
+      Sohle fangen ein, was dort anliegt, Status schwimmt, schwebt,
+      sackt oder liegt; die Tür `meer.treiber` setzt aus, treibt und meldet
+      Zustand, Geschwindigkeit, Sinkrate und Wertstempel — ruhiges Feld
+      bei Dichte 1 liegt bitgenau still, Zwillinge melden bitgleich,
+      vier Goldstempel festzunagelt; ehrlich: keine Eigenträgheit und
+      kein Rotationsspiel (dokumentiert), M8s Partikel-Pfad und
+      Schwimmen-Verbrauch zapfen dem Verbraucher-Schritt vorbehalten,
+      an der Szenen-Pipeline wurde nichts angefasst, Idle-Bild und alle
+      Goldstempel bleiben bitgleich)*
 - [ ] Strand-Sediment: die Brandung schiebt Sand und Muscheln hin und
       her (Grundlast), Brecher über Sandboden wirbeln Fahnen auf
       (Resuspension), und die Fahne wandert langsam zu Boden, wo das

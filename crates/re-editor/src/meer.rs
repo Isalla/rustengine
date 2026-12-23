@@ -2201,6 +2201,7 @@ pub fn register_meer_tools(seam: &mut Seam) {
     register_stroemungs_tools(seam);
     register_wand_tools(seam);
     register_walzen_tools(seam);
+    register_treiber_tools(seam);
 }
 
 /// Die Optik-Türen der M25-Kiste-5-Box (Trübung und Befeuchtung) —
@@ -2566,6 +2567,86 @@ pub fn register_walzen_tools(seam: &mut Seam) {
                     w.stossend as f64,
                     w.roehrenlaenge as f64,
                     w.roehrenhoehe as f64,
+                ])),
+            }))
+        },
+    );
+}
+
+/// Die Treiber-Tuer der M25-Treiber-Kiste (Treibgut, das die Stroemung
+/// mitnimmt) — an derselben Naht wie das Meer, Prefix `meer.`.
+pub fn register_treiber_tools(seam: &mut Seam) {
+    seam.register(
+        ToolSpec::new(
+            "meer.treiber",
+            "Einen Treiber ein Stueck durch das Stromfeld treiben und seinen neuen Zustand melden (M25 Treiber-Kiste, erster Schlag — ehrlich ohne Eigentraegheit und Rotation: das Objekt reitet den Strom, wie es ist): Zustand 'x' und 'z' (Weltstelle, |.| bis 1e6), 'tiefe' unter der Oberflaeche (ab 0), 'dichte' relativ zu Wasser 0.1..=8 (1 schwebt mit dem Wasser, Vorgabe 0.6 = Blatt); das Feld wie bei `meer.stroemung`: 'abstand' (Vorgabe 0), 'wellenhoehe', 'wellenlaenge', 'wind', 'seewaerts', 'riss_dichte'; dazu 'sohle' in Metern 0.5..=10000 (Vorgabe 10), 'dt' Sekunden 0..=10 (Vorgabe 1) und 'schritte' 0..=1024 (Vorgabe 1). Meldet den neuen 'zustand' [x,z,tiefe,dichte], die gerittene 'geschwindigkeit' [x,z], die 'sinkrate' (positiv tiefer, negativ herauf), den 'status' (schwimmt, schwebt, sackt, liegt) und einen Wertstempel; ruhiges Feld bei Dichte 1 liegt bitgenau still, zweimal gleiche Gaben geben bitgleich Meldung. Zapft denselben Kern `re_render::stroemung` wie die Strom-Tuer; Schwimmen-Verbrauch und Partikel-Pfad zapfen spaeter dieselbe Rechnung, Viewport und Bild bleiben unbewegt",
+            json!({ "typ": "object", "felder": {
+                "x": { "typ": "number" },
+                "z": { "typ": "number" },
+                "tiefe": { "typ": "number" },
+                "dichte": { "typ": "number" },
+                "abstand": { "typ": "number" },
+                "wellenhoehe": { "typ": "number" },
+                "wellenlaenge": { "typ": "number" },
+                "wind": {},
+                "seewaerts": {},
+                "riss_dichte": { "typ": "number" },
+                "sohle": { "typ": "number" },
+                "dt": { "typ": "number" },
+                "schritte": { "typ": "integer" }
+            } }),
+        ),
+        |args| {
+            let state = re_render::treiber::aussetzen(
+                zahl_aus(&args, "x")?.unwrap_or(0.0) as f32,
+                zahl_aus(&args, "z")?.unwrap_or(0.0) as f32,
+                zahl_aus(&args, "tiefe")?.unwrap_or(0.0) as f32,
+                zahl_aus(&args, "dichte")?.unwrap_or(0.6) as f32,
+            )
+            .map_err(|e| e.replace("aussetzen:", "meer.treiber"))?;
+            let feld = re_render::stroemung::StroemCfg {
+                abstand: zahl_aus(&args, "abstand")?.unwrap_or(0.0) as f32,
+                wellenhoehe: zahl_aus(&args, "wellenhoehe")?
+                    .map(|w| w as f32)
+                    .unwrap_or(1.0),
+                wellenlaenge: zahl_aus(&args, "wellenlaenge")?
+                    .map(|w| w as f32)
+                    .unwrap_or(120.0),
+                wind: zweier_aus(&args, "wind", [0.0, 0.0])?,
+                seewaerts: zweier_aus(&args, "seewaerts", [0.0, 1.0])?,
+                riss_dichte: zahl_aus(&args, "riss_dichte")?
+                    .map(|w| w as f32)
+                    .unwrap_or(0.3),
+            };
+            let sohle = zahl_aus(&args, "sohle")?.unwrap_or(10.0) as f32;
+            let dt = zahl_aus(&args, "dt")?.unwrap_or(1.0) as f32;
+            let schritte = match args.get("schritte") {
+                None => 1u32,
+                Some(v) => v
+                    .as_u64()
+                    .and_then(|s| u32::try_from(s).ok())
+                    .ok_or("Parameter 'schritte' (ganze Zahl ab 0) fehlt")?,
+            };
+            let t = re_render::treiber::treiben(&state, &feld, sohle, dt, schritte)
+                .map_err(|e| e.replace("treiben:", "meer.treiber"))?;
+            Ok(json!({
+                "zustand": [
+                    t.state.x as f64,
+                    t.state.z as f64,
+                    t.state.tiefe as f64,
+                    t.state.dichte as f64,
+                ],
+                "geschwindigkeit": [t.v[0] as f64, t.v[1] as f64],
+                "sinkrate": t.sink as f64,
+                "status": t.status,
+                "wert_stempel": hex16(stempel(&[
+                    t.state.x as f64,
+                    t.state.z as f64,
+                    t.state.tiefe as f64,
+                    t.state.dichte as f64,
+                    t.v[0] as f64,
+                    t.v[1] as f64,
+                    t.sink as f64,
                 ])),
             }))
         },
@@ -4712,6 +4793,136 @@ mod tests {
             let a = ctx.call("meer.walze", gabe.clone()).unwrap();
             let b = ctx.call("meer.walze", gabe).unwrap();
             assert_eq!(a, b, "meer.walze meldete zwei Wahrheiten");
+        }
+    }
+
+    // ── M25 Treiber: `meer.treiber` ─────────────────────────────────
+
+    #[test]
+    fn treiber_reiten_und_sinken() {
+        let ctx = welt("treiber-reiten");
+        // Wind 10 m/s schiebt ein Blatt 10 Sekunden lang: 0,02 · 10
+        // · 10 = 2 m Drift — die Marke aus dem Strom-Kern.
+        let v = ctx
+            .call(
+                "meer.treiber",
+                json!({ "x": 10.0, "z": -4.0, "wind": [10.0, 0.0], "wellenhoehe": 0.0,
+                        "riss_dichte": 0.0, "schritte": 10 }),
+            )
+            .unwrap();
+        assert_eq!(v["status"], json!("schwimmt"));
+        let zustand = v["zustand"].as_array().unwrap();
+        assert!((zustand[0].as_f64().unwrap() - 12.0).abs() < 1e-4, "{v}");
+        assert_eq!(zustand[1], json!(-4.0));
+        assert_eq!(zustand[2], json!(0.0));
+        // Quarz-Koernchen (Dichte 2,6) sackt in ruhiger Brandung und
+        // liegt am Ende auf der 5-m-Sohle — liegen rueettelt nicht.
+        let sackt = ctx
+            .call(
+                "meer.treiber",
+                json!({ "tiefe": 1.0, "dichte": 2.6, "wellenhoehe": 0.0,
+                        "riss_dichte": 0.0, "sohle": 5.0, "schritte": 30 }),
+            )
+            .unwrap();
+        assert_eq!(sackt["status"], json!("sackt"));
+        assert_eq!(sackt["sinkrate"], json!(0.07999999821186066));
+        let fest = ctx
+            .call(
+                "meer.treiber",
+                json!({ "tiefe": sackt["zustand"][2], "dichte": 2.6, "wellenhoehe": 0.0,
+                        "riss_dichte": 0.0, "sohle": 5.0, "schritte": 60 }),
+            )
+            .unwrap();
+        assert_eq!(fest["status"], json!("liegt"));
+        assert_eq!(fest["zustand"][2], json!(5.0));
+    }
+
+    #[test]
+    fn treiber_ruhr_sich_nicht_wo_ruhe_herrscht() {
+        let ctx = welt("treiber-ruhe");
+        // Ruhiges Feld, Dichte exakt 1: bitgenau still — Ort, Tiefe,
+        // Geschwindigkeit und Sinkrate bleiben, wie sie waren.
+        let v = ctx
+            .call(
+                "meer.treiber",
+                json!({ "x": 3.25, "z": -7.5, "tiefe": 2.0, "dichte": 1.0,
+                        "wellenhoehe": 0.0, "riss_dichte": 0.0,
+                        "sohle": 10.0, "dt": 0.25, "schritte": 100 }),
+            )
+            .unwrap();
+        assert_eq!(v["zustand"][0], json!(3.25));
+        assert_eq!(v["zustand"][1], json!(-7.5));
+        assert_eq!(v["zustand"][2], json!(2.0));
+        assert_eq!(v["geschwindigkeit"], json!([0.0, 0.0]));
+        assert_eq!(v["sinkrate"], json!(0.0));
+    }
+
+    #[test]
+    fn treiber_goldstempel_sitzen() {
+        // Festzunageln aus dem ersten ehrlichen Lauf (2026-12-24).
+        let ctx = welt("treiber-gold");
+        let v = ctx.call("meer.treiber", json!({})).unwrap();
+        assert_eq!(v["wert_stempel"], json!("04d1d552c44128c3"));
+        let v = ctx
+            .call(
+                "meer.treiber",
+                json!({ "x": 10.0, "z": -4.0, "wind": [10.0, 0.0], "wellenhoehe": 0.0,
+                        "riss_dichte": 0.0, "schritte": 10 }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("dbdf5463838eed68"));
+        let v = ctx
+            .call(
+                "meer.treiber",
+                json!({ "tiefe": 1.0, "dichte": 2.6, "wellenhoehe": 0.0,
+                        "riss_dichte": 0.0, "sohle": 5.0, "schritte": 30 }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("33ab5950dc7dd49f"));
+        let v = ctx
+            .call(
+                "meer.treiber",
+                json!({ "dichte": 1.0, "wellenhoehe": 0.0, "riss_dichte": 0.0,
+                        "schritte": 100 }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("b89d5602464bd018"));
+    }
+
+    #[test]
+    fn treiber_waechter_wachen() {
+        let ctx = welt("treiber-wachen");
+        for gabe in [
+            json!({ "x": 2e6 }),
+            json!({ "tiefe": -0.5 }),
+            json!({ "dichte": 0.05 }),
+            json!({ "dichte": 9.0 }),
+            json!({ "dichte": "blei" }),
+            json!({ "sohle": 0.1 }),
+            json!({ "dt": -0.5 }),
+            json!({ "dt": 11.0 }),
+            json!({ "schritte": 1025 }),
+            json!({ "schritte": -1 }),
+            json!({ "schritte": 1.5 }),
+            json!({ "abstand": -1.0 }),
+            json!({ "wellenhoehe": 31.0 }),
+            json!({ "wind": [1.0] }),
+        ] {
+            assert!(
+                ctx.call("meer.treiber", gabe.clone()).is_err(),
+                "abgelehnt? {gabe}"
+            );
+        }
+        // Zwillinge: zweimal gleiche Gaben, bitgleich Meldung.
+        for gabe in [
+            json!({ "x": 5.0, "z": -5.0, "tiefe": 0.5, "dichte": 1.8,
+                    "abstand": 400.0, "wellenhoehe": 2.25, "wellenlaenge": 111.0,
+                    "wind": [-3.5, 6.25], "riss_dichte": 0.5, "dt": 0.5, "schritte": 40 }),
+            json!({ "dichte": 0.4, "schritte": 5 }),
+        ] {
+            let a = ctx.call("meer.treiber", gabe.clone()).unwrap();
+            let b = ctx.call("meer.treiber", gabe).unwrap();
+            assert_eq!(a, b, "meer.treiber meldete zwei Wahrheiten");
         }
     }
 }

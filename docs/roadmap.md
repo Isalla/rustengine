@@ -2019,6 +2019,20 @@ behind the security phase unless the author decides otherwise.*
       particle path) — a leaf skims the surface, a heavy grain sinks
       slowly, density decides; released, advected and retrieved
       through the same doors that report the flow
+      *(first strike landed 2026-12-24: the core `re_render::treiber`
+      walks a drifter state (world position, depth, density) through
+      the tick and taps the very same currents core the door
+      `meer.stroemung` reports — full carry without slip, sink rate
+      `sog + (dichte−1)·0.05` with buoyancy below 1, surface and floor
+      catch whatever arrives there, status schwimmt, schwebt, sackt or
+      liegt; the door `meer.treiber` releases, advects and reports
+      state, velocity, sink rate and a value stamp — a calm field at
+      density 1 sits bit-exactly still, twin calls report
+      bit-identically, four gold stamps pinned; honestly: no inertia
+      and no tumbling (documented), M8's particle path and the
+      swimming consumer are left to the consumer strike, the scene
+      pipeline is untouched, the idle image and all gold stamps stay
+      bit-identical)*
 - [ ] Beach sediment: the surge pushes sand and shells back and forth
       (bed load), breakers near a sandy floor kick plumes up
       (resuspension), and the plume settles slowly wherever the water

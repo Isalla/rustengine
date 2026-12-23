@@ -451,7 +451,13 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   Brandung steht die Walze: `meer.walze` meldet den Brecher-Typ aus
   der relativen Tiefe — spuelend, rollend, stossend — samt Wölbung und
   Röhrenmaß als Autor-Zahlen für Kamera, Silhouette und
-  Surfer-Station — glatte See steht bitgenau ohne Walze.
+  Surfer-Station — glatte See steht bitgenau ohne Walze. Und was die
+  Strömung trifft, nimmt sie mit: `meer.treiber` setzt ein Stück
+  Treibgut aus (Weltstelle, Tiefe, Dichte), treibt es durch dasselbe
+  Stromfeld wie `meer.stroemung` und meldet neuen Zustand,
+  Geschwindigkeit, Sinkrate und Status — ein Blatt schwimmt und zieht
+  ab, ein Körnchen sackt und liegt auf, ruhiges Feld bei Dichte 1
+  rührt sich bitgenau nicht.
 - **Weltuhr (`weltuhr.*`)** — eine deterministische Zeitfunktion für
   die ganze Welt: aus Weltsekunden backt sie Sonnenstrahl,
   Himmelsfarbe, die Zeltgewichte der Jahreszeiten und ein PCG-Farbkleid
