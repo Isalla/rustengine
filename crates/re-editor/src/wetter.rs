@@ -63,6 +63,8 @@ use crate::schwimmen::{
     mitreißen, DriftErgebnis, RHO_WASSER, SENK_KOEFF, STROM_FAKTOR, ZIEH_KOEFF,
 };
 use re_physics::{Body, World, WorldCfg};
+use re_render::clouds::CloudLayer;
+use re_render::wolkenform::{wolken_bild, Wirbel, Wolkenwind};
 
 /// Mittlerer Luftdruck der Karte (Pa) — die Normalatmosphaere.
 pub const DRUCK_GRUND: f64 = 101_325.0;
@@ -1365,6 +1367,126 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                 "winkel": wechsel.winkel(zeit, hoehe),
                 "faktor": wechsel.faktor(hoehe),
                 "profil": profil,
+            }))
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "meer.wetter_wolken",
+            "Der Wolkenwind (Wolkenkasten, erster Schlag): Wind formt die Wolkendecke. Gegeben ein Wind 'start': [x,z] m/s (Karten- oder Windmesser-Wind), verschiebt die Tür das Abtastfeld der Decke — die Huelle zieht mit 'zug' (0..=1 Vorgabe 0.6) der Windgeschwindigkeit mit der Weltzeit 'zeit' (s, Vorgabe 0), Raumwind walzt sie bei 'streckung' (0..=3 Vorgabe 1.2) quer zum Winde zu Strassen, und 'risse' (0..=1 Vorgabe 0) reisst Locher in die Decke: ein zweites, in Windlaenge gestrecktes Schwachstellen-Feld, das der Wind auffasert. Ein optionaler 'wirbel'-Block {'x','z' Kern m Vorgabe 0/0, 'staerke' ±3.2 rad Vorgabe 1.5, 'radius' 200..=50000 m Vorgabe 4000, 'auge' 0..=1 Vorgabe 0.9, 'trichter' 0..=1 Vorgabe 0} dreht die Decke zur Spiralarme-Zyklone: differentielle Scherung plus radiales Einlaufen, im Kern blendet das Auge die Bewoelkung blank, und ab 2.4 rad Drall traegt der Kern den Tornadowolken-Trichter. Die Schicht-Huelle kommt aus 'schicht' {'base_y' 18, 'top_y' 40, 'band' 6, 'coverage' 0.5, 'dichte' 0.8, 'scale' 90 m, 'samen' 7 — Zahlen wie im Kern}. Gemittelt an der Weltstelle 'x'/'z' zur Höhe 'hoehe' (Vorgabe 29 m) meldet die Tür den Abtastpunkt 'feld_x'/'feld_z', Drall, Riss-Blende 'loch', 'auge', 'trichter', die Bewoelkung 'bedeckung' samt 'bedeckung_roh' ohne Verformung und die Huellendichte 'dichte'; mit Wirbel dazu die Kern-Schnitttafel 'quer' (je Eintrag 'abstand', 'drall', 'auge', 'trichter', 'bedeckung') ueber ±1.2 Radius und den 'raster_stempel' ueber ein 16x16-Feld — zweimal gleiche Parameter, zweimal bitgleiche Decke. Der WGSL-Spiegel sitzt in `wolkenform.wgsl`; die Szene (Froxel-Wolken) ist als Verbraucher noch nicht angebunden",
+            json!({ "typ": "object", "felder": {
+                "start": {},
+                "zeit": { "typ": "number" },
+                "hoehe": { "typ": "number" },
+                "zug": { "typ": "number" },
+                "streckung": { "typ": "number" },
+                "risse": { "typ": "number" },
+                "wirbel": {},
+                "schicht": {},
+                "x": { "typ": "number" },
+                "z": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let start = args
+                .get("start")
+                .and_then(Value::as_array)
+                .filter(|a| a.len() == 2)
+                .ok_or("wetter-wolken: 'start' braucht zwei Zahlen [x,z]")?;
+            let wx = start[0].as_f64().ok_or("wetter-wolken: start[0] keine Zahl")?;
+            let wz = start[1].as_f64().ok_or("wetter-wolken: start[1] keine Zahl")?;
+            let zeit = zahl(&args, "zeit", 0.0)?;
+            let zieh = zahl(&args, "zug", 0.6)?;
+            let streckung = zahl(&args, "streckung", 1.2)?;
+            let risse = zahl(&args, "risse", 0.0)?;
+            let mut wind = Wolkenwind::neu(
+                wx as f32,
+                wz as f32,
+                zeit,
+                zieh as f32,
+                streckung as f32,
+                risse as f32,
+            )
+            .map_err(|e| e.replace("wolkenform: ", "wetter-wolken: "))?;
+            if let Some(w) = args.get("wirbel") {
+                if !w.is_null() {
+                    let wv = Wirbel::neu(
+                        zahl(w, "x", 0.0)? as f32,
+                        zahl(w, "z", 0.0)? as f32,
+                        zahl(w, "staerke", 1.5)? as f32,
+                        zahl(w, "radius", 4000.0)? as f32,
+                        zahl(w, "auge", 0.9)? as f32,
+                        zahl(w, "trichter", 0.0)? as f32,
+                    )
+                    .map_err(|e| e.replace("wolkenform: ", "wetter-wolken: "))?;
+                    wind = wind.mit_wirbel(wv);
+                }
+            }
+            let s = args.get("schicht").cloned().unwrap_or(Value::Null);
+            let samen = match s.get("samen") {
+                Some(_) => {
+                    let v = samen_aus(&s)?;
+                    u32::try_from(v).map_err(|_| "wetter-wolken: 'samen' ueber u32".to_string())?
+                }
+                None => 7,
+            };
+            let schicht = CloudLayer {
+                base_y: zahl(&s, "base_y", 18.0)? as f32,
+                top_y: zahl(&s, "top_y", 40.0)? as f32,
+                band: zahl(&s, "band", 6.0)? as f32,
+                coverage: zahl(&s, "coverage", 0.5)? as f32,
+                density: zahl(&s, "dichte", 0.8)? as f32,
+                scale: zahl(&s, "scale", 90.0)? as f32,
+                g: 0.6,
+                ms: 0.15,
+                albedo: [1.0, 1.0, 1.0],
+                seed: samen,
+            };
+            let x = zahl(&args, "x", 0.0)? as f32;
+            let z = zahl(&args, "z", 0.0)? as f32;
+            let hoehe = zahl(&args, "hoehe", 29.0)? as f32;
+            let b = wolken_bild(&wind, &schicht, [x, hoehe, z])
+                .map_err(|e| e.replace("wolkenform: ", "wetter-wolken: "))?;
+            // Kern-Schnitt quer durch den Wirbel: 11 Proben ueber ±1.2 Radius.
+            let mut quer = Vec::new();
+            if let Some(wv) = wind.wirbel {
+                for k in 0..11i32 {
+                    let ab = (k - 5) as f32 * 0.24 * wv.radius;
+                    let q = wolken_bild(&wind, &schicht, [wv.x + ab, hoehe, wv.z])
+                        .map_err(|e| e.replace("wolkenform: ", "wetter-wolken: "))?;
+                    quer.push(json!({
+                        "abstand": ab,
+                        "drall": q.drall as f64,
+                        "auge": q.auge as f64,
+                        "trichter": q.trichter as f64,
+                        "bedeckung": q.bedeckung as f64,
+                    }));
+                }
+            }
+            // Raster-Stempel ueber der Decke um die Weltstelle.
+            let masche = schicht.scale * 4.0;
+            let mut werte = Vec::with_capacity(16 * 16);
+            for iz in 0..16i32 {
+                for ix in 0..16i32 {
+                    let px = x + (ix as f32 - 7.5) * masche;
+                    let pz = z + (iz as f32 - 7.5) * masche;
+                    let r = wolken_bild(&wind, &schicht, [px, hoehe, pz])
+                        .map_err(|e| e.replace("wolkenform: ", "wetter-wolken: "))?;
+                    werte.push(quant(r.dichte as f64) as f64);
+                }
+            }
+            Ok(json!({
+                "feld_x": b.feld_x as f64,
+                "feld_z": b.feld_z as f64,
+                "drall": b.drall as f64,
+                "loch": b.loch as f64,
+                "auge": b.auge as f64,
+                "trichter": b.trichter as f64,
+                "bedeckung": b.bedeckung as f64,
+                "bedeckung_roh": b.bedeckung_roh as f64,
+                "dichte": b.dichte as f64,
+                "quer": quer,
+                "raster_stempel": hex16(stempel(&werte)),
             }))
         },
     );
@@ -3423,5 +3545,107 @@ mod tests {
                 json!({ "start": [1.0, 2.0], "drehrate": -0.5 })
             )
             .is_err());
+    }
+
+    /// Der Wolkenritt: dieselbe Sturm-Sonde wie im GPU-Tor — Wind,
+    /// Drift, Dehnung, Risse und ein Wirbel mit vollem Trichter.
+    fn wolkenritt() -> Value {
+        json!({
+            "start": [26.0, -14.0], "zeit": 25000.0, "zug": 0.8,
+            "streckung": 2.4, "risse": 0.8,
+            "wirbel": { "x": -400.0, "z": 250.0, "staerke": 2.9,
+                        "radius": 5200.0, "auge": 0.9, "trichter": 1.0 },
+            "x": 120.0, "z": -60.0, "hoehe": 29.0,
+        })
+    }
+
+    #[test]
+    fn wolken_wolken_tuer_kerntreu_und_blanker_wind() {
+        let ctx = welt("wolkenwind");
+        // Stiller Himmel: ohne Wind und Wirbel ist die gemeldete
+        // Huellendichte BITGENAU die des Bestandskerns.
+        let i = ctx
+            .call(
+                "meer.wetter_wolken",
+                json!({ "start": [0.0, 0.0], "x": 300.0, "z": -111.0 }),
+            )
+            .unwrap();
+        let l = CloudLayer {
+            base_y: 18.0,
+            top_y: 40.0,
+            band: 6.0,
+            coverage: 0.5,
+            density: 0.8,
+            scale: 90.0,
+            g: 0.6,
+            ms: 0.15,
+            albedo: [1.0, 1.0, 1.0],
+            seed: 7,
+        };
+        let soll = re_render::clouds::cloud_density(&l, [300.0, 29.0, -111.0]);
+        assert_eq!(i["dichte"].as_f64().unwrap(), soll as f64);
+        assert_eq!(i["feld_x"].as_f64().unwrap(), 300.0);
+        assert_eq!(i["feld_z"].as_f64().unwrap(), -111.0);
+        assert_eq!(i["quer"].as_array().unwrap().len(), 0);
+        // Wolkenritt: die Tür meldet exakt, was der Kern rechnet.
+        let args = wolkenritt();
+        let g = ctx.call("meer.wetter_wolken", args.clone()).unwrap();
+        let w = Wolkenwind::neu(26.0, -14.0, 25000.0, 0.8, 2.4, 0.8)
+            .unwrap()
+            .mit_wirbel(Wirbel::neu(-400.0, 250.0, 2.9, 5200.0, 0.9, 1.0).unwrap());
+        let b = wolken_bild(&w, &l, [120.0, 29.0, -60.0]).unwrap();
+        assert_eq!(g["feld_x"].as_f64().unwrap(), b.feld_x as f64);
+        assert_eq!(g["drall"].as_f64().unwrap(), b.drall as f64);
+        assert_eq!(g["bedeckung"].as_f64().unwrap(), b.bedeckung as f64);
+        assert_eq!(g["dichte"].as_f64().unwrap(), b.dichte as f64);
+        // Die Kern-Schnitttafel: 11 Proben, draussen ruhige Blenden,
+        // am Kern Drall, Auge und — bei 2.9 rad — der Trichter.
+        let quer = g["quer"].as_array().unwrap();
+        assert_eq!(quer.len(), 11);
+        assert_eq!(quer[0]["drall"].as_f64().unwrap(), 0.0);
+        assert_eq!(quer[10]["drall"].as_f64().unwrap(), 0.0);
+        let kern = &quer[5];
+        assert_eq!(kern["abstand"].as_f64().unwrap(), 0.0);
+        assert!(kern["auge"].as_f64().unwrap() > 0.8);
+        // Bei 2.9 rad steht das Trichter-Tor auf (2.9−2.4)/0.8 = 0.625.
+        assert!(kern["trichter"].as_f64().unwrap() > 0.6);
+        // Einen Zug neben dem Kern (Singularitäts-Kappe bei r=0): Drall.
+        assert!(quer[6]["drall"].as_f64().unwrap() > 0.0);
+        assert_eq!(g["raster_stempel"].as_str().unwrap(), "c0cfc8bcaef850ef");
+    }
+
+    #[test]
+    fn wolken_tuer_wchter_und_zwilling() {
+        let ctx = welt("wolkenwacht");
+        // Wächter: Wind über der Kappe, Radius unter der Sohle, Auge
+        // über eins, drei Zahlen im Startvektor.
+        assert!(ctx
+            .call("meer.wetter_wolken", json!({ "start": [90.0, 0.0] }))
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.wetter_wolken",
+                json!({ "start": [1.0, 2.0], "wirbel": { "radius": 100.0 } })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.wetter_wolken",
+                json!({ "start": [1.0, 2.0], "wirbel": { "auge": 1.5 } })
+            )
+            .is_err());
+        assert!(ctx
+            .call("meer.wetter_wolken", json!({ "start": [1.0] }))
+            .is_err());
+        // Zwilling: zweimal gleiche Parameter, zweimal bitgleiche Decke.
+        let a = ctx.call("meer.wetter_wolken", wolkenritt()).unwrap();
+        let b = ctx.call("meer.wetter_wolken", wolkenritt()).unwrap();
+        assert_eq!(a, b);
+        // Ein null-Wirbel ist kein Wirbel.
+        let mut m = wolkenritt();
+        m["wirbel"] = Value::Null;
+        let ohne = ctx.call("meer.wetter_wolken", m).unwrap();
+        assert_eq!(ohne["quer"].as_array().unwrap().len(), 0);
+        assert_eq!(ohne["trichter"].as_f64().unwrap(), 0.0);
     }
 }

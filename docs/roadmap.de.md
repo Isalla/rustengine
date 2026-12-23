@@ -1107,6 +1107,26 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       `schwimmen.naesse` treibt die Materialantwort; die lesende
       Tür steht, es fehlt die Verbraucherseite bei Teilchen und
       Material
+- [ ] Wolkenverformung durch Wind (Wolkenkasten, registriert
+      2026-12-23): Windrichtung und -stärke formen die Wolkendecke —
+      die Hülle zieht mit der Weltuhr, Raumwind walzt sie quer zu
+      Strassen und reisst Löcher in die Decke, ein Wirbelkern dreht
+      sie zur Spiralarme-Zyklone mit blankem Auge, und ab hartem
+      Drall steht der Tornadowolken-Trichter im Kern
+      *(erster Schlag gelandet 2026-12-23: der Kern
+      `re_render::wolkenform` — Wirbel-Scherung ohne Sinus
+      (`+ - * / sqrt`, differentielle Drehung plus radiales
+      Einlaufen), Drift, Dehnung im Windrahmen, ein quer gequetschtes
+      Rissfeld, Auge und Trichter als Blenden der Bewölkung; der
+      WGSL-Spiegel `wolkenform.wgsl` (`re_wgpu::WolkenformGpu`) hält
+      Tap-Parität — bitgenau, wo die Brüche Identitäten sind, Ulps
+      sonst (Tor `re-wgpu/tests/wolkenform.rs`); die Tür
+      `meer.wetter_wolken` meldet Feldpunkt, Drall, Blenden,
+      Bedeckung samt Kern-Schnitttafel und `raster_stempel`, der
+      Wolkenritt-Goldstempel `c0cfc8bcaef850ef` nagelt die Szene
+      fest; ehrlicher Rest: die Szene als Verbraucher — der
+      Wolkenzweig des Froxel-Passes kennt die Wind-Uniformen noch
+      nicht, bis dahin malt nur die Tür die verformte Decke)*
 
 ## M15 — Zwischensequenzen & Intros ✅
 

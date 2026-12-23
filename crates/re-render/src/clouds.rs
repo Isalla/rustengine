@@ -92,7 +92,7 @@ pub fn cloud_fbm(x: f32, z: f32, seed: u32) -> f32 {
 /// Smoothstep mit eigener Klammer (die Built-ins duerfen CPU und GPU
 /// nicht auseinanderlaufen) — Zug fuer Zug `cloud_ss` in
 /// `deferred.wgsl`.
-fn cloud_ss(e0: f32, e1: f32, x: f32) -> f32 {
+pub(crate) fn cloud_ss(e0: f32, e1: f32, x: f32) -> f32 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }

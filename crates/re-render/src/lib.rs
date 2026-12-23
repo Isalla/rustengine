@@ -74,6 +74,7 @@ pub mod temporal;
 pub mod tupscale;
 pub mod ui;
 pub mod vsm;
+pub mod wolkenform;
 
 pub use backend::{DrawBatch, GfxBackend, GfxBackendSend, GfxError, NullBackend, Sprite};
 pub use billboard::{billboard_matrix, unit_quad, uv_rect};

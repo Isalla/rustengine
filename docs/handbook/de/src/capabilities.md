@@ -414,7 +414,13 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   `meer.brechung` blickt unters Wasser: Brechungsversatz im Schirmraum
   aus der Oberflächen-Normalen, Schlick-Fresnel und ein Tiefen-Fade
   je Kanal, in dem Rot zuerst stirbt — auf Wunsch grund- und
-  spiegelungsgemischt zur fertigen Farbe.
+  spiegelungsgemischt zur fertigen Farbe. Und der Wind formt die
+  Wolken: `meer.wetter_wolken` zieht die Hülle mit der Weltuhr, walzt
+  Raumwind quer zu Strassen und reisst Löcher in die Decke; ein
+  `wirbel`-Block dreht sie zur Spiralarme-Zyklone mit blankem Auge,
+  und ab hohem Drall steht der Tornadowolken-Trichter im Kern —
+  melden doch der Kern `re_render::wolkenform`, sein WGSL-Spiegel und
+  die Tür Feldpunkt, Blenden und Dichte tapgenau.
 - **Weltuhr (`weltuhr.*`)** — eine deterministische Zeitfunktion für
   die ganze Welt: aus Weltsekunden backt sie Sonnenstrahl,
   Himmelsfarbe, die Zeltgewichte der Jahreszeiten und ein PCG-Farbkleid

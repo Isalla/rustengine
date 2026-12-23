@@ -51,6 +51,7 @@ pub mod rr;
 pub mod sdf;
 pub mod ui;
 pub mod vsm;
+pub mod wolkenform;
 
 pub use bake::BakeGpu;
 pub use belag::BelagGpu;
@@ -69,6 +70,7 @@ pub use rc::RcGpu;
 pub use rr::RrGpu;
 pub use sdf::SdfGpu;
 pub use vsm::VsmGpu;
+pub use wolkenform::{WolkenformGpu, WolkenSonde};
 
 use deferred::Deferred;
 pub use deferred::{
