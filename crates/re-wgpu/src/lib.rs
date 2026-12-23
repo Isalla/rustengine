@@ -33,6 +33,7 @@ use re_render::{Camera, DrawBatch, GfxBackend, GfxError};
 
 pub mod bake;
 pub mod belag;
+pub mod brechung;
 pub mod clipmap;
 pub mod deferred;
 pub mod fieldgpu;
@@ -53,6 +54,7 @@ pub mod vsm;
 
 pub use bake::BakeGpu;
 pub use belag::BelagGpu;
+pub use brechung::{BrechungGpu, Sonden};
 pub use clipmap::ClipGpu;
 pub use fieldgpu::{FieldGpu, FieldInit};
 pub use film::FilmGpu;

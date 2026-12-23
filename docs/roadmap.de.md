@@ -1973,7 +1973,19 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       See und Flüssen sampeln (Schirm-Raum-Versatz), Fresnel-Mischung
       mit der bestehenden Spiegelung, Tiefen-Fade zum sichtbaren
       Grund; nur opt-in-Türen, Idle-Bild und beide Beweis-Stempel
-      bleiben bitgleich
+      bleiben bitgleich *(erster Schlag gelandet 2026-12-23: der
+      Brechungs-Kern `re_render::brechung` — Schirm-Raum-Parallaxe
+      aus der Abplattung des scheinbaren Grunds (`tiefe·(1−N_LOT)·
+      n.xz/cos`), Fresnel als Schlick-Polynom, Tiefen-Fade als
+      rationale Beer-Form `1/(1+k·d·3/Trübung)` je Kanal mit
+      Rot-zuerst-Extinktion; der WGSL-Spiegel `brechung.wgsl`
+      (`re_wgpu::BrechungGpu`) hält Tap-Parität — bitgenau wo die
+      Brüche Identitäten sind, Ulps sonst; die opt-in-Tür
+      `meer.brechung` meldet Versatz, Fresnel, Durchlässigkeit und
+      mischt auf Wunsch Grund und Spiegelung zur fertigen Farbe —
+      der Viewport bleibt unangetastet, Idle-Bild und Beweis-Stempel
+      bitgleich; das Zusatz-Bild der Szene OHNE Wasser tatsächlich
+      durchzusamplen bleibt dem Viewport-Pass vorbehalten)*
 - [ ] Kaustiken auf dem Grund: animierte Lichtmuster, getrieben von
       demselben Spektralblatt, das schon weiß, wo sich Kämme ballen,
       auf Sand und Fels projiziert, Stärke nach Wassertiefe und mit

@@ -404,6 +404,10 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   No-Go-Zone, Kiel und Wasserwiderstand). Mit
   optionalem `welt`-Block liest die Karte ihr Klima aus der
   Feature-Regel der erzeugten Welt statt aus der gesäten Synthetik.
+  `meer.brechung` blickt unters Wasser: Brechungsversatz im Schirmraum
+  aus der Oberflächen-Normalen, Schlick-Fresnel und ein Tiefen-Fade
+  je Kanal, in dem Rot zuerst stirbt — auf Wunsch grund- und
+  spiegelungsgemischt zur fertigen Farbe.
 - **Weltuhr (`weltuhr.*`)** — eine deterministische Zeitfunktion für
   die ganze Welt: aus Weltsekunden backt sie Sonnenstrahl,
   Himmelsfarbe, die Zeltgewichte der Jahreszeiten und ein PCG-Farbkleid

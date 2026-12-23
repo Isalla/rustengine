@@ -1821,7 +1821,19 @@ behind the security phase unless the author decides otherwise.*
       and rivers' surface normals (screen-space offset), Fresnel-blend
       with the existing reflection, depth-fade toward the visible
       floor; opt-in doors only, the idle picture and both proof stamps
-      stay bit-identical
+      stay bit-identical *(first strike landed 2026-12-23: the
+      refraction kernel `re_render::brechung` — screen-space parallax
+      from the flattened apparent floor (`tiefe·(1−N_LOT)·n.xz/cos`),
+      Fresnel as a Schlick polynomial, depth-fade as a rational Beer
+      form `1/(1+k·d·3/turbidity)` per channel with red-dies-first
+      extinction; the WGSL mirror `brechung.wgsl` (`re_wgpu::BrechungGpu`)
+      holds tap parity — bit-exact where the fractions are identities,
+      ulps otherwise; the opt-in door `meer.brechung` reports offset,
+      Fresnel and transmittance and, when asked, blends floor and
+      reflection into the finished colour — the viewport stays
+      untouched, the idle picture and proof stamps bit-identical;
+      actually sampling the offscreen scene-without-water is reserved
+      for the viewport pass)*
 - [ ] Caustics on the floor: animated light patterns driven by the
       same spectral sheet that already knows where crests gather,
       projected onto sand and rock, strength scaled by water depth and

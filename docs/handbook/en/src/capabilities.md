@@ -378,7 +378,10 @@ Four eras joined the registry after the basics above:
   itself (sail polar, no-go zone, keel and water drag). With an
   optional `welt` block the card reads its climate
   from the generated world's own feature rule instead of the seeded
-  synth.
+  synth. `meer.brechung` looks under the water: screen-space
+  refraction offset from the surface normal, Schlick Fresnel, and a
+  per-channel depth fade where red dies first — optionally blending
+  floor and reflection into the finished colour.
 - **World clock (`weltuhr.*`)** — one deterministic time function for
   the whole world: world seconds bake the sun ray, the sky colour, the
   season's tent weights and a PCG colour dress on house trigonometry,

@@ -1869,6 +1869,109 @@ pub fn register_meer_tools(seam: &mut Seam) {
             }))
         },
     );
+    seam.register(
+        ToolSpec::new(
+            "meer.brechung",
+            "Den Brechungs-Abtaster des Unterwassermotes (M25 Kiste 1): 'normale' [x,y,z] mit y als Lot (Pflicht — dieselbe Normale, die `meer.normalen` meldet), 'tiefe' (Wasserhoehe ueber dem Grund in Metern, Pflicht, 0..=10000) und 'cos' (Kosinus des Blickwinkels gegen das Lot, 0.02..=1, Vorgabe 1); optional 'optik' {rot, gruen, blau, truebung} (Extinktion 1/m und Klarheit 0..=1, Vorgabe klare Kueste). Meldet 'versatz' [x,z] in Metern (um den sampelt der Zuschauer das Zusatz-Bild der Szene OHNE Wasser — Schirm-Raum-Parallaxe), 'fresnel' (Anteil der Spiegelung) und 'durchlaessigkeit' [r,g,b] (Tiefen-Fade, Rot stirbt zuerst). Mit 'grund' und 'spiegelung' (je [r,g,b]) liefert die Tuer die fertige 'farbe': gedimmter Grund unter fresnel-gemischter Spiegelung — der ganze Durchgang durch eine opt-in-Tuer, der Viewport bleibt unangetastet",
+            json!({ "typ": "object", "felder": {
+                "normale": {},
+                "tiefe": { "typ": "number" },
+                "cos": { "typ": "number" },
+                "optik": {},
+                "grund": {},
+                "spiegelung": {}
+            } }),
+        ),
+        |args| {
+            let vektor_aus = |name: &str| -> Result<[f64; 3], String> {
+                let liste = args
+                    .get(name)
+                    .and_then(|v| v.as_array())
+                    .ok_or(format!("Parameter '{name}' (Liste aus drei Zahlen) fehlt"))?;
+                if liste.len() != 3 {
+                    return Err(format!("Parameter '{name}' braucht genau drei Zahlen"));
+                }
+                let mut a = [0.0f64; 3];
+                for (ziel, wert) in a.iter_mut().zip(liste) {
+                    *ziel = wert
+                        .as_f64()
+                        .filter(|w| w.is_finite())
+                        .ok_or(format!("Parameter '{name}' enthaelt keine endliche Zahl"))?;
+                }
+                Ok(a)
+            };
+            let normale = vektor_aus("normale")?;
+            let tiefe = args
+                .get("tiefe")
+                .and_then(|v| v.as_f64())
+                .ok_or("Parameter 'tiefe' (Meter) fehlt")?;
+            let cos = match args.get("cos") {
+                None => 1.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'cos' keine Zahl")?,
+            };
+            let mut optik = re_render::brechung::BrechungOptik::default();
+            if let Some(o) = args.get("optik") {
+                let obj = o
+                    .as_object()
+                    .ok_or("Parameter 'optik' ist kein Objekt")?;
+                for (key, ziel) in [
+                    ("rot", &mut optik.rot),
+                    ("gruen", &mut optik.gruen),
+                    ("blau", &mut optik.blau),
+                    ("truebung", &mut optik.truebung),
+                ] {
+                    if let Some(w) = obj.get(key) {
+                        *ziel = w
+                            .as_f64()
+                            .filter(|w| w.is_finite())
+                            .ok_or(format!("Parameter 'optik.{key}' keine endliche Zahl"))?
+                            as f32;
+                    }
+                }
+            }
+            let b = re_render::brechung::brechung(
+                [normale[0] as f32, normale[1] as f32, normale[2] as f32],
+                tiefe as f32,
+                cos as f32,
+                &optik,
+            )?;
+            let antwort = json!({
+                "versatz": [b.versatz.0 as f64, b.versatz.1 as f64],
+                "fresnel": b.fresnel as f64,
+                "durchlaessigkeit": [
+                    b.durchlaessigkeit[0] as f64,
+                    b.durchlaessigkeit[1] as f64,
+                    b.durchlaessigkeit[2] as f64,
+                ],
+                "wert_stempel": hex16(stempel(&[
+                    b.versatz.0 as f64,
+                    b.versatz.1 as f64,
+                    b.fresnel as f64,
+                    b.durchlaessigkeit[0] as f64,
+                    b.durchlaessigkeit[1] as f64,
+                    b.durchlaessigkeit[2] as f64,
+                ])),
+            });
+            if args.get("grund").is_none() && args.get("spiegelung").is_none() {
+                return Ok(antwort);
+            }
+            let grund = vektor_aus("grund")?;
+            let spiegelung = vektor_aus("spiegelung")?;
+            let a = b.fresnel as f64;
+            let farbe: Vec<f64> = grund
+                .iter()
+                .zip(b.durchlaessigkeit.iter())
+                .zip(spiegelung.iter())
+                .map(|((g, d), s)| {
+                    let x = *g * (*d as f64);
+                    x * (1.0 - a) + *s * a
+                })
+                .collect();
+            let mut v = antwort.as_object().unwrap().clone();
+            v.insert("farbe".into(), json!(farbe));
+            Ok(Value::Object(v))
+        },
+    );
 }
 
 /// Der Schaumwert in der Blatthaelfte (fester Pruefpunkt der Tuer
@@ -2906,5 +3009,202 @@ mod tests {
                 json!({ "schwelle_netz": 1.5, "wind_x": 10.0 })
             )
             .is_err());
+    }
+
+    // ── M25 Kiste 1: `meer.brechung` — der Durchgang unters Wasser ──
+
+    #[test]
+    fn brechung_eben_lotrecht_ohne_allotria() {
+        let ctx = welt("brechung-eben");
+        let v = ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.0, 1.0, 0.0], "tiefe": 3.0 }),
+            )
+            .unwrap();
+        assert_eq!(v["versatz"][0].as_f64().unwrap(), 0.0);
+        assert_eq!(v["versatz"][1].as_f64().unwrap(), 0.0);
+        // Die Tuer meldet den f32-Kern als f64 — genagelt wird der
+        // Gleitpunkt-treue Uebergang, nicht die f64-Schreibweise.
+        assert_eq!(v["fresnel"].as_f64().unwrap(), 0.02f32 as f64);
+        let d = v["durchlaessigkeit"].as_array().unwrap();
+        assert!(d[0].as_f64().unwrap() < d[1].as_f64().unwrap());
+        assert!(d[1].as_f64().unwrap() < d[2].as_f64().unwrap());
+        assert!(d
+            .iter()
+            .all(|w| w.as_f64().unwrap() > 0.0 && w.as_f64().unwrap() < 1.0));
+        assert_eq!(v["wert_stempel"].as_str().unwrap().len(), 16);
+    }
+
+    #[test]
+    fn brechung_kippung_und_schiefer_blick_treiben_den_versatz() {
+        let ctx = welt("brechung-kipp");
+        let probes = |nx: f64, cos: f64| {
+            ctx.call(
+                "meer.brechung",
+                json!({ "normale": [nx, 1.0, 0.0], "tiefe": 2.0, "cos": cos }),
+            )
+            .unwrap()
+        };
+        assert!(
+            probes(0.3, 1.0)["versatz"][0].as_f64().unwrap()
+                > probes(0.1, 1.0)["versatz"][0].as_f64().unwrap()
+        );
+        assert!(
+            probes(0.2, 0.4)["versatz"][0].as_f64().unwrap()
+                > probes(0.2, 1.0)["versatz"][0].as_f64().unwrap()
+        );
+        assert!(
+            probes(0.2, 0.4)["fresnel"].as_f64().unwrap()
+                > probes(0.2, 1.0)["fresnel"].as_f64().unwrap()
+        );
+    }
+
+    #[test]
+    fn brechung_mischung_dimmt_und_spiegelt() {
+        let ctx = welt("brechung-mix");
+        // Spieglung allein: schwarzer Grund — die Farbe ist pur Fresnel.
+        let v = ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.0, 1.0, 0.0], "tiefe": 5.0,
+                        "grund": [0.0, 0.0, 0.0], "spiegelung": [1.0, 1.0, 1.0] }),
+            )
+            .unwrap();
+        let f = v["fresnel"].as_f64().unwrap();
+        let farbe = v["farbe"].as_array().unwrap();
+        for k in farbe {
+            assert!((k.as_f64().unwrap() - f).abs() < 1e-9);
+        }
+        // Tiebes Wasser mit weissem Grund: der Grund stirbt, die
+        // Farbe sinkt unter den Fresnel-Anteil ins Gedimmte.
+        let tief = ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.0, 1.0, 0.0], "tiefe": 400.0,
+                        "grund": [1.0, 1.0, 1.0], "spiegelung": [0.0, 0.0, 0.0] }),
+            )
+            .unwrap();
+        let farbe = tief["farbe"].as_array().unwrap();
+        assert!(farbe[0].as_f64().unwrap() < farbe[2].as_f64().unwrap());
+        assert!(
+            farbe[2].as_f64().unwrap() < 0.1,
+            "tiefe Laenge loescht das Licht"
+        );
+        // Grund ohne Spiegelung ist eine halbe Wahrheit — Absage.
+        assert!(ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.0, 1.0, 0.0], "tiefe": 1.0, "grund": [1.0, 0.0, 0.0] })
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn brechung_waechter_wachend() {
+        let ctx = welt("brechung-waechter");
+        assert!(ctx.call("meer.brechung", json!({ "tiefe": 1.0 })).is_err());
+        assert!(ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.0, 1.0], "tiefe": 1.0 })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.0, 0.0, 0.0], "tiefe": 1.0 })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.0, 1.0, 0.0], "tiefe": -1.0 })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.0, 1.0, 0.0], "tiefe": 1.0, "cos": 0.0 })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.0, 1.0, 0.0], "tiefe": 1.0, "optik": [1.0] })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.0, 1.0, 0.0], "tiefe": 1.0,
+                        "optik": { "rot": -0.5 } })
+            )
+            .is_err());
+        // Klare Vorgabe und explizite Optik divergieren sichtbar.
+        let klar = ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.0, 1.0, 0.0], "tiefe": 8.0 }),
+            )
+            .unwrap();
+        let trueb = ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.0, 1.0, 0.0], "tiefe": 8.0,
+                        "optik": { "truebung": 0.2 } }),
+            )
+            .unwrap();
+        assert!(
+            trueb["durchlaessigkeit"][0].as_f64().unwrap()
+                < klar["durchlaessigkeit"][0].as_f64().unwrap()
+        );
+    }
+
+    #[test]
+    fn brechung_spricht_dem_kern() {
+        // Tuer-Kern-Paritaet: dieselbe Sonde, bitgleiche Zahlen.
+        let ctx = welt("brechung-kern");
+        let v = ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.4, 1.0, -0.25], "tiefe": 2.5, "cos": 0.7 }),
+            )
+            .unwrap();
+        let b = re_render::brechung::brechung(
+            [0.4f32, 1.0, -0.25],
+            2.5,
+            0.7,
+            &re_render::brechung::BrechungOptik::default(),
+        )
+        .unwrap();
+        assert_eq!(v["versatz"][0].as_f64().unwrap(), b.versatz.0 as f64);
+        assert_eq!(v["versatz"][1].as_f64().unwrap(), b.versatz.1 as f64);
+        assert_eq!(v["fresnel"].as_f64().unwrap(), b.fresnel as f64);
+        for k in 0..3 {
+            assert_eq!(
+                v["durchlaessigkeit"][k].as_f64().unwrap(),
+                b.durchlaessigkeit[k] as f64
+            );
+        }
+    }
+
+    #[test]
+    fn brechung_goldstempel_sitzen() {
+        // Festgenagelt aus dem ersten ehrlichen Lauf dieser Maschine
+        // (2026-12-23, x86_64): geneigte Sonde mit Mischung.
+        let ctx = welt("brechung-gold");
+        let v = ctx
+            .call(
+                "meer.brechung",
+                json!({ "normale": [0.35, 1.0, -0.2], "tiefe": 3.25, "cos": 0.8,
+                        "grund": [0.8, 0.7, 0.5], "spiegelung": [0.4, 0.5, 0.6] }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("07d55079c8adabb8"));
+        assert_eq!(
+            v["farbe"].as_array().unwrap()[0].as_f64().unwrap(),
+            0.3263991877994559
+        );
     }
 }
