@@ -1741,8 +1741,9 @@ M14 post 4 (water physics) will have proven. Runs after M21.*
 - [x] Character controller: capsule against relief and water; slopes,
       steps, jumps — parity with the water boxes (`re-physics`:
       `Stepper`, `tests/stepper.rs` up to a bit-exact twin run)
-- [ ] Vehicles: wheeled motion on the same solver; boats coupling to
-      the M14 sea
+- [x] Vehicles: wheeled motion on the same solver; boats coupling to
+      the M14 sea (`re-physics`: `World::add_kart`, `kart_drive`, hinge
+      motors, `tests/vehicle.rs` up to a bit-exact twin run)
 - [ ] Cloth and soft bodies as a later box, once demand names it
 
 ## M23 — Realities: VR and XR ⬜

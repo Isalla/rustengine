@@ -1883,8 +1883,10 @@ wird. Läuft nach M21.*
 - [x] Figuren-Stepper: Kapsel gegen Relief und Wasser; Hänge,
       Stufen, Sprünge — Parität mit den Wasser-Kästen (`re-physics`:
       `Stepper`, `tests/stepper.rs` bis zum bitgenauen Zwillingslauf)
-- [ ] Fahrzeuge: Rad-Bewegung auf demselben Löser; Boote koppeln
-      ans M14-Meer
+- [x] Fahrzeuge: Rad-Bewegung auf demselben Löser; Boote koppeln
+      ans M14-Meer (`re-physics`: `World::add_kart`, `kart_drive`,
+      Scharnier-Motoren, `tests/vehicle.rs` bis zum bitgenauen
+      Zwillingslauf)
 - [ ] Stoff und weiche Körper als späterer Kasten, wenn die
       Nachfrage ihn nennt
 

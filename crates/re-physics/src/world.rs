@@ -134,6 +134,35 @@ impl World {
         &self.joints
     }
 
+    /// Setzt oder ändelt den Scharnier-Motor einer Fügung: Ziel-Tempo der
+    /// relativen Drehung (rad/s, positiv um die Weltachse von Körper A —
+    /// die Sortierung beim Anhängen ist bereits eingerechnet) und
+    /// Drehmoment-Obergrenze (N·m). Mit `max_torque = 0` läuft die Achse
+    /// wieder frei; ein gesetzter Motor weckt schlafende Partner, sonst
+    /// bliebe der Antrieb stumm.
+    pub fn set_motor(&mut self, joint: usize, target_speed: f32, max_torque: f32) {
+        assert!(
+            target_speed.is_finite() && max_torque.is_finite() && max_torque >= 0.0,
+            "Motorwerte müssen endlich sein; das Drehmoment nicht negativ"
+        );
+        let joint = &mut self.joints[joint];
+        assert!(
+            matches!(joint.kind, crate::joint::JointKind::Hinge { .. }),
+            "Ein Motor gehört auf ein Scharnier"
+        );
+        joint.motor_target = target_speed;
+        joint.motor_torque = max_torque;
+        if max_torque > 0.0 {
+            for i in [joint.a, joint.b] {
+                let body = &mut self.bodies[i];
+                if !body.is_static() {
+                    body.sleeping = false;
+                    body.sleep_timer = 0;
+                }
+            }
+        }
+    }
+
     pub fn bodies(&self) -> &[Body] {
         &self.bodies
     }
@@ -296,6 +325,7 @@ impl World {
             &mut self.joint_velocity,
             &mut self.bodies,
             &self.cfg.solver,
+            dt,
         );
         solve_position(&mut self.scratch, &mut self.bodies, &self.cfg.solver, dt);
         joint::solve_position(&self.joints, &mut self.bodies, &self.cfg.solver, dt);

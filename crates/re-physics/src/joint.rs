@@ -62,6 +62,13 @@ pub struct Joint {
     /// Ankerpunkt im lokalen Koordinatensystem von Körper B.
     pub anchor_b: Vec3,
     pub kind: JointKind,
+    /// Scharnier-Motor: Ziel der relativen Winkelgeschwindigkeit um die
+    /// Achse (rad/s, positiv um die Weltachse von Körper A), in Schritten
+    /// mit `b − a` gemessen. Nur für [`JointKind::Hinge`] wirksam.
+    pub motor_target: f32,
+    /// Höchstes Drehmoment des Motors (N·m). Die world rechnet daraus pro
+    /// Schritt den Impulsobergrenzwert `motor_torque · dt`.
+    pub motor_torque: f32,
 }
 
 impl Joint {
@@ -73,6 +80,8 @@ impl Joint {
             anchor_a,
             anchor_b,
             kind: JointKind::BallSocket,
+            motor_target: 0.0,
+            motor_torque: 0.0,
         }
     }
 
@@ -102,7 +111,27 @@ impl Joint {
                 axis_a: unit_axis(axis_a),
                 axis_b: unit_axis(axis_b),
             },
+            motor_target: 0.0,
+            motor_torque: 0.0,
         }
+    }
+
+    /// Legt den Scharnier-Motor fest: relative Ziel-Winkelgeschwindigkeit
+    /// (rad/s, positiv um die Weltachse von Körper A) und höchstes
+    /// Drehmoment (N·m). Nur für Scharniere erlaubt — Räder, Winden und
+    /// Propeller drehen an Achsen, nicht an Punkten.
+    pub fn with_motor(mut self, target_speed: f32, max_torque: f32) -> Self {
+        assert!(
+            matches!(self.kind, JointKind::Hinge { .. }),
+            "Ein Motor gehört auf ein Scharnier"
+        );
+        assert!(
+            target_speed.is_finite() && max_torque.is_finite() && max_torque >= 0.0,
+            "Motorwerte müssen endlich sein; das Drehmoment nicht negativ"
+        );
+        self.motor_target = target_speed;
+        self.motor_torque = max_torque;
+        self
     }
 
     /// Gedämpfte Feder zwischen zwei Ankerpunkten.
@@ -137,6 +166,8 @@ impl Joint {
                 stiffness,
                 damping,
             },
+            motor_target: 0.0,
+            motor_torque: 0.0,
         }
     }
 
@@ -150,6 +181,18 @@ impl Joint {
             finite_vec(self.anchor_a) && finite_vec(self.anchor_b),
             "Gelenkanker müssen endlich sein"
         );
+        assert!(
+            self.motor_target.is_finite()
+                && self.motor_torque.is_finite()
+                && self.motor_torque >= 0.0,
+            "Motorwerte müssen endlich sein; das Drehmoment nicht negativ"
+        );
+        if self.motor_target != 0.0 || self.motor_torque != 0.0 {
+            assert!(
+                matches!(self.kind, JointKind::Hinge { .. }),
+                "Ein Motor gehört auf ein Scharnier"
+            );
+        }
         match &mut self.kind {
             JointKind::BallSocket => {}
             JointKind::Hinge { axis_a, axis_b } => {
@@ -183,6 +226,9 @@ impl Joint {
         if self.a > self.b {
             std::mem::swap(&mut self.a, &mut self.b);
             std::mem::swap(&mut self.anchor_a, &mut self.anchor_b);
+            // Das Ziel ist `b − a` um A's Achse; vertauscht man die Körper,
+            // kehrt sich das Vorzeichen um, die Bedeutung bleibt.
+            self.motor_target = -self.motor_target;
             if let JointKind::Hinge { axis_a, axis_b } = &mut self.kind {
                 std::mem::swap(axis_a, axis_b);
             }
@@ -340,6 +386,8 @@ pub(crate) struct JointVelocityState {
     hinge_local: Vec3,
     hinge_u: Vec3,
     hinge_v: Vec3,
+    /// Aufgebrachter Motorimpuls dieses Schritts (pro Schritt neu).
+    motor_accum: f32,
 }
 
 impl JointVelocityState {
@@ -409,14 +457,52 @@ fn warm_start(joints: &[Joint], states: &mut [JointVelocityState], bodies: &mut 
     }
 }
 
+/// Scharnier-Motoren: jede aktive Achse wird einmal pro Schritt Richtung
+/// Ziel-Tempo geschoben, der Impuls ist auf `motor_torque · dt` gedeckelt.
+/// Die Achse ist der einzige freie Freiheitsgrad des Scharniers — die
+/// Zwangsreihen darunter und die Kontakte sehen das neue Radtempo und
+/// übersetzen es in Vortrieb.
+fn motor_pass(joints: &[Joint], states: &mut [JointVelocityState], bodies: &mut [Body], dt: f32) {
+    for (joint, state) in joints.iter().zip(states.iter_mut()) {
+        state.motor_accum = 0.0;
+        let JointKind::Hinge { .. } = joint.kind else {
+            continue;
+        };
+        if joint.motor_torque == 0.0 || !active(joint, bodies) {
+            continue;
+        }
+        // `prepare_hinge` hat die Warmstart-Achse schon auf die aktuelle
+        // Lage von A gedreht; `u × v` zeigt längs dieser Achse.
+        let axis = state.hinge_u.cross(state.hinge_v);
+        let kn = {
+            let a = &bodies[joint.a];
+            let b = &bodies[joint.b];
+            effective_angular_mass(a, b, axis)
+        };
+        if kn <= 1e-12 {
+            continue;
+        }
+        let (a, b) = pair(bodies, joint);
+        let rel = (b.ang - a.ang).dot(axis);
+        let delta = (joint.motor_target - rel) / kn;
+        let grenze = joint.motor_torque * dt;
+        let old = state.motor_accum;
+        let next = (old + delta).clamp(-grenze, grenze);
+        state.motor_accum = next;
+        angular_impulse(a, b, axis * (next - old));
+    }
+}
+
 /// Sequenzieller Geschwindigkeitslöser für alle starren Fügungen.
 pub(crate) fn solve_velocity(
     joints: &[Joint],
     states: &mut [JointVelocityState],
     bodies: &mut [Body],
     cfg: &SolverCfg,
+    dt: f32,
 ) {
     warm_start(joints, states, bodies);
+    motor_pass(joints, states, bodies, dt);
     for _ in 0..cfg.iterations {
         for (joint, state) in joints.iter().zip(states.iter_mut()) {
             if !matches!(joint.kind, JointKind::BallSocket | JointKind::Hinge { .. })
