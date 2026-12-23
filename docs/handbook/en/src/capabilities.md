@@ -375,7 +375,9 @@ Four eras joined the registry after the basics above:
   synthetic pressure map — and with `meer.wetter_drift` it steers a
   floating body: wind read at the ship per interval, tile re-baked
   to match; give it a `segl` block and the ship sails on the wind
-  itself (sail polar, no-go zone, keel and water drag). With an
+  itself (sail polar, no-go zone, keel and water drag) — and with an
+  `autosteur` block a waypoint, so the course becomes state: the rudder
+  beats to windward in legs and the report counts the tacks. With an
   optional `welt` block the card reads its climate
   from the generated world's own feature rule instead of the seeded
   synth. `meer.brechung` looks under the water: screen-space

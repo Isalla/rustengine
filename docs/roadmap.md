@@ -995,7 +995,13 @@ stack once the media basics are through. Plan details:
       speed through the water is killed) and quadratic water drag;
       the door reports logbook numbers (`fahrt_stempel`,
       `mittlere_fahrt`, heeling) and a golden stamp plus kernel parity
-      guard the sailing chain too)
+      guard the sailing chain too. And since 2026-12-23 the `autosteur`
+      block (waypoint, steering rate, proximity) makes the course a
+      state: `kreuz_soll` picks the heading per tick — direct when the
+      waypoint bears away, a 45° close-hauled reach inside the no-go
+      sector, held with a tack margin — so the ship beats to windward
+      in legs, and the door reports `wenden`, `kurs_stempel`,
+      `ende_kurs`, `end_distanz` and `ziel_erreicht`)
 - [ ] Follow-up (registered 2026-12-13 when M14 closed, rides with
       M8): spray & wetness feeds — the crest fold hands particles to
       the M8 effect path and `schwimmen.naesse` wetness drives

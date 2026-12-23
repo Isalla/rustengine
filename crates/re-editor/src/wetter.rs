@@ -12,7 +12,11 @@
 //! Blatt-Neuverbereitung. Und das Schiff fährt jetzt selbst: die
 //! Segelkette [`karte_segl_kette`] mit Segelpolare [`segel_kraft`] —
 //! scheinbarer Wind, No-Go-Zone, Kiel und Wasserwiderstand statt
-//! vorgespieltem Schub (Tür-Block `segl`). Der DAUER-Box „Wetterkarte als Welt-
+//! vorgespieltem Schub (Tür-Block `segl`). Mit dem `autosteur`-Block
+//! wird der Kurs zum Zustand: [`kreuz_soll`] wählt je Takt den
+//! Zweckkurs und, hoch am Wind, den Am-Wind-Kreuzzug — das Ruder hält
+//! den Bug mit [`Autopilot::steuergang`] drauf, und das Schiff kreuzt
+//! Schläge um Schläge gegen den Wind. Der DAUER-Box „Wetterkarte als Welt-
 //! beschreibung" ist der erste Schlag gelandet: der optionale
 //! `welt`-Block am Kartenrahmen (Weltatlas [`WeltAtlas`]) liest das
 //! Klima aus der Feature-Regel der Weltenzeugung — demselben
@@ -112,6 +116,19 @@ pub const KIEL_SEITLICH: f64 = 8.0;
 /// Wieviel der Seegang (Lesestufe 0..=1) von der Segelwirkung
 /// schluckt (0..=1) — bei Stufe 1 ist das Segel gerefft.
 pub const SEEGANG_DAMPF: f64 = 0.6;
+/// Kosinus und Sinus des Kreuzwinkels (45°): `KREUZ_KOS = cos 45°`,
+/// dieselbe Zahl für beide — die Am-Wind-Kurse entstehen durch eine
+/// 45°-Drehung des reinen Vor-Wind-Kurses, also ohne jeden
+/// Transzendenten (nur `+ - *`, die Wurzel steckt in der Konstante).
+pub const KREUZ_KOS: f64 = std::f64::consts::FRAC_1_SQRT_2;
+/// Marge, mit der ein Kreuzzug gehalten wird: erst wenn der andere
+/// Bug den Zweck um mehr als diesen Kosinus-Vorteil besser bedient,
+/// wird gewendet. Ohne Marge dithyrambisiert das Schiff auf der
+/// Winkelhalbierenden des Ziels genau hin und her.
+pub const KREUZ_MARGE: f64 = 0.05;
+/// Vorgabe des Steuergangs (1/s): wie schnell das Ruder den Bug zum
+/// Zweckkurs zieht — Blendfaktor je Sekunde, `kurs + gang·dt·(soll−kurs)`.
+pub const STEUERGANG_VORGABE: f64 = 0.6;
 /// Druck-Schwelle (Pa): unter ihr fängt die Karte an zu regnen —
 /// die M17-Regenregel der Kopplung (Kiste 3, „Nasser Fels").
 pub const REGEN_SCHWELLE: f64 = DRUCK_GRUND - 600.0;
@@ -1002,7 +1019,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
     seam.register(
         ToolSpec::new(
             "meer.wetter_drift",
-            "Karte->Schiff-Driftkette (Folge-Box 5d): `see_schwimmen` mit zeitveraenderlichem Wind — eine Kugel ('radius' 0.05..=10 m, 'dichte' 50..=20000 kg/m3 Vorgabe 500) startet bei 'x'/'z' ('y' Vorgabe 0) und faehrt 'schritte' (1..=4096, Vorgabe 240) Takte mit Blatt-Schub 'schub' m/s (0..=60, Vorgabe 4); je 'intervall' Schritte (1..=4096, Vorgabe 60) liest die Kette den Wind AN DER SCHIFFSSTELLE aus der Wetterkarte (Rahmen wie bei `meer.wetterkarte`: 'kanten'/'laenge'/'samen'/'zug'/'halbkugel', Start-'zeit' in Tagen; optional 'zelle_x'/'zelle_z'/'zelle_amp' als ortsfeste Tiefdruckzelle) und bestimmt ueber den Sturm-Kern die Lesestufe des Blattes — Blatt-Neuverbereitung je Intervall ('blatt_kanten' Zweierpotenz 2..=64 Vorgabe 16, 'blatt_laenge' 10..=4096 m Vorgabe 200, 'blatt_samen' Vorgabe = Karten-Samen). Meldet je Stufe 'zeit_s', Ort, Wind, 'staerke' und Kappung in 'stufen' (mit 'stufen_stempel' ueber der ganzen Geschichte) dazu 'spur_stempel', 'gleichlage', 'mittlere_drift' und 'end' wie bei `meer.schwimmen` — zweimal gleiche Parameter, zweimal bitgleiche Kette. Mit optionalem 'welt'-Block (wie bei `meer.wetterkarte`) liest die Kette ihren Intervall-Wind aus dem Regional-Atlas der Weltenzeugung. Mit 'segl'-Block ({'kurs': [x,z] Bugrichtung, 'flaeche' m² 0.5..=5000, 'verdraengung' kg 20..=2000000) fährt das Schiff aus dem WINDE statt aus dem Schub: scheinbarer Wind und Segelpolare (No-Go-Zone, Gipfel am Raumwind, Reffen im Seegang), Kiel und Wasserwiderstand treiben den Rumpf — 'schub' ist dann bedeutungslos, und die Tür meldet zusätzlich 'fahrt_stempel', 'mittlere_fahrt' (Log, relativ zum Wasser), 'hoechste_kraengung', 'ende_fahrt' und das 'segl'-Echo",
+            "Karte->Schiff-Driftkette (Folge-Box 5d): `see_schwimmen` mit zeitveraenderlichem Wind — eine Kugel ('radius' 0.05..=10 m, 'dichte' 50..=20000 kg/m3 Vorgabe 500) startet bei 'x'/'z' ('y' Vorgabe 0) und faehrt 'schritte' (1..=4096, Vorgabe 240) Takte mit Blatt-Schub 'schub' m/s (0..=60, Vorgabe 4); je 'intervall' Schritte (1..=4096, Vorgabe 60) liest die Kette den Wind AN DER SCHIFFSSTELLE aus der Wetterkarte (Rahmen wie bei `meer.wetterkarte`: 'kanten'/'laenge'/'samen'/'zug'/'halbkugel', Start-'zeit' in Tagen; optional 'zelle_x'/'zelle_z'/'zelle_amp' als ortsfeste Tiefdruckzelle) und bestimmt ueber den Sturm-Kern die Lesestufe des Blattes — Blatt-Neuverbereitung je Intervall ('blatt_kanten' Zweierpotenz 2..=64 Vorgabe 16, 'blatt_laenge' 10..=4096 m Vorgabe 200, 'blatt_samen' Vorgabe = Karten-Samen). Meldet je Stufe 'zeit_s', Ort, Wind, 'staerke' und Kappung in 'stufen' (mit 'stufen_stempel' ueber der ganzen Geschichte) dazu 'spur_stempel', 'gleichlage', 'mittlere_drift' und 'end' wie bei `meer.schwimmen` — zweimal gleiche Parameter, zweimal bitgleiche Kette. Mit optionalem 'welt'-Block (wie bei `meer.wetterkarte`) liest die Kette ihren Intervall-Wind aus dem Regional-Atlas der Weltenzeugung. Mit 'segl'-Block ({'kurs': [x,z] Bugrichtung, 'flaeche' m² 0.5..=5000, 'verdraengung' kg 20..=2000000) fährt das Schiff aus dem WINDE statt aus dem Schub: scheinbarer Wind und Segelpolare (No-Go-Zone, Gipfel am Raumwind, Reffen im Seegang), Kiel und Wasserwiderstand treiben den Rumpf — 'schub' ist dann bedeutungslos, und die Tür meldet zusätzlich 'fahrt_stempel', 'mittlere_fahrt' (Log, relativ zum Wasser), 'hoechste_kraengung', 'ende_fahrt' und das 'segl'-Echo. Mit 'autosteur'-Block ({'ziel': [x,z] Zweck auf der Karte, 'steuergang' 1/s 0.005..=20 Vorgabe 0.6, 'naete' m 0.5..=1000 Vorgabe 10) wird der Kurs ZUSTAND: das Ruder folgt je Takt dem Zweck, und liegt er hoch am Wind, kreuzt das Schiff in Schlägen hinüber (Am-Wind-Kurs, Wende mit Marge) — gemeldet werden 'wenden', 'kurs_stempel', 'ende_kurs', 'end_distanz' und 'ziel_erreicht'. Ohne 'autosteur' bleibt der Kurs vorgespielt und die Kette bitbildgleich zur ersten Segelfassung",
             json!({ "typ": "object", "felder": {
                 "x": { "typ": "number" },
                 "z": { "typ": "number" },
@@ -1024,6 +1041,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                 "dichte": { "typ": "number" },
                 "schub": { "typ": "number" },
                 "segl": {},
+                "autosteur": {},
                 "schritte": { "typ": "number" },
                 "intervall": { "typ": "number" }
             } }),
@@ -1098,6 +1116,32 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                 }
                 Some(_) => return Err("Parameter 'segl' kein Objekt".into()),
             };
+            let autosteur = match args.get("autosteur") {
+                None | Some(Value::Null) => None,
+                Some(Value::Object(_)) => {
+                    if segel.is_none() {
+                        return Err(
+                            "Parameter 'autosteur' braucht ein 'segl' — ohne Segel kein Ruder"
+                                .into(),
+                        );
+                    }
+                    let v = &args["autosteur"];
+                    let ziel = v
+                        .get("ziel")
+                        .and_then(Value::as_array)
+                        .filter(|a| a.len() == 2)
+                        .ok_or("Parameter 'autosteur.ziel' braucht zwei Zahlen [x,z]")?;
+                    Some(Autopilot::neu(
+                        (
+                            ziel[0].as_f64().ok_or("autosteur.ziel: keine Zahl")?,
+                            ziel[1].as_f64().ok_or("autosteur.ziel: keine Zahl")?,
+                        ),
+                        zahl(v, "steuergang", STEUERGANG_VORGABE)?,
+                        zahl(v, "naete", 10.0)?,
+                    )?)
+                }
+                Some(_) => return Err("Parameter 'autosteur' kein Objekt".into()),
+            };
             let (erg_drift, erg_stufen, segl_echo) = match &segel {
                 Some(s) => {
                     let e = karte_segl_kette(
@@ -1108,27 +1152,37 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                         zahl(&args, "blatt_laenge", 200.0)?,
                         blatt_samen,
                         s,
+                        autosteur.as_ref(),
                         (x, y, z),
                         zahl(&args, "radius", 0.5)?,
                         zahl(&args, "dichte", 500.0)?,
                         schritte as u64,
                         intervall as u64,
                     )?;
-                    (
-                        e.drift,
-                        e.stufen,
-                        Some(json!({
-                            "fahrt_stempel": hex16(e.fahrt_stempel),
-                            "mittlere_fahrt": e.mittlere_fahrt,
-                            "hoechste_kraengung": e.hoechste_kraengung,
-                            "ende_fahrt": [e.ende_fahrt.0, e.ende_fahrt.1],
-                            "segel": {
-                                "kurs": [s.kurs.0, s.kurs.1],
-                                "flaeche": s.flaeche,
-                                "verdraengung": s.verdraengung,
-                            },
-                        })),
-                    )
+                    let mut echo = json!({
+                        "fahrt_stempel": hex16(e.fahrt_stempel),
+                        "mittlere_fahrt": e.mittlere_fahrt,
+                        "hoechste_kraengung": e.hoechste_kraengung,
+                        "ende_fahrt": [e.ende_fahrt.0, e.ende_fahrt.1],
+                        "segel": {
+                            "kurs": [s.kurs.0, s.kurs.1],
+                            "flaeche": s.flaeche,
+                            "verdraengung": s.verdraengung,
+                        },
+                    });
+                    if let Some(steu) = autosteur {
+                        echo["autosteur"] = json!({
+                            "ziel": [steu.ziel.0, steu.ziel.1],
+                            "steuergang": steu.steuergang,
+                            "naete": steu.naete,
+                            "wenden": e.wenden,
+                            "kurs_stempel": hex16(e.kurs_stempel),
+                            "ende_kurs": [e.ende_kurs.0, e.ende_kurs.1],
+                            "end_distanz": e.end_distanz,
+                            "ziel_erreicht": e.ziel_erreicht,
+                        });
+                    }
+                    (e.drift, e.stufen, Some(echo))
                 }
                 None => {
                     let erg = karte_schiff_kette(
@@ -1226,6 +1280,42 @@ impl Segel {
     }
 }
 
+/// Der Autopilot der Segelkette: ein Zweck auf der Karte, ein
+/// Steuergang und eine Nähe, ab der das Schiff als angekommen gilt.
+/// Der Kurs wird damit ZUSTAND der Kette — das Ruder folgt ihm, und
+/// [`kreuz_soll`] wählt je Takt den Bug, der dem Zweck am nächsten
+/// kommt, notfalls über Kreuze gegen den Wind.
+#[derive(Clone, Copy, Debug)]
+pub struct Autopilot {
+    /// Zielort (x, z) in Metern.
+    pub ziel: (f64, f64),
+    /// Steuergang (1/s, 0.005..=20): wie fest das Ruder hält.
+    pub steuergang: f64,
+    /// Nähe (Meter, 0.5..=1000): unter ihr gilt der Zweck als erreicht.
+    pub naete: f64,
+}
+
+impl Autopilot {
+    /// Nimmt Zweck, Steuergang und Nähe ab — mit Wächtern über
+    /// Endlichkeit und Spannen.
+    pub fn neu(ziel: (f64, f64), steuergang: f64, naete: f64) -> Result<Self, String> {
+        if !(ziel.0.is_finite() && ziel.1.is_finite()) {
+            return Err("autosteur: Ziel ist nicht endlich".into());
+        }
+        if !(steuergang.is_finite() && (0.005..=20.0).contains(&steuergang)) {
+            return Err("autosteur: Steuergang muss zwischen 0.005 und 20 1/s liegen".into());
+        }
+        if !(naete.is_finite() && (0.5..=1000.0).contains(&naete)) {
+            return Err("autosteur: Naehe muss zwischen 0.5 und 1000 Metern liegen".into());
+        }
+        Ok(Autopilot {
+            ziel,
+            steuergang,
+            naete,
+        })
+    }
+}
+
 /// Die Segelpolare als reine Datentür: gegeben wahrer Wind, Fahrt
 /// über Grund, Strom, Kurs und Lesestufe meldet sie die Beschleunigung
 /// (x, z m/s²) und die Krängungsskala 0..=1 (Quer-Kraft über Gewicht,
@@ -1299,6 +1389,77 @@ pub fn segel_kraft(
     Ok((ax, az, kraengung))
 }
 
+/// Der Zweckkurs des Autopiloten (Kreuzregel): gegeben wahrer Wind,
+/// Bug, Richtung zum Zweck und die gehaltene Kreuzzug-Seite meldet die
+/// Funktion den Kurs, den das Ruder anstrebt, die neue Seite und ob
+/// eben gewendet wurde.
+///
+/// Liegt der Zweck außerhalb der No-Go-Zone (`wind·zum > −SEGEL_NOGO`,
+/// mit dem wahren Wind als Näherung für den scheinbaren), läuft das
+/// Schiff ihn direkt an. Liegt er hoch am Wind, wählt die Regel einen
+/// der beiden Am-Wind-Kurse: 45°-Drehungen des reinen Vor-Wind-Kurses
+/// [`KREUZ_KOS`] — zwei Kandidaten, beide jenseits der No-Go-Grenze,
+/// und derjenige mit dem größeren Vorteil auf den Zweck gewinnt. Der
+/// gehaltene Zug wird mit [`KREUZ_MARGE`] bevorzugt, sonst springt der
+/// Bug auf der Winkelhalbierenden des Ziels hin und her; so entsteht
+/// ein echter Schlag gegen den Wind: Kreuz um Kreuz, mit Wenden.
+/// Volksschul-Arithmetik, keine Transzendenten.
+pub fn kreuz_soll(
+    wind: (f64, f64),
+    kurs: (f64, f64),
+    zum: (f64, f64),
+    seite: i32,
+) -> Result<((f64, f64), i32, bool), String> {
+    for w in [wind.0, wind.1, kurs.0, kurs.1, zum.0, zum.1] {
+        if !w.is_finite() {
+            return Err("autosteur: Eingabe ist nicht endlich".into());
+        }
+    }
+    let wl2 = wind.0 * wind.0 + wind.1 * wind.1;
+    let zl2 = zum.0 * zum.0 + zum.1 * zum.1;
+    if wl2 <= 0.0 || zl2 <= 0.0 {
+        // Flaute oder Zweck auf dem Bugscheit: der Bug hält, was er hat.
+        return Ok((kurs, seite, false));
+    }
+    let wl = wl2.sqrt();
+    let (wx, wz) = (wind.0 / wl, wind.1 / wl);
+    let zl = zl2.sqrt();
+    let (zx, zz) = (zum.0 / zl, zum.1 / zl);
+    if wx * zx + wz * zz > -SEGEL_NOGO {
+        // Der Zweck ist frei: direkte Fahrt, kein Kreuzzug.
+        return Ok(((zx, zz), 0, false));
+    }
+    // Die beiden Am-Wind-Kurse: Vor-Wind-Richtung (−wind) um ±45°.
+    let (px, pz) = (KREUZ_KOS * (-wx + wz), KREUZ_KOS * (-wx - wz));
+    let (mx, mz) = (KREUZ_KOS * (-wx - wz), KREUZ_KOS * (wx - wz));
+    let dp = px * zx + pz * zz;
+    let dm = mx * zx + mz * zz;
+    let (gibt_x, gibt_z, neu) = match seite {
+        1 => {
+            if dp + KREUZ_MARGE >= dm {
+                (px, pz, 1)
+            } else {
+                (mx, mz, -1)
+            }
+        }
+        -1 => {
+            if dm + KREUZ_MARGE >= dp {
+                (mx, mz, -1)
+            } else {
+                (px, pz, 1)
+            }
+        }
+        _ => {
+            if dp >= dm {
+                (px, pz, 1)
+            } else {
+                (mx, mz, -1)
+            }
+        }
+    };
+    Ok(((gibt_x, gibt_z), neu, seite != 0 && neu != seite))
+}
+
 /// Ergebnis der Segelkette: wie bei der Driftkette Spur und Stufen,
 /// dazu Logbuch-Zahlen — Stempel über der Fahrt relativ zum Wasser je
 /// Schritt, mittlere Fahrt (Fenster wie `mittlere_drift`), höchste
@@ -1316,6 +1477,17 @@ pub struct SegelErgebnis {
     pub hoechste_kraengung: f64,
     /// Fahrt relativ zum Wasser beim letzten Schritt (x, z).
     pub ende_fahrt: (f64, f64),
+    /// Stempel über dem Kurs (x, z) je Schritt — ohne Autopilot ein
+    /// Standbild aus dem vorgespielten Kurs.
+    pub kurs_stempel: u64,
+    /// Wie oft der Autopilot wendete (Kreuzzug-Wechsel); 0 ohne ihn.
+    pub wenden: u64,
+    /// Hat der Autopilot seine Nähe unterschritten? Ohne ihn `false`.
+    pub ziel_erreicht: bool,
+    /// Luftlinie zum Zweck beim letzten Schritt; `f64::NAN` ohne Autopilot.
+    pub end_distanz: f64,
+    /// Bugrichtung beim letzten Schritt — ohne Autopilot der Vorgabenkurs.
+    pub ende_kurs: (f64, f64),
 }
 
 /// Die Segelkette: die Driftkette mit SEGEL statt Schub. Je Intervall
@@ -1327,6 +1499,12 @@ pub struct SegelErgebnis {
 /// herausgezogen) und quadratischer Wasserwiderstand. Ohne Wind kein
 /// Vortrieb, in der No-Go-Zone lufft es, und der Strom treibt das
 /// Schiff trotzdem — Fahrphysik statt vorgespielter Schubvektor.
+///
+/// Mit [`Autopilot`] wird der Kurs zusätzlich ZUSTAND: je Takt steuert
+/// das Ruder den Bug mit [`kreuz_soll`] auf den Zweck — liegt der Zweck
+/// hoch am Wind, kreuzt das Schiff in Schlägen hinüber und zählt die
+/// Wenden. Ohne Autopilot bleibt der Kurs vorgespielt und die Kette
+/// bitbildgleich zur ersten Segelfassung.
 #[allow(clippy::too_many_arguments)]
 pub fn karte_segl_kette(
     karten: &Rahmen,
@@ -1336,6 +1514,7 @@ pub fn karte_segl_kette(
     blatt_laenge: f64,
     blatt_samen: u64,
     segel: &Segel,
+    autosteur: Option<&Autopilot>,
     start: (f64, f64, f64),
     radius: f64,
     dichte: f64,
@@ -1383,7 +1562,16 @@ pub fn karte_segl_kette(
     let mut fahrt_summe = 0.0_f64;
     let mut fenster = 0_u64;
     let mut hoechste_k = 0.0_f64;
-    let (kx, kz) = segel.kurs;
+    // Der Kurs ist Zustand: ohne Autopilot die ganze Kette über die
+    // vorgespielte Richtung (bitbildgleich zur ersten Segelfassung),
+    // mit ihm folgt das Ruder dem Zweck.
+    let mut segel = *segel;
+    let mut kx = segel.kurs.0;
+    let mut kz = segel.kurs.1;
+    let mut seite = 0_i32;
+    let mut wenden = 0_u64;
+    let mut ziel_erreicht = false;
+    let mut kurs_log: Vec<f64> = Vec::new();
     for schritt in 0..schritte {
         if schritt % intervall == 0 {
             // Die Wettergeschichte an der Schiffsstelle lesen —
@@ -1444,9 +1632,36 @@ pub fn karte_segl_kette(
         let vx = b.lin.x as f64;
         let vz = b.lin.z as f64;
         b.lin.y = (mitreißen(vy, 0.0, SENK_KOEFF * v_anteil, dt) + hub * dt) as f32;
+        // Ruderstand je Takt (nur mit Autopilot): der Zweck gibt den
+        // Sollkurs, hoch am Wind über Kreuze — und das Ruder dreht den
+        // Bug mit dem Steuergang hin, bevor das Segel rechnet.
+        if let Some(steu) = autosteur {
+            let (zx, zz) = (steu.ziel.0 - px, steu.ziel.1 - pz);
+            let abstand = (zx * zx + zz * zz).sqrt();
+            if ziel_erreicht || abstand <= steu.naete {
+                // Angekommen: das Ruder liegt bei, der Bug hält.
+                ziel_erreicht = true;
+            } else {
+                let (soll, neue_seite, flip) = kreuz_soll(wind, (kx, kz), (zx, zz), seite)?;
+                if flip {
+                    wenden += 1;
+                }
+                seite = neue_seite;
+                let gang = (steu.steuergang * dt).clamp(0.0, 1.0);
+                let nx = kx + gang * (soll.0 - kx);
+                let nz = kz + gang * (soll.1 - kz);
+                let nl = (nx * nx + nz * nz).sqrt();
+                if nl > 0.0 {
+                    kx = nx / nl;
+                    kz = nz / nl;
+                    segel.kurs = (kx, kz);
+                }
+            }
+            kurs_log.extend_from_slice(&[kx, kz]);
+        }
         // Segel: Kraft, dann Kiel — seitliche Fahrt relativ zum
         // Wasser wird herausgezogen, vorwaerts bleibt stehen.
-        let (ax, az, kraengung) = segel_kraft(wind, (vx, vz), strom, segel, haltung)?;
+        let (ax, az, kraengung) = segel_kraft(wind, (vx, vz), strom, &segel, haltung)?;
         if kraengung > hoechste_k {
             hoechste_k = kraengung;
         }
@@ -1501,6 +1716,14 @@ pub fn karte_segl_kette(
             fahrt_log[fahrt_log.len() - 1],
         )
     };
+    let end_distanz = match autosteur {
+        None => f64::NAN,
+        Some(steu) => {
+            let dx = steu.ziel.0 - end[0];
+            let dz = steu.ziel.1 - end[2];
+            (dx * dx + dz * dz).sqrt()
+        }
+    };
     Ok(SegelErgebnis {
         drift: DriftErgebnis {
             spur_stempel: stempel(&spur),
@@ -1514,6 +1737,11 @@ pub fn karte_segl_kette(
         mittlere_fahrt: mf,
         hoechste_kraengung: hoechste_k,
         ende_fahrt: (ex, ez),
+        kurs_stempel: stempel(&kurs_log),
+        wenden,
+        ziel_erreicht,
+        end_distanz,
+        ende_kurs: (kx, kz),
     })
 }
 
@@ -2338,6 +2566,7 @@ mod tests {
             200.0,
             0x5ea1,
             &s,
+            None,
             (250.0, 0.0, -600.0),
             0.5,
             500.0,
@@ -2415,5 +2644,246 @@ mod tests {
         assert_eq!(v["mittlere_fahrt"].as_f64().unwrap(), 1.4621172752512466);
         assert_eq!(v["end"][0].as_f64().unwrap(), 247.34095764160156);
         assert_eq!(v["end"][2].as_f64().unwrap(), -630.8975219726563);
+    }
+
+    // ── Autopilot und Kreuzen: der Kurs wird Zustand ─────────────────
+
+    /// Zweck gerade gegen den Wind, 'steuergang' und 'naete' vorgegeben.
+    fn kreuz_args(zweck_meter: f64, naete: f64, gang: f64) -> Value {
+        let wind = start_wind();
+        let wl = (wind.0 * wind.0 + wind.1 * wind.1).sqrt();
+        let auf = (-wind.0 / wl, -wind.1 / wl);
+        let mut a = segel_args_zug(quer_kurs(wind), 0.0);
+        a["schritte"] = json!(4096);
+        a["segl"]["flaeche"] = json!(120.0);
+        a["segl"]["verdraengung"] = json!(1200.0);
+        a["radius"] = json!(1.0);
+        a["autosteur"] = json!({
+            "ziel": [250.0 + zweck_meter * auf.0, -600.0 + zweck_meter * auf.1],
+            "naete": naete,
+            "steuergang": gang
+        });
+        a
+    }
+
+    #[test]
+    fn kreuz_soll_am_wind_und_frei() {
+        // Die Kursregel als reine Datentuer: 45°-Kreuze gegen den Wind,
+        // direkte Fahrt, wenn der Zweck frei liegt, und die Wende-Marge.
+        let wind = (0.0, -10.0);
+        let auf = (0.0, 1.0);
+        // Zweck genau hoch am Wind: Am-Wind-Kurs, 45° gegen den Wind.
+        let (soll, seite, wende) = kreuz_soll(wind, (1.0, 0.0), auf, 0).unwrap();
+        assert_ne!(seite, 0, "hoch am Wind muss ein Zug gewaehlt sein");
+        assert!(!wende, "erster Zug ist keine Wende");
+        // Der Wind blaest nach −z, darum ist |soll.z| sein Kosinus.
+        let cos_wind = soll.1.abs();
+        assert!(
+            (cos_wind - KREUZ_KOS).abs() < 1e-12,
+            "Am-Wind-Kurs muss 45° zum Wind stehen, war {cos_wind}"
+        );
+        assert!(
+            soll.1 > 0.5,
+            "der Kurs muss hoch am Wind gewinnen: {soll:?}"
+        );
+        assert_ne!(soll.0, 0.0, "ein Kreuzzug steht schraeg, nicht im Wind");
+        // Zweck frei (vor dem Wind): direkte Fahrt, kein Zug.
+        let (soll, seite, _) = kreuz_soll(wind, (1.0, 0.0), (0.0, -1.0), 0).unwrap();
+        assert_eq!(seite, 0, "freier Zweck fahrt direkt");
+        assert_eq!(soll, (0.0, -1.0));
+        // Flaute: der Bug haelt, was er hat.
+        let (soll, seite, wende) = kreuz_soll((0.0, 0.0), (0.6, 0.8), auf, 1).unwrap();
+        assert_eq!(soll, (0.6, 0.8));
+        assert_eq!((seite, wende), (1, false));
+        // Marge: ein knapper Vorteil dreht nicht, ein deutlicher dreht.
+        let (z, seite2, _) = kreuz_soll(wind, (1.0, 0.0), auf, 0).unwrap();
+        let knauserig = (z.0 * 0.999 + 0.01, z.1);
+        let (_, seite3, wende) = kreuz_soll(wind, z, knauserig, seite2).unwrap();
+        assert!(!wende, "die Marge haelt den Zug: {seite2} -> {seite3}");
+        // Deutlicher Vorteil auf dem anderen Zug: gewendet, und der
+        // neue Zug ist der Am-Wind-Kurs der anderen Hand.
+        let deutlich = (0.5, 1.0);
+        let (soll4, seite4, wende) = kreuz_soll(wind, z, deutlich, seite2).unwrap();
+        assert!(wende && seite4 != seite2, "deutlicher Vorteil wendet");
+        assert!(soll4.0 > 0.0, "die andere Hand kreuzt nach +x: {soll4:?}");
+    }
+
+    #[test]
+    fn segl_kreuz_aufwaerts() {
+        // Der Hauptbeweis: der Zweck liegt GENAU gegen den Wind, wo ein
+        // fest vorgegebener Kurs lufft. Der Autopilot kreuzt hin — mit
+        // Wenden — und kommt in die Naehe.
+        let ctx = welt("segl-kreuz");
+        let v = ctx
+            .call("meer.wetter_drift", kreuz_args(40.0, 8.0, 0.6))
+            .unwrap();
+        let a = &v["autosteur"];
+        assert_eq!(a["wenden"].as_u64().unwrap(), 5);
+        assert_eq!(a["ziel_erreicht"], json!(true));
+        assert!(a["end_distanz"].as_f64().unwrap() <= 8.0);
+        assert_eq!(a["kurs_stempel"].as_str().unwrap().len(), 16);
+        // Der hoch-am-wind Gewinn: Zweckrichtung entlang gerechnet.
+        let wind = start_wind();
+        let wl = (wind.0 * wind.0 + wind.1 * wind.1).sqrt();
+        let auf = (-wind.0 / wl, -wind.1 / wl);
+        let dx = v["end"][0].as_f64().unwrap() - 250.0;
+        let dz = v["end"][2].as_f64().unwrap() + 600.0;
+        let gewinn = dx * auf.0 + dz * auf.1;
+        assert!(
+            gewinn > 20.0,
+            "Kreuzen muss hoch am Wind gewinnen, war {gewinn}"
+        );
+        // Und der Bug steht schraeg zum Wind — kein direkter Weg.
+        let kurs = (
+            a["ende_kurs"][0].as_f64().unwrap(),
+            a["ende_kurs"][1].as_f64().unwrap(),
+        );
+        let cos_wind = (kurs.0 * wind.0 + kurs.1 * wind.1) / wl;
+        assert!(
+            cos_wind.abs() < 0.9,
+            "Kreuzkurs steht schraeg zum Wind, war {cos_wind}"
+        );
+    }
+
+    #[test]
+    fn segl_fester_kurs_kreuzt_nicht() {
+        // Dieselbe Wetterlage, derselbe Zweck — aber ohne Autopilot und
+        // mit Bug in den Wind: da lufft es, der Zweck wird nie erreicht.
+        let wind = start_wind();
+        let wl = (wind.0 * wind.0 + wind.1 * wind.1).sqrt();
+        let auf = (-wind.0 / wl, -wind.1 / wl);
+        let ctx = welt("segl-nogo-lang");
+        let mut a = segel_args_zug(auf, 0.0);
+        a["schritte"] = json!(4096);
+        a["segl"]["flaeche"] = json!(120.0);
+        a["segl"]["verdraengung"] = json!(1200.0);
+        a["radius"] = json!(1.0);
+        let v = ctx.call("meer.wetter_drift", a).unwrap();
+        assert!(v.get("autosteur").is_none(), "ohne Block kein Ruder-Echo");
+        let dx = v["end"][0].as_f64().unwrap() - 250.0;
+        let dz = v["end"][2].as_f64().unwrap() + 600.0;
+        assert!(
+            dx * auf.0 + dz * auf.1 < 1.0,
+            "ohne Ruder darf kein Weg gegen den Wind liegen"
+        );
+    }
+
+    #[test]
+    fn segl_autosteur_spricht_dem_kern() {
+        // Tuer und Kern auf derselben Kreuzfahrt.
+        let wind = start_wind();
+        let wl = (wind.0 * wind.0 + wind.1 * wind.1).sqrt();
+        let auf = (-wind.0 / wl, -wind.1 / wl);
+        let s = Segel::neu(quer_kurs(wind), 120.0, 1200.0).unwrap();
+        let steu = Autopilot::neu((250.0 + 40.0 * auf.0, -600.0 + 40.0 * auf.1), 0.6, 8.0).unwrap();
+        // Dieselbe Karte wie die Tuer: ortsstehendes Feld ohne Zug.
+        let karten = Rahmen {
+            zug: 0.0,
+            ..segel_karte()
+        };
+        let kern = karte_segl_kette(
+            &karten,
+            None,
+            0.0,
+            16,
+            200.0,
+            0x5ea1,
+            &s,
+            Some(&steu),
+            (250.0, 0.0, -600.0),
+            1.0,
+            500.0,
+            4096,
+            60,
+        )
+        .unwrap();
+        let ctx = welt("segl-kreuz-paritaet");
+        let v = ctx
+            .call("meer.wetter_drift", kreuz_args(40.0, 8.0, 0.6))
+            .unwrap();
+        assert_eq!(v["spur_stempel"], json!(hex16(kern.drift.spur_stempel)));
+        let a = &v["autosteur"];
+        assert_eq!(a["kurs_stempel"], json!(hex16(kern.kurs_stempel)));
+        assert_eq!(a["wenden"].as_u64().unwrap(), kern.wenden);
+        assert_eq!(a["end_distanz"].as_f64().unwrap(), kern.end_distanz);
+        assert_eq!(
+            a["ende_kurs"][0].as_f64().unwrap(),
+            kern.ende_kurs.0,
+            "Tuer und Kern divergieren im Bug"
+        );
+        assert_eq!(a["ende_kurs"][1].as_f64().unwrap(), kern.ende_kurs.1);
+        assert_eq!(a["ziel_erreicht"].as_bool().unwrap(), kern.ziel_erreicht);
+    }
+
+    #[test]
+    fn segl_autosteur_zwillinge_bitgleich() {
+        let ctx = welt("segl-kreuz-zwilling");
+        let args = kreuz_args(60.0, 8.0, 1.5);
+        let a = ctx.call("meer.wetter_drift", args.clone()).unwrap();
+        let b = ctx.call("meer.wetter_drift", args).unwrap();
+        assert_eq!(a, b, "Kreuzkette musste bitgleich zweifeln");
+        assert_eq!(
+            a["autosteur"]["kurs_stempel"],
+            b["autosteur"]["kurs_stempel"]
+        );
+    }
+
+    #[test]
+    fn segl_ohne_autosteur_bitbildgleich() {
+        // Der Autopilot ist ein Anbau: 'autosteur': null laesst die Kette
+        // bitbildgleich zur ersten Segelfassung laufen — Goldstempel hin.
+        let ctx = welt("segl-ohne-rudder");
+        let mut a = segel_args(quer_kurs(start_wind()));
+        a["autosteur"] = Value::Null;
+        let v = ctx.call("meer.wetter_drift", a).unwrap();
+        assert_eq!(v["spur_stempel"], json!("5c5f7922fa4945a0"));
+        assert_eq!(v["fahrt_stempel"], json!("20c5e4fb5230ed58"));
+        assert!(v.get("autosteur").is_none());
+    }
+
+    #[test]
+    fn segl_autosteur_gueter_wachsam() {
+        let ctx = welt("segl-rudder-gueter");
+        // Ziel fehlt.
+        let mut a = kreuz_args(40.0, 8.0, 0.6);
+        a["autosteur"].as_object_mut().unwrap().remove("ziel");
+        assert!(ctx.call("meer.wetter_drift", a).is_err());
+        // Ziel als Punktliste.
+        let mut a = kreuz_args(40.0, 8.0, 0.6);
+        a["autosteur"]["ziel"] = json!([1.0]);
+        assert!(ctx.call("meer.wetter_drift", a).is_err());
+        // Steuergang ueber der Kappe.
+        assert!(ctx
+            .call("meer.wetter_drift", kreuz_args(40.0, 8.0, 90.0))
+            .is_err());
+        // Naehe aus der Spanne.
+        assert!(ctx
+            .call("meer.wetter_drift", kreuz_args(40.0, 5e4, 0.6))
+            .is_err());
+        // 'autosteur' ohne 'segl' — kein Ruder am Rumpf ohne Segel.
+        let mut a = segel_args(quer_kurs(start_wind()));
+        a["autosteur"] = json!({ "ziel": [10.0, 10.0] });
+        a.as_object_mut().unwrap().remove("segl");
+        assert!(ctx.call("meer.wetter_drift", a).is_err());
+        // Kein Objekt.
+        let mut a = kreuz_args(40.0, 8.0, 0.6);
+        a["autosteur"] = json!("steuer");
+        assert!(ctx.call("meer.wetter_drift", a).is_err());
+    }
+
+    #[test]
+    fn segl_kreuz_goldstempel_sitzen() {
+        // Festgenagelt aus dem ersten ehrlichen Lauf dieser Maschine
+        // (2026-12-23, x86_64): die Kreuzfahrt gegen den Wind — fuenf
+        // Wenden bis in die Naehe des Zwecks.
+        let ctx = welt("segl-kreuz-gold");
+        let v = ctx
+            .call("meer.wetter_drift", kreuz_args(40.0, 8.0, 0.6))
+            .unwrap();
+        let a = &v["autosteur"];
+        assert_eq!(a["kurs_stempel"], json!("f0e7a40e3839d753"));
+        assert_eq!(a["end_distanz"].as_f64().unwrap(), 5.903195747602928);
+        assert_eq!(a["ende_kurs"][0].as_f64().unwrap(), 0.703275386257023);
+        assert_eq!(v["spur_stempel"], json!("f4d78c30d93bac98"));
     }
 }

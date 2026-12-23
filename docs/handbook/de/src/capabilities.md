@@ -401,7 +401,9 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   mit `meer.wetter_drift` steuert es einen schwimmenden Körper: Wind
   je Intervall am Schiff gelesen, das Blatt dazu neu verbacken; mit
   `segl`-Block fährt das Schiff aus dem Wind selbst (Segelpolare,
-  No-Go-Zone, Kiel und Wasserwiderstand). Mit
+  No-Go-Zone, Kiel und Wasserwiderstand) — und mit `autosteur`-Block
+  ein Zweck auf der Karte: der Kurs wird Zustand, das Ruder kreuzt in
+  Schlägen hoch am Wind, und die Meldung zählt die Wenden. Mit
   optionalem `welt`-Block liest die Karte ihr Klima aus der
   Feature-Regel der erzeugten Welt statt aus der gesäten Synthetik.
   `meer.brechung` blickt unters Wasser: Brechungsversatz im Schirmraum

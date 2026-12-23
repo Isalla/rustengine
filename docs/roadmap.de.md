@@ -1085,7 +1085,13 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       Reffen im Seegang — mit Kiel (seitliche Fahrt relativ zum Wasser
       wird getilgt) und quadratischem Wasserwiderstand; die Tür meldet
       Logbuch-Zahlen (`fahrt_stempel`, `mittlere_fahrt`, Krängung) und
-      Goldstempel wie Kernparität bewachen auch die Segelkette)
+      Goldstempel wie Kernparität bewachen auch die Segelkette. Und seit
+      2026-12-23 macht der `autosteur`-Block (Zweck, Steuergang, Nähe)
+      den Kurs zum Zustand: `kreuz_soll` wählt je Takt den Bug — direkte
+      Fahrt, wenn der Zweck frei liegt, ein 45°-Am-Wind-Kurs in der
+      No-Go-Zone, mit Wende-Marge gehalten — das Schiff kreuzt also in
+      Schlägen hoch am Wind, und die Tür meldet `wenden`,
+      `kurs_stempel`, `ende_kurs`, `end_distanz` und `ziel_erreicht`)
 - [ ] Folge-Box (registriert 2026-12-13 beim M14-Schluss, reist mit
       M8): Gischt- und Nässe-Speisung — die Kammfaltung übergibt
       Teilchen an den M8-Effektpfad und die Nässe aus
