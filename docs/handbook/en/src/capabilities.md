@@ -377,8 +377,12 @@ Four eras joined the registry after the basics above:
   to match; give it a `segl` block and the ship sails on the wind
   itself (sail polar, no-go zone, keel and water drag) — and with an
   `autosteur` block a waypoint, so the course becomes state: the rudder
-  beats to windward in legs and the report counts the tacks. With an
-  optional `welt` block the card reads its climate
+  beats to windward in legs and the report counts the tacks. With the
+  `wind_wechsel` block the wind itself turns slowly with the world clock
+  — slow enough to react — and freshens with height (ground layer up to
+  the boundary height, plus veering); the pure door `meer.wetter_wind`
+  is the anemometer, reporting wind, angle, factor and the height table
+  before any chain runs. With an optional `welt` block the card reads its climate
   from the generated world's own feature rule instead of the seeded
   synth. `meer.brechung` looks under the water: screen-space
   refraction offset from the surface normal, Schlick Fresnel, and a

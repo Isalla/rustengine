@@ -1091,7 +1091,16 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       Fahrt, wenn der Zweck frei liegt, ein 45°-Am-Wind-Kurs in der
       No-Go-Zone, mit Wende-Marge gehalten — das Schiff kreuzt also in
       Schlägen hoch am Wind, und die Tür meldet `wenden`,
-      `kurs_stempel`, `ende_kurs`, `end_distanz` und `ziel_erreicht`)
+      `kurs_stempel`, `ende_kurs`, `end_distanz` und `ziel_erreicht`. Und seit demselben
+       Schlag wechselt der Wind selbst: der `wind_wechsel`-Block (Drehrate
+       Kappe ±0.02 rad/s ≈ 69°/min an der Weltuhr, Bodenanteil,
+       Grenzhöhe, Verdrehung) dreht den gelesenen Wind langsam — langsam
+       genug, dass ein Seemann reagieren kann — und spannt eine
+       Grundschicht unter die Höhe (`WindWechsel`, Wurzel-Mischung,
+       Haus-Sinus); beide Ketten speisen ihn vor Seegang, Strom und
+       Polare, die Tür echo't `dreh_summe`, und die reine
+       Windmesser-Tür `meer.wetter_wind` meldet Wind, Winkel, Faktor und
+       die Höhe-Tafel, bevor die Kette läuft)
 - [ ] Folge-Box (registriert 2026-12-13 beim M14-Schluss, reist mit
       M8): Gischt- und Nässe-Speisung — die Kammfaltung übergibt
       Teilchen an den M8-Effektpfad und die Nässe aus

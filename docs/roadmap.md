@@ -1001,7 +1001,16 @@ stack once the media basics are through. Plan details:
       waypoint bears away, a 45° close-hauled reach inside the no-go
       sector, held with a tack margin — so the ship beats to windward
       in legs, and the door reports `wenden`, `kurs_stempel`,
-      `ende_kurs`, `end_distanz` and `ziel_erreicht`)
+      `ende_kurs`, `end_distanz` and `ziel_erreicht`. And since the same
+       strike the wind itself changes: the `wind_wechsel` block (turn rate
+       capped at +/-0.02 rad/s = 69 deg/min pinned to the world clock,
+       ground share, boundary height, veering) slowly rotates the wind
+       read - slow enough for a sailor to react - and stretches a ground
+       layer under the height (`WindWechsel`, root-blend mixing, house
+       sine); both chains feed it ahead of sea state, current and polar,
+       the door echoes `dreh_summe`, and the pure anemometer door
+       `meer.wetter_wind` reports wind, angle, factor and the height
+       table before any chain runs)
 - [ ] Follow-up (registered 2026-12-13 when M14 closed, rides with
       M8): spray & wetness feeds — the crest fold hands particles to
       the M8 effect path and `schwimmen.naesse` wetness drives

@@ -16,7 +16,13 @@
 //! wird der Kurs zum Zustand: [`kreuz_soll`] wählt je Takt den
 //! Zweckkurs und, hoch am Wind, den Am-Wind-Kreuzzug — das Ruder hält
 //! den Bug mit [`Autopilot::steuergang`] drauf, und das Schiff kreuzt
-//! Schläge um Schläge gegen den Wind. Der DAUER-Box „Wetterkarte als Welt-
+//! Schläge um Schläge gegen den Wind. Und der Wind selbst wechselt:
+//! [`WindWechsel`] (Tür-Block `wind_wechsel`) dreht den gelesenen Wind
+//! langsam mit der Weltuhr — langsam genug, dass ein Seemann reagieren
+//! kann — und spannt eine Grundschicht darunter: Höhe wird zu Wind,
+//! Zeit wird zu Wetter. Die reine Tür `meer.wetter_wind` ist der
+//! Windmesser: wie der Wind später weht und wie er über die Höhen
+//! steht. Der DAUER-Box „Wetterkarte als Welt-
 //! beschreibung" ist der erste Schlag gelandet: der optionale
 //! `welt`-Block am Kartenrahmen (Weltatlas [`WeltAtlas`]) liest das
 //! Klima aus der Feature-Regel der Weltenzeugung — demselben
@@ -129,6 +135,29 @@ pub const KREUZ_MARGE: f64 = 0.05;
 /// Vorgabe des Steuergangs (1/s): wie schnell das Ruder den Bug zum
 /// Zweckkurs zieht — Blendfaktor je Sekunde, `kurs + gang·dt·(soll−kurs)`.
 pub const STEUERGANG_VORGABE: f64 = 0.6;
+/// Obergrenze der Drehrate (rad/s): 0.02 rad/s sind rund 69° pro Minute —
+/// eine Seeänderung, die dem Seemann Zeit zum Reffen lässt. Die Drehung
+/// hängt an der Weltuhr: alle auf demselben Meer sehen zur selben Zeit
+/// denselben Wind. Vorzeichen: positiv dreht gegen den Uhrzeiger im
+/// (x,z)-Plan.
+pub const DREHRATE_MAX: f64 = 0.02;
+/// Untergrenze des Bodenanteils: dicht überm Wasser muss der Wind noch
+/// wehen (Spanne 0.05..=1) — die Reibung raubt der Grundschicht, nimmt
+/// ihr aber nicht alles.
+pub const BODENANTEIL_MIN: f64 = 0.05;
+/// Vorgabe-Bodenanteil: 1 lässt den Wind ungeschwächt — der Wechsel tut
+/// nur, was der Aufrufer ihm aufgibt (Wahl-Block-Doktrin).
+pub const BODENANTEIL_VORGABE: f64 = 1.0;
+/// Untergrenze der Grenzhöhe (m) — unter 10 m kann eine Grundschicht
+/// nicht enden.
+pub const GRAENZHOEHE_MIN: f64 = 10.0;
+/// Obergrenze der Grenzhöhe (m) — höher als 5000 m reicht kein Segler.
+pub const GRAENZHOEHE_MAX: f64 = 5000.0;
+/// Vorgabe-Grenzhöhe (m), darüber bläst der volle Wind.
+pub const GRAENZHOEHE_VORGABE: f64 = 500.0;
+/// Kappe der Verdrehung (rad ≈ 69°): so weit darf der Wind zwischen
+/// Wasser und Grenzhöhe zusätzlich drehen (Ekman-Verdrehung, vereinfacht).
+pub const VERDREHUNG_MAX: f64 = 1.2;
 /// Druck-Schwelle (Pa): unter ihr fängt die Karte an zu regnen —
 /// die M17-Regenregel der Kopplung (Kiste 3, „Nasser Fels").
 pub const REGEN_SCHWELLE: f64 = DRUCK_GRUND - 600.0;
@@ -467,6 +496,10 @@ pub struct KettenErgebnis {
 /// Literale; die Blatt-Neuverbereitung (mit Eich-Back) geschieht an
 /// der Intervall-Grenze, nie im Körpertakt. Windstille ist hier kein
 /// Fehler — sie schiebt nichts und ebnet das flache Blatt.
+///
+/// Mit [`WindWechsel`] dreht der gelesene Wind langsam mit der Weltuhr
+/// und tritt gedämpft aus der Grundschicht (Schiffsstelle: Höhe 0) —
+/// ohne ihn bleibt die Kette bitbildgleich zur ersten Fassung.
 #[allow(clippy::too_many_arguments)]
 pub fn karte_schiff_kette(
     karten: &Rahmen,
@@ -481,6 +514,7 @@ pub fn karte_schiff_kette(
     dichte: f64,
     schritte: u64,
     intervall: u64,
+    wechsel: Option<&WindWechsel>,
 ) -> Result<KettenErgebnis, String> {
     if !(2..=64).contains(&blatt_kanten) || blatt_kanten & blatt_kanten.saturating_sub(1) != 0 {
         return Err("kette: Blatt-Kantenlaenge muss Zweierpotenz 2..=64 sein".into());
@@ -537,6 +571,12 @@ pub fn karte_schiff_kette(
             let (px, pz) = (b.pos.x as f64, b.pos.z as f64);
             let zeit_s = start_zeit_s + schritt as f64 * dt;
             let (_, wx, wz, v, ziel_hs, gekappt) = wetter_ort(px, pz, zeit_s, karten, zelle)?;
+            // Der Windwechsel: langsam gedreht mit der Weltuhr und
+            // gedämpft aus der Grundschicht (Schiffsstelle: Höhe 0).
+            let (wx, wz) = match wechsel {
+                Some(w) => w.wind_am_ort((wx, wz), zeit_s, 0.0)?,
+                None => (wx, wz),
+            };
             // Lesestufe aus dem Sturm-Kern (closed form, kein Suchlauf).
             let staerke = if v <= 0.0 || ziel_hs <= 0.0 {
                 0.0
@@ -557,8 +597,15 @@ pub fn karte_schiff_kette(
                 0.0,
             )?;
             strom = (wx * STROM_FAKTOR, wz * STROM_FAKTOR);
+            // Der Einheitsvektor der Blatt-Drift: ohne Wechsel bitbild-
+            // gleich zur ersten Fassung (Wind/V), mit ihm normiert auf
+            // den gewechselten Wind — die Richtung dreht, nicht die Blattschub-Kraft.
+            let el = match wechsel {
+                Some(_) => (wx * wx + wz * wz).sqrt(),
+                None => v,
+            };
             ein = if v > 0.0 {
-                (wx / v, wz / v)
+                (wx / el, wz / el)
             } else {
                 (0.0, 0.0)
             };
@@ -1019,7 +1066,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
     seam.register(
         ToolSpec::new(
             "meer.wetter_drift",
-            "Karte->Schiff-Driftkette (Folge-Box 5d): `see_schwimmen` mit zeitveraenderlichem Wind — eine Kugel ('radius' 0.05..=10 m, 'dichte' 50..=20000 kg/m3 Vorgabe 500) startet bei 'x'/'z' ('y' Vorgabe 0) und faehrt 'schritte' (1..=4096, Vorgabe 240) Takte mit Blatt-Schub 'schub' m/s (0..=60, Vorgabe 4); je 'intervall' Schritte (1..=4096, Vorgabe 60) liest die Kette den Wind AN DER SCHIFFSSTELLE aus der Wetterkarte (Rahmen wie bei `meer.wetterkarte`: 'kanten'/'laenge'/'samen'/'zug'/'halbkugel', Start-'zeit' in Tagen; optional 'zelle_x'/'zelle_z'/'zelle_amp' als ortsfeste Tiefdruckzelle) und bestimmt ueber den Sturm-Kern die Lesestufe des Blattes — Blatt-Neuverbereitung je Intervall ('blatt_kanten' Zweierpotenz 2..=64 Vorgabe 16, 'blatt_laenge' 10..=4096 m Vorgabe 200, 'blatt_samen' Vorgabe = Karten-Samen). Meldet je Stufe 'zeit_s', Ort, Wind, 'staerke' und Kappung in 'stufen' (mit 'stufen_stempel' ueber der ganzen Geschichte) dazu 'spur_stempel', 'gleichlage', 'mittlere_drift' und 'end' wie bei `meer.schwimmen` — zweimal gleiche Parameter, zweimal bitgleiche Kette. Mit optionalem 'welt'-Block (wie bei `meer.wetterkarte`) liest die Kette ihren Intervall-Wind aus dem Regional-Atlas der Weltenzeugung. Mit 'segl'-Block ({'kurs': [x,z] Bugrichtung, 'flaeche' m² 0.5..=5000, 'verdraengung' kg 20..=2000000) fährt das Schiff aus dem WINDE statt aus dem Schub: scheinbarer Wind und Segelpolare (No-Go-Zone, Gipfel am Raumwind, Reffen im Seegang), Kiel und Wasserwiderstand treiben den Rumpf — 'schub' ist dann bedeutungslos, und die Tür meldet zusätzlich 'fahrt_stempel', 'mittlere_fahrt' (Log, relativ zum Wasser), 'hoechste_kraengung', 'ende_fahrt' und das 'segl'-Echo. Mit 'autosteur'-Block ({'ziel': [x,z] Zweck auf der Karte, 'steuergang' 1/s 0.005..=20 Vorgabe 0.6, 'naete' m 0.5..=1000 Vorgabe 10) wird der Kurs ZUSTAND: das Ruder folgt je Takt dem Zweck, und liegt er hoch am Wind, kreuzt das Schiff in Schlägen hinüber (Am-Wind-Kurs, Wende mit Marge) — gemeldet werden 'wenden', 'kurs_stempel', 'ende_kurs', 'end_distanz' und 'ziel_erreicht'. Ohne 'autosteur' bleibt der Kurs vorgespielt und die Kette bitbildgleich zur ersten Segelfassung",
+            "Karte->Schiff-Driftkette (Folge-Box 5d): `see_schwimmen` mit zeitveraenderlichem Wind — eine Kugel ('radius' 0.05..=10 m, 'dichte' 50..=20000 kg/m3 Vorgabe 500) startet bei 'x'/'z' ('y' Vorgabe 0) und faehrt 'schritte' (1..=4096, Vorgabe 240) Takte mit Blatt-Schub 'schub' m/s (0..=60, Vorgabe 4); je 'intervall' Schritte (1..=4096, Vorgabe 60) liest die Kette den Wind AN DER SCHIFFSSTELLE aus der Wetterkarte (Rahmen wie bei `meer.wetterkarte`: 'kanten'/'laenge'/'samen'/'zug'/'halbkugel', Start-'zeit' in Tagen; optional 'zelle_x'/'zelle_z'/'zelle_amp' als ortsfeste Tiefdruckzelle) und bestimmt ueber den Sturm-Kern die Lesestufe des Blattes — Blatt-Neuverbereitung je Intervall ('blatt_kanten' Zweierpotenz 2..=64 Vorgabe 16, 'blatt_laenge' 10..=4096 m Vorgabe 200, 'blatt_samen' Vorgabe = Karten-Samen). Meldet je Stufe 'zeit_s', Ort, Wind, 'staerke' und Kappung in 'stufen' (mit 'stufen_stempel' ueber der ganzen Geschichte) dazu 'spur_stempel', 'gleichlage', 'mittlere_drift' und 'end' wie bei `meer.schwimmen` — zweimal gleiche Parameter, zweimal bitgleiche Kette. Mit optionalem 'welt'-Block (wie bei `meer.wetterkarte`) liest die Kette ihren Intervall-Wind aus dem Regional-Atlas der Weltenzeugung. Mit 'segl'-Block ({'kurs': [x,z] Bugrichtung, 'flaeche' m² 0.5..=5000, 'verdraengung' kg 20..=2000000) fährt das Schiff aus dem WINDE statt aus dem Schub: scheinbarer Wind und Segelpolare (No-Go-Zone, Gipfel am Raumwind, Reffen im Seegang), Kiel und Wasserwiderstand treiben den Rumpf — 'schub' ist dann bedeutungslos, und die Tür meldet zusätzlich 'fahrt_stempel', 'mittlere_fahrt' (Log, relativ zum Wasser), 'hoechste_kraengung', 'ende_fahrt' und das 'segl'-Echo. Mit 'autosteur'-Block ({'ziel': [x,z] Zweck auf der Karte, 'steuergang' 1/s 0.005..=20 Vorgabe 0.6, 'naete' m 0.5..=1000 Vorgabe 10) wird der Kurs ZUSTAND: das Ruder folgt je Takt dem Zweck, und liegt er hoch am Wind, kreuzt das Schiff in Schlägen hinüber (Am-Wind-Kurs, Wende mit Marge) — gemeldet werden 'wenden', 'kurs_stempel', 'ende_kurs', 'end_distanz' und 'ziel_erreicht'. Ohne 'autosteur' bleibt der Kurs vorgespielt und die Kette bitbildgleich zur ersten Segelfassung. Mit dem optionalen 'wind_wechsel'-Block ({'drehrate' rad/s Kappe ±0.02 Vorgabe 0, 'bodenanteil' 0.05..=1 Vorgabe 1, 'graenzhoehe' 10..=5000 m Vorgabe 500, 'verdrehung' 0..=1.2 rad Vorgabe 0) dreht der gelesene Wind langsam mit der Weltuhr — langsam genug, dass ein Seemann reagieren kann — und legt sich eine Grundschicht unter die Höhe; die Stufen melden den gewechselten Wind, das Echo meldet 'dreh_summe' (der überstrichene Winkel der Fahrt). Windmessen ohne Kette: `meer.wetter_wind`",
             json!({ "typ": "object", "felder": {
                 "x": { "typ": "number" },
                 "z": { "typ": "number" },
@@ -1042,6 +1089,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                 "schub": { "typ": "number" },
                 "segl": {},
                 "autosteur": {},
+                "wind_wechsel": {},
                 "schritte": { "typ": "number" },
                 "intervall": { "typ": "number" }
             } }),
@@ -1142,6 +1190,21 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                 }
                 Some(_) => return Err("Parameter 'autosteur' kein Objekt".into()),
             };
+            // Optionaler Windwechsel: der Wind dreht mit der Weltuhr
+            // und kennt eine Grundschicht.
+            let wechsel = match args.get("wind_wechsel") {
+                None | Some(Value::Null) => None,
+                Some(Value::Object(_)) => {
+                    let v = &args["wind_wechsel"];
+                    Some(WindWechsel::neu(
+                        zahl(v, "drehrate", 0.0)?,
+                        zahl(v, "bodenanteil", BODENANTEIL_VORGABE)?,
+                        zahl(v, "graenzhoehe", GRAENZHOEHE_VORGABE)?,
+                        zahl(v, "verdrehung", 0.0)?,
+                    )?)
+                }
+                Some(_) => return Err("Parameter 'wind_wechsel' kein Objekt".into()),
+            };
             let (erg_drift, erg_stufen, segl_echo) = match &segel {
                 Some(s) => {
                     let e = karte_segl_kette(
@@ -1153,6 +1216,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                         blatt_samen,
                         s,
                         autosteur.as_ref(),
+                        wechsel.as_ref(),
                         (x, y, z),
                         zahl(&args, "radius", 0.5)?,
                         zahl(&args, "dichte", 500.0)?,
@@ -1198,6 +1262,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                         zahl(&args, "dichte", 500.0)?,
                         schritte as u64,
                         intervall as u64,
+                        wechsel.as_ref(),
                     )?;
                     (erg.drift, erg.stufen, None)
                 }
@@ -1234,7 +1299,73 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                     }
                 }
             }
+            if let Some(w) = &wechsel {
+                let spanne = if erg_stufen.len() >= 2 {
+                    erg_stufen[erg_stufen.len() - 1].zeit_s - erg_stufen[0].zeit_s
+                } else {
+                    0.0
+                };
+                antwort["wind_wechsel"] = json!({
+                    "drehrate": w.drehrate,
+                    "bodenanteil": w.bodenanteil,
+                    "graenzhoehe": w.graenzhoehe,
+                    "verdrehung": w.verdrehung,
+                    "dreh_summe": w.drehrate * spanne,
+                });
+            }
             Ok(antwort)
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "meer.wetter_wind",
+            "Der Windmesser (Folge-Box 5d): gegeben ein Startwind 'start': [x,z] m/s (Karten- oder Logbuch-Wind), meldet die Tür den Wind zur Weltzeit 'zeit' (s, Vorgabe 0 — dieselbe Uhr wie in den Ketten) und in 'hoehe' (m, Vorgabe 0). Der Windwechsel ('drehrate' rad/s Kappe ±0.02 Vorgabe 0, 'bodenanteil' 0.05..=1 Vorgabe 1, 'graenzhoehe' 10..=5000 m Vorgabe 500, 'verdrehung' 0..=1.2 rad Vorgabe 0) dreht den Wind langsam mit der Weltuhr — positiv gegen den Uhrzeiger im (x,z)-Plan, langsam genug, dass ein Seemann reagieren kann — und lässt ihn mit der Wurzel der Höhe bis zur Grenzhöhe auf den vollen Wind anwachsen; die Verdrehung stellt ihn über die Grundschicht zusätzlich schräg. Meldet 'wind_x'/'wind_z', den überstrichenen Winkel 'winkel' (rad), den Stärke-Faktor 'faktor' und die Höhe-Tafel 0..3200 m in 'profil' (je Eintrag 'hoehe', 'faktor', 'wind_x'/'wind_z') — des Spielers Windbericht: wie der Wind später weht und wie er über den Höhen steht; die Ketten-Tür `meer.wetter_drift` speist denselben Block als 'wind_wechsel'. Zweimal gleiche Parameter, zweimal bitgleicher Wind",
+            json!({ "typ": "object", "felder": {
+                "start": {},
+                "zeit": { "typ": "number" },
+                "hoehe": { "typ": "number" },
+                "drehrate": { "typ": "number" },
+                "bodenanteil": { "typ": "number" },
+                "graenzhoehe": { "typ": "number" },
+                "verdrehung": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let start = args
+                .get("start")
+                .and_then(Value::as_array)
+                .filter(|a| a.len() == 2)
+                .ok_or("wetter-wind: 'start' braucht zwei Zahlen [x,z]")?;
+            let wind = (
+                start[0].as_f64().ok_or("wetter-wind: start[0] keine Zahl")?,
+                start[1].as_f64().ok_or("wetter-wind: start[1] keine Zahl")?,
+            );
+            let zeit = zahl(&args, "zeit", 0.0)?;
+            let hoehe = zahl(&args, "hoehe", 0.0)?;
+            let wechsel = WindWechsel::neu(
+                zahl(&args, "drehrate", 0.0)?,
+                zahl(&args, "bodenanteil", BODENANTEIL_VORGABE)?,
+                zahl(&args, "graenzhoehe", GRAENZHOEHE_VORGABE)?,
+                zahl(&args, "verdrehung", 0.0)?,
+            )?;
+            let (wx, wz) = wechsel.wind_am_ort(wind, zeit, hoehe)?;
+            let mut profil = Vec::with_capacity(10);
+            for h in [0.0, 10.0, 25.0, 50.0, 100.0, 200.0, 400.0, 800.0, 1600.0, 3200.0] {
+                let (px, pz) = wechsel.wind_am_ort(wind, zeit, h)?;
+                profil.push(json!({
+                    "hoehe": h,
+                    "faktor": wechsel.faktor(h),
+                    "wind_x": px,
+                    "wind_z": pz,
+                }));
+            }
+            Ok(json!({
+                "wind_x": wx,
+                "wind_z": wz,
+                "winkel": wechsel.winkel(zeit, hoehe),
+                "faktor": wechsel.faktor(hoehe),
+                "profil": profil,
+            }))
         },
     );
 }
@@ -1313,6 +1444,117 @@ impl Autopilot {
             steuergang,
             naete,
         })
+    }
+}
+
+/// Der Windwechsel (Folge-Box 5d): der Wind dreht langsam mit der
+/// Weltuhr und bläst mit der Höhe zu — die zwei Antworten, die der
+/// Spieler sucht: dreht der Wind, sodass er reagieren kann, und bläst
+/// es oben schneller als unten?
+///
+/// * `drehrate` (rad/s, |x| ≤ `DREHRATE_MAX` ≈ 69°/min): an der
+///   WELTZEIT fest, nicht an der Fahrt — alle auf demselben Meer sehen
+///   zur selben Zeit denselben Wind, und die Seeänderung kommt langsam
+///   genug, um die Segel darauf einzustellen;
+/// * `bodenanteil` (0.05..=1): Windanteil dicht überm Wasser — die
+///   Reibung raubt der Grundschicht;
+/// * `graenzhoehe` (10..=5000 m): darüber bläst der volle Wind;
+/// * `verdrehung` (0..=1.2 rad): so weit steht der Wind zwischen
+///   Wasser und Grenzhöhe zusätzlich schräg (Ekman-Verdrehung, als
+///   Wurzel-Mischung vereinfacht).
+///
+/// Die Mischung über der Höhe ist `sqrt(hoehe/graenzhoehe)` — eine
+/// Hauswurzel, ein Muster für Stärke und Richtung; die Drehung rechnet
+/// mit der Hausfunktion [`crate::meer::sinus_kosinus`], nicht mit libm.
+#[derive(Clone, Copy, Debug)]
+pub struct WindWechsel {
+    /// Drehrate (rad/s) an der Weltuhr.
+    pub drehrate: f64,
+    /// Windanteil (0..=1) dicht überm Wasser.
+    pub bodenanteil: f64,
+    /// Grenzhöhe (m) — darüber bläst der volle Wind.
+    pub graenzhoehe: f64,
+    /// Verdrehung (rad) zwischen Wasser und Grenzhöhe.
+    pub verdrehung: f64,
+}
+
+impl WindWechsel {
+    /// Nimmt Drehrate, Bodenanteil, Grenzhöhe und Verdrehung ab — die
+    /// Wächter halten die Spannen und die Endlichkeit.
+    pub fn neu(
+        drehrate: f64,
+        bodenanteil: f64,
+        graenzhoehe: f64,
+        verdrehung: f64,
+    ) -> Result<Self, String> {
+        if !(drehrate.is_finite() && drehrate.abs() <= DREHRATE_MAX) {
+            return Err(format!(
+                "wind_wechsel: Drehrate muss zwischen -{DREHRATE_MAX} und {DREHRATE_MAX} rad/s liegen"
+            ));
+        }
+        if !(bodenanteil.is_finite() && (BODENANTEIL_MIN..=1.0).contains(&bodenanteil)) {
+            return Err(format!(
+                "wind_wechsel: Bodenanteil muss zwischen {BODENANTEIL_MIN} und 1 liegen"
+            ));
+        }
+        if !(graenzhoehe.is_finite() && (GRAENZHOEHE_MIN..=GRAENZHOEHE_MAX).contains(&graenzhoehe))
+        {
+            return Err(format!(
+                "wind_wechsel: Grenzhoehe muss zwischen {GRAENZHOEHE_MIN} und {GRAENZHOEHE_MAX} Metern liegen"
+            ));
+        }
+        if !(verdrehung.is_finite() && (0.0..=VERDREHUNG_MAX).contains(&verdrehung)) {
+            return Err(format!(
+                "wind_wechsel: Verdrehung muss zwischen 0 und {VERDREHUNG_MAX} rad liegen"
+            ));
+        }
+        Ok(WindWechsel {
+            drehrate,
+            bodenanteil,
+            graenzhoehe,
+            verdrehung,
+        })
+    }
+    /// Der Mischanteil 0..=1 der Höhe — 0 am (und unter dem) Wasser,
+    /// 1 über der Grenzhöhe, dazwischen die Wurzel des Höhenanteils.
+    fn mischung(&self, hoehe: f64) -> f64 {
+        if hoehe <= 0.0 {
+            0.0
+        } else if hoehe >= self.graenzhoehe {
+            1.0
+        } else {
+            (hoehe / self.graenzhoehe).sqrt()
+        }
+    }
+    /// Der Stärke-Faktor des Winds in Höhe `hoehe` — am Wasser der
+    /// Bodenanteil, über der Grenzhöhe 1.
+    pub fn faktor(&self, hoehe: f64) -> f64 {
+        self.bodenanteil + (1.0 - self.bodenanteil) * self.mischung(hoehe)
+    }
+    /// Der Drehwinkel (rad) zur Weltzeit `zeit` (s) in Höhe `hoehe` —
+    /// Uhr-Drehung plus Verdrehung mit der Höhe.
+    pub fn winkel(&self, zeit: f64, hoehe: f64) -> f64 {
+        self.drehrate * zeit + self.verdrehung * self.mischung(hoehe)
+    }
+    /// Der Wind zur Weltzeit `zeit` (s) in Höhe `hoehe`: der Grundwind,
+    /// um [`winkel`](Self::winkel) gedreht und mit [`faktor`](Self::faktor)
+    /// gestärkt. Nur Drehung und Skalierung — die Länge dreht nicht mit.
+    pub fn wind_am_ort(
+        &self,
+        wind: (f64, f64),
+        zeit: f64,
+        hoehe: f64,
+    ) -> Result<(f64, f64), String> {
+        for w in [wind.0, wind.1, zeit, hoehe] {
+            if !w.is_finite() {
+                return Err(
+                    "wind_wechsel: Wind-, Zeit- oder Höhen-Eingabe ist nicht endlich".into(),
+                );
+            }
+        }
+        let (s, c) = crate::meer::sinus_kosinus(self.winkel(zeit, hoehe))?;
+        let f = self.faktor(hoehe);
+        Ok((f * (c * wind.0 - s * wind.1), f * (s * wind.0 + c * wind.1)))
     }
 }
 
@@ -1503,7 +1745,9 @@ pub struct SegelErgebnis {
 /// Mit [`Autopilot`] wird der Kurs zusätzlich ZUSTAND: je Takt steuert
 /// das Ruder den Bug mit [`kreuz_soll`] auf den Zweck — liegt der Zweck
 /// hoch am Wind, kreuzt das Schiff in Schlägen hinüber und zählt die
-/// Wenden. Ohne Autopilot bleibt der Kurs vorgespielt und die Kette
+/// Wenden. Mit [`WindWechsel`] dreht dazu der Wind selbst langsam mit
+/// der Weltuhr und tritt gedämpft aus der Grundschicht — das Segel
+/// spürt jede Drehung am scheinbaren Wind. Ohne beide bleibt die Kette
 /// bitbildgleich zur ersten Segelfassung.
 #[allow(clippy::too_many_arguments)]
 pub fn karte_segl_kette(
@@ -1515,6 +1759,7 @@ pub fn karte_segl_kette(
     blatt_samen: u64,
     segel: &Segel,
     autosteur: Option<&Autopilot>,
+    wechsel: Option<&WindWechsel>,
     start: (f64, f64, f64),
     radius: f64,
     dichte: f64,
@@ -1580,6 +1825,12 @@ pub fn karte_segl_kette(
             let (px, pz) = (b.pos.x as f64, b.pos.z as f64);
             let zeit_s = start_zeit_s + schritt as f64 * dt;
             let (_, wx, wz, v, ziel_hs, gekappt) = wetter_ort(px, pz, zeit_s, karten, zelle)?;
+            // Der Windwechsel: langsam gedreht mit der Weltuhr und
+            // gedämpft aus der Grundschicht (Schiffsstelle: Höhe 0).
+            let (wx, wz) = match wechsel {
+                Some(w) => w.wind_am_ort((wx, wz), zeit_s, 0.0)?,
+                None => (wx, wz),
+            };
             let staerke = if v <= 0.0 || ziel_hs <= 0.0 {
                 0.0
             } else {
@@ -2567,6 +2818,7 @@ mod tests {
             0x5ea1,
             &s,
             None,
+            None,
             (250.0, 0.0, -600.0),
             0.5,
             500.0,
@@ -2790,6 +3042,7 @@ mod tests {
             0x5ea1,
             &s,
             Some(&steu),
+            None,
             (250.0, 0.0, -600.0),
             1.0,
             500.0,
@@ -2885,5 +3138,290 @@ mod tests {
         assert_eq!(a["end_distanz"].as_f64().unwrap(), 5.903195747602928);
         assert_eq!(a["ende_kurs"][0].as_f64().unwrap(), 0.703275386257023);
         assert_eq!(v["spur_stempel"], json!("f4d78c30d93bac98"));
+    }
+
+    // ── Windwechsel: der Wind dreht und kennt Schichten ──────────────
+
+    /// Die Kreuzfahrt-Argumente, aber der Wind selbst wechselt: volle
+    /// Drehrate, gedämpfte Grundschicht, Verdrehung über die Höhe.
+    fn wechsel_args() -> Value {
+        let mut a = segel_args_zug(quer_kurs(start_wind()), 0.0);
+        a["schritte"] = json!(1200);
+        a["wind_wechsel"] = json!({
+            "drehrate": 0.02,
+            "bodenanteil": 0.8,
+            "graenzhoehe": 500.0,
+            "verdrehung": 0.3
+        });
+        a
+    }
+
+    #[test]
+    fn wind_wechsel_kern_regeln() {
+        // Die Wächter des Blocks.
+        assert!(WindWechsel::neu(0.03, 1.0, 500.0, 0.0).is_err());
+        assert!(WindWechsel::neu(-0.03, 1.0, 500.0, 0.0).is_err());
+        assert!(WindWechsel::neu(0.0, 0.04, 500.0, 0.0).is_err());
+        assert!(WindWechsel::neu(0.0, 1.5, 500.0, 0.0).is_err());
+        assert!(WindWechsel::neu(0.0, 0.75, 5.0, 0.0).is_err());
+        assert!(WindWechsel::neu(0.0, 0.75, 6000.0, 0.0).is_err());
+        assert!(WindWechsel::neu(0.0, 0.75, 500.0, 1.5).is_err());
+        assert!(WindWechsel::neu(f64::NAN, 1.0, 500.0, 0.0).is_err());
+        // Drehung: Achtel-Umdrehung — die Hausfunktion trifft (10, 0).
+        let w = WindWechsel::neu(0.01, 1.0, 500.0, 0.0).unwrap();
+        let (x, z) = w
+            .wind_am_ort((0.0, -10.0), 157.07963267948966, 0.0)
+            .unwrap();
+        assert!(
+            (x - 10.0).abs() < 1e-6 && z.abs() < 1e-6,
+            "Viertel Dreh: {x},{z}"
+        );
+        assert!(
+            (x * x + z * z).sqrt() - 10.0 < 1e-6,
+            "die Länge dreht nicht mit"
+        );
+        //RATE 0 und Anteil 1: die Identität, bitgenau.
+        let i = WindWechsel::neu(0.0, 1.0, 500.0, 0.0).unwrap();
+        assert_eq!(
+            i.wind_am_ort((3.0, -4.0), 123.0, 42.0).unwrap(),
+            (3.0, -4.0)
+        );
+        // Höhenprofil: am Wasser der Bodenanteil, drüber der volle Wind,
+        // dazwischen die Wurzel — und negative Höhe zählt als Wasser.
+        let p = WindWechsel::neu(0.0, 0.6, 400.0, 0.0).unwrap();
+        assert_eq!(p.faktor(0.0), 0.6);
+        assert_eq!(p.faktor(-5.0), 0.6);
+        assert_eq!(p.faktor(400.0), 1.0);
+        assert_eq!(p.faktor(5000.0), 1.0);
+        assert!((p.faktor(100.0) - (0.6 + 0.4 * (0.25f64).sqrt())).abs() < 1e-12);
+        // Verdrehung: über der Grenzhöhe steht der Wind schräger als am
+        // Wasser — Winkel und Kreuzprodukt zeigen beide die Drehrichtung.
+        let d = WindWechsel::neu(0.0, 1.0, 400.0, 0.5).unwrap();
+        let (x0, z0) = d.wind_am_ort((0.0, -10.0), 0.0, 0.0).unwrap();
+        let (x1, z1) = d.wind_am_ort((0.0, -10.0), 0.0, 400.0).unwrap();
+        assert_eq!((x0, z0), (0.0, -10.0), "am Wasser dreht nur die Uhr");
+        let cos = (x0 * x1 + z0 * z1) / 100.0;
+        let kreuz = x0 * z1 - z0 * x1;
+        let (s, c) = crate::meer::sinus_kosinus(0.5).unwrap();
+        assert!(
+            (cos - c).abs() < 1e-9,
+            "Kosinus der Verdrehung: {cos} vs {c}"
+        );
+        assert!((kreuz - 100.0 * s).abs() < 1e-8, "Vorzeichen der Drehung");
+        // Wächter über den Eingaben.
+        assert!(d.wind_am_ort((f64::NAN, 1.0), 0.0, 0.0).is_err());
+        assert!(d.wind_am_ort((1.0, 1.0), f64::INFINITY, 0.0).is_err());
+        assert!(d.wind_am_ort((1.0, 1.0), 0.0, f64::NAN).is_err());
+    }
+
+    #[test]
+    fn wind_wechsel_stufen_drehen() {
+        // Die Segelkette imchangingen Wind: die Stufen melden den
+        // gedrehten Wind — Betrag bleibt, Richtung folgt der Weltuhr.
+        let ctx = welt("segl-wechsel");
+        let v = ctx.call("meer.wetter_drift", wechsel_args()).unwrap();
+        let stufen = v["stufen"].as_array().unwrap();
+        assert!(stufen.len() >= 4, "zu wenige Stufen: {}", stufen.len());
+        let a = (&stufen[0]["wind_x"], &stufen[0]["wind_z"]);
+        let b = (
+            &stufen[stufen.len() - 1]["wind_x"],
+            &stufen[stufen.len() - 1]["wind_z"],
+        );
+        let (ax, az) = (a.0.as_f64().unwrap(), a.1.as_f64().unwrap());
+        let (bx, bz) = (b.0.as_f64().unwrap(), b.1.as_f64().unwrap());
+        let la = (ax * ax + az * az).sqrt();
+        let lb = (bx * bx + bz * bz).sqrt();
+        let zeit = stufen[stufen.len() - 1]["zeit_s"].as_f64().unwrap()
+            - stufen[0]["zeit_s"].as_f64().unwrap();
+        assert!(zeit > 10.0, "Fahrzeit zu kurz zum Drehen: {zeit}");
+        let (s, c) = crate::meer::sinus_kosinus(0.02 * zeit).unwrap();
+        let cos_ist = (ax * bx + az * bz) / (la * lb);
+        assert!(
+            (cos_ist - c).abs() < 0.05,
+            "Drehwinkel der Stufen passt nicht: {cos_ist} vs {c}"
+        );
+        let kreuz = (ax * bz - az * bx) / (la * lb);
+        assert!(
+            (kreuz - s).abs() < 0.05,
+            "die Drehung muss gegen den Uhrzeiger stehn: {kreuz} vs {s}"
+        );
+        // Das Echo zählt den überstrichenen Winkel der Fahrt.
+        let w = &v["wind_wechsel"];
+        assert_eq!(w["dreh_summe"].as_f64().unwrap(), 0.02 * zeit);
+        assert_eq!(w["drehrate"].as_f64().unwrap(), 0.02);
+        assert_eq!(w["bodenanteil"].as_f64().unwrap(), 0.8);
+        // Und die Spur unterscheidet sich vom Ritt ohne Wechsel —
+        // festgenagelt aus dem ersten ehrlichen Lauf dieser Maschine
+        // (2026-12-23, x86_64): Wechselritt bitfur alle Zeiten.
+        let o = ctx
+            .call(
+                "meer.wetter_drift",
+                segel_args_zug(quer_kurs(start_wind()), 0.0),
+            )
+            .unwrap();
+        assert_ne!(v["spur_stempel"], o["spur_stempel"]);
+        assert_eq!(v["spur_stempel"], json!("f2c31d1014a6c79b"));
+        assert_eq!(v["fahrt_stempel"], json!("136e5fa626a19642"));
+    }
+
+    #[test]
+    fn wind_wechsel_spricht_dem_kern() {
+        // Tür und Kern auf derselben Drehfahrt — und Zwillinge.
+        let wind = start_wind();
+        let s = Segel::neu(quer_kurs(wind), 20.0, 2000.0).unwrap();
+        let w = WindWechsel::neu(0.02, 0.8, 500.0, 0.3).unwrap();
+        let karten = Rahmen {
+            zug: 0.0,
+            ..segel_karte()
+        };
+        let kern = karte_segl_kette(
+            &karten,
+            None,
+            0.0,
+            16,
+            200.0,
+            0x5ea1,
+            &s,
+            None,
+            Some(&w),
+            (250.0, 0.0, -600.0),
+            0.5,
+            500.0,
+            1200,
+            60,
+        )
+        .unwrap();
+        let ctx = welt("segl-wechsel-paritaet");
+        let v = ctx
+            .call("meer.wetter_drift", wechsel_args().clone())
+            .unwrap();
+        assert_eq!(v["spur_stempel"], json!(hex16(kern.drift.spur_stempel)));
+        assert_eq!(v["fahrt_stempel"], json!(hex16(kern.fahrt_stempel)));
+        let b = ctx.call("meer.wetter_drift", wechsel_args()).unwrap();
+        assert_eq!(v, b, "Zwillinge divergierten im Wechselwind");
+    }
+
+    #[test]
+    fn wind_wechsel_null_bitbildgleich() {
+        // Der Wechsel ist ein Anbau: 'wind_wechsel': null lässt beide
+        // Ketten bitbildgleich zur vorigen Fassung laufen.
+        let ctx = welt("wind-null");
+        let mut a = segel_args(quer_kurs(start_wind()));
+        a["wind_wechsel"] = Value::Null;
+        let v = ctx.call("meer.wetter_drift", a).unwrap();
+        assert_eq!(v["spur_stempel"], json!("5c5f7922fa4945a0"));
+        assert_eq!(v["fahrt_stempel"], json!("20c5e4fb5230ed58"));
+        assert!(v.get("wind_wechsel").is_none());
+        // Driftkette: null gegen gar keinen Block — bitgleiche Antwort.
+        let karte = karte_args();
+        let mut m = karte_args();
+        m["wind_wechsel"] = Value::Null;
+        let ohne = ctx.call("meer.wetter_drift", karte).unwrap();
+        let null = ctx.call("meer.wetter_drift", m).unwrap();
+        assert_eq!(ohne, null);
+    }
+
+    #[test]
+    fn wetter_wind_tuer_misst() {
+        // Der Windmesser: ohne Wechsel weht der Startwind bitgenau,
+        // mit Drehrate dreht er, über der Grenzhöhe bläst der volle.
+        let ctx = welt("windmesser");
+        let i = ctx
+            .call("meer.wetter_wind", json!({ "start": [3.0, -4.0] }))
+            .unwrap();
+        assert_eq!(i["wind_x"].as_f64().unwrap(), 3.0);
+        assert_eq!(i["wind_z"].as_f64().unwrap(), -4.0);
+        assert_eq!(i["faktor"].as_f64().unwrap(), 1.0);
+        assert_eq!(i["winkel"].as_f64().unwrap(), 0.0);
+        let d = ctx
+            .call(
+                "meer.wetter_wind",
+                json!({ "start": [0.0, -10.0], "drehrate": 0.01, "zeit": 157.07963267948966 }),
+            )
+            .unwrap();
+        assert!((d["wind_x"].as_f64().unwrap() - 10.0).abs() < 1e-6);
+        assert!(d["wind_z"].as_f64().unwrap().abs() < 1e-6);
+        assert!((d["winkel"].as_f64().unwrap() - std::f64::consts::FRAC_PI_2).abs() < 1e-6);
+        // Grundschicht: am Wasser der Bodenanteil, drüber der volle Wind,
+        // die Tafel monoton — der Kern derselben Rechnung.
+        let p = ctx
+            .call(
+                "meer.wetter_wind",
+                json!({ "start": [0.0, -10.0], "bodenanteil": 0.5, "graenzhoehe": 500.0, "hoehe": 125.0 }),
+            )
+            .unwrap();
+        assert!((p["faktor"].as_f64().unwrap() - 0.75).abs() < 1e-12);
+        assert!((p["wind_z"].as_f64().unwrap() + 7.5).abs() < 1e-12);
+        let tafel = p["profil"].as_array().unwrap();
+        assert_eq!(tafel.len(), 10);
+        assert_eq!(tafel[0]["faktor"].as_f64().unwrap(), 0.5);
+        for e in tafel.windows(2) {
+            let f0 = e[0]["faktor"].as_f64().unwrap();
+            let f1 = e[1]["faktor"].as_f64().unwrap();
+            assert!(f1 >= f0 - 1e-12, "Tafel nicht monoton: {f0} > {f1}");
+        }
+        assert_eq!(tafel[9]["faktor"].as_f64().unwrap(), 1.0);
+        // Die ganze Rechnung (Drehung + Grundschicht + Verdrehung) an
+        // einem Punkt festgenagelt — derselbe ehrliche Lauf.
+        let g = ctx
+            .call(
+                "meer.wetter_wind",
+                json!({ "start": [0.0, -10.0], "drehrate": 0.01,
+                        "zeit": 157.07963267948966, "hoehe": 200.0,
+                        "bodenanteil": 0.75, "graenzhoehe": 500.0,
+                        "verdrehung": 0.4 }),
+            )
+            .unwrap();
+        assert_eq!(g["wind_x"].as_f64().unwrap(), 8.792088932649408);
+        assert_eq!(g["wind_z"].as_f64().unwrap(), 2.272939649803015);
+        assert_eq!(g["winkel"].as_f64().unwrap(), 1.823778539608367);
+        assert_eq!(g["faktor"].as_f64().unwrap(), 0.908113883008419);
+        assert_eq!(g["profil"][0]["faktor"].as_f64().unwrap(), 0.75);
+        assert_eq!(g["profil"][9]["faktor"].as_f64().unwrap(), 1.0);
+        // Zwillinge.
+        let q = ctx
+            .call(
+                "meer.wetter_wind",
+                json!({ "start": [0.0, -10.0], "bodenanteil": 0.5, "graenzhoehe": 500.0, "hoehe": 125.0 }),
+            )
+            .unwrap();
+        assert_eq!(p, q);
+    }
+
+    #[test]
+    fn wind_wechsel_gueter_wachsam() {
+        let ctx = welt("wind-gueter");
+        // Drehrate über der Kappe.
+        let mut a = wechsel_args();
+        a["wind_wechsel"]["drehrate"] = json!(0.05);
+        assert!(ctx.call("meer.wetter_drift", a).is_err());
+        // Bodenanteil unter der Untergrenze.
+        let mut a = wechsel_args();
+        a["wind_wechsel"]["bodenanteil"] = json!(0.01);
+        assert!(ctx.call("meer.wetter_drift", a).is_err());
+        // Grenzhöhe außerhalb.
+        let mut a = wechsel_args();
+        a["wind_wechsel"]["graenzhoehe"] = json!(9000.0);
+        assert!(ctx.call("meer.wetter_drift", a).is_err());
+        // Verdrehung über der Kappe.
+        let mut a = wechsel_args();
+        a["wind_wechsel"]["verdrehung"] = json!(2.0);
+        assert!(ctx.call("meer.wetter_drift", a).is_err());
+        // Kein Objekt.
+        let mut a = wechsel_args();
+        a["wind_wechsel"] = json!("dreh");
+        assert!(ctx.call("meer.wetter_drift", a).is_err());
+        // Der Windmesser ohne Startwind, mit zu langer Punktliste, mit
+        // Rate jenseits der Kappe.
+        assert!(ctx.call("meer.wetter_wind", json!({})).is_err());
+        assert!(ctx
+            .call("meer.wetter_wind", json!({ "start": [1.0, 2.0, 3.0] }))
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.wetter_wind",
+                json!({ "start": [1.0, 2.0], "drehrate": -0.5 })
+            )
+            .is_err());
     }
 }

@@ -403,8 +403,13 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   `segl`-Block fährt das Schiff aus dem Wind selbst (Segelpolare,
   No-Go-Zone, Kiel und Wasserwiderstand) — und mit `autosteur`-Block
   ein Zweck auf der Karte: der Kurs wird Zustand, das Ruder kreuzt in
-  Schlägen hoch am Wind, und die Meldung zählt die Wenden. Mit
-  optionalem `welt`-Block liest die Karte ihr Klima aus der
+  Schlägen hoch am Wind, und die Meldung zählt die Wenden. Mit dem
+  `wind_wechsel`-Block dreht der Wind selbst langsam mit der Weltuhr —
+  langsam genug zum Reagieren — und bläst mit der Höhe zu
+  (Grundschicht bis Grenzhöhe, Verdrehung); die reine Tür
+  `meer.wetter_wind` ist der Windmesser, der Wind, Winkel, Faktor und
+  Höhe-Tafel meldet, bevor eine Kette läuft. Mit optionalem
+  `welt`-Block liest die Karte ihr Klima aus der
   Feature-Regel der erzeugten Welt statt aus der gesäten Synthetik.
   `meer.brechung` blickt unters Wasser: Brechungsversatz im Schirmraum
   aus der Oberflächen-Normalen, Schlick-Fresnel und ein Tiefen-Fade
