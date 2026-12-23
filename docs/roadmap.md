@@ -1768,9 +1768,9 @@ shipping core already proved file-level patching (`re-pack` overlay
 archives, `buildkit` manifests); this milestone turns it into a
 delivery loop that moves only what truly changed.*
 
-- [ ] Update client (launcher side): fetch `launcher.manifest.jsonl`,
+- [x] Update client (launcher side): fetch `launcher.manifest.jsonl`,
       verify SHA-256 per file, mount the stack `[base, patch1, ...]`
-- [ ] Deletion semantics: files removed upstream vanish for the
+- [x] Deletion semantics: files removed upstream vanish for the
       player too (patches carry no deletions by design —
       docs/packagefs.md; the manifest decides)
 - [ ] Version chain: which patch applies to which build — Semver

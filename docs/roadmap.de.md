@@ -1915,10 +1915,10 @@ unangetastet. Der Verpackungs-Kern hat Datei-Patches schon bewiesen
 Meilenstein macht daraus den Auslieferungs-Kreislauf, der nur
 bewegt, was sich wirklich geändert hat.*
 
-- [ ] Update-Client (Launcher-Seite): `launcher.manifest.jsonl`
+- [x] Update-Client (Launcher-Seite): `launcher.manifest.jsonl`
       holen, SHA-256 je Datei prüfen, den Stapel
       `[base, patch1, ...]` mounten
-- [ ] Lösch-Semantik: was oben entfernt wurde, verschwindet auch
+- [x] Lösch-Semantik: was oben entfernt wurde, verschwindet auch
       beim Spieler (Patches tragen Löschungen bewusst nicht —
       docs/packagefs.md; das Manifest entscheidet)
 - [ ] Versions-Kette: welcher Patch auf welchen Stand passt — die

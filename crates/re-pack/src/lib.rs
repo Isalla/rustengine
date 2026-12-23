@@ -15,7 +15,10 @@
 //! Archive (der Schreiber `zstd` ist versionsfixiert im Lock).
 //!
 //! Die Release-Seite (Siegeln, `release.toml`, Auslage, Arzt) lebt in
-//! [`release`]. Die Ross-Seite ([`ross`]) exportiert dieselbe Auslage
+//! [`release`]. Die Update-Seite ([`update`]) ist der Auslieferungs-
+//! Kreislauf der Patch-Kette (M24): Ziel-Manifest holen, Manifest-Diff
+//! als Plan, Laden mit SHA-256-Prüfung — Löschungen entscheidet das
+//! Manifest. Die Ross-Seite ([`ross`]) exportiert dieselbe Auslage
 //! als `.rpp`-Install-Paket im Format des Betriebssystems Ross
 //! (`rossmod::container`, RPP1) — Krypto-Haken wie dort, Platzhalter
 //! bis zur Krypto-Freigabe. Die Executable-Seite ([`rex`]) fertigt
@@ -24,6 +27,7 @@
 pub mod release;
 pub mod rex;
 pub mod ross;
+pub mod update;
 
 use std::collections::BTreeMap;
 use std::fs::File;

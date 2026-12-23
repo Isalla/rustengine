@@ -88,6 +88,7 @@ re-pack seal     <archive.rpak>...          # sidecar manifest
 re-pack check    <archive.rpak>...          # recheck sidecars (exit 1 on drift)
 re-pack assemble <release.toml> -o <staging># build the release staging tree
 re-pack doctor   <staging> [-strict]        # certification hygiene audit
+re-pack update   plan|apply|check <staging> [-from http://…] [-max <bytes>]  # M24
 ```
 
 Multiple archives at `list`/`extract`/`verify` are one overlay stack
@@ -133,6 +134,43 @@ patterns are assembled at runtime so this repository never carries
 them), manifests must withstand the reader contract, archives must
 verify. Findings print as `<path>: <reason>`; `-strict` exits 1 on
 any finding.
+
+## The update chain (M24)
+
+The delivery cycle lives in `re-pack::update` and is launcher-side,
+never engine-side: the engine only opens stacks. Four pieces:
+
+- **Diff as a plan.** `update::diff(old, new)` takes two manifest
+  states (footer verified first — a lying manifest is an error,
+  never a hint) and classifies each row with the same three words
+  as `buildkit diff`: added, removed, changed. The plan names the
+  bytes to fetch — that is the honest patch size.
+- **Fetch.** `update::hole` speaks HTTP/1.1 through the standard
+  library (the same pattern as `re-agent/src/http.rs`): plain
+  `http://` only, human-set endpoints only, no chunked streaming,
+  one honest size cap. ADR-0004 leaves no other choice — update
+  checks that phone home are forbidden; a human sets the source.
+- **Run.** `update::anwende` fetches the target manifest
+  (`launcher.manifest.jsonl`), diffs it against the local state,
+  loads every added/changed file and writes each one only after
+  its SHA-256 checked out. The new manifest lands last: a failed
+  run leaves the old state untouched and falling back to it stays
+  clean.
+- **Deletion semantics.** Whatever left the target manifest is
+  deleted from the staging tree — patches deliberately never carry
+  deletions; the manifest decides. `update::pruefe_auslage` checks
+  the files against the manifest (SHA per file),
+  `update::pruefe_stapel` casts the same eye over a mount stack
+  without unpacking it (SHA from the seek table); a path the
+  manifest no longer knows is a finding there.
+
+The tool shows it:
+
+```
+re-pack update plan  <staging> -from http://host/path   # show only
+re-pack update apply <staging> -from http://host/path   # fetch, verify, delete
+re-pack update check <staging>                          # staging vs its manifest
+```
 
 ## Guarantees the tests pin
 

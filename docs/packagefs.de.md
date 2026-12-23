@@ -92,6 +92,7 @@ re-pack seal     <archiv.rpak>...          # Seitenwagen-Manifest
 re-pack check    <archiv.rpak>...          # Seitenwagen nachprüfen (Exit 1 bei Drift)
 re-pack assemble <release.toml> -o <auslage> # Release-Auslage bauen
 re-pack doctor   <auslage> [-strict]       # Abnahme-Hygieneprüfung
+re-pack update   plan|apply|check <auslage> [-from http://…] [-max <bytes>]  # M24
 ```
 
 Mehrere Archive bei `list`/`extract`/`verify` sind ein
@@ -141,6 +142,46 @@ zusammengebaut, damit dieses Repository sie nie trägt), Manifeste
 müssen dem Leser-Vertrag standhalten, Archive müssen verifizieren.
 Befunde erscheinen als `<pfad>: <grund>`; `-strict` verlässt mit 1
 bei jedem Befund.
+
+## Update-Seite (M24)
+
+Der Auslieferungs-Kreislauf lebt in `re-pack::update` und ist
+Launcher-Seite, nicht Engine-Lauf: die Engine öffnet nur Stapel.
+Vier Stücke:
+
+- **Diff als Plan.** `update::diff(alt, neu)` stellt zwei
+  Manifest-Stände (gegen die Fußzeile geprüft — ein lügendes
+  Manifest ist ein Fehler, nie ein Hinweis) und klassifiziert jede
+  Zeile mit denselben drei Worten wie `buildkit diff`:
+  hinzugekommen, gelöscht, geändert. Der Plan nennt die zu ladenden
+  Bytes — das ist die ehrliche Patch-Größe.
+- **Abruf.** `update::hole` spricht HTTP/1.1 mit der
+  Standard-Bibliothek (dasselbe Muster wie `re-agent/src/http.rs`):
+  nur `http://`, nur gesetzte Endpunkte, kein Chunked-Streaming,
+  eine ehrliche Obergrenze. ADR-0004 lässt hier keine andere Wahl —
+  Update-Checks, die irgendwohin phonen, sind verboten; die Quelle
+  setzt ein Mensch.
+- **Lauf.** `update::anwende` holt das Ziel-Manifest
+  (`launcher.manifest.jsonl`), diffet gegen den lokalen Stand, lädt
+  jede Hinzu-/Geändert-Datei und schreibt sie erst nach gelungener
+  SHA-256-Prüfung. Das neue Manifest kommt zuletzt: bricht der Lauf
+  fehl, bleibt der alte Stand unangetastet und der Rückfall auf ihn
+  ist sauber.
+- **Lösch-Semantik.** Was aus dem Ziel-Manifest verschwindet,
+  löscht der Lauf aus der Auslage — Patches tragen Löschungen
+  bewusst nicht, das Manifest entscheidet. `update::pruefe_auslage`
+  prüft den Bestand gegen das Manifest (SHA je Datei),
+  `update::pruefe_stapel` wirft denselben Blick in einen
+  Mount-Stapel, ohne ihn auszupacken (SHA aus der Seek-Tabelle);
+  ein Pfad, den das Manifest nicht mehr kennt, ist dort ein Befund.
+
+Das Werkzeug zeigt es:
+
+```
+re-pack update plan  <auslage> -from http://host/pfad   # nur anzeigen
+re-pack update apply <auslage> -from http://host/pfad   # laden, prüfen, löschen
+re-pack update check <auslage>                          # Auslage gegen ihr Manifest
+```
 
 ## Was die Tore festnageln
 

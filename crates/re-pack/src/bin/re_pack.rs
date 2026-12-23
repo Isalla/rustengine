@@ -19,6 +19,9 @@
 //!                 # Ross-.rex-Last: ELF64 pruefen + Signatursatz
 //! re-pack rex check <spiel.rex>... [-key-id <k>] [-publishers <datei>]
 //!                 # Form + Signaturstand
+//! re-pack update plan|apply|check <auslage> [-from <http://…>] [-max <bytes>]
+//!                 # Update-Kette (M24): Manifest-Diff, Laden mit
+//!                 # SHA-256-Pflicht, Löschungen entscheidet das Manifest
 //! ```
 //!
 //! Mehrere Archive sind ein Overlay-Stapel: das letzte gewinnt. Der
@@ -48,6 +51,7 @@ const USAGE: &str = "usage:
   re-pack ross-check <pkg.rpp>... [-key-id id] [-publishers file]
   re-pack rex sign <elf> -o <game.rex> [-key-id id]   # Ross .rex payload: ELF64 check + sig trailer
   re-pack rex check <game.rex>... [-key-id id] [-publishers file]  # form + signature standing
+  re-pack update plan|apply|check <staging-dir> [-from http://host/pfad] [-max bytes]  # M24 update chain
 ";
 
 /// Aus args einen Flag-Wert ziehen (Positionale bleiben in Reihenfolge).
@@ -84,6 +88,7 @@ fn main() -> Result<()> {
         "check" => cmd_check(args),
         "assemble" => cmd_assemble(args),
         "doctor" => cmd_doctor(args),
+        "update" => cmd_update(args),
         "ross" => cmd_ross(args),
         "ross-check" => cmd_ross_check(args),
         "rex" => cmd_rex(args),
@@ -479,4 +484,105 @@ fn cmd_rex_check(args: &[String]) -> Result<()> {
         std::process::exit(1);
     }
     Ok(())
+}
+
+// ---------- Update (M24: Auslieferungs-Kreislauf) ----------
+
+/// Launcher-Seite: `update plan|apply|check <auslage> [-from
+/// <http://…>] [-max <bytes>]`. Die Quelle ist immer ein von
+/// Menschenhand gesetztes `http://`-Ziel (ADR-0004) — die Engine
+/// telefoniert nie von selbst.
+fn cmd_update(args: &[String]) -> Result<()> {
+    let Some(art) = args.first() else {
+        anyhow::bail!("update braucht plan|apply|check <auslage> [-from <url>] [-max <bytes>]");
+    };
+    let (rest, quelle) = take_flag(&args[1..], "-from");
+    let (rest, max) = take_flag(&rest, "-max");
+    let max_bytes: u64 = match max {
+        Some(m) => m
+            .parse()
+            .map_err(|_| anyhow::anyhow!("-max braucht eine Bytezahl, kam {m:?}"))?,
+        None => 1 << 28,
+    };
+    let [auslage] = rest.as_slice() else {
+        anyhow::bail!("update {art} braucht <auslage>");
+    };
+    let wurzel = PathBuf::from(auslage);
+    match art.as_str() {
+        "plan" => {
+            let quelle =
+                quelle.ok_or_else(|| anyhow::anyhow!("update plan braucht -from <url>"))?;
+            let plan = plan_aus(&wurzel, &quelle, max_bytes)?;
+            for a in &plan.anderungen {
+                let wort = match a.art {
+                    re_pack::update::Art::Hinzugekommen => "+",
+                    re_pack::update::Art::Geloescht => "-",
+                    re_pack::update::Art::Geaendert => "~",
+                };
+                println!("{wort} {} ({} bytes)", a.path, a.groesse);
+            }
+            println!(
+                "plan: {} änderungen, {} bytes zu laden",
+                plan.anderungen.len(),
+                plan.lade_bytes
+            );
+        }
+        "apply" => {
+            let quelle =
+                quelle.ok_or_else(|| anyhow::anyhow!("update apply braucht -from <http://…>"))?;
+            let (plan, loeschungen) = re_pack::update::anwende(&wurzel, &quelle, max_bytes)?;
+            println!(
+                "gelandet: {} geladen, {} gelöscht, {} bytes bewegt",
+                plan.ladungen().count(),
+                loeschungen.len(),
+                plan.lade_bytes
+            );
+        }
+        "check" => {
+            let weg = wurzel.join(re_pack::release::MANIFEST_NAME);
+            let soll = re_pack::release::read_manifest(&weg)?;
+            let fehler = re_pack::update::pruefe_auslage(&wurzel, &soll)?;
+            for f in &fehler {
+                println!("{f}");
+            }
+            if fehler.is_empty() {
+                println!(
+                    "auslage ehrlich: {} dateien, stand {}",
+                    soll.len(),
+                    re_pack::update::stand_von(&soll)
+                );
+            } else {
+                std::process::exit(1);
+            }
+        }
+        other => anyhow::bail!("update kennt plan|apply|check, nicht {other:?}"),
+    }
+    Ok(())
+}
+
+/// Der Plan einer Auslage gegen eine Quelle: das Ziel-Manifest holen
+/// und gegen den lokalen Stand diffen, ohne etwas in der Auslage zu
+/// schreiben.
+fn plan_aus(wurzel: &Path, quelle_basis: &str, max_bytes: u64) -> Result<re_pack::update::Plan> {
+    anyhow::ensure!(
+        !quelle_basis.ends_with('/'),
+        "Quellen-Basis darf nicht auf '/' enden"
+    );
+    let url = format!("{quelle_basis}/{}", re_pack::release::MANIFEST_NAME);
+    let ziel = re_pack::update::hole(&url, max_bytes)?;
+    let text = String::from_utf8(ziel).context("Ziel-Manifest ist kein UTF-8")?;
+    let weg = std::env::temp_dir().join(format!("re-pack-plan-{}.jsonl", std::process::id()));
+    std::fs::write(&weg, &text)?;
+    let plan = (|| -> Result<re_pack::update::Plan> {
+        let neu = re_pack::release::read_manifest(&weg)?;
+        let alte_datei = wurzel.join(re_pack::release::MANIFEST_NAME);
+        let alt = if alte_datei.exists() {
+            re_pack::release::read_manifest(&alte_datei)?
+        } else {
+            Vec::new()
+        };
+        Ok(re_pack::update::diff(&alt, &neu))
+    })();
+    std::fs::remove_file(&weg).ok();
+    plan
 }
