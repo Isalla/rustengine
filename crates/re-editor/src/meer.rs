@@ -2200,6 +2200,7 @@ pub fn register_meer_tools(seam: &mut Seam) {
     register_wasser_optik_tools(seam);
     register_stroemungs_tools(seam);
     register_wand_tools(seam);
+    register_walzen_tools(seam);
 }
 
 /// Die Optik-Türen der M25-Kiste-5-Box (Trübung und Befeuchtung) —
@@ -2520,6 +2521,51 @@ pub fn register_wand_tools(seam: &mut Seam) {
                     a.sprunghoehe as f64,
                     a.treffer as f64,
                     a.schaum as f64,
+                ])),
+            }))
+        },
+    );
+}
+
+/// Die Walzen-Tuer der M25-Tubes-Kiste (Brecher-Typ und Röhre) — an
+/// derselben Naht wie das Meer, Prefix `meer.`.
+pub fn register_walzen_tools(seam: &mut Seam) {
+    seam.register(
+        ToolSpec::new(
+            "meer.walze",
+            "Den Brecher-Typ und die stehende Walze am Punkt melden (M25 Tubes-Kiste, erster Schlag — ehrlich als Silhouetten-Modell, nicht als getrackte Luftöhle: ein gemeldetes Volumen-Geruest, keine wandernde Blase): 'wellenhoehe' 0..=30 (Vorgabe 2.0), 'wassertiefe' 0.2..=100 Meter am Brecherpunkt (Vorgabe 3.5). Meldet 'rel' (relative Tiefe als Scheide), 'typus' (spuelend/rollend/stossend), die drei Zelt-Gewichte 'spuelend'/'rollend'/'stossend' (0..=1), 'woelbung' (0..=1 — nur rollend wölbt), 'roehrenlaenge' und 'roehrenhoehe' in Metern als Melde- und Autor-Zahlen fuer Kamera, Silhouette und Surfer-Station sowie einen Wertstempel; glatte See heißt spuelend und steht bitgenau ohne Walze, zweimal gleiche Gaben geben bitgleich Meldung. Kern `re_render::walze`; WGSL-Spiegel und Surfer-Station zapfen spaeter dieselbe Rechnung, Viewport und Bild bleiben unbewegt",
+            json!({ "typ": "object", "felder": {
+                "wellenhoehe": { "typ": "number" },
+                "wassertiefe": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let cfg = re_render::walze::WalzenCfg {
+                wellenhoehe: zahl_aus(&args, "wellenhoehe")?
+                    .map(|w| w as f32)
+                    .unwrap_or(2.0),
+                wassertiefe: zahl_aus(&args, "wassertiefe")?
+                    .map(|w| w as f32)
+                    .unwrap_or(3.5),
+            };
+            let w = re_render::walze::walze(&cfg)
+                .map_err(|e| e.replace("walze:", "meer.walze"))?;
+            Ok(json!({
+                "rel": w.rel as f64,
+                "typus": w.typus.name(),
+                "spuelend": w.spuelend as f64,
+                "rollend": w.rollend as f64,
+                "stossend": w.stossend as f64,
+                "woelbung": w.woelbung as f64,
+                "roehrenlaenge": w.roehrenlaenge as f64,
+                "roehrenhoehe": w.roehrenhoehe as f64,
+                "wert_stempel": hex16(stempel(&[
+                    w.rel as f64,
+                    w.spuelend as f64,
+                    w.rollend as f64,
+                    w.stossend as f64,
+                    w.roehrenlaenge as f64,
+                    w.roehrenhoehe as f64,
                 ])),
             }))
         },
@@ -4565,6 +4611,107 @@ mod tests {
             let a = ctx.call("meer.anschlag", gabe.clone()).unwrap();
             let b = ctx.call("meer.anschlag", gabe).unwrap();
             assert_eq!(a, b, "meer.anschlag meldete zwei Wahrheiten");
+        }
+    }
+
+    // ── M25 Tubes: `meer.walze` ──────────────────────────────────────
+
+    #[test]
+    fn walze_typus_und_roehre() {
+        let ctx = welt("walze-typus");
+        // Vorgabe (2 m See in 3,5 m Wasser, rel 4/7): die Walze steht
+        // mit voller Wölbung — Länge 1,6·H, Höhe 0,55·H.
+        let v = ctx.call("meer.walze", json!({})).unwrap();
+        assert_eq!(v["typus"], json!("rollend"));
+        assert_eq!(v["rollend"], json!(1.0));
+        assert_eq!(v["woelbung"], json!(1.0));
+        assert_eq!(v["spuelend"], json!(0.0));
+        assert_eq!(v["stossend"], json!(0.0));
+        assert!(
+            (v["roehrenlaenge"].as_f64().unwrap() - 3.2).abs() < 1e-6,
+            "{v}"
+        );
+        // Tiefe See, niedrige Welle: spülend, keine Walze.
+        let tief = ctx
+            .call(
+                "meer.walze",
+                json!({ "wellenhoehe": 1.0, "wassertiefe": 10.0 }),
+            )
+            .unwrap();
+        assert_eq!(tief["typus"], json!("spuelend"));
+        assert_eq!(tief["woelbung"], json!(0.0));
+        assert_eq!(tief["roehrenlaenge"], json!(0.0));
+        // Sehr seicht: stoßend, keine Walze.
+        let flach = ctx
+            .call(
+                "meer.walze",
+                json!({ "wellenhoehe": 3.0, "wassertiefe": 0.6 }),
+            )
+            .unwrap();
+        assert_eq!(flach["typus"], json!("stossend"));
+        assert_eq!(flach["woelbung"], json!(0.0));
+        // Glatte See: spülend und bitgenau ohne Walze.
+        let glatt = ctx
+            .call("meer.walze", json!({ "wellenhoehe": 0.0 }))
+            .unwrap();
+        assert_eq!(glatt["typus"], json!("spuelend"));
+        assert_eq!(glatt["woelbung"], json!(0.0));
+        assert_eq!(glatt["roehrenhoehe"], json!(0.0));
+    }
+
+    #[test]
+    fn walze_goldstempel_sitzen() {
+        // Festzunageln aus dem ersten ehrlichen Lauf (2026-12-24).
+        let ctx = welt("walze-gold");
+        let v = ctx.call("meer.walze", json!({})).unwrap();
+        assert_eq!(v["wert_stempel"], json!("68cd4a2d07657299"));
+        let v = ctx
+            .call(
+                "meer.walze",
+                json!({ "wellenhoehe": 1.0, "wassertiefe": 10.0 }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("1efab8a35ddc683e"));
+        let v = ctx
+            .call(
+                "meer.walze",
+                json!({ "wellenhoehe": 2.75, "wassertiefe": 4.0 }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("7f85a3bdc2dbec23"));
+        let v = ctx
+            .call(
+                "meer.walze",
+                json!({ "wellenhoehe": 3.0, "wassertiefe": 0.6 }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("bfd9c918819e7bec"));
+    }
+
+    #[test]
+    fn walze_waechter_wachen() {
+        let ctx = welt("walze-wachen");
+        for gabe in [
+            json!({ "wellenhoehe": 31.0 }),
+            json!({ "wellenhoehe": "sand" }),
+            json!({ "wellenhoehe": -0.5 }),
+            json!({ "wassertiefe": 0.1 }),
+            json!({ "wassertiefe": 101.0 }),
+            json!({ "wassertiefe": null }),
+        ] {
+            assert!(
+                ctx.call("meer.walze", gabe.clone()).is_err(),
+                "abgelehnt? {gabe}"
+            );
+        }
+        // Zwillinge: zweimal gleiche Gaben, bitgleich Meldung.
+        for gabe in [
+            json!({ "wellenhoehe": 2.25, "wassertiefe": 3.75 }),
+            json!({ "wellenhoehe": 1.5 }),
+        ] {
+            let a = ctx.call("meer.walze", gabe.clone()).unwrap();
+            let b = ctx.call("meer.walze", gabe).unwrap();
+            assert_eq!(a, b, "meer.walze meldete zwei Wahrheiten");
         }
     }
 }

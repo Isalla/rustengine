@@ -2002,6 +2002,19 @@ behind the security phase unless the author decides otherwise.*
       curl as reporting and authoring numbers for camera, silhouette
       and surfer station; core and door report type, curl and tube —
       honestly a silhouette model, not a traced air cavity
+      *(first strike landed 2026-12-24: the core `re_render::walze`
+      holds the type reckoning in house arithmetic — relative depth
+      `H/t` as the divide, two rational ramps as a tent over
+      spuelend/rollend/stossend, curl as the rollend share, the tube
+      as length `1.6·H·w` and clear height `0.55·H·w` for camera,
+      silhouette and surfer station; the door `meer.walze` reports
+      rel, the type, the three shares, curl, tube measure and a value
+      stamp — a flat sea reads spuelend and stands bit-exactly
+      tubeless, twin calls report bit-identically, four gold stamps
+      pinned; honestly: the WGSL mirror, the surfer station and the
+      camera tap are left to the consumer strike, the scene pipeline
+      is untouched, the idle image and all gold stamps stay
+      bit-identical)*
 - [ ] Drifters: small objects carried along by the flow (M8's
       particle path) — a leaf skims the surface, a heavy grain sinks
       slowly, density decides; released, advected and retrieved

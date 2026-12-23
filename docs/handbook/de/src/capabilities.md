@@ -447,7 +447,11 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   als erster Schlag ohne Verbraucher. Und wo die Welle auf Mauer trifft,
   schlägt sie an: `meer.anschlag` meldet Kamm-Ankunft, Einfall, Schlag,
   Sprunghöhe, Treffer und Schaumzahl für dieselbe Matte wie den
-  Brecher-Schaum — glatte See schlägt bitgenau nicht an.
+  Brecher-Schaum — glatte See schlägt bitgenau nicht an. Und an der
+  Brandung steht die Walze: `meer.walze` meldet den Brecher-Typ aus
+  der relativen Tiefe — spuelend, rollend, stossend — samt Wölbung und
+  Röhrenmaß als Autor-Zahlen für Kamera, Silhouette und
+  Surfer-Station — glatte See steht bitgenau ohne Walze.
 - **Weltuhr (`weltuhr.*`)** — eine deterministische Zeitfunktion für
   die ganze Welt: aus Weltsekunden backt sie Sonnenstrahl,
   Himmelsfarbe, die Zeltgewichte der Jahreszeiten und ein PCG-Farbkleid

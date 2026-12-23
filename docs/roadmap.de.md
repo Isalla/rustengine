@@ -2162,6 +2162,19 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       für Kamera, Silhouette und Surfer-Station; Kern und Tür melden
       Typ, Wölbung und Röhre — ehrlich als Silhouetten-Modell, nicht
       als getrackte Luftöhle
+      *(erster Schlag gelandet 2026-12-24: der Kern `re_render::walze`
+      haelt die Typus-Rechnung in Haus-Arithmetik — relative Tiefe
+      `H/t` als Scheide, zwei rationale Rampen als Zelt über
+      spuelend/rollend/stossend, Wölbung als Rollend-Anteil, Röhre als
+      Länge `1,6·H·w` und lichte Höhe `0,55·H·w` für Kamera,
+      Silhouette und Surfer-Station; die Tür `meer.walze` meldet rel,
+      Typus, die drei Gewichte, Wölbung, Röhrenmaß und Wertstempel —
+      glatte See heißt spuelend und steht bitgenau ohne Walze,
+      Zwillinge melden bitgleich, vier Goldstempel festzunagelt;
+      ehrlich: WGSL-Spiegel, Surfer-Station und Kamera-Zapfen bleiben
+      dem Verbraucher-Schritt vorbehalten, an der Szenen-Pipeline
+      wurde nichts angefasst, Idle-Bild und alle Goldstempel bleiben
+      bitgleich)*
 - [ ] Treiber: kleine Objekte, die die Strömung mitnimmt (M8s
       Partikel-Pfad) — ein Blatt schommelt oben, ein schweres Körnchen
       sinkt langsam, die Dichte entscheidet; aussetzen, treiben und

@@ -79,6 +79,7 @@ pub mod tiefenlicht;
 pub mod tupscale;
 pub mod ui;
 pub mod vsm;
+pub mod walze;
 pub mod wolkenform;
 
 pub use backend::{DrawBatch, GfxBackend, GfxBackendSend, GfxError, NullBackend, Sprite};

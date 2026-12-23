@@ -420,7 +420,11 @@ Four eras joined the registry after the basics above:
   first strike without consumers yet. And where a wave meets a wall it
   slams: `meer.anschlag` reports crest arrival, incidence, strike,
   run-up, hit and a foam number for the very mat the breaker foam
-  falls onto — a flat sea bit-exactly never slams.
+  falls onto — a flat sea bit-exactly never slams. And at the surf the
+  tube stands: `meer.walze` reports the breaker type from relative
+  depth — spuelend, rollend, stossend — along with curl and tube
+  measure as authoring numbers for camera, silhouette and surfer
+  station — a flat sea stands bit-exactly tubeless.
 - **World clock (`weltuhr.*`)** — one deterministic time function for
   the whole world: world seconds bake the sun ray, the sky colour, the
   season's tent weights and a PCG colour dress on house trigonometry,
