@@ -2100,6 +2100,40 @@ doors.*
       `re-audio` (`mikro`)
 
 
+## M30 — Background kitchen: cooking shaders while the game plays ⬜
+
+*Author's wish of 2026-12-23 (observed on a neighbouring PC: God of
+War — Episode Day spends a good quarter hour compiling shaders on
+first launch on a 16-core machine, and the number grows with every
+title that leaves its PSO pre-cook to the player). The engine
+builds its own share: roughly 64 shader entry points — yet every
+pipeline is still created eagerly on the calling thread
+(`deferred.rs` alone builds sixteen at init), and new material
+variants are cooked by the frame thread itself (`pipe_graph` in
+`lib.rs`). The kitchen takes over: at boot only what the first
+picture needs — the rest simmers on the plates in the background
+while the game is played.*
+
+- [ ] Pipeline registry and async larder: register pipelines as
+      specifications (WGSL + layout + priority) and compile them
+      off the frame thread; the render path draws what is ready
+      from the larder and otherwise draws the cheap fallback
+      pipeline — switched in sharp at the next frame; priority
+      queue: boot set, visible, predicted, rest. Idle image and
+      evidence stamps stay bit-identical — pin runs drive the
+      kitchen synchronously
+- [ ] Two-stage storage: anchor naga's WGSL→SPIR-V output above the
+      shader stamp in a cache directory (second launch: no
+      translation work of our own), and make the driver cache a
+      deliberate choice (Mesa `MESA_SHADER_CACHE_DIR`, vendor
+      Vulkan paths) — honestly documented for what the driver
+      remembers and what it does not
+- [ ] `grafik.vorwaerme` door: the game tells the kitchen what the
+      next cell needs (materials, doors, weather); prediction is
+      fed by streaming; opt-in, mouse and agent through the same
+      door
+
+
 ## Giants and parked thoughts — not scheduled ⬜
 
 *Ideas from the notes with a feasibility verdict of 2026-12-10

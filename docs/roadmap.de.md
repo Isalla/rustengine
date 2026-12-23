@@ -2265,6 +2265,40 @@ deterministische Zwillinge, Registry-Türen.*
       Aufnahme lebt schon in `re-audio` (`mikro`)
 
 
+## M30 — Hintergrundküche: Shader kochen, während das Spiel läuft ⬜
+
+*Wunsch des Autoren 2026-12-23 (eine Beobachtung vom Nachbar-PC:
+God of War — Episode Day braucht beim Erststart eine knappe
+Viertelstunde Shader-Kompilation auf einer 16-Kern-Maschine, und
+die Zahl wächst mit jedem Titel, der sein PSO-Vorkochen dem Spieler
+überlässt). Die Engine baut ihren Anteil selbst: rund 64
+Shader-Eintritte — aber jede Pipeline entsteht heute eager auf dem
+Aufruf-Thread (`deferred.rs` allein baut sechzehn beim Init), und
+neue Materialvarianten kocht der Frame-Thread sich selbst
+(`pipe_graph` in `lib.rs`). Das übernimmt die Küche: beim Start nur,
+was das erste Bild braucht — den Rest garen die Kochplatten im
+Hintergrund, während gespielt wird.*
+
+- [ ] Pipeline-Register und async Lager: Pipelines als Spezifikation
+      registrieren (WGSL + Layout + Priorität) und abseits des
+      Frame-Threads kompilieren lassen; der Renderpfad holt aus dem
+      Lager, was fertig ist, und zeichnet sonst die billige
+      Fallback-Pipeline — beim nächsten Frame wird scharf
+      geschaltet; Prioritäts-Schlange: Boot-Set, Sichtbares,
+      Vorhergesagtes, Rest. Idle-Bild und Beweis-Stempel bleiben
+      bitgleich — Pin-Läufe fahren die Küche synchron
+- [ ] Zweistufiger Speicher: nagas WGSL→SPIR-V-Ausgabe über dem
+      Shader-Stempel in einem Cache-Verzeichnis verankern (zweiter
+      Start: keine eigene Übersetzungsarbeit), dazu den
+      Treiber-Cache bewusst machen (Mesa `MESA_SHADER_CACHE_DIR`,
+      Vulkan-Pfade der Hersteller) — ehrlich dokumentiert, was sich
+      der Treiber merkt und was nicht
+- [ ] `grafik.vorwaerme`-Tür: das Spiel meldet der Küche, was die
+      nächste Zelle braucht (Materialien, Türen, Wetter); die
+      Vorhersage speist das Streaming; opt-in, Maus und Agentin
+      durch dieselbe Tür
+
+
 ## Riesen und geparkte Gedanken — nicht terminiert ⬜
 
 *Ideen aus den Notizen mit Machbarkeits-Urteil vom 2026-12-10,
