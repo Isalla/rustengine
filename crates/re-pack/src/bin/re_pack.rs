@@ -22,6 +22,10 @@
 //! re-pack update plan|apply|check <auslage> [-from <http://…>] [-max <bytes>]
 //!                 # Update-Kette (M24): Manifest-Diff, Laden mit
 //!                 # SHA-256-Pflicht, Löschungen entscheidet das Manifest
+//! re-pack kette pruefe|weg|zeige <kette.jsonl> [-stand <hex>]
+//!                 [-nach <hex> | -version <x.y.z>]
+//!                 # Versions-Kette (M24): welcher Patch auf welchen
+//!                 # Stand zieht — die Landkarte ehrlich auflösen
 //! ```
 //!
 //! Mehrere Archive sind ein Overlay-Stapel: das letzte gewinnt. Der
@@ -52,6 +56,9 @@ const USAGE: &str = "usage:
   re-pack rex sign <elf> -o <game.rex> [-key-id id]   # Ross .rex payload: ELF64 check + sig trailer
   re-pack rex check <game.rex>... [-key-id id] [-publishers file]  # form + signature standing
   re-pack update plan|apply|check <staging-dir> [-from http://host/pfad] [-max bytes]  # M24 update chain
+  re-pack kette pruefe <kette.jsonl>                                  # M24 version chain
+  re-pack kette weg <kette.jsonl> -stand <hex> (-nach <hex> | -version <x.y.z>)  # resolve the route
+  re-pack kette zeige <kette.jsonl>                                   # the map as text
 ";
 
 /// Aus args einen Flag-Wert ziehen (Positionale bleiben in Reihenfolge).
@@ -89,6 +96,7 @@ fn main() -> Result<()> {
         "assemble" => cmd_assemble(args),
         "doctor" => cmd_doctor(args),
         "update" => cmd_update(args),
+        "kette" => cmd_kette(args),
         "ross" => cmd_ross(args),
         "ross-check" => cmd_ross_check(args),
         "rex" => cmd_rex(args),
@@ -585,4 +593,79 @@ fn plan_aus(wurzel: &Path, quelle_basis: &str, max_bytes: u64) -> Result<re_pack
     })();
     std::fs::remove_file(&weg).ok();
     plan
+}
+
+// ---------- Versions-Kette (M24, Kiste 3) ----------
+
+/// Ketten-Buch: `kette pruefe|weg|zeige`. Der aktuelle Stand kommt aus
+/// `-stand <hex>` oder aus einer Auslage (`-auslage <verzeichnis>`,
+/// dessen Manifest-Hash gerechnet wird) — beides zusammen ist ein
+/// Widerspruch und deshalb ein Fehler.
+fn cmd_kette(args: &[String]) -> Result<()> {
+    let Some(art) = args.first() else {
+        anyhow::bail!("kette braucht pruefe|weg|zeige <kette.jsonl> […]");
+    };
+    let (rest, stand) = take_flag(&args[1..], "-stand");
+    let (rest, auslage) = take_flag(&rest, "-auslage");
+    let (rest, nach) = take_flag(&rest, "-nach");
+    let (rest, version) = take_flag(&rest, "-version");
+    let [buch] = rest.as_slice() else {
+        anyhow::bail!("kette {art} braucht <kette.jsonl>");
+    };
+    let kanten = re_pack::kette::lese(&PathBuf::from(buch))?;
+    match art.as_str() {
+        "pruefe" => {
+            println!(
+                "buch ehrlich: {} kanten, {} äste",
+                kanten.len(),
+                kanten
+                    .iter()
+                    .map(|k| re_pack::kette::kurz(&k.von).to_string())
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+            );
+        }
+        "zeige" => print!("{}", re_pack::kette::karte(&kanten)),
+        "weg" => {
+            anyhow::ensure!(
+                stand.is_none() || auslage.is_none(),
+                "kette weg will -stand ODER -auslage, nicht beide"
+            );
+            let jetzt = match (&stand, &auslage) {
+                (Some(s), _) => s.clone(),
+                (None, Some(ordner)) => {
+                    let weg = PathBuf::from(ordner).join(re_pack::release::MANIFEST_NAME);
+                    re_pack::release::chain_digest(&re_pack::release::read_manifest(&weg)?)
+                }
+                (None, None) => {
+                    anyhow::bail!("kette weg braucht -stand <hex> oder -auslage <verzeichnis>")
+                }
+            };
+            let pfad = match (&nach, &version) {
+                (Some(z), None) => re_pack::kette::weg(&kanten, &jetzt, z)?,
+                (None, Some(v)) => re_pack::kette::weg_nach_version(&kanten, &jetzt, v)?,
+                _ => anyhow::bail!("kette weg braucht -nach <hex> oder -version <x.y.z>"),
+            };
+            if pfad.is_empty() {
+                println!("stand {jetzt} ist schon das ziel — kein schritt nötig");
+            }
+            for (nr, schritt) in pfad.iter().enumerate() {
+                println!(
+                    "{}. {} -> {}  [patch {}, {}]",
+                    nr + 1,
+                    re_pack::kette::kurz(&schritt.aus),
+                    re_pack::kette::kurz(&schritt.an),
+                    schritt.kante.patch,
+                    schritt.kante.archiv
+                );
+            }
+            println!(
+                "weg: {} schritt(e), ziel-stand {}",
+                pfad.len(),
+                pfad.last().map(|s| s.an.as_str()).unwrap_or(&jetzt)
+            );
+        }
+        anderer => anyhow::bail!("kette kennt pruefe|weg|zeige, nicht {anderer:?}"),
+    }
+    Ok(())
 }

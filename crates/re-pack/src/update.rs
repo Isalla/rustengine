@@ -3,7 +3,7 @@
 //! geändert hat.
 //!
 //! Der Launcher hält eine Auslage (Wurzel-Verzeichnis) und ein
-//! [`MANIFEST_NAME`](crate::release::MANIFEST_NAME)-Manifest. Ein Update
+//! [`MANIFEST_NAME`]-Manifest. Ein Update
 //! ist drei Schritte: das Ziel-Manifest von einer *von Menschenhand
 //! gesetzten* Quelle holen (ADR-0004 — automatische Update-Checks, die
 //! irgendwohin phonen, sind verboten; die Quelle ist immer ein
@@ -15,7 +15,7 @@
 //! bewusst nicht — **das Manifest entscheidet**. Was aus dem Manifest
 //! verschwindet, gehört in den Lösch-Liste des Plans; die Auslage nach
 //! dem Lauf zeigt den Dateibaum des neuen Manifests, und der Stapel
-//! [`Mount`](crate::Mount) zeigt beim Blick ins alte Archiv nur noch,
+//! [`Mount`] zeigt beim Blick ins alte Archiv nur noch,
 //! was das neue Manifest noch kennt.
 //!
 //! Ehrliche Anzeige: der Plan nennt jede Änderung und ihre Bytezahl;

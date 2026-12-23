@@ -389,7 +389,7 @@ fn name_zulässig(s: &str) -> bool {
 
 /// Semver 2.0: major.minor.patch[-prerelease][+build], keine
 /// führenden Nullen in numerischen Anteilen.
-fn semver_zulässig(s: &str) -> bool {
+pub(crate) fn semver_zulässig(s: &str) -> bool {
     fn numerisch(t: &str) -> bool {
         !t.is_empty() && t.bytes().all(|c| c.is_ascii_digit()) && (t == "0" || !t.starts_with('0'))
     }

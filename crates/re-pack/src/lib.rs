@@ -18,12 +18,14 @@
 //! [`release`]. Die Update-Seite ([`update`]) ist der Auslieferungs-
 //! Kreislauf der Patch-Kette (M24): Ziel-Manifest holen, Manifest-Diff
 //! als Plan, Laden mit SHA-256-Prüfung — Löschungen entscheidet das
-//! Manifest. Die Ross-Seite ([`ross`]) exportiert dieselbe Auslage
+//! Manifest. Das Ketten-Buch ([`kette`]) hält die Landkarte, welcher
+//! Patch auf welchen Stand (Ketten-Hash) zieht. Die Ross-Seite ([`ross`]) exportiert dieselbe Auslage
 //! als `.rpp`-Install-Paket im Format des Betriebssystems Ross
 //! (`rossmod::container`, RPP1) — Krypto-Haken wie dort, Platzhalter
 //! bis zur Krypto-Freigabe. Die Executable-Seite ([`rex`]) fertigt
 //! daraus die startbare `.rex` (ELF64 + Signatursatz, Ross §17).
 
+pub mod kette;
 pub mod release;
 pub mod rex;
 pub mod ross;

@@ -1773,9 +1773,9 @@ delivery loop that moves only what truly changed.*
 - [x] Deletion semantics: files removed upstream vanish for the
       player too (patches carry no deletions by design —
       docs/packagefs.md; the manifest decides)
-- [ ] Version chain: which patch applies to which build — Semver
+- [x] Version chain: which patch applies to which build — Semver
       gates stand, the patch-to-release map must resolve honestly
-- [ ] Honest reporting: patch size, verified hashes, clean fallback
+- [x] Honest reporting: patch size, verified hashes, clean fallback
       to the previous stack when a check fails
 - [ ] Binary deltas for single huge files (bsdiff-style) — only
       scheduled once file-level granularity measurably hurts on

@@ -93,6 +93,7 @@ re-pack check    <archiv.rpak>...          # Seitenwagen nachprüfen (Exit 1 bei
 re-pack assemble <release.toml> -o <auslage> # Release-Auslage bauen
 re-pack doctor   <auslage> [-strict]       # Abnahme-Hygieneprüfung
 re-pack update   plan|apply|check <auslage> [-from http://…] [-max <bytes>]  # M24
+re-pack kette    pruefe|zeige|weg <kette.jsonl> [-stand <hex>|-auslage <dir>] [-nach <hex>|-version x.y.z]  # M24
 ```
 
 Mehrere Archive bei `list`/`extract`/`verify` sind ein
@@ -182,6 +183,43 @@ re-pack update plan  <auslage> -from http://host/pfad   # nur anzeigen
 re-pack update apply <auslage> -from http://host/pfad   # laden, prüfen, löschen
 re-pack update check <auslage>                          # Auslage gegen ihr Manifest
 ```
+
+## Versions-Kette (M24)
+
+Welcher Patch auf welchen Stand passt, ist eine Landkarte, kein
+Raten, und die Landkarte lebt in `re-pack::kette`: ein Buch aus
+JSONL, eine Kante pro Zeile. Jede Kante trägt beide Enden als
+Ketten-Hashe — den Manifest-Stand, auf dem sie zieht (`from`), und
+den Stand, der danach dasteht (`to`). Die Versions-Nummer ist ein
+Schild; zwei Auslagen können dieselbe Number tragen und doch
+verschiedene Stände sein, also entscheidet nur die Hash-Klammer.
+
+```
+{"patch":"1.1.0","base":"1.0.0","archive":"patches/spiel-1.1.0.rpak","from":"<64 Hex>","to":"<64 Hex>"}
+```
+
+`base` ist die Nummer, für die der Patch verkauft wurde; `"*"` heißt
+„jede Nummer" — das `from`-Hash entscheidet trotzdem. `kette::weg`
+sucht die kürzeste Kantenfolge von Stand zu Stand,
+`kette::weg_nach_version` zu dem Stand, den eine Version herstellt.
+Mehrere Kanten dürfen dieselbe Version bauen (Gabeln kommen vor):
+der kürzeste Weg gewinnt, bei Gleichstand der lexikografisch
+kleinere Ziel-Stand, damit die Antwort fest ist. Kein Weg ist ein
+Fehler, der die bekannte Landkarte nennt — es gibt keinen stillen
+Rückfall auf eine Nummer in der Nähe. `kette::folge` vergleicht Nummern
+durch dasselbe Semver-Tor wie die `release.toml`: Vorab-Ausgaben
+liegen vor der Veröffentlichung, Build-Metadaten sind gleich.
+
+```
+re-pack kette pruefe <kette.jsonl>                                  # Vertragsprüfung
+re-pack kette zeige  <kette.jsonl>                                  # die Landkarte als Text
+re-pack kette weg    <kette.jsonl> -stand <hex> -version 1.2.0      # Weg auflösen
+re-pack kette weg    <kette.jsonl> -auslage <ordner> -nach <hex>    # Stand aus Auslage
+```
+
+Herunterladen und Anwenden jedes Wegschritts ist Sache von `update`
+(der Abschnitt oben); das Ketten-Buch beantwortet nur, welche Kante
+auf dem jetzigen Stand überhaupt zieht.
 
 ## Was die Tore festnageln
 

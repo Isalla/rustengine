@@ -89,6 +89,7 @@ re-pack check    <archive.rpak>...          # recheck sidecars (exit 1 on drift)
 re-pack assemble <release.toml> -o <staging># build the release staging tree
 re-pack doctor   <staging> [-strict]        # certification hygiene audit
 re-pack update   plan|apply|check <staging> [-from http://…] [-max <bytes>]  # M24
+re-pack kette    pruefe|zeige|weg <kette.jsonl> [-stand <hex>|-auslage <dir>] [-nach <hex>|-version x.y.z]  # M24
 ```
 
 Multiple archives at `list`/`extract`/`verify` are one overlay stack
@@ -171,6 +172,41 @@ re-pack update plan  <staging> -from http://host/path   # show only
 re-pack update apply <staging> -from http://host/path   # fetch, verify, delete
 re-pack update check <staging>                          # staging vs its manifest
 ```
+
+## The version chain (M24)
+
+Which patch applies to which build is a map, not a guess, and the
+map lives in `re-pack::kette`: a JSONL book, one edge per line. An
+edge carries *both* ends as chain digests — the manifest state it
+pulls on (`from`) and the state it leaves behind (`to`). The version
+number is a label; two staging trees can share a number and still be
+different states, so only the hash bracket decides.
+
+```
+{"patch":"1.1.0","base":"1.0.0","archive":"patches/game-1.1.0.rpak","from":"<64 hex>","to":"<64 hex>"}
+```
+
+`base` is the number the patch was sold for; `"*"` means any number
+— the `from` hash decides anyway. `kette::weg` searches the shortest
+edge path from state to state; `kette::weg_nach_version` to the
+state a version produces. Several edges may build one version (forks
+happen): the shortest path wins, on a tie the lexicographically
+smaller target state, so the answer is fixed. No path is an error
+that names the known map — there is no silent fallback to a nearby
+number. `kette::folge` compares numbers through the same Semver gate
+as `release.toml`: prereleases order before releases, build metadata
+is equal.
+
+```
+re-pack kette pruefe <kette.jsonl>                                  # contract check
+re-pack kette zeige  <kette.jsonl>                                  # the map as text
+re-pack kette weg    <kette.jsonl> -stand <hex> -version 1.2.0      # resolve the route
+re-pack kette weg    <kette.jsonl> -auslage <dir> -nach <hex>       # state from a tree
+```
+
+Downloading and applying each step of a route is `update`'s job (the
+section above); the chain book only answers which edge pulls at the
+current state.
 
 ## Guarantees the tests pin
 

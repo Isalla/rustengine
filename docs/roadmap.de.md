@@ -1921,10 +1921,10 @@ bewegt, was sich wirklich geändert hat.*
 - [x] Lösch-Semantik: was oben entfernt wurde, verschwindet auch
       beim Spieler (Patches tragen Löschungen bewusst nicht —
       docs/packagefs.md; das Manifest entscheidet)
-- [ ] Versions-Kette: welcher Patch auf welchen Stand passt — die
+- [x] Versions-Kette: welcher Patch auf welchen Stand passt — die
       Semver-Tore stehen, die Patch-zu-Verbindungs-Landkarte muss
       ehrlich auflösbar bleiben
-- [ ] Ehrliche Anzeige: Patch-Größe, geprüfte Hashes, sauberer
+- [x] Ehrliche Anzeige: Patch-Größe, geprüfte Hashes, sauberer
       Rückfall auf den alten Stapel, wenn eine Prüfung fehlt
 - [ ] Binär-Delta für große Einzeldateien (bsdiff-artig) — erst
       terminiert, wenn die Datei-Körnung auf echten Daten messend
