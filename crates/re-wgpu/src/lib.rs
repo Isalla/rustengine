@@ -41,6 +41,7 @@ pub mod film;
 pub mod fx;
 pub mod glanz;
 pub mod godrays;
+pub mod kaustik;
 pub mod meer;
 pub mod meshdf;
 pub mod offline;
@@ -61,6 +62,7 @@ pub use fieldgpu::{FieldGpu, FieldInit};
 pub use film::FilmGpu;
 pub use glanz::GlanzGpu;
 pub use godrays::GlowGpu;
+pub use kaustik::{KaustikGpu, KaustikSonde};
 pub use meer::MeerGpu;
 pub use meshdf::MeshDfGpu;
 pub use offline::OfflineGpu;
@@ -70,7 +72,7 @@ pub use rc::RcGpu;
 pub use rr::RrGpu;
 pub use sdf::SdfGpu;
 pub use vsm::VsmGpu;
-pub use wolkenform::{WolkenformGpu, WolkenSonde};
+pub use wolkenform::{WolkenSonde, WolkenformGpu};
 
 use deferred::Deferred;
 pub use deferred::{

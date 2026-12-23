@@ -2025,7 +2025,24 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       demselben Spektralblatt, das schon weiß, wo sich Kämme ballen,
       auf Sand und Fels projiziert, Stärke nach Wassertiefe und mit
       der Trübung ausklingend; ehrlich als Echtzeit-Näherung
-      dokumentiert, nicht als getracktes Licht
+      dokumentiert, nicht als getracktes Licht *(erster Schlag
+      gelandet 2026-12-23: der Kaustik-Kern `re_render::kaustik` —
+      die diskrete Laplace-Kurve des scrollenden Spektralblatts
+      (Fuenferstern des Ozean-Abtasters, Schritt = Gitterweite) und
+      der paraxiale Fokus `1 - 0.25 * tiefe * kurve`, worin 0.25 =
+      (n-1)/n die Brechkraft der Wasseroberflaeche ist; ueber dem
+      Linienfokus klemmt die Kappe 6 — die Naeherung tut nicht so,
+      als traege sie mehr; der Farb-Fade ist die bestehende rationale
+      Beer-Form aus `crate::brechung` — Rot stirbt zuerst, Truebung
+      dunkelt alles (eine Wahrheit, nicht zwei Regler); der
+      WGSL-Spiegel `kaustik.wgsl` (`re_wgpu::KaustikGpu`) haelt
+      Tap-Paritaet — ruhige Blaetter bitgenau, krause innerhalb der
+      FMA-Ulps; die opt-in-Tuer `meer.kaustik` meldet Kurve, rohen
+      Fokus, Helligkeit, gefaerbtes Muster sowie Kachel- und
+      Wertstempel — das Muster wandert von selbst mit dem Blatt; es
+      tatsaechlich auf die Grund-Geometrie zu projizieren bleibt dem
+      Verbraucher vorbehalten, der Viewport bleibt unangetastet,
+      Idle-Bild und alle Beweis-Stempel bleiben bitgleich)*
 - [ ] Extinktion und Tiefen-Gefälle: Beer-Lambert-Dämpfung entlang des
       Blickstrahls unter Wasser — Rot weicht zuerst, tiefes Wasser wird
       blaugrün und dunkler, je tiefer man schwimmt, und nach oben

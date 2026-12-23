@@ -414,7 +414,14 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   `meer.brechung` blickt unters Wasser: Brechungsversatz im Schirmraum
   aus der Oberflächen-Normalen, Schlick-Fresnel und ein Tiefen-Fade
   je Kanal, in dem Rot zuerst stirbt — auf Wunsch grund- und
-  spiegelungsgemischt zur fertigen Farbe. Und der Wind formt die
+  spiegelungsgemischt zur fertigen Farbe. Und die Sonne tanzt auf dem
+  Grund: `meer.kaustik` ballt die Krümmung des scrollenden
+  Spektralblatts zum paraxialen Fokus — Kämme werfen helle Adern,
+  Mulden reißen das Netz auf, und derselbe Beer-Fade lässt das Muster
+  mit der Tiefe sterben; Kern `re_render::kaustik`, sein WGSL-Spiegel
+  und die Tür melden Kurve, rohen Fokus, Helligkeit und Farbe
+  tapgenau — ehrlich als Echtzeit-Näherung, nicht als getracktes
+  Licht. Und der Wind formt die
   Wolken: `meer.wetter_wolken` zieht die Hülle mit der Weltuhr, walzt
   Raumwind quer zu Strassen und reisst Löcher in die Decke; ein
   `wirbel`-Block dreht sie zur Spiralarme-Zyklone mit blankem Auge,

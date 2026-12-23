@@ -1873,7 +1873,24 @@ behind the security phase unless the author decides otherwise.*
       same spectral sheet that already knows where crests gather,
       projected onto sand and rock, strength scaled by water depth and
       fading with turbidity; documented honestly as a real-time
-      approximation, not traced light
+      approximation, not traced light *(first strike landed
+      2026-12-23: the caustics kernel `re_render::kaustik` — the
+      discrete Laplace curvature of the scrolling spectral sheet
+      (five-point stencil of the ocean sampler, step = grid spacing)
+      and the paraxial focus `1 - 0.25 * depth * curvature`, where
+      0.25 = (n-1)/n is the refractive power of the water surface;
+      above the line focus a cap of 6 clamps — the approximation
+      never pretends to carry more; the colour fade is the existing
+      rational Beer form from `crate::brechung` — red dies first,
+      turbidity dims everything (one truth, not two knobs); the WGSL
+      mirror `kaustik.wgsl` (`re_wgpu::KaustikGpu`) holds tap parity —
+      calm sheets bit-exact, wavy ones within FMA-ulp drift; the
+      opt-in door `meer.kaustik` reports curvature, raw focus,
+      brightness, the coloured pattern plus tile and value stamps —
+      the pattern drifts with the sheet on its own; actually
+      projecting it onto the bottom geometry remains for the
+      consumer, the viewport stays untouched, the idle image and
+      every evidence stamp stay bit-identical)*
 - [ ] Extinction and the depth gradient: Beer–Lambert attenuation
       along the under-water view ray — red leaves first, deep water
       turns blue-green and darker the deeper one swims, looking up

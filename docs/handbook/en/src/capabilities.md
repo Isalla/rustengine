@@ -387,7 +387,14 @@ Four eras joined the registry after the basics above:
   synth. `meer.brechung` looks under the water: screen-space
   refraction offset from the surface normal, Schlick Fresnel, and a
   per-channel depth fade where red dies first — optionally blending
-  floor and reflection into the finished colour. And the wind shapes
+  floor and reflection into the finished colour. And the sun dances
+  on the floor: `meer.kaustik` gathers the curvature of the scrolling
+  spectral sheet into a paraxial focus — crests throw bright veins,
+  hollows tear the net open, and the very same Beer fade lets the
+  pattern die with depth; kernel `re_render::kaustik`, its WGSL
+  mirror and the door report curvature, raw focus, brightness and
+  colour tap-identically — honestly a real-time approximation, not
+  traced light. And the wind shapes
   the clouds: `meer.wetter_wolken` drags the shell with the world
   clock, rolls fresh gales crosswind into streets and tears holes into
   the deck; a `wirbel` block winds it into a spiral-arm cyclone with a

@@ -59,6 +59,7 @@ pub mod graph;
 pub mod hdr;
 pub mod jitter;
 pub mod kachelstrom;
+pub mod kaustik;
 pub mod meshdf;
 pub mod meshlet;
 pub mod ocean;

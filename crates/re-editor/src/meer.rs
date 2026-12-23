@@ -1972,6 +1972,130 @@ pub fn register_meer_tools(seam: &mut Seam) {
             Ok(Value::Object(v))
         },
     );
+    seam.register(
+        ToolSpec::new(
+            "meer.kaustik",
+            "Das Sonnenmuster auf dem Grund (M25 Kiste 2, erster Schlag — ehrliche Echtzeit-Naeherung, kein getracktes Licht): backt das Spektralblatt wie `meer.strom` ('kanten' Zweierpotenz 2..=64 Vorgabe 32, 'laenge' Meter Vorgabe 200, 'wind_x'/'wind_z' Vorgabe 10/0, 'staerke' 0..=100 Vorgabe 1, 'samen', 'zeit' Sekunden Vorgabe 0, 'schub' m/s Vorgabe 0) und tastet an der Grundstelle 'x'/'z' (Meter, Betrag bis 1e6) die Woelbung der scrollenden Haut mit dem Fuenferstern des Ozean-Abtasters ab: 'laplace' (1/m, Kamme negativ), der paraxiale Fokus 'fokus' = 1 - 0.25 * 'tiefe' * laplace (Mulden reissen das Netz auf, Kamme ballen Adern — ungeklemmt, damit er durch null die Grenze der Naeherung zeigt), die geblendete 'helligkeit' (0..=6, die Kappe des Linienfokus) und das gefarbte 'muster' [r,g,b]: Helligkeit mal der Beer-Fade aus `meer.brechung` (Rot stirbt zuerst, mit der Truebung klingt das Netz aus). 'tiefe' (Wasserhoehe ueber dem Grund in Metern, Pflicht, 0..=10000) und optional 'optik' {rot, gruen, blau, truebung} wie dort; meldet dazu die Tiefen-Durchlaessigkeit einzeln, Schiebevektor, Gitterweite, Kachel- und Wertstempel",
+            json!({ "typ": "object", "felder": {
+                "kanten": { "typ": "number" },
+                "laenge": { "typ": "number" },
+                "wind_x": { "typ": "number" },
+                "wind_z": { "typ": "number" },
+                "staerke": { "typ": "number" },
+                "samen": {},
+                "zeit": { "typ": "number" },
+                "schub": { "typ": "number" },
+                "x": { "typ": "number" },
+                "z": { "typ": "number" },
+                "tiefe": { "typ": "number" },
+                "optik": {}
+            } }),
+        ),
+        |args| {
+            let kanten = kanten_aus(&args, 32)?;
+            let laenge = laenge_aus(&args)?;
+            let (wx, wz) = wind_aus(&args)?;
+            let staerke = match args.get("staerke") {
+                None => 1.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'staerke' keine Zahl")?,
+            };
+            if !(staerke.is_finite() && (0.0..=100.0).contains(&staerke)) {
+                return Err("Parameter 'staerke' muss zwischen 0 und 100 liegen".into());
+            }
+            let samen = samen_aus(&args)?;
+            let zeit = match args.get("zeit") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'zeit' keine Zahl")?,
+            };
+            let schub = match args.get("schub") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'schub' keine Zahl")?,
+            };
+            let (s_x, s_z) = schiebung(wx, wz, schub, zeit)?;
+            let x = match args.get("x") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'x' keine Zahl")?,
+            };
+            let z = match args.get("z") {
+                None => 0.0,
+                Some(v) => v.as_f64().ok_or("Parameter 'z' keine Zahl")?,
+            };
+            if !(x.is_finite() && z.is_finite() && x.abs() <= POS_MAX && z.abs() <= POS_MAX) {
+                return Err(format!("Parameter 'x'/'z' jenseits von {POS_MAX} Metern"));
+            }
+            let tiefe = args
+                .get("tiefe")
+                .and_then(|v| v.as_f64())
+                .ok_or("Parameter 'tiefe' (Meter) fehlt")?;
+            let mut optik = re_render::brechung::BrechungOptik::default();
+            if let Some(o) = args.get("optik") {
+                let obj = o.as_object().ok_or("Parameter 'optik' ist kein Objekt")?;
+                for (key, ziel) in [
+                    ("rot", &mut optik.rot),
+                    ("gruen", &mut optik.gruen),
+                    ("blau", &mut optik.blau),
+                    ("truebung", &mut optik.truebung),
+                ] {
+                    if let Some(w) = obj.get(key) {
+                        *ziel = w
+                            .as_f64()
+                            .filter(|w| w.is_finite())
+                            .ok_or(format!("Parameter 'optik.{key}' keine endliche Zahl"))?
+                            as f32;
+                    }
+                }
+            }
+            let feld = spektral_kachel(kanten, laenge, wx, wz, staerke, samen, zeit)?;
+            let f32_feld: Vec<f32> = feld.iter().map(|w| *w as f32).collect();
+            let b = re_render::kaustik::kaustik_boden(
+                &f32_feld,
+                kanten,
+                laenge as f32,
+                s_x as f32,
+                s_z as f32,
+                x as f32,
+                z as f32,
+                tiefe as f32,
+                &optik,
+            )
+            .map_err(|e| e.replace("kaustik:", "Kaustik"))?;
+            let licht = re_render::brechung::brechungsdurchlaessigkeit(tiefe as f32, &optik);
+            Ok(json!({
+                "kanten": kanten,
+                "laenge": laenge,
+                "zeit": zeit,
+                "schub": schub,
+                "verschiebung_x": s_x,
+                "verschiebung_z": s_z,
+                "gitterweite": laenge / kanten as f64,
+                "x": x,
+                "z": z,
+                "tiefe": tiefe,
+                "laplace": b.laplace as f64,
+                "fokus": b.fokus as f64,
+                "helligkeit": b.helligkeit as f64,
+                "muster": [
+                    b.farbe[0] as f64,
+                    b.farbe[1] as f64,
+                    b.farbe[2] as f64,
+                ],
+                "durchlaessigkeit": [
+                    licht[0] as f64,
+                    licht[1] as f64,
+                    licht[2] as f64,
+                ],
+                "kachel_stempel": hex16(stempel(&feld)),
+                "wert_stempel": hex16(stempel(&[
+                    b.laplace as f64,
+                    b.fokus as f64,
+                    b.helligkeit as f64,
+                    b.farbe[0] as f64,
+                    b.farbe[1] as f64,
+                    b.farbe[2] as f64,
+                ])),
+            }))
+        },
+    );
 }
 
 /// Der Schaumwert in der Blatthaelfte (fester Pruefpunkt der Tuer
@@ -3206,5 +3330,105 @@ mod tests {
             v["farbe"].as_array().unwrap()[0].as_f64().unwrap(),
             0.3263991877994559
         );
+    }
+
+    #[test]
+    fn kaustik_ruhrige_haut_ist_nur_der_tiefen_fade() {
+        // staerke 0 backt eine glatte Haut: keine Kurve, Fokus eins —
+        // das Muster ist bitgenau das sterbende Sonnenlicht.
+        let ctx = welt("kaustik-ruhig");
+        let v = ctx
+            .call(
+                "meer.kaustik",
+                json!({ "staerke": 0.0, "x": 12.5, "z": -30.0, "tiefe": 4.0 }),
+            )
+            .unwrap();
+        assert_eq!(v["laplace"].as_f64().unwrap(), 0.0);
+        assert_eq!(v["fokus"].as_f64().unwrap(), 1.0);
+        assert_eq!(v["helligkeit"].as_f64().unwrap(), 1.0);
+        for k in 0..3 {
+            assert_eq!(
+                v["muster"][k].as_f64().unwrap(),
+                v["durchlaessigkeit"][k].as_f64().unwrap()
+            );
+        }
+        // Die Wächter wachen: Tiefe fehlt, ist negativ, zu tief; die
+        // Weltstelle liegt jenseits der Erlaubnis.
+        assert!(ctx.call("meer.kaustik", json!({ "x": 1.0 })).is_err());
+        assert!(ctx.call("meer.kaustik", json!({ "tiefe": -1.0 })).is_err());
+        assert!(ctx.call("meer.kaustik", json!({ "tiefe": 1e9 })).is_err());
+        assert!(ctx
+            .call("meer.kaustik", json!({ "tiefe": 2.0, "x": 2e6 }))
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.kaustik",
+                json!({ "tiefe": 2.0, "optik": { "rot": -1.0 } })
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn kaustik_spricht_dem_kern() {
+        // Tuer-Kern-Paritaet: dieselbe krause Sonde, bitgleiche Zahlen.
+        let ctx = welt("kaustik-kern");
+        let v = ctx
+            .call(
+                "meer.kaustik",
+                json!({ "kanten": 32, "laenge": 120.0, "wind_x": 8.0, "wind_z": 3.0,
+                        "staerke": 6.0, "samen": 0x2502, "zeit": 41.0, "schub": 3.0,
+                        "x": 7.5, "z": -11.25, "tiefe": 4.5,
+                        "optik": { "truebung": 0.7 } }),
+            )
+            .unwrap();
+        let (s_x, s_z) = schiebung(8.0, 3.0, 3.0, 41.0).unwrap();
+        let feld = spektral_kachel(32, 120.0, 8.0, 3.0, 6.0, 0x2502, 41.0).unwrap();
+        let f32_feld: Vec<f32> = feld.iter().map(|w| *w as f32).collect();
+        let optik = re_render::brechung::BrechungOptik {
+            truebung: 0.7,
+            ..re_render::brechung::BrechungOptik::default()
+        };
+        let b = re_render::kaustik::kaustik_boden(
+            &f32_feld, 32, 120.0, s_x as f32, s_z as f32, 7.5, -11.25, 4.5, &optik,
+        )
+        .unwrap();
+        assert_eq!(v["laplace"].as_f64().unwrap(), b.laplace as f64);
+        assert_eq!(v["fokus"].as_f64().unwrap(), b.fokus as f64);
+        assert_eq!(v["helligkeit"].as_f64().unwrap(), b.helligkeit as f64);
+        for k in 0..3 {
+            assert_eq!(v["muster"][k].as_f64().unwrap(), b.farbe[k] as f64);
+        }
+        // Und das Blatt wandert: dieselbe Sonde spaeter zeigt anderes
+        // Licht (bis auf seltene Gleichtaender mindestens eine Zahl weg).
+        let spaeter = ctx
+            .call(
+                "meer.kaustik",
+                json!({ "kanten": 32, "laenge": 120.0, "wind_x": 8.0, "wind_z": 3.0,
+                        "staerke": 6.0, "samen": 0x2502, "zeit": 53.0, "schub": 3.0,
+                        "x": 7.5, "z": -11.25, "tiefe": 4.5,
+                        "optik": { "truebung": 0.7 } }),
+            )
+            .unwrap();
+        assert_ne!(
+            v["wert_stempel"].as_str().unwrap(),
+            spaeter["wert_stempel"].as_str().unwrap(),
+            "das Muster tanzt nicht mit der Zeit"
+        );
+    }
+
+    #[test]
+    fn kaustik_goldstempel_sitzen() {
+        // Festzunageln aus dem ersten ehrlichen Lauf (2026-12-23).
+        let ctx = welt("kaustik-gold");
+        let v = ctx
+            .call(
+                "meer.kaustik",
+                json!({ "kanten": 32, "laenge": 120.0, "wind_x": 8.0, "wind_z": 3.0,
+                        "staerke": 6.0, "samen": 0x2502, "zeit": 41.0, "schub": 3.0,
+                        "x": 7.5, "z": -11.25, "tiefe": 4.5,
+                        "optik": { "truebung": 0.7 } }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("300c581885e23f9c"));
     }
 }
