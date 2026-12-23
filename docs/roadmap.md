@@ -877,8 +877,9 @@ way around. No seed lottery.*
 
 *Completed 2026-12-13 with box 5d (the weather bridge). Honest
 remainder, registered as follow-up boxes at the end of this section:
-the M12 weather map as world description, the map→ship drift chain,
-and the M8 spray/wetness feeds.*
+the M12 weather map as world description and the M8 spray/wetness
+feeds. (The map→ship drift chain landed 2026-12-23 as the
+`meer.wetter_drift` door.)*
 
 *Work order: playable content comes first, so the engine can be explored early. (The former closer M13 was withdrawn 2026-12-09 — see its entry.)*
 
@@ -969,10 +970,15 @@ stack once the media basics are through. Plan details:
       the `meer.wetter*` bridge, so climate and storms read from the
       generated world instead of a seeded synth (registered 2026-12-13
       at the 5d landing, DAUER duty)
-- [ ] Map→ship drift chain: `see_schwimmen` with time-varying wind —
+- [x] Map→ship drift chain: `see_schwimmen` with time-varying wind —
       the weather history steers the read tier per interval, which
       needs per-interval tile re-baking (registered 2026-12-13 at the
-      5d landing)
+      5d landing, *landed 2026-12-23:* the `meer.wetter_drift` door in
+      `re-editor::wetter` — `karte_schiff_kette` reads the wind at the
+      ship's position from the map every `intervall` steps (low cell
+      included), derives the read tier through the closed-form storm
+      kernel and re-bakes the tile; a golden stamp, a twin gate and
+      stage parity against the direct map reading guard the chain)
 - [ ] Follow-up (registered 2026-12-13 when M14 closed, rides with
       M8): spray & wetness feeds — the crest fold hands particles to
       the M8 effect path and `schwimmen.naesse` wetness drives

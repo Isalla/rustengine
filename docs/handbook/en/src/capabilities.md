@@ -372,7 +372,9 @@ Four eras joined the registry after the basics above:
   tiers of physics coupling: bodies float on the tile, or displace
   the shallow-water sheet — with honest refusal where no solver
   stands behind. `meer.wetter*` drives the storm from a seeded
-  synthetic pressure map.
+  synthetic pressure map — and with `meer.wetter_drift` it steers a
+  floating body: wind read at the ship per interval, tile re-baked
+  to match.
 - **World clock (`weltuhr.*`)** — one deterministic time function for
   the whole world: world seconds bake the sun ray, the sky colour, the
   season's tent weights and a PCG colour dress on house trigonometry,

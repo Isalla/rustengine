@@ -397,7 +397,9 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   mit Küstenmaske und Brandungs-Buch) und zwei Physik-Kopplungs-Stufen:
   Körper schwimmen auf der Kachel oder verdrängen das Flachwasser-Blatt
   — mit ehrlicher Absage, wo kein Löser dahintersteht. `meer.wetter*`
-  treibt den Sturm aus einer gesäten synthetischen Druckkarte.
+  treibt den Sturm aus einer gesäten synthetischen Druckkarte — und
+  mit `meer.wetter_drift` steuert es einen schwimmenden Körper: Wind
+  je Intervall am Schiff gelesen, das Blatt dazu neu verbacken.
 - **Weltuhr (`weltuhr.*`)** — eine deterministische Zeitfunktion für
   die ganze Welt: aus Weltsekunden backt sie Sonnenstrahl,
   Himmelsfarbe, die Zeltgewichte der Jahreszeiten und ein PCG-Farbkleid

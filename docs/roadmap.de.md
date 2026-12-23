@@ -958,8 +958,9 @@ Kein Seed-Glücksspiel.*
 
 *Mit Kasten 5d (der Wetterbrücke) am 2026-12-13 vollständig
 geschlossen. Ehrlicher Rest, als Folge-Boxen am Ende dieses
-Abschnitts registriert: die M12-Wetterkarte als Weltbeschreibung,
-die Karte→Schiff-Driftkette und die Gischt-/Nässe-Speisung für M8.*
+Abschnitts registriert: die M12-Wetterkarte als Weltbeschreibung und
+die Gischt-/Nässe-Speisung für M8. (Die Karte→Schiff-Driftkette
+landete am 2026-12-23 als Tür `meer.wetter_drift`.)*
 
 *Reihenfolge: spielbarer Inhalt kommt zuerst, damit die Engine früh anfassbar ist. (Der frühere Abschluss-Kasten M13 wurde am 2026-12-09 zurückgezogen — siehe sein Eintrag.)*
 
@@ -1058,10 +1059,16 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       `meer.wetter*`-Brücke, damit Klima und Stürme aus der erzeugten
       Welt gelesen werden statt aus einer gesäten Synthetik
       (registriert 2026-12-13 bei der 5d-Landung, DAUER-Auftrag)
-- [ ] Karte→Schiff-Driftkette: `see_schwimmen` mit zeitveränderlichem
+- [x] Karte→Schiff-Driftkette: `see_schwimmen` mit zeitveränderlichem
       Wind — die Wettergeschichte steuert die Lesestufe je Intervall,
       das braucht Blatt-Neuverbereitung je Intervall (registriert
-      2026-12-13 bei der 5d-Landung)
+      2026-12-13 bei der 5d-Landung, *gelandet 2026-12-23:* die Tür
+      `meer.wetter_drift` in `re-editor::wetter` — `karte_schiff_kette`
+      liest je `intervall` Schritte den Wind AN DER SCHIFFSSTELLE aus
+      der Karte (Tiefdruckzelle inklusive), bestimmt die Lesestufe über
+      den Sturm-Kern in geschlossener Form und bereitet das Blatt neu
+      vor; Goldstempel, Zwillingstor und Stufen-Parität mit der
+      direkten Kartenablesung bewachen die Kette)
 - [ ] Folge-Box (registriert 2026-12-13 beim M14-Schluss, reist mit
       M8): Gischt- und Nässe-Speisung — die Kammfaltung übergibt
       Teilchen an den M8-Effektpfad und die Nässe aus

@@ -87,7 +87,7 @@ fn klemm(w: f64, lo: f64, hi: f64) -> f64 {
 /// Saturierter Mitreißer: schiebt `wert` um den Bruchteil
 /// `min(koeff · |ziel − wert| · dt, 1)` Richtung `ziel` — quadratisch
 /// in der Stärke, ohne je über das Ziel hinauszuschießen.
-fn mitreißen(wert: f64, ziel: f64, koeff: f64, dt: f64) -> f64 {
+pub(crate) fn mitreißen(wert: f64, ziel: f64, koeff: f64, dt: f64) -> f64 {
     let rel = ziel - wert;
     let anteil = klemm(koeff * rel.abs() * dt, 0.0, 1.0);
     wert + rel * anteil

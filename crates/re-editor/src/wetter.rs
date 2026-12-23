@@ -5,10 +5,14 @@
 //! NICHT (re-world kennt Terrain/PCG/Clipmap, kein Wetterfeld). Diese Kiste
 //! landet deshalb die BRUECKE: eine deterministische, synthetische Wetterkarte
 //! (Same statt Weltenzeugung) plus die geschlossenen Lösungen
-//! Karte→Wind→Sturm→Meer-Parametersatz. Der M12-gestuetzte Regional-Atlas
-//! (Karte als Weltbeschreibung aus Feature-Regeln), die Karte→Schiff-Drift-
-//! kette (see_schwimmen mit zeitveraenderlichem Wind) und die Gischt-/
-//! Naesse-Speisung aus 5b/5c-Daten sind als Nachfolge-Kaesten registriert.
+//! Karte→Wind→Sturm→Meer-Parametersatz. Die Folge-Box 5d ist ebenfalls
+//! gelandet: die Karte→Schiff-Driftkette (`karte_schiff_kette`, Tür
+//! `meer.wetter_drift`) — `see_schwimmen` mit zeitveränderlichem Wind,
+//! die Wetterkarte steuert die Lesestufe je Intervall durch
+//! Blatt-Neuverbereitung. Der M12-gestuetzte Regional-Atlas
+//! (Karte als Weltbeschreibung aus Feature-Regeln) und die Gischt-/
+//! Naesse-Speisung aus 5b/5c-Daten bleiben als Nachfolge-Kaesten
+//! registriert.
 //!
 //! Hauskonventionen dieser Kiste: alles f64, Grundrechenarten plus `sqrt`
 //! und die Hausfunktionen [`crate::meer`] (`sinus_kosinus`, `kosinus`,
@@ -34,9 +38,13 @@ use re_agent::capability::ToolSpec;
 use re_plugin::Seam;
 use serde_json::{json, Value};
 
-use crate::flachwasser::{ganzzahl, zahl, G};
-use crate::meer::{exponentiell, stempel, sturm_setzung, POS_MAX};
+use crate::flachwasser::{ganzzahl, zahl, G, SCHRITTE_MAX};
+use crate::meer::{exponentiell, see_abtasten, spektral_kachel, stempel, sturm_setzung, POS_MAX};
 use crate::pcg::{hex16, quant};
+use crate::schwimmen::{
+    mitreißen, DriftErgebnis, RHO_WASSER, SENK_KOEFF, STROM_FAKTOR, ZIEH_KOEFF,
+};
+use re_physics::{Body, World, WorldCfg};
 
 /// Mittlerer Luftdruck der Karte (Pa) — die Normalatmosphaere.
 pub const DRUCK_GRUND: f64 = 101_325.0;
@@ -315,6 +323,230 @@ fn sturm_dran(ziel_hs: f64, wind_x: f64, wind_z: f64, samen: u64) -> Result<(f64
     Ok((staerke, hs_gemessen))
 }
 
+// ── Karte→Schiff-Driftkette (Folge-Box 5d) ────────────────────────────
+
+/// Eine Lesestufe: die Wetterkarte, wie das Schiff sie an der
+/// Intervallgrenze gelesen hat — Wind, Lesestufe des Blattes,
+/// Kappungsmeldung. Die Stufen sind die ehrliche Geschichte des Laufs.
+#[derive(Clone, Copy, Debug)]
+pub struct Stufe {
+    /// Simulationszeit der Abfrage (Sekunden).
+    pub zeit_s: f64,
+    /// Weltstelle des Schiffes bei der Abfrage (m).
+    pub ort: (f64, f64),
+    /// Wind an dieser Stelle (m/s, bei WIND_MAX gekappt).
+    pub wind: (f64, f64),
+    /// Lesestufe des Blattes: Phillips-Staerke aus dem Sturm-Kern.
+    pub staerke: f64,
+    /// Wind bei WIND_MAX gekappt?
+    pub gekappt: bool,
+}
+
+/// Ergebnis der Driftkette: die Drift aus Stufe 1 (Spur, Stempel,
+/// Gleichlage, mittlere Drift, Endlage) plus die geebneten Stufen.
+#[derive(Clone, Debug)]
+pub struct KettenErgebnis {
+    pub drift: DriftErgebnis,
+    /// Die gelesenen Stufen — eine je Intervallgrenze.
+    pub stufen: Vec<Stufe>,
+}
+
+/// Die Karte→Schiff-Driftkette: `see_schwimmen` mit zeitveränderlichem
+/// Wind. Je `intervall` Schritte liest die Kette den Wind AN DER
+/// SCHIFFSSTELLE aus der Wetterkarte (die Wettergeschichte!), leitet
+/// daraus über den bestehenden Sturm-Kern die Lesestufe ab und
+/// bereitet das Blatt NEU zu — Blatt-Neuverbereitung je Intervall.
+/// Die Körperschleife ist dieselbe Rechnung wie in Stufe 1 (Auftrieb,
+/// Mitreißer, Takt); der einzige Unterschied liegt im Schieben des
+/// Blattes: das Intervall-Windfeld wird je Schritt aufaddiert
+/// (`schieb += ein·schub·dt`) statt geschlossen `wind·schub·t` —
+/// bei gleichem Windkurs läuft die Kette darum nicht bitgleich zu
+/// `see_schwimmen`, und soll es nicht: sie ist die zeitveränderliche
+/// Schwester, nicht dieselbe Tür.
+///
+/// Sturm-Doktrin wie im ganzen Haus: im Takt nur `+ - * / sqrt` und
+/// Literale; die Blatt-Neuverbereitung (mit Eich-Back) geschieht an
+/// der Intervall-Grenze, nie im Körpertakt. Windstille ist hier kein
+/// Fehler — sie schiebt nichts und ebnet das flache Blatt.
+#[allow(clippy::too_many_arguments)]
+pub fn karte_schiff_kette(
+    karten: &Rahmen,
+    zelle: Option<&Zelle>,
+    start_zeit_s: f64,
+    blatt_kanten: usize,
+    blatt_laenge: f64,
+    blatt_samen: u64,
+    schub: f64,
+    start: (f64, f64, f64),
+    radius: f64,
+    dichte: f64,
+    schritte: u64,
+    intervall: u64,
+) -> Result<KettenErgebnis, String> {
+    if !(2..=64).contains(&blatt_kanten) || blatt_kanten & blatt_kanten.saturating_sub(1) != 0 {
+        return Err("kette: Blatt-Kantenlaenge muss Zweierpotenz 2..=64 sein".into());
+    }
+    if !(blatt_laenge.is_finite() && (10.0..=4096.0).contains(&blatt_laenge)) {
+        return Err("kette: Blatt-Laenge muss zwischen 10 und 4096 Metern liegen".into());
+    }
+    if !(dichte.is_finite() && (50.0..=20000.0).contains(&dichte)) {
+        return Err("kette: Koerper-dichte muss zwischen 50 und 20000 kg/m3 liegen".into());
+    }
+    if !(radius.is_finite() && (0.05..=10.0).contains(&radius)) {
+        return Err("kette: Koerper-radius muss zwischen 0.05 und 10 Metern liegen".into());
+    }
+    if !(schub.is_finite() && (0.0..=60.0).contains(&schub)) {
+        return Err("kette: Schub muss zwischen 0 und 60 m/s liegen".into());
+    }
+    if schritte > SCHRITTE_MAX {
+        return Err(format!(
+            "kette: {schritte} Schritte uebersteigen die Kappe von {SCHRITTE_MAX}"
+        ));
+    }
+    if !(1..=SCHRITTE_MAX).contains(&intervall) {
+        return Err(format!(
+            "kette: Intervall muss zwischen 1 und {SCHRITTE_MAX} Schritten liegen"
+        ));
+    }
+    for w in [start.0, start.1, start.2] {
+        if !w.is_finite() || w.abs() > POS_MAX {
+            return Err(format!(
+                "kette: Startstelle jenseits von {POS_MAX} m oder nicht endlich"
+            ));
+        }
+    }
+    let mut welt = World::new(WorldCfg::default());
+    let koerper = welt.add(Body::sphere(
+        glam::Vec3::new(start.0 as f32, start.1 as f32, start.2 as f32),
+        radius as f32,
+        1.0,
+    ));
+    let dt = welt.cfg.fixed_dt as f64;
+    let mut feld = vec![0.0; blatt_kanten * blatt_kanten];
+    let mut strom = (0.0, 0.0);
+    let mut ein = (0.0, 0.0);
+    let mut schieb = (0.0, 0.0);
+    let mut stufen: Vec<Stufe> = Vec::new();
+    let mut spur: Vec<f64> = Vec::with_capacity(schritte as usize * 3);
+    let mut tiefe_summe = 0.0_f64;
+    let mut drift_summe = 0.0_f64;
+    let mut fenster = 0_u64;
+    for schritt in 0..schritte {
+        if schritt % intervall == 0 {
+            // Die Wettergeschichte an der Schiffsstelle lesen.
+            let b = welt.body(koerper);
+            let (px, pz) = (b.pos.x as f64, b.pos.z as f64);
+            let zeit_s = start_zeit_s + schritt as f64 * dt;
+            let (_, wx, wz, v, ziel_hs, gekappt) = wetter_ort(px, pz, zeit_s, karten, zelle)?;
+            // Lesestufe aus dem Sturm-Kern (closed form, kein Suchlauf).
+            let staerke = if v <= 0.0 || ziel_hs <= 0.0 {
+                0.0
+            } else {
+                let messung =
+                    sturm_setzung(ziel_hs, wx, wz, blatt_kanten, blatt_laenge, blatt_samen)?;
+                messung["staerke"]
+                    .as_f64()
+                    .ok_or("Sturm-Kern meldet keine Staerke")?
+            };
+            feld = spektral_kachel(
+                blatt_kanten,
+                blatt_laenge,
+                wx,
+                wz,
+                staerke,
+                blatt_samen,
+                0.0,
+            )?;
+            strom = (wx * STROM_FAKTOR, wz * STROM_FAKTOR);
+            ein = if v > 0.0 {
+                (wx / v, wz / v)
+            } else {
+                (0.0, 0.0)
+            };
+            stufen.push(Stufe {
+                zeit_s,
+                ort: (px, pz),
+                wind: (wx, wz),
+                staerke,
+                gekappt,
+            });
+        }
+        // Koerpertakt — bitbildgleich zu Stufe 1, nur mit dem
+        // aufaddierten Schiebevektor des laufenden Intervalls.
+        let b = welt.body(koerper);
+        let (px, py, pz) = (b.pos.x as f64, b.pos.y as f64, b.pos.z as f64);
+        let hoehe = see_abtasten(
+            &feld,
+            blatt_kanten,
+            blatt_laenge,
+            schieb.0,
+            schieb.1,
+            px,
+            pz,
+        )?;
+        let eintauch = hoehe - (py - radius);
+        let v_anteil = if eintauch < 0.0 {
+            0.0
+        } else if eintauch > 2.0 * radius {
+            1.0
+        } else {
+            eintauch / (2.0 * radius)
+        };
+        if eintauch > 0.0 {
+            let b = welt.body_mut(koerper);
+            b.sleeping = false;
+        }
+        let hub = (RHO_WASSER / dichte) * G * v_anteil;
+        let b = welt.body_mut(koerper);
+        let vy = b.lin.y as f64;
+        let vx = b.lin.x as f64;
+        let vz = b.lin.z as f64;
+        b.lin.x = mitreißen(vx, strom.0, ZIEH_KOEFF * v_anteil, dt) as f32;
+        b.lin.y = (mitreißen(vy, 0.0, SENK_KOEFF * v_anteil, dt) + hub * dt) as f32;
+        b.lin.z = mitreißen(vz, strom.1, ZIEH_KOEFF * v_anteil, dt) as f32;
+        welt.step();
+        let b = welt.body(koerper);
+        let (x, y, z) = (b.pos.x as f64, b.pos.y as f64, b.pos.z as f64);
+        spur.extend_from_slice(&[x, y, z]);
+        if schritt + 600 >= schritte {
+            tiefe_summe += hoehe - y;
+            drift_summe +=
+                (b.lin.x as f64 * b.lin.x as f64 + b.lin.z as f64 * b.lin.z as f64).sqrt();
+            fenster += 1;
+        }
+        // Das Blatt schieben: Stille schiebt nichts, sonst
+        // Einheit·Schub·dt — dieselbe Formel wie in Stufe 1, hier
+        // Schritt für Schritt aufaddiert statt geschlossen.
+        schieb.0 += ein.0 * schub * dt;
+        schieb.1 += ein.1 * schub * dt;
+    }
+    let (gl, md) = if fenster > 0 {
+        (tiefe_summe / fenster as f64, drift_summe / fenster as f64)
+    } else {
+        (0.0, 0.0)
+    };
+    let end = if spur.is_empty() {
+        let b = welt.body(koerper);
+        [b.pos.x as f64, b.pos.y as f64, b.pos.z as f64]
+    } else {
+        [
+            spur[spur.len() - 3],
+            spur[spur.len() - 2],
+            spur[spur.len() - 1],
+        ]
+    };
+    Ok(KettenErgebnis {
+        drift: DriftErgebnis {
+            spur_stempel: stempel(&spur),
+            spur,
+            gleichlage: gl,
+            mittlere_drift: md,
+            end,
+        },
+        stufen,
+    })
+}
+
 // ── Parameter-Leser — Gueter wie beim Meer ────────────────────────────
 
 fn samen_aus(args: &Value) -> Result<u64, String> {
@@ -348,6 +580,30 @@ fn karten_laenge(args: &Value) -> Result<f64, String> {
     Ok(l)
 }
 
+/// Der Kartenrahmen aus den Tür-Parametern (Raster, Saat, Drift,
+/// Halbkugel) — gütergeprüft; `wetter_basis` und die Driftkette
+/// lesen ihn beide durch dasselbe Tor.
+fn karten_rahmen(args: &Value) -> Result<Rahmen, String> {
+    let kanten = karten_kanten(args)?;
+    let laenge = karten_laenge(args)?;
+    let samen = samen_aus(args)?;
+    let zug = zahl(args, "zug", ZUG_VORGABE)?;
+    if !(zug.is_finite() && zug.abs() <= 60.0) {
+        return Err("wetter: Drift betragsmaessig bis 60 m/s".into());
+    }
+    let halbkugel = zahl(args, "halbkugel", 1.0)?;
+    if halbkugel != 1.0 && halbkugel != -1.0 {
+        return Err("wetter: Halbkugel nur +1 (rechts) oder -1 (links)".into());
+    }
+    Ok(Rahmen {
+        kanten,
+        laenge,
+        samen,
+        zug,
+        halbkugel,
+    })
+}
+
 /// Die gemeinsamen Wetter-Parameter: Ort, Zeit (Tage → Sekunden) und
 /// der Kartenrahmen — guetergeprueft, wie es sich fuer Daten-Türen
 /// gehoert.
@@ -363,29 +619,7 @@ fn wetter_basis(args: &Value) -> Result<(f64, f64, f64, Rahmen), String> {
             "wetter: Zeit muss zwischen 0 und {ZEIT_MAX_TAGE} Tagen liegen"
         ));
     }
-    let kanten = karten_kanten(args)?;
-    let laenge = karten_laenge(args)?;
-    let samen = samen_aus(args)?;
-    let zug = zahl(args, "zug", ZUG_VORGABE)?;
-    if !(zug.is_finite() && zug.abs() <= 60.0) {
-        return Err("wetter: Drift betragsmaessig bis 60 m/s".into());
-    }
-    let halbkugel = zahl(args, "halbkugel", 1.0)?;
-    if halbkugel != 1.0 && halbkugel != -1.0 {
-        return Err("wetter: Halbkugel nur +1 (rechts) oder -1 (links)".into());
-    }
-    Ok((
-        x,
-        z,
-        zeit * TAGE_SEK,
-        Rahmen {
-            kanten,
-            laenge,
-            samen,
-            zug,
-            halbkugel,
-        },
-    ))
+    Ok((x, z, zeit * TAGE_SEK, karten_rahmen(args)?))
 }
 
 // ── Die drei Türen ────────────────────────────────────────────────────
@@ -623,6 +857,115 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                     quant(einheit.z) as f64,
                     quant(zeit_s) as f64,
                 ])),
+            }))
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "meer.wetter_drift",
+            "Karte->Schiff-Driftkette (Folge-Box 5d): `see_schwimmen` mit zeitveraenderlichem Wind — eine Kugel ('radius' 0.05..=10 m, 'dichte' 50..=20000 kg/m3 Vorgabe 500) startet bei 'x'/'z' ('y' Vorgabe 0) und faehrt 'schritte' (1..=4096, Vorgabe 240) Takte mit Blatt-Schub 'schub' m/s (0..=60, Vorgabe 4); je 'intervall' Schritte (1..=4096, Vorgabe 60) liest die Kette den Wind AN DER SCHIFFSSTELLE aus der Wetterkarte (Rahmen wie bei `meer.wetterkarte`: 'kanten'/'laenge'/'samen'/'zug'/'halbkugel', Start-'zeit' in Tagen; optional 'zelle_x'/'zelle_z'/'zelle_amp' als ortsfeste Tiefdruckzelle) und bestimmt ueber den Sturm-Kern die Lesestufe des Blattes — Blatt-Neuverbereitung je Intervall ('blatt_kanten' Zweierpotenz 2..=64 Vorgabe 16, 'blatt_laenge' 10..=4096 m Vorgabe 200, 'blatt_samen' Vorgabe = Karten-Samen). Meldet je Stufe 'zeit_s', Ort, Wind, 'staerke' und Kappung in 'stufen' (mit 'stufen_stempel' ueber der ganzen Geschichte) dazu 'spur_stempel', 'gleichlage', 'mittlere_drift' und 'end' wie bei `meer.schwimmen` — zweimal gleiche Parameter, zweimal bitgleiche Kette",
+            json!({ "typ": "object", "felder": {
+                "x": { "typ": "number" },
+                "z": { "typ": "number" },
+                "y": { "typ": "number" },
+                "zeit": { "typ": "number" },
+                "kanten": { "typ": "number" },
+                "laenge": { "typ": "number" },
+                "samen": {},
+                "zug": { "typ": "number" },
+                "halbkugel": { "typ": "number" },
+                "zelle_x": { "typ": "number" },
+                "zelle_z": { "typ": "number" },
+                "zelle_amp": { "typ": "number" },
+                "blatt_kanten": { "typ": "number" },
+                "blatt_laenge": { "typ": "number" },
+                "blatt_samen": {},
+                "radius": { "typ": "number" },
+                "dichte": { "typ": "number" },
+                "schub": { "typ": "number" },
+                "schritte": { "typ": "number" },
+                "intervall": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let (x, z, zeit_s, karten) = wetter_basis(&args)?;
+            let y = zahl(&args, "y", 0.0)?;
+            if !(y.is_finite() && y.abs() <= POS_MAX) {
+                return Err(format!("drift: Starthoehe jenseits von {POS_MAX} m"));
+            }
+            let zelle = if args.get("zelle_amp").is_some() {
+                Some(Zelle {
+                    x: zahl(&args, "zelle_x", 0.0)?,
+                    z: zahl(&args, "zelle_z", 0.0)?,
+                    amp: zahl(&args, "zelle_amp", 0.0)?,
+                })
+            } else {
+                None
+            };
+            let bk = ganzzahl(&args, "blatt_kanten", 16)?;
+            if !(2..=64).contains(&bk) || (bk & (bk - 1)) != 0 {
+                return Err("drift: Blatt-Kantenlaenge muss Zweierpotenz 2..=64 sein".into());
+            }
+            let blatt_samen = match args.get("blatt_samen") {
+                None => karten.samen,
+                Some(Value::Number(n)) => n
+                    .as_u64()
+                    .or_else(|| n.as_f64().map(|f| f as u64))
+                    .ok_or_else(|| "Parameter 'blatt_samen' keine Zahl".to_string())?,
+                Some(Value::String(s)) => u64::from_str_radix(s, 16)
+                    .map_err(|_| "Parameter 'blatt_samen' kein Hex-Wort".to_string())?,
+                _ => return Err("Parameter 'blatt_samen' keine Zahl".into()),
+            };
+            let schritte = ganzzahl(&args, "schritte", 240)?;
+            if !(1..=SCHRITTE_MAX as i64).contains(&schritte) {
+                return Err(format!(
+                    "drift: Schritte muss zwischen 1 und {SCHRITTE_MAX} liegen"
+                ));
+            }
+            let intervall = ganzzahl(&args, "intervall", 60)?;
+            if !(1..=SCHRITTE_MAX as i64).contains(&intervall) {
+                return Err(format!(
+                    "drift: Intervall muss zwischen 1 und {SCHRITTE_MAX} liegen"
+                ));
+            }
+            let erg = karte_schiff_kette(
+                &karten,
+                zelle.as_ref(),
+                zeit_s,
+                bk as usize,
+                zahl(&args, "blatt_laenge", 200.0)?,
+                blatt_samen,
+                zahl(&args, "schub", 4.0)?,
+                (x, y, z),
+                zahl(&args, "radius", 0.5)?,
+                zahl(&args, "dichte", 500.0)?,
+                schritte as u64,
+                intervall as u64,
+            )?;
+            let mut werte = Vec::with_capacity(erg.stufen.len() * 6);
+            let mut stufen = Vec::with_capacity(erg.stufen.len());
+            for s in &erg.stufen {
+                werte.push(quant(s.wind.0) as f64);
+                werte.push(quant(s.wind.1) as f64);
+                werte.push(quant(s.staerke) as f64);
+                stufen.push(json!({
+                    "zeit_s": s.zeit_s,
+                    "x": s.ort.0,
+                    "z": s.ort.1,
+                    "wind_x": s.wind.0,
+                    "wind_z": s.wind.1,
+                    "staerke": s.staerke,
+                    "gekappt": s.gekappt,
+                }));
+            }
+            Ok(json!({
+                "stufenanzahl": erg.stufen.len(),
+                "stufen": stufen,
+                "stufen_stempel": hex16(stempel(&werte)),
+                "spur_stempel": hex16(erg.drift.spur_stempel),
+                "gleichlage": erg.drift.gleichlage,
+                "mittlere_drift": erg.drift.mittlere_drift,
+                "end": [erg.drift.end[0], erg.drift.end[1], erg.drift.end[2]],
             }))
         },
     );
@@ -897,5 +1240,160 @@ mod tests {
             )
             .unwrap();
         assert_eq!(zelle["zellen_stempel"], json!(GOLD_ZELLE));
+    }
+
+    // ── Karte→Schiff-Driftkette (Folge-Box 5d) ────────────────────────
+
+    fn kette_args() -> Value {
+        json!({
+            "x": 300.0, "z": -500.0, "zeit": 1.0,
+            "radius": 0.8, "dichte": 400.0, "schub": 5.0,
+            "schritte": 120, "intervall": 20,
+        })
+    }
+
+    #[test]
+    fn kette_zwilling_bitgenau() {
+        // Zweimal gleiche Parameter, zweimal bitgleiche Kette — die
+        // Neuverbereitung je Intervall erbt die Hausdeterminismus-Regel.
+        let ctx = welt("5d-kette-zwilling");
+        let a = kette_args();
+        let links = ctx.call("meer.wetter_drift", a.clone()).unwrap();
+        let rechts = ctx.call("meer.wetter_drift", a).unwrap();
+        assert_eq!(links, rechts);
+        assert_eq!(links["stufenanzahl"], json!(6));
+        // Zeitstempel sind absolute Simulationszeit: Start 'zeit' 1 Tag
+        // plus Schritt·Takt — der Takt ist das f32-fixed_dt der Welt.
+        let dt = (1.0f32 / 60.0) as f64;
+        assert_eq!(links["stufen"][0]["zeit_s"].as_f64().unwrap(), 86_400.0);
+        assert_eq!(
+            links["stufen"][1]["zeit_s"].as_f64().unwrap(),
+            86_400.0 + (20.0 * dt)
+        );
+    }
+
+    #[test]
+    fn kette_liesst_die_karte_am_ort() {
+        // Die Kern-Aussage der Box: die Wettergeschichte steuert die
+        // Lesestufe. Jede Stufe muss der direkten Kartenablesung an der
+        // gemeldeten Stelle zur gemeldeten Zeit bitgleich sein — durch
+        // dieselben Kerne, die auch `meer.wetterkarte` bedienen.
+        let ctx = welt("5d-kette-lesung");
+        let v = ctx
+            .call(
+                "meer.wetter_drift",
+                json!({
+                    "x": 250.0, "z": -600.0, "zeit": 2.0,
+                    "schritte": 60, "intervall": 15, "schub": 3.0,
+                    "zelle_x": 120.0, "zelle_z": -400.0, "zelle_amp": -2000.0,
+                }),
+            )
+            .unwrap();
+        let r = Rahmen {
+            kanten: 16,
+            laenge: 2048.0,
+            samen: 0x5ea1,
+            zug: -8.0,
+            halbkugel: 1.0,
+        };
+        let zelle = Zelle {
+            x: 120.0,
+            z: -400.0,
+            amp: -2000.0,
+        };
+        let stufen = v["stufen"].as_array().unwrap();
+        assert_eq!(stufen.len(), 4);
+        for s in stufen {
+            let zeit_s = s["zeit_s"].as_f64().unwrap();
+            let x = s["x"].as_f64().unwrap();
+            let z = s["z"].as_f64().unwrap();
+            let (_, wx, wz, _, ziel_hs, _) = wetter_ort(x, z, zeit_s, &r, Some(&zelle)).unwrap();
+            assert_eq!(s["wind_x"].as_f64().unwrap().to_bits(), wx.to_bits());
+            assert_eq!(s["wind_z"].as_f64().unwrap().to_bits(), wz.to_bits());
+            let (staerke, _) = sturm_dran(ziel_hs, wx, wz, 0x5ea1).unwrap();
+            assert_eq!(s["staerke"].as_f64().unwrap().to_bits(), staerke.to_bits());
+        }
+    }
+
+    #[test]
+    fn kette_geschichte_steuert_blatt_und_drift() {
+        // Eine Stufe je Intervall: bei intervall = schritte bleibt eine
+        // einzige Ablesung (die ruhige Schwester von `see_schwimmen`);
+        // eine ueberfahrene Tiefdruckzelle aendert Lesestufe und Spur,
+        // und die Drift folgt dem am Schiff gelesenen Strom.
+        let ctx = welt("5d-kette-geschichte");
+        let ebene = ctx
+            .call(
+                "meer.wetter_drift",
+                json!({ "x": 0.0, "z": 0.0, "schritte": 90, "intervall": 90 }),
+            )
+            .unwrap();
+        assert_eq!(ebene["stufenanzahl"], json!(1));
+        let sturm = ctx
+            .call(
+                "meer.wetter_drift",
+                json!({
+                    "x": 0.0, "z": 0.0, "schritte": 240, "intervall": 40,
+                    "zelle_x": 40.0, "zelle_z": 0.0, "zelle_amp": -6000.0,
+                }),
+            )
+            .unwrap();
+        assert_eq!(sturm["stufenanzahl"], json!(6));
+        assert_ne!(ebene["spur_stempel"], sturm["spur_stempel"]);
+        assert_ne!(sturm["stufen"][0]["staerke"], sturm["stufen"][5]["staerke"]);
+        // Die Drift folgt dem Strom: Endverschiebung skalar Wind der
+        // letzten Stufe — das Vorzeichen muss stimmen.
+        let wx = sturm["stufen"][5]["wind_x"].as_f64().unwrap();
+        let wz = sturm["stufen"][5]["wind_z"].as_f64().unwrap();
+        let end = sturm["end"].as_array().unwrap();
+        let dx = end[0].as_f64().unwrap();
+        let dz = end[2].as_f64().unwrap();
+        assert!(dx * wx + dz * wz > 0.0, "Drift gegen den Wind?");
+        assert!(sturm["mittlere_drift"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn kette_goldstempel_sitzen() {
+        // Festgenagelt aus dem ersten ehrlichen Lauf dieser Maschine
+        // (2026-12-23, x86_64): die ganze Driftkette — bitfur alle Zeiten.
+        const GOLD_SPUR: &str = "b771e70a30a798f7";
+        const GOLD_STUFEN: &str = "5f750439545448d3";
+        let ctx = welt("5d-kette-gold");
+        let v = ctx.call("meer.wetter_drift", kette_args()).unwrap();
+        assert_eq!(v["spur_stempel"], json!(GOLD_SPUR));
+        assert_eq!(v["stufen_stempel"], json!(GOLD_STUFEN));
+        assert_eq!(v["end"][0].as_f64().unwrap(), 299.961_730_957_031_25);
+        assert_eq!(v["end"][1].as_f64().unwrap(), -0.032_402_783_632_278_44);
+        assert_eq!(v["end"][2].as_f64().unwrap(), -499.686_737_060_546_9);
+        assert_eq!(
+            v["mittlere_drift"].as_f64().unwrap(),
+            0.157_872_040_716_498_77
+        );
+    }
+
+    #[test]
+    fn kette_gueter_wachsam() {
+        let ctx = welt("5d-kette-gueter");
+        assert!(ctx
+            .call("meer.wetter_drift", json!({ "intervall": 0.0 }))
+            .is_err());
+        assert!(ctx
+            .call("meer.wetter_drift", json!({ "schritte": 5000.0 }))
+            .is_err());
+        assert!(ctx
+            .call("meer.wetter_drift", json!({ "blatt_kanten": 3.0 }))
+            .is_err());
+        assert!(ctx
+            .call("meer.wetter_drift", json!({ "schub": 90.0 }))
+            .is_err());
+        assert!(ctx
+            .call("meer.wetter_drift", json!({ "radius": 0.01 }))
+            .is_err());
+        assert!(ctx
+            .call(
+                "meer.wetter_drift",
+                json!({ "zelle_amp": -6000.0, "x": 9e9 })
+            )
+            .is_err());
     }
 }
