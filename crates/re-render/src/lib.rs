@@ -36,6 +36,7 @@
 //!   per git-submodule eingeklinkt — der oeffentliche Kern bleibt
 //!   NDA-frei.
 
+pub mod anschlag;
 pub mod backend;
 pub mod bake;
 pub mod belag;

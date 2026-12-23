@@ -417,7 +417,10 @@ Four eras joined the registry after the basics above:
   And the sea runs: `meer.stroemung` reports the surface drift of wind
   and Stokes push, the seaward rip at the surf and a suction that
   grows with fetch — bit-exactly still in a calm world, honestly a
-  first strike without consumers yet.
+  first strike without consumers yet. And where a wave meets a wall it
+  slams: `meer.anschlag` reports crest arrival, incidence, strike,
+  run-up, hit and a foam number for the very mat the breaker foam
+  falls onto — a flat sea bit-exactly never slams.
 - **World clock (`weltuhr.*`)** — one deterministic time function for
   the whole world: world seconds bake the sun ray, the sky colour, the
   season's tent weights and a PCG colour dress on house trigonometry,

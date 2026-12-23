@@ -2139,6 +2139,22 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       Matte wie der Brecher-Schaum (`schaum_abtasten`) und nagt mit
       der Frische; Kern, WGSL-Spiegel und Tür melden Anschlag, Höhe
       und Schaum tapgenau
+      *(erster Schlag gelandet 2026-12-24: der Kern
+      `re_render::anschlag` haelt den Anschlag in Haus-Arithmetik —
+      Kamm-Ankunft als Dreieck `|2p−1|` über der Phase
+      `bruch(zeit/T)` (Tiefe-Wasser-Periode, kein Sinus), Einfall als
+      Betrag des Skalarprodukts normierter Zeiger, Schlag gesättigt
+      (glatte See schlägt bitgenau nicht an), Sprunghöhe
+      `0,8 · H · schlag` nie über das Ziel, Treffer-Rampe über eine
+      Viertel-Sprungbreite mit Zehenbreit Sprühgrenze, Schaum als Zahl
+      für dieselbe Matte wie der Brecher-Schaum; die Tür
+      `meer.anschlag` meldet Periode, Krone, Einfall, Schlag,
+      Sprunghöhe, Treffer, Schaum, Kleidung (keiner bis brechend) und
+      Wertstempel — Zwillinge melden bitgleich, vier Goldstempel
+      festzunagelt; ehrlich: WGSL-Spiegel, Schaum-Matten-Verbrauch und
+      Autor-Routine bleiben dem Verbraucher-Schritt vorbehalten, an
+      der Szenen-Pipeline wurde nichts angefasst, Idle-Bild und alle
+      Goldstempel bleiben bitgleich)*
 - [ ] Tubes an Brandungen: der Brecher-Typ aus dem Verhältnis von
       Wellenhöhe zu Wassertiefe (spülend, rollend, stoßend)
       entscheidet, ob sich die Kammlinie überrollt und eine Walze

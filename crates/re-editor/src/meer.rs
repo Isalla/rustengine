@@ -2199,6 +2199,7 @@ pub fn register_meer_tools(seam: &mut Seam) {
     );
     register_wasser_optik_tools(seam);
     register_stroemungs_tools(seam);
+    register_wand_tools(seam);
 }
 
 /// Die Optik-Türen der M25-Kiste-5-Box (Trübung und Befeuchtung) —
@@ -2454,6 +2455,75 @@ fn zahl_aus(args: &Value, feld: &str) -> Result<Option<f64>, String> {
             _ => Err(format!("Parameter '{feld}' keine endliche Zahl")),
         },
     }
+}
+
+/// Die Wand-Anschlag-Tuer der M25-Brandung-an-Waenden-Kiste (erster
+/// Schlag) — an derselben Naht wie das Meer, Prefix `meer.`.
+pub fn register_wand_tools(seam: &mut Seam) {
+    seam.register(
+        ToolSpec::new(
+            "meer.anschlag",
+            "Den Anschlag einer laufenden Welle an Mauer, Buhnkopf oder Rumpf melden (M25 Brandung-an-Waenden-Kiste, erster Schlag — dokumentierte grobe Stufe: eine Welle, lotrechte Wand, Sprunghoehe als Mittelwert): 'wellenhoehe' 0..=30 (Vorgabe 1.5), 'wellenlaenge' 1..=20000 (Vorgabe 120), 'zeit' Sekunden 0..=1e6 (Vorgabe 0 — die Kamm-Ankunft folgt der Periode T = 2*PI/sqrt(G*k) als Dreieck, kein Sinus), 'wellenrichtung' [x,z] Ausbreitungsrichtung (Vorgabe 0/1), 'wandnormal' [x,z] Sicht der Wand (Vorgabe 0/-1; der Kern normiert beide selbst) und 'ueber_wasser' Meter ueber der Wasserlinie (Vorgabe 0 — die Wasserlinie selbst). Meldet 'periode', 'kamm' (Ankunft 0..=1), 'einfall' (1 senkrecht, 0 streift), 'schlag' (gesaettigt, glatte See gibt bitgenau null), 'sprunghoehe' (Meter, nie ueber ANLAUF mal Hoehe), 'treffer' und 'schaum' 0..=1 als Zahl fuer dieselbe Matte wie den Brecher-Schaum, das 'kleid' (keiner bis brechend) und einen Wertstempel; Zwillinge melden bitgleich. Kern `re_render::anschlag`; WGSL-Spiegel, Schaum-Matten-Verbrauch und Autor-Routine zapfen spaeter dieselbe Rechnung, Viewport und Bild bleiben unbewegt",
+            json!({ "typ": "object", "felder": {
+                "wellenhoehe": { "typ": "number" },
+                "wellenlaenge": { "typ": "number" },
+                "zeit": { "typ": "number" },
+                "wellenrichtung": {},
+                "wandnormal": {},
+                "ueber_wasser": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let cfg = re_render::anschlag::AnschlagCfg {
+                wellenhoehe: zahl_aus(&args, "wellenhoehe")?
+                    .map(|w| w as f32)
+                    .unwrap_or(1.5),
+                wellenlaenge: zahl_aus(&args, "wellenlaenge")?
+                    .map(|w| w as f32)
+                    .unwrap_or(120.0),
+                zeit: zahl_aus(&args, "zeit")?
+                    .map(|w| w as f32)
+                    .unwrap_or(0.0),
+                wellenrichtung: zweier_aus(&args, "wellenrichtung", [0.0, 1.0])?,
+                wandnormal: zweier_aus(&args, "wandnormal", [0.0, -1.0])?,
+                ueber_wasser: zahl_aus(&args, "ueber_wasser")?
+                    .map(|w| w as f32)
+                    .unwrap_or(0.0),
+            };
+            let a = re_render::anschlag::anschlag(&cfg)
+                .map_err(|e| e.replace("anschlag:", "meer.anschlag"))?;
+            let kleid = if a.schlag < 0.02 {
+                "keiner"
+            } else if a.schlag < 0.25 {
+                "sacht"
+            } else if a.schlag < 0.55 {
+                "mittig"
+            } else if a.schlag < 0.85 {
+                "hart"
+            } else {
+                "brechend"
+            };
+            Ok(json!({
+                "periode": a.periode as f64,
+                "kamm": a.kamm as f64,
+                "einfall": a.einfall as f64,
+                "schlag": a.schlag as f64,
+                "sprunghoehe": a.sprunghoehe as f64,
+                "treffer": a.treffer as f64,
+                "schaum": a.schaum as f64,
+                "kleid": kleid,
+                "wert_stempel": hex16(stempel(&[
+                    a.periode as f64,
+                    a.kamm as f64,
+                    a.einfall as f64,
+                    a.schlag as f64,
+                    a.sprunghoehe as f64,
+                    a.treffer as f64,
+                    a.schaum as f64,
+                ])),
+            }))
+        },
+    );
 }
 
 /// Eine optionale Liste aus zwei Zahlen (Vektor), sonst die Vorgabe.
@@ -4364,6 +4434,137 @@ mod tests {
             let a = ctx.call("meer.stroemung", gabe.clone()).unwrap();
             let b = ctx.call("meer.stroemung", gabe).unwrap();
             assert_eq!(a, b, "meer.stroemung meldete zwei Wahrheiten");
+        }
+    }
+
+    // ── M25 Brandung-an-Waenden: `meer.anschlag` ──────────────────────
+
+    #[test]
+    fn anschlag_kamm_und_einfall_melden() {
+        let ctx = welt("anschlag-kamm");
+        // Zeitnull und senkrechter Anlauf: volle Krone, volle Wucht.
+        let v = ctx.call("meer.anschlag", json!({})).unwrap();
+        assert_eq!(v["schlag"], json!(1.0));
+        assert_eq!(v["einfall"], json!(1.0));
+        assert_eq!(v["kleid"], json!("brechend"));
+        // Bei halber Periode (T/2 im Binären exakt) herrscht Ruhe.
+        let periode = v["periode"].as_f64().unwrap();
+        let stille = ctx
+            .call("meer.anschlag", json!({ "zeit": periode / 2.0 }))
+            .unwrap();
+        assert_eq!(stille["kamm"], json!(0.0));
+        assert_eq!(stille["schlag"], json!(0.0));
+        assert_eq!(stille["schaum"], json!(0.0));
+        // Parallel streift die See — Einfall und Schlag exakt null.
+        let streif = ctx
+            .call(
+                "meer.anschlag",
+                json!({ "wellenrichtung": [1.0, 0.0], "wandnormal": [0.0, -1.0] }),
+            )
+            .unwrap();
+        assert_eq!(streif["einfall"], json!(0.0));
+        assert_eq!(streif["schlag"], json!(0.0));
+        assert_eq!(streif["kleid"], json!("keiner"));
+        // Glatte See schlägt nicht an, auch zur Kammzeit.
+        let glatt = ctx
+            .call("meer.anschlag", json!({ "wellenhoehe": 0.0 }))
+            .unwrap();
+        assert_eq!(glatt["schlag"], json!(0.0));
+        assert_eq!(glatt["sprunghoehe"], json!(0.0));
+        assert_eq!(glatt["treffer"], json!(0.0));
+        assert_eq!(glatt["schaum"], json!(0.0));
+    }
+
+    #[test]
+    fn anschlag_sprung_und_rampe() {
+        let ctx = welt("anschlag-rampe");
+        // Volle Wucht bei 2 m See: 0,8 · 2 = 1,6 m Anlauf.
+        let fuss = ctx
+            .call(
+                "meer.anschlag",
+                json!({ "wellenhoehe": 2.0, "zeit": 0.0, "wellenrichtung": [0.0, 2.0],
+                        "wandnormal": [0.0, -8.0] }),
+            )
+            .unwrap();
+        assert!(
+            (fuss["sprunghoehe"].as_f64().unwrap() - 1.6).abs() < 1e-6,
+            "{fuss}"
+        );
+        assert_eq!(fuss["treffer"], json!(1.0));
+        assert_eq!(fuss["schaum"], json!(1.0));
+        // Ueber der Sprunggrenze plus Zehenbreit bleibt die Wand trocken.
+        let hoch = ctx
+            .call(
+                "meer.anschlag",
+                json!({ "wellenhoehe": 2.0, "zeit": 0.0, "ueber_wasser": 1.65 }),
+            )
+            .unwrap();
+        assert_eq!(hoch["treffer"], json!(0.0));
+        assert_eq!(hoch["schaum"], json!(0.0));
+        // Nie ueber das Ziel: 30 m Sturmsee laufen hoechstens 24 m an.
+        let sturm = ctx
+            .call("meer.anschlag", json!({ "wellenhoehe": 30.0, "zeit": 0.0 }))
+            .unwrap();
+        assert!(
+            sturm["sprunghoehe"].as_f64().unwrap() <= 24.000001,
+            "{sturm}"
+        );
+    }
+
+    #[test]
+    fn anschlag_goldstempel_sitzen() {
+        // Festzunageln aus dem ersten ehrlichen Lauf (2026-12-24).
+        let ctx = welt("anschlag-gold");
+        let v = ctx.call("meer.anschlag", json!({})).unwrap();
+        assert_eq!(v["wert_stempel"], json!("3b571e6562373cca"));
+        let v = ctx
+            .call("meer.anschlag", json!({ "zeit": 4.4, "wellenhoehe": 2.0 }))
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("e47f9d285980020a"));
+        let v = ctx
+            .call(
+                "meer.anschlag",
+                json!({ "wellenhoehe": 3.25, "wellenlaenge": 90.0, "zeit": 1.0,
+                        "wellenrichtung": [1.0, 1.0], "wandnormal": [0.0, -1.0],
+                        "ueber_wasser": 0.8 }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("92072252fe8157e3"));
+        let v = ctx
+            .call("meer.anschlag", json!({ "wellenhoehe": 0.0, "zeit": 0.0 }))
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("233c1db507582ad3"));
+    }
+
+    #[test]
+    fn anschlag_waechter_wachen() {
+        let ctx = welt("anschlag-wachen");
+        for gabe in [
+            json!({ "wellenhoehe": 31.0 }),
+            json!({ "wellenhoehe": "sand" }),
+            json!({ "wellenlaenge": 0.0 }),
+            json!({ "zeit": -1.0 }),
+            json!({ "zeit": 1e7 }),
+            json!({ "wellenrichtung": [0.0, 0.0] }),
+            json!({ "wandnormal": [0.0, 0.0] }),
+            json!({ "wellenrichtung": [1.0] }),
+            json!({ "wandnormal": "lotrecht" }),
+            json!({ "ueber_wasser": 101.0 }),
+        ] {
+            assert!(
+                ctx.call("meer.anschlag", gabe.clone()).is_err(),
+                "abgelehnt? {gabe}"
+            );
+        }
+        // Zwillinge: zweimal gleiche Gaben, bitgleich Meldung.
+        for gabe in [
+            json!({ "zeit": 3.5 }),
+            json!({ "wellenhoehe": 2.75, "wellenlaenge": 77.0, "zeit": 5.25,
+                    "wellenrichtung": [-1.0, 2.0], "ueber_wasser": 0.5 }),
+        ] {
+            let a = ctx.call("meer.anschlag", gabe.clone()).unwrap();
+            let b = ctx.call("meer.anschlag", gabe).unwrap();
+            assert_eq!(a, b, "meer.anschlag meldete zwei Wahrheiten");
         }
     }
 }

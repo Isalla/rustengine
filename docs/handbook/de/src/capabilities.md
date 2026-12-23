@@ -444,7 +444,10 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   `meer.stroemung` meldet an der Stelle die Oberflächen-Drift aus Wind
   und Stokes-Schub, den seewärtigen Riss an der Brandung und einen Sog,
   der mit dem Fetch wächst — in der ruhigen Welt bitgenau still, ehrlich
-  als erster Schlag ohne Verbraucher.
+  als erster Schlag ohne Verbraucher. Und wo die Welle auf Mauer trifft,
+  schlägt sie an: `meer.anschlag` meldet Kamm-Ankunft, Einfall, Schlag,
+  Sprunghöhe, Treffer und Schaumzahl für dieselbe Matte wie den
+  Brecher-Schaum — glatte See schlägt bitgenau nicht an.
 - **Weltuhr (`weltuhr.*`)** — eine deterministische Zeitfunktion für
   die ganze Welt: aus Weltsekunden backt sie Sonnenstrahl,
   Himmelsfarbe, die Zeltgewichte der Jahreszeiten und ein PCG-Farbkleid

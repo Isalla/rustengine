@@ -1981,6 +1981,21 @@ behind the security phase unless the author decides otherwise.*
       target); the shattering foam falls onto the same mat as breaker
       foam (`schaum_abtasten`) and is gnawed by freshness; core, WGSL
       mirror and door report slam, height and foam tap-identically
+      *(first strike landed 2026-12-24: the core `re_render::anschlag`
+      holds the slam in house arithmetic — crest arrival as the
+      triangle `|2p−1|` over the phase `frac(zeit/T)` (deep-water
+      period, no sine), incidence as the absolute dot of normalised
+      pointers, saturated strike (a flat sea bit-exactly never
+      slams), run-up `0.8 · H · schlag` never overshooting the target,
+      a hit ramp over a quarter run-up-width with a fingertip spray
+      edge, and foam as the number for the very mat the breaker foam
+      falls onto; the door `meer.anschlag` reports period, crest,
+      incidence, strike, run-up, hit, foam, a garment label (keiner to
+      brechend) and a value stamp — twin calls report bit-identically,
+      four gold stamps pinned; honestly: the WGSL mirror, the foam-mat
+      consumer and the author routine are left to the consumer
+      strike, the scene pipeline is untouched, the idle image and all
+      gold stamps stay bit-identical)*
 - [ ] Tubes at the breakers: the breaker type from the wave-height to
       water-depth ratio (spilling, plunging, surging) decides whether
       the crest line rolls over and stands a tube — tube length and
