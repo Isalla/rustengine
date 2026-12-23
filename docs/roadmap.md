@@ -1923,6 +1923,31 @@ behind the security phase unless the author decides otherwise.*
 - [ ] Turbidity and wetting as authoring doors: clear to milky water,
       wet sand darkening — one registry door each, mouse and agent
       through the same one (feeds M16's material era)
+      *(first strike landed 2026-12-23: `re_render::brechung::sicht_tiefe`
+      inverts the rational Beer form exactly — the water column that
+      leaves a channel only a quarter of its light is `truebung/k`,
+      bare house arithmetic, no logarithm; a channel without
+      extinction honestly reports TIEFE_MAX as unlimited — and the
+      wetting core `re_render::benetzt` holds the water film's two
+      effects together: damping (`1 − 0.75·saugkraft·feuchte`), a cool
+      film tint and a sheen that rises linearly with the wetness out
+      of the dry skin; at `feuchte` 0 the base stays bit-exact and the
+      sheen exactly zero, so the dry world is not moved by one bit.
+      The doors `meer.truebung` (clarity 0..=1 — garment from clear to
+      milky, visibility depth per channel, transmission at the sample
+      columns 0.25/1/4/16 metres, value stamp; the `optik` block as in
+      `meer.brechung`, overridable field by field, `klarheit` winning
+      over `optik.truebung` — one truth, not two knobs) and
+      `meer.befeuchtung` (wetness, dry base albedo, absorbency, tint
+      and film sheen — reports the wet albedo, sheen, darkening
+      factor, garment and value stamp) answer mouse and agent through
+      the same hand; twin calls give bit-identical reports (nailed by
+      test), four gold stamps pinned per door. Honestly: this strike
+      reports the authoring numbers — a WGSL mirror of the wet ground
+      is not part of it and, like the actual absorption of wetness,
+      is left to the consumer (M16's scene input `feuchte` taps the
+      same mat); the scene pipeline is untouched, the idle image and
+      all gold stamps stay bit-identical)*
 - [ ] Drifters: small objects carried along by the flow (M8's
       particle path) — a leaf skims the surface, a heavy grain sinks
       slowly, density decides; released, advected and retrieved

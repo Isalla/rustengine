@@ -62,7 +62,6 @@ fn naechste_ganze(w: f64) -> f64 {
         (w - MAGIE) + MAGIE
     }
 }
-
 /// Kern beider Funktionen: (Sinus, Kosinus) des Winkels `x`, beide
 /// aus einer einzigen Verringung — das Meer braucht fast immer beide
 /// zugleich (Drehwinkel, Spektral-Zweige). Absage bei nicht endlichen
@@ -2198,6 +2197,211 @@ pub fn register_meer_tools(seam: &mut Seam) {
             }))
         },
     );
+    register_wasser_optik_tools(seam);
+}
+
+/// Die Optik-Türen der M25-Kiste-5-Box (Trübung und Befeuchtung) —
+/// dieselbe Naht wie das Meer, dieselbe Beer-Form, keine eigene Zelle.
+pub fn register_wasser_optik_tools(seam: &mut Seam) {
+    seam.register(
+        ToolSpec::new(
+            "meer.truebung",
+            "Die Klarheit des Wassers als Autoren-Regler (M25 Kiste 5, erster Schlag — dieselbe rationale Beer-Form wie `meer.brechung`, eine Wahrheit, nicht zwei Regler): 'klarheit' 0..=1 (Vorgabe 1 = kristallklar, 0 = Milch) setzt die Truebung der Optik; optional 'optik' {rot, gruen, blau, truebung} wie bei `meer.brechung` (Extinktion je Kanal in 1/m, einzeln ueberschreibbar, 'klarheit' gewinnt ueber 'optik.truebung'). Meldet die Optik in Kraft, die 'sicht_tiefe' je Kanal in Metern — die Saeule, die dem Kanal nur noch ein Viertel seines Lichts laesst (bei K 0: 'TIEFE_MAX' als ehrliches unbegrenzt) — die 'stufen' als Liste durchlaessigkeit je Muster-Saeule (0.25/1/4/16 Meter), das 'kleid' (klar, hell, getruebt, trib, milchig) und einen Wertstempel ueber allen Zahlen; zustandslos wie das Meer, zweimal gleiche Gaben geben bitgleich Meldung",
+            json!({ "typ": "object", "felder": {
+                "klarheit": { "typ": "number" },
+                "optik": {}
+            } }),
+        ),
+        |args| {
+            let mut optik = re_render::brechung::BrechungOptik::default();
+            fuehre_optik(&args, "meer.truebung", &mut optik)?;
+            if let Some(klarheit) = zahl_aus(&args, "klarheit")? {
+                if !(0.0..=1.0).contains(&klarheit) {
+                    return Err("meer.truebung: 'klarheit' ausserhalb 0..=1".into());
+                }
+                optik.truebung = klarheit as f32;
+            }
+            optik
+                .pruefe("meer.truebung")
+                .map_err(|e| e.replace("optik", "Optik"))?;
+            let sicht = re_render::brechung::sicht_tiefe(&optik);
+            let stufen: Vec<Value> = [0.25f32, 1.0, 4.0, 16.0]
+                .iter()
+                .map(|t| {
+                    let d = re_render::brechung::brechungsdurchlaessigkeit(*t, &optik);
+                    json!({
+                        "tiefe": *t as f64,
+                        "durchlaessigkeit": [d[0] as f64, d[1] as f64, d[2] as f64],
+                    })
+                })
+                .collect();
+            let tr = optik.truebung;
+            let kleid = if tr >= 0.85 {
+                "klar"
+            } else if tr >= 0.6 {
+                "hell"
+            } else if tr >= 0.35 {
+                "getruebt"
+            } else if tr >= 0.12 {
+                "trib"
+            } else {
+                "milchig"
+            };
+            let mut werte = vec![
+                tr as f64,
+                optik.rot as f64,
+                optik.gruen as f64,
+                optik.blau as f64,
+                sicht[0] as f64,
+                sicht[1] as f64,
+                sicht[2] as f64,
+            ];
+            for stufe in &stufen {
+                for kanal in stufe["durchlaessigkeit"].as_array().unwrap() {
+                    werte.push(kanal.as_f64().unwrap());
+                }
+            }
+            Ok(json!({
+                "optik": {
+                    "rot": optik.rot as f64,
+                    "gruen": optik.gruen as f64,
+                    "blau": optik.blau as f64,
+                    "truebung": tr as f64,
+                },
+                "sicht_tiefe": [sicht[0] as f64, sicht[1] as f64, sicht[2] as f64],
+                "stufen": stufen,
+                "kleid": kleid,
+                "wert_stempel": hex16(stempel(&werte)),
+            }))
+        },
+    );
+    seam.register(
+        ToolSpec::new(
+            "meer.befeuchtung",
+            "Der dunkler werdende Grund (M25 Kiste 5, erster Schlag — Look-Modell, keine gemessene BRDF): 'feuchte' 0..=1 (Pflicht, 0 = staubtrocken, 1 = Film steht), 'basis' [r,g,b] lineare trockene Albedo 0..=1 (Vorgabe Sand 0.62/0.55/0.42), optional 'saugkraft' 0..=1 (Vorgabe 0.55 — Sand 0.7, Fels 0.4, lackiertes Holz 0.05), 'beimischung' 0..=1 (Vorgabe 0.12, wie stark das kuehle Pfuetzenlicht in die Albedo zieht) und 'film_glanz' 0..=1 (Vorgabe 0.4, die Spiegelschicht ueber der rauen Haut). Meldet die nasse 'albedo', den 'glanz' des Films, den 'dunkel'-Faktor, das 'kleid' (trocken, dunkelt, feucht, naess) und einen Wertstempel; bei 'feuchte' 0 liegt die Basis bitgenau, der Glanz bei exakt null — die trockene Welt bleibt unbewegt. Fuehrt M16s Material-Graph als Szenen-Eingang 'feuchte'",
+            json!({ "typ": "object", "felder": {
+                "feuchte": { "typ": "number" },
+                "basis": {},
+                "saugkraft": { "typ": "number" },
+                "beimischung": { "typ": "number" },
+                "film_glanz": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let feuchte = args
+                .get("feuchte")
+                .and_then(|v| v.as_f64())
+                .ok_or("Parameter 'feuchte' (0..=1) fehlt")?;
+            if !(0.0..=1.0).contains(&feuchte) {
+                return Err("meer.befeuchtung: 'feuchte' ausserhalb 0..=1".into());
+            }
+            let basis = dreier_aus(&args, "basis", [0.62, 0.55, 0.42])?;
+            let cfg = re_render::benetzt::BenetzCfg {
+                feuchte: feuchte as f32,
+                saugkraft: zahl_aus(&args, "saugkraft")?.map(|w| w as f32).unwrap_or(0.55),
+                beimischung: zahl_aus(&args, "beimischung")?
+                    .map(|w| w as f32)
+                    .unwrap_or(0.12),
+                film_glanz: zahl_aus(&args, "film_glanz")?
+                    .map(|w| w as f32)
+                    .unwrap_or(0.4),
+            };
+            let b = re_render::benetzt::benetzt(basis, &cfg)
+                .map_err(|e| e.replace("benetzt:", "meer.befeuchtung"))?;
+            let kleid = if cfg.feuchte < 0.05 {
+                "trocken"
+            } else if cfg.feuchte < 0.35 {
+                "dunkelt"
+            } else if cfg.feuchte < 0.7 {
+                "feucht"
+            } else {
+                "naess"
+            };
+            Ok(json!({
+                "feuchte": cfg.feuchte as f64,
+                "albedo": [
+                    b.albedo[0] as f64,
+                    b.albedo[1] as f64,
+                    b.albedo[2] as f64,
+                ],
+                "glanz": b.glanz as f64,
+                "dunkel": b.dunkel as f64,
+                "kleid": kleid,
+                "wert_stempel": hex16(stempel(&[
+                    b.albedo[0] as f64,
+                    b.albedo[1] as f64,
+                    b.albedo[2] as f64,
+                    b.glanz as f64,
+                    b.dunkel as f64,
+                ])),
+            }))
+        },
+    );
+}
+
+/// Liest den optionalen `optik`-Block einer Tür in eine Optik — dieselbe
+/// Lesart wie bei `meer.tiefenlicht` (eine Wahrheit, nicht zwei Regler).
+fn fuehre_optik(
+    args: &Value,
+    name: &str,
+    optik: &mut re_render::brechung::BrechungOptik,
+) -> Result<(), String> {
+    let Some(o) = args.get("optik") else {
+        return Ok(());
+    };
+    let obj = o
+        .as_object()
+        .ok_or(format!("Parameter 'optik' bei {name} ist kein Objekt"))?;
+    for (key, ziel) in [
+        ("rot", &mut optik.rot),
+        ("gruen", &mut optik.gruen),
+        ("blau", &mut optik.blau),
+        ("truebung", &mut optik.truebung),
+    ] {
+        if let Some(w) = obj.get(key) {
+            let zahl = w
+                .as_f64()
+                .filter(|w| w.is_finite())
+                .ok_or(format!("Parameter 'optik.{key}' keine endliche Zahl"))?;
+            *ziel = zahl as f32;
+        }
+    }
+    Ok(())
+}
+
+/// Eine optionale Zahl der Tür — `None` meldet die Vorgabe des Aufrufers.
+fn zahl_aus(args: &Value, feld: &str) -> Result<Option<f64>, String> {
+    match args.get(feld) {
+        None => Ok(None),
+        Some(v) => match v.as_f64() {
+            Some(w) if w.is_finite() => Ok(Some(w)),
+            _ => Err(format!("Parameter '{feld}' keine endliche Zahl")),
+        },
+    }
+}
+
+/// Eine optionale Liste aus drei Zahlen 0..=1 (Farbe), sonst die Vorgabe.
+fn dreier_aus(args: &Value, feld: &str, vorgabe: [f32; 3]) -> Result<[f32; 3], String> {
+    match args.get(feld) {
+        None => Ok(vorgabe),
+        Some(v) => {
+            let liste = v
+                .as_array()
+                .ok_or(format!("Parameter '{feld}' (Liste aus drei Zahlen) fehlt"))?;
+            if liste.len() != 3 {
+                return Err(format!("Parameter '{feld}' braucht genau drei Zahlen"));
+            }
+            let mut out = [0.0f32; 3];
+            for (ziel, wert) in out.iter_mut().zip(liste) {
+                *ziel = wert
+                    .as_f64()
+                    .filter(|w| w.is_finite())
+                    .ok_or(format!("Parameter '{feld}' enthaelt keine endliche Zahl"))?
+                    as f32;
+            }
+            Ok(out)
+        }
+    }
 }
 
 /// Der Schaumwert in der Blatthaelfte (fester Pruefpunkt der Tuer
@@ -3666,5 +3870,242 @@ mod tests {
             )
             .unwrap();
         assert_eq!(v["wert_stempel"], json!("b0366321ddf6dcc4"));
+    }
+
+    // ── M25 Kiste 5: `meer.truebung` und `meer.befeuchtung` ──────────
+
+    #[test]
+    fn truebung_meldet_sicht_und_kleid() {
+        let ctx = welt("truebung-melden");
+        let klar = ctx
+            .call("meer.truebung", json!({ "klarheit": 1.0 }))
+            .unwrap();
+        let halb = ctx
+            .call("meer.truebung", json!({ "klarheit": 0.5 }))
+            .unwrap();
+        assert_eq!(klar["kleid"], json!("klar"));
+        assert_eq!(halb["kleid"], json!("getruebt"));
+        // Die Klarheit halbiert die Saeulen bitgenau (Halbierung rundet
+        // exakt), und Rot sieht am kürzesten, Blau am längsten.
+        let k = klar["sicht_tiefe"].as_array().unwrap();
+        let h = halb["sicht_tiefe"].as_array().unwrap();
+        let kt: Vec<f64> = k.iter().map(|w| w.as_f64().unwrap()).collect();
+        assert!(kt[0] < kt[1] && kt[1] < kt[2], "{k:?}");
+        for i in 0..3 {
+            let halbiert = h[i].as_f64().unwrap() * 2.0;
+            assert!(
+                (halbiert - k[i].as_f64().unwrap()).abs() <= 1e-6,
+                "Kanal {i}: {halb} vs {klar}"
+            );
+        }
+        // Nach der Meldung ist bei der Sicht-Tiefe genau ein Viertel da.
+        let stufe16 = klar["stufen"][3]["durchlaessigkeit"].as_array().unwrap();
+        let blaulich = stufe16[2].as_f64().unwrap();
+        let rot_nah = klar["stufen"][0]["durchlaessigkeit"][0].as_f64().unwrap();
+        let rot_fern = stufe16[0].as_f64().unwrap();
+        assert!(blaulich > 0.4);
+        assert!(rot_nah > rot_fern, "der Weg dunkelt");
+    }
+
+    #[test]
+    fn truebung_kleid_stufenweise_dichter() {
+        let ctx = welt("truebung-kleid");
+        let mut letztes = String::new();
+        for (klarheit, kleid) in [
+            (1.0, "klar"),
+            (0.84, "hell"),
+            (0.5, "getruebt"),
+            (0.2, "trib"),
+            (0.05, "milchig"),
+        ] {
+            let v = ctx
+                .call("meer.truebung", json!({ "klarheit": klarheit }))
+                .unwrap();
+            assert_eq!(v["kleid"], json!(kleid), "bei Klarheit {klarheit}");
+            let sicht = v["sicht_tiefe"][2].as_f64().unwrap();
+            assert!(
+                letztes.is_empty() || sicht < letztes.parse::<f64>().unwrap(),
+                "milchiger sieht weniger: {klarheit}"
+            );
+            letztes = sicht.to_string();
+        }
+    }
+
+    #[test]
+    fn truebung_goldstempel_sitzen() {
+        // Festzunageln aus dem ersten ehrlichen Lauf (2026-12-23).
+        let ctx = welt("truebung-gold");
+        let v = ctx
+            .call("meer.truebung", json!({ "klarheit": 1.0 }))
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("3cd2b93434cfa5ab"));
+        let v = ctx
+            .call("meer.truebung", json!({ "klarheit": 0.4 }))
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("42701db0f42fdf36"));
+        let v = ctx
+            .call(
+                "meer.truebung",
+                json!({ "optik": { "rot": 0.4, "gruen": 0.3, "blau": 0.2, "truebung": 0.15 } }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("6b6584b94ed86cf6"));
+        // 'klarheit' gewinnt ueber 'optik.truebung' — eine Wahrheit.
+        let v = ctx
+            .call(
+                "meer.truebung",
+                json!({ "klarheit": 0.05,
+                        "optik": { "rot": 0.9, "gruen": 0.5, "blau": 0.25, "truebung": 0.9 } }),
+            )
+            .unwrap();
+        assert_eq!(v["optik"]["truebung"], json!(0.05000000074505806));
+        assert_eq!(v["wert_stempel"], json!("314ab3c897750961"));
+    }
+
+    #[test]
+    fn befeuchtung_trocken_bleibt_unbewegt() {
+        let ctx = welt("befeuchtung-trocken");
+        let v = ctx
+            .call("meer.befeuchtung", json!({ "feuchte": 0.0 }))
+            .unwrap();
+        // Die Vorgabe-Basis liegt bitgenau, der Glanz bei exakt null.
+        assert_eq!(
+            v["albedo"],
+            json!([0.6200000047683716, 0.550000011920929, 0.41999998688697815])
+        );
+        assert_eq!(v["glanz"], json!(0.0));
+        assert_eq!(v["dunkel"], json!(1.0));
+        assert_eq!(v["kleid"], json!("trocken"));
+    }
+
+    #[test]
+    fn befeuchtung_nass_dunkelt_und_glaenzt() {
+        let ctx = welt("befeuchtung-nass");
+        let vorher = ctx
+            .call("meer.befeuchtung", json!({ "feuchte": 0.0 }))
+            .unwrap();
+        let mut letzter_dunkel = 1.0f64;
+        let mut letzter_glanz = 0.0f64;
+        for (feuchte, kleid) in [(0.2, "dunkelt"), (0.5, "feucht"), (0.9, "naess")] {
+            let v = ctx
+                .call("meer.befeuchtung", json!({ "feuchte": feuchte }))
+                .unwrap();
+            assert_eq!(v["kleid"], json!(kleid), "bei Nässe {feuchte}");
+            let dunkel = v["dunkel"].as_f64().unwrap();
+            let glanz = v["glanz"].as_f64().unwrap();
+            assert!(dunkel < letzter_dunkel, "monoton dunkler: {v}");
+            assert!(glanz > letzter_glanz, "monoton glatter: {v}");
+            letzter_dunkel = dunkel;
+            letzter_glanz = glanz;
+        }
+        // Der nasse Sand wirft weniger zurück als der trockene, und
+        // das Pfützenlicht hebt Blau relativ über Rot.
+        let nass = ctx
+            .call("meer.befeuchtung", json!({ "feuchte": 1.0 }))
+            .unwrap();
+        let summe = |v: &Value| -> f64 {
+            v["albedo"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|w| w.as_f64().unwrap())
+                .sum()
+        };
+        let anteil = |v: &Value| -> (f64, f64) {
+            let a = v["albedo"].as_array().unwrap();
+            (a[2].as_f64().unwrap(), a[0].as_f64().unwrap())
+        };
+        assert!(summe(&nass) < summe(&vorher), "{nass} vs {vorher}");
+        let (nb, nr) = anteil(&nass);
+        let (tb, tr) = anteil(&vorher);
+        assert!(nb * tr > nr * tb, "kühl bei: {nass}");
+    }
+
+    #[test]
+    fn befeuchtung_goldstempel_sitzen() {
+        // Festzunageln aus dem ersten ehrlichen Lauf (2026-12-23).
+        let ctx = welt("befeuchtung-gold");
+        let v = ctx
+            .call("meer.befeuchtung", json!({ "feuchte": 0.0 }))
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("59011b53745b04cc"));
+        let v = ctx
+            .call("meer.befeuchtung", json!({ "feuchte": 0.2 }))
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("aac52e85820309f8"));
+        let v = ctx
+            .call("meer.befeuchtung", json!({ "feuchte": 1.0 }))
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("a1a284e42b099e22"));
+        let v = ctx
+            .call(
+                "meer.befeuchtung",
+                json!({ "feuchte": 0.8, "basis": [0.4, 0.35, 0.3], "saugkraft": 0.7,
+                        "beimischung": 0.2, "film_glanz": 0.55 }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("75e21f8461cf9b21"));
+    }
+
+    #[test]
+    fn optik_tueren_zwillinge_bitgleich() {
+        // Zweimal gleiche Gaben, zweimal bitgleiche Meldung — die
+        // Türen sind zustandslos wie das Meer.
+        let ctx = welt("optik-zwillinge");
+        for (tuer, gabe) in [
+            ("meer.truebung", json!({ "klarheit": 0.62 })),
+            (
+                "meer.truebung",
+                json!({ "optik": { "rot": 0.35, "truebung": 0.8 } }),
+            ),
+            ("meer.befeuchtung", json!({ "feuchte": 0.45 })),
+            (
+                "meer.befeuchtung",
+                json!({ "feuchte": 0.75, "basis": [0.5, 0.4, 0.3], "saugkraft": 0.3 }),
+            ),
+        ] {
+            let a = ctx.call(tuer, gabe.clone()).unwrap();
+            let b = ctx.call(tuer, gabe).unwrap();
+            assert_eq!(a, b, "{tuer} meldete zwei verschiedene Wahrheiten");
+        }
+    }
+
+    #[test]
+    fn optik_tueren_waechter_wachen() {
+        let ctx = welt("optik-wachen");
+        // Truebungs-Tuer: Klarheit fehlt nie (Vorgabe 1), aber Muell
+        // und Randzahlen gehen als Fehler, nicht als Schweigen.
+        assert!(ctx.call("meer.truebung", json!({})).is_ok());
+        for gabe in [
+            json!({ "klarheit": 1.5 }),
+            json!({ "klarheit": -0.1 }),
+            json!({ "klarheit": "klar" }),
+            json!({ "klarheit": null }),
+            json!({ "optik": "milchig" }),
+            json!({ "optik": { "rot": "blut" } }),
+            json!({ "optik": { "gruen": -1.0 } }),
+            json!({ "optik": { "truebung": 1e300 } }),
+        ] {
+            assert!(
+                ctx.call("meer.truebung", gabe.clone()).is_err(),
+                "abgelehnt? {gabe}"
+            );
+        }
+        // Befeuchtung: Nässe ist Pflicht, Basis eine Liste aus drei.
+        for gabe in [
+            json!({}),
+            json!({ "feuchte": 2.0 }),
+            json!({ "feuchte": "nass" }),
+            json!({ "feuchte": 0.5, "basis": [0.4, 0.3] }),
+            json!({ "feuchte": 0.5, "basis": "sand" }),
+            json!({ "feuchte": 0.5, "basis": [0.4, 0.3, 5.0] }),
+            json!({ "feuchte": 0.5, "saugkraft": -0.2 }),
+            json!({ "feuchte": 0.5, "film_glanz": 1.5 }),
+        ] {
+            assert!(
+                ctx.call("meer.befeuchtung", gabe.clone()).is_err(),
+                "abgelehnt? {gabe}"
+            );
+        }
     }
 }

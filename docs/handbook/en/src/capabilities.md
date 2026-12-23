@@ -400,7 +400,14 @@ Four eras joined the registry after the basics above:
   the Snell window about the vertical (cosine 0.75) it lays bare
   the bright surface skin, beyond it mirrored dark; kernel
   `re_render::tiefenlicht`, its WGSL mirror and the door report
-  attenuation, ambient, window and skin tap-identically. And the wind shapes
+  attenuation, ambient, window and skin tap-identically. And the water
+  puts on its garment: `meer.truebung` reports clarity as a visibility
+  depth per channel — the rational Beer form inverted exactly, red
+  dying first, and at half clarity the columns halve bit-exactly;
+  `meer.befeuchtung` darkens the dry ground, mixes in a cool puddle
+  tint and lays a wet sheen on top — the core `re_render::benetzt`
+  leaves the dry world bit-exactly unmoved at zero wetness, feeding
+  M16's material era. And the wind shapes
   the clouds: `meer.wetter_wolken` drags the shell with the world
   clock, rolls fresh gales crosswind into streets and tears holes into
   the deck; a `wirbel` block winds it into a spiral-arm cyclone with a

@@ -182,6 +182,25 @@ pub fn brechungsdurchlaessigkeit(strecke: f32, optik: &BrechungOptik) -> [f32; 3
     ]
 }
 
+/// Die Sicht-Tiefe je Kanal (Meter): die Wassersäule, die diesem Kanal
+/// nur noch ein Viertel seines Oberflächenlichts durchlässt (M25
+/// Kiste 5 — die Zahl hinter dem Regler, nach der Taucher fragen).
+/// Die rationale Beer-Form liefert sie exakt: `1/(1 + k·d·3/tr) =
+/// 1/4` stellt man zu `d = tr/k` um — Grundrechenarten allein, kein
+/// Logarithmus, keine Transzendente. Ein Kanal ohne Extinktion (`k` 0)
+/// stirbt nie; für ihn meldet der Kern [`TIEFE_MAX`] als ehrliches
+/// „unbegrenzt", eine zugeschwollene Säule (`truebung` 0) die Tiefe 0.
+pub fn sicht_tiefe(optik: &BrechungOptik) -> [f32; 3] {
+    let tr = optik.truebung.clamp(0.0, 1.0);
+    [optik.rot, optik.gruen, optik.blau].map(|k| {
+        if k <= 0.0 {
+            TIEFE_MAX
+        } else {
+            (tr / k).clamp(0.0, TIEFE_MAX)
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,6 +272,69 @@ mod tests {
         assert!(fresnel(2.0) >= F0_WASSER, "ueber 1 geklemmt");
         assert!((fresnel(COS_MIN) - 0.906).abs() < 0.01);
         assert!(fresnel(0.3) <= 1.0);
+    }
+
+    #[test]
+    fn sicht_tiefe_stirbt_rot_zuerst() {
+        // Klare Kuestenoptik: die rote Saeule ist die kuerzeste, die
+        // blaue die langste — dieselbe Reihenfolge wie im Fade.
+        let o = BrechungOptik::default();
+        let s = sicht_tiefe(&o);
+        assert!(s[0] < s[1] && s[1] < s[2], "{s:?}");
+        assert!(s.iter().all(|w| *w > 0.0 && *w <= TIEFE_MAX));
+        // Blind nachgeprueft: bei der gemeldeten Saeule muss der Fade
+        // genau beim Viertel liegen (die Form ist rational, kein Rest).
+        let kanale = [o.rot, o.gruen, o.blau];
+        for i in 0..3 {
+            let viertel = if kanale[i] <= 0.0 { 1.0 } else { 0.25 };
+            let durch = brechungsdurchlaessigkeit(s[i], &o);
+            assert!(
+                (durch[i] - viertel).abs() < 1e-5,
+                "Kanal {i} bei {} m: {} statt {viertel}",
+                s[i],
+                durch[i]
+            );
+        }
+    }
+
+    #[test]
+    fn sicht_tiefe_halbiert_bitgenau_mit_der_truebung() {
+        // Die klare Saeule ist exakt doppelt so lang wie die halb
+        // getruebte — eine Halbierung rundet im Binaren exakt.
+        let klar = sicht_tiefe(&BrechungOptik::default());
+        let trib = sicht_tiefe(&BrechungOptik {
+            truebung: 0.5,
+            ..BrechungOptik::default()
+        });
+        for (k, t) in klar.iter().zip(trib) {
+            assert_eq!((t * 2.0).to_bits(), k.to_bits(), "{klar:?} vs {trib:?}");
+        }
+    }
+
+    #[test]
+    fn sicht_tiefe_kennt_die_raender() {
+        // Kein Kanal stirbt -> unbegrenzt (TIEFE_MAX als ehrliche
+        // Meldung); zugeschwollene Truebung -> null Sicht.
+        let weit = sicht_tiefe(&BrechungOptik {
+            rot: 0.0,
+            gruen: 0.0,
+            blau: 0.0,
+            truebung: 1.0,
+        });
+        assert_eq!(weit, [TIEFE_MAX; 3]);
+        let zu = sicht_tiefe(&BrechungOptik {
+            truebung: 0.0,
+            ..BrechungOptik::default()
+        });
+        assert_eq!(zu, [0.0; 3]);
+        // Truebung ueber eins klemmt auf 1, negative Extinktion gilt
+        // als unbegrenzt (der Kern rechnet nicht mit Gegenlicht).
+        let ueber = sicht_tiefe(&BrechungOptik {
+            truebung: 3.0,
+            ..BrechungOptik::default()
+        });
+        let klar = sicht_tiefe(&BrechungOptik::default());
+        assert_eq!(ueber, klar);
     }
 
     #[test]

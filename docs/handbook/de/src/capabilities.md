@@ -427,7 +427,14 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   Snell-Fenster um das Lot (Kosinus 0.75) die helle Haut der
   Oberfläche frei, jenseits bleibt sie gespiegelt finster; Kern
   `re_render::tiefenlicht`, sein WGSL-Spiegel und die Tür melden
-  Dämpfung, Umgebung, Fenster und Haut tapgenau. Und der Wind formt die
+  Dämpfung, Umgebung, Fenster und Haut tapgenau. Und das Wasser wirft
+  sein Kleid: `meer.truebung` meldet die Klarheit als Sicht-Tiefe je
+  Kanal — die rationale Beer-Form exakt umgestellt, Rot stirbt zuerst,
+  und bei Klarheit halbieren sich die Säulen bitgenau; `meer.befeuchtung`
+  dunkelt den trockenen Grund, mischt kühles Pfützenlicht bei und legt
+  ihm nassen Glanz obendrauf — der Kern `re_render::benetzt` lässt die
+  trockene Welt bei Nässe null bitgenau unbewegt, Fütterung für M16s
+  Material-Zeit. Und der Wind formt die
   Wolken: `meer.wetter_wolken` zieht die Hülle mit der Weltuhr, walzt
   Raumwind quer zu Strassen und reisst Löcher in die Decke; ein
   `wirbel`-Block dreht sie zur Spiralarme-Zyklone mit blankem Auge,

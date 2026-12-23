@@ -2075,6 +2075,35 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
 - [ ] Trübung und Befeuchtung als Autor-Türen: klares bis milchiges
       Wasser, dunkler werdender Sand — je eine Registry-Tür, Maus und
       Agentin durch dieselbe (füttert M16s Material-Zeit)
+      *(erster Schlag gelandet 2026-12-23: die Sicht-Tiefe
+      `re_render::brechung::sicht_tiefe` stellt die rationale Beer-Form
+      exakt um — die Saeule, die einem Kanal nur noch ein Viertel
+      seines Lichts laesst, ist `truebung/k`, Grundrechenarten allein,
+      ohne Logarithmus; ein Kanal ohne Extinktion meldet TIEFE_MAX als
+      ehrliches unbegrenzt — und der Benetzungs-Kern
+      `re_render::benetzt` haelt die zwei Wirkungen des Wasserfilms
+      zusammen: Daempfung (`1 − 0.75·saugkraft·feuchte`), kuehle
+      Film-Beimischung und ein Glanz, der linear mit der Naesse aus
+      der trockenen Haut tritt; bei `feuchte` 0 bleibt die Basis
+      bitgenau und der Glanz exakt null, die trockene Welt wird nicht
+      um eine Bitstelle bewegt. Die Tueren `meer.truebung` (Klarheit
+      0..=1 — Kleidung von klar bis milchig, Sicht-Tiefe je Kanal,
+      Durchlaessigkeit an den Muster-Saeulen 0,25/1/4/16 Metern,
+      Wertstempel; der `optik`-Block wie bei `meer.brechung`
+      einzeln ueberschreibbar, `klarheit` gewinnt ueber
+      `optik.truebung` — eine Wahrheit, nicht zwei Regler) und
+      `meer.befeuchtung` (Naesse, trockene Basis-Albedo, Saugkraft,
+      Beimischung und Film-Glanz — meldet nasse Albedo, Glanz,
+      Dunkel-Faktor, Kleidung und Wertstempel) melden Maus und
+      Agentin durch dieselbe Hand; zweimal gleiche Gaben geben
+      bitgleiche Meldung (Zwillingstest genagelt), vier Goldstempel
+      je Tuer festzunagelt. Ehrlich: dieser Schlag meldet die
+      Autoren-Zahlen — ein WGSL-Spiegel des nassen Grunds gehoert
+      nicht dazu und bleibt, wie das tatsaechliche Absaugen der
+      Naesse, dem Verbraucher vorbehalten (M16s Szenen-Eingang
+      `feuchte` zapft dieselbe Matte); an der Szenen-Pipeline wurde
+      nichts angefasst, Idle-Bild und alle Goldstempel bleiben
+      bitgleich)*
 - [ ] Treiber: kleine Objekte, die die Strömung mitnimmt (M8s
       Partikel-Pfad) — ein Blatt schommelt oben, ein schweres Körnchen
       sinkt langsam, die Dichte entscheidet; aussetzen, treiben und
