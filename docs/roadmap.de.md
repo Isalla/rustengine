@@ -2104,6 +2104,31 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       `feuchte` zapft dieselbe Matte); an der Szenen-Pipeline wurde
       nichts angefasst, Idle-Bild und alle Goldstempel bleiben
       bitgleich)*
+- [ ] Strömungen die tragen und ziehen: ein Oberflächen-Driftfeld aus
+      dem vollen Stokes-Drift des Spektralblatts, das Schwimmer und
+      Treibgut langsam Richtung Strand oder offene See schiebt, und
+      darunter ein Sog, der nach unten zieht — beides wächst mit dem
+      Fetch: klein an der Brandung, am stärksten auf offener See
+      (ehrlich als grobe Stufe); dazu ein Riss als Feature der
+      Brandungszone, der kanalbasiert durch die Brecher seewärts
+      trägt — die Tür meldet Drift, Sog und Riss an der Stelle, Maus
+      und Agentin durch dieselbe Hand; `schwimmen` erbt das Feld statt
+      des groben Wind-Faktors, und die Treiber-Kiste zapft dieselbe
+      Rechnung
+- [ ] Brandung an Wänden: wo eine Welle auf Mauer, Buhnkopf oder Rumpf
+      trifft, schlägt sie auf — Anschlagpunkt und Sprunghöhe aus der
+      Energie der laufenden Welle (gesättigt, nie über das Ziel
+      hinausschießend); der zerstäubende Schaum fällt auf dieselbe
+      Matte wie der Brecher-Schaum (`schaum_abtasten`) und nagt mit
+      der Frische; Kern, WGSL-Spiegel und Tür melden Anschlag, Höhe
+      und Schaum tapgenau
+- [ ] Tubes an Brandungen: der Brecher-Typ aus dem Verhältnis von
+      Wellenhöhe zu Wassertiefe (spülend, rollend, stoßend)
+      entscheidet, ob sich die Kammlinie überrollt und eine Walze
+      steht — Röhren-Länge und Wölbung als Melde- und Autor-Zahlen
+      für Kamera, Silhouette und Surfer-Station; Kern und Tür melden
+      Typ, Wölbung und Röhre — ehrlich als Silhouetten-Modell, nicht
+      als getrackte Luftöhle
 - [ ] Treiber: kleine Objekte, die die Strömung mitnimmt (M8s
       Partikel-Pfad) — ein Blatt schommelt oben, ein schweres Körnchen
       sinkt langsam, die Dichte entscheidet; aussetzen, treiben und

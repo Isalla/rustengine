@@ -1948,6 +1948,28 @@ behind the security phase unless the author decides otherwise.*
       is left to the consumer (M16's scene input `feuchte` taps the
       same mat); the scene pipeline is untouched, the idle image and
       all gold stamps stay bit-identical)*
+- [ ] Currents that carry and pull: a surface drift field from the
+      spectral sheet's full Stokes drift, slowly pushing swimmers and
+      flotsam toward beach or open sea, and below it a suction that
+      drags down — both growing with fetch: small at the surf,
+      strongest on the open sea (honestly a coarse stage); plus a rip
+      as a surf-zone feature, channelling seaward through the
+      breakers — the door reports drift, suction and rip at a point,
+      mouse and agent through the same hand; `schwimmen` inherits the
+      field instead of the coarse wind factor, and the drifter box
+      taps the same reckoning
+- [ ] Breakers against walls: where a wave meets quay, groyne head
+      or hull it slams — impact point and jump height from the
+      running wave's energy (saturated, never overshooting the
+      target); the shattering foam falls onto the same mat as breaker
+      foam (`schaum_abtasten`) and is gnawed by freshness; core, WGSL
+      mirror and door report slam, height and foam tap-identically
+- [ ] Tubes at the breakers: the breaker type from the wave-height to
+      water-depth ratio (spilling, plunging, surging) decides whether
+      the crest line rolls over and stands a tube — tube length and
+      curl as reporting and authoring numbers for camera, silhouette
+      and surfer station; core and door report type, curl and tube —
+      honestly a silhouette model, not a traced air cavity
 - [ ] Drifters: small objects carried along by the flow (M8's
       particle path) — a leaf skims the surface, a heavy grain sinks
       slowly, density decides; released, advected and retrieved
