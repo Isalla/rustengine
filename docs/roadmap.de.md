@@ -1058,7 +1058,17 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       Wetteratlas aus den Feature-Regeln der Weltenzeugung speist die
       `meer.wetter*`-Brücke, damit Klima und Stürme aus der erzeugten
       Welt gelesen werden statt aus einer gesäten Synthetik
-      (registriert 2026-12-13 bei der 5d-Landung, DAUER-Auftrag)
+      (registriert 2026-12-13 bei der 5d-Landung, DAUER-Auftrag;
+      *erster Schlag gelandet 2026-12-23:* der optionale `welt`-Block
+      am Kartenrahmen — `meer.wetterkarte`/`_koppel`/`_sturm`/`_drift`
+      lesen das Klima aus dem Feature-Feld der Weltenzeugung
+      (dasselbe `pcg::feld`, dessen Keim `schicht_keim` aus dem
+      Weltdokument würfelt; Vorgabe-Schicht „gelaende"), die
+      driftende Synthetik reitet mit `ruhe` darauf, bei `ruhe` 0
+      steht das Feld weltenfest; Goldstempel, Parität gegen die
+      Handablesung derselben Regel und Zwei-Welten-Test bewachen
+      den Atlas. Ehrlicher Rest: regionale Mehrschicht-Atlas und
+      Autorität der echten M12-Kartenregeln)
 - [x] Karte→Schiff-Driftkette: `see_schwimmen` mit zeitveränderlichem
       Wind — die Wettergeschichte steuert die Lesestufe je Intervall,
       das braucht Blatt-Neuverbereitung je Intervall (registriert

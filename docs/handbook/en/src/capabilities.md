@@ -374,7 +374,9 @@ Four eras joined the registry after the basics above:
   stands behind. `meer.wetter*` drives the storm from a seeded
   synthetic pressure map — and with `meer.wetter_drift` it steers a
   floating body: wind read at the ship per interval, tile re-baked
-  to match.
+  to match. With an optional `welt` block the card reads its climate
+  from the generated world's own feature rule instead of the seeded
+  synth.
 - **World clock (`weltuhr.*`)** — one deterministic time function for
   the whole world: world seconds bake the sun ray, the sky colour, the
   season's tent weights and a PCG colour dress on house trigonometry,

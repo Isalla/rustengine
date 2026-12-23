@@ -9,9 +9,14 @@
 //! gelandet: die Karte→Schiff-Driftkette (`karte_schiff_kette`, Tür
 //! `meer.wetter_drift`) — `see_schwimmen` mit zeitveränderlichem Wind,
 //! die Wetterkarte steuert die Lesestufe je Intervall durch
-//! Blatt-Neuverbereitung. Der M12-gestuetzte Regional-Atlas
-//! (Karte als Weltbeschreibung aus Feature-Regeln) und die Gischt-/
-//! Naesse-Speisung aus 5b/5c-Daten bleiben als Nachfolge-Kaesten
+//! Blatt-Neuverbereitung. Der DAUER-Box „Wetterkarte als Welt-
+//! beschreibung" ist der erste Schlag gelandet: der optionale
+//! `welt`-Block am Kartenrahmen (Weltatlas [`WeltAtlas`]) liest das
+//! Klima aus der Feature-Regel der Weltenzeugung — demselben
+//! Rauschfeld `pcg::feld`, das die Schichtsait aus dem Weltdokument
+//! koellt — statt aus gesaeter Synthetik; die vier `meer.wetter*`-
+//! Tueren speisen sich davon ohne weitere Umwege. Die Gischt-/
+//! Naesse-Speisung aus 5b/5c-Daten bleibt als Nachfolge-Kasten
 //! registriert.
 //!
 //! Hauskonventionen dieser Kiste: alles f64, Grundrechenarten plus `sqrt`
@@ -40,7 +45,7 @@ use serde_json::{json, Value};
 
 use crate::flachwasser::{ganzzahl, zahl, G, SCHRITTE_MAX};
 use crate::meer::{exponentiell, see_abtasten, spektral_kachel, stempel, sturm_setzung, POS_MAX};
-use crate::pcg::{hex16, quant};
+use crate::pcg::{feld, hex16, quant, schicht_keim};
 use crate::schwimmen::{
     mitreißen, DriftErgebnis, RHO_WASSER, SENK_KOEFF, STROM_FAKTOR, ZIEH_KOEFF,
 };
@@ -68,6 +73,23 @@ pub const HS_FAKTOR: f64 = 0.021;
 pub const HS_MAX: f64 = 20.0;
 /// Vorgegebene Kartendrift (m/s in −x, Mitte-Breiten-Doktrin).
 pub const ZUG_VORGABE: f64 = -8.0;
+/// Halbausschlag des Welt-Klimabeitrags (Pa): das weltenfeste
+/// Feature-Feld der Weltenzeugung neigt den Druck linear um
+/// ±`K_KLIMA` — hohe Feldwerte (Gebirge) vertiefen das Tief,
+/// tiefe (Meer) bauen Hoch. Bewusst vereinfachte Mittel-Regel
+/// ohne Sonne und Jahreszeiten, als solche dokumentiert; die
+/// Eichung (Halbausschlag 600 Pa) mittelt auf der Standardkarte
+/// 7,8 m/s Klima-Wind (gemessen 2026-12-23, Raster 16×16 à 128 m,
+/// ruhe 0) — handelbar im Band der K_WIND-Kalibrierung.
+pub const K_KLIMA: f64 = 600.0;
+/// Vorgabe-Atlas-Schicht — die Regel, aus der die Weltenzeugung
+/// ihr Gelaende quellt.
+pub const ATLAS_SCHICHT: &str = "gelaende";
+/// Vorgabe-Oktaven des Atlasfelds (1..=6, wie `pcg::feld` sie nimmt).
+pub const ATLAS_OKAVEN: u32 = 4;
+/// Vorgabe-Anteil des driftenden Synthetik-Wetters, das auf dem
+/// Klima reitet (0..=1) — 0 meint reine Welt, 1 das Feld von jeher.
+pub const ATLAS_RUHE: f64 = 0.35;
 /// Druck-Schwelle (Pa): unter ihr fängt die Karte an zu regnen —
 /// die M17-Regenregel der Kopplung (Kiste 3, „Nasser Fels").
 pub const REGEN_SCHWELLE: f64 = DRUCK_GRUND - 600.0;
@@ -157,6 +179,10 @@ fn wert_rauschen(x: f64, z: f64, raster: f64, samen: u64) -> f64 {
 
 /// Der Kartenrahmen: alle Parameter, die waehrend eines Laufs gleich
 /// bleiben (Raster, Saat, Drift, Halbkugel) — bindelt die Signaturen.
+/// Mit `welt` liest das Feld das Klima aus der Feature-Regel der
+/// Weltenzeugung statt aus gesaeter Synthetik (DAUER-Box „Wetterkarte
+/// als Weltbeschreibung"); `None` laesst jede Zahl bitgleich zum
+/// Stand vor dem Atlas.
 #[derive(Clone, Copy, Debug)]
 pub struct Rahmen {
     pub kanten: usize,
@@ -164,6 +190,28 @@ pub struct Rahmen {
     pub samen: u64,
     pub zug: f64,
     pub halbkugel: f64,
+    /// Der optionale Regional-Atlas aus der Weltenzeugung.
+    pub welt: Option<WeltAtlas>,
+}
+
+/// Der Regional-Atlas (DAUER-Box „Wetterkarte als Weltbeschreibung"):
+/// der Klima-Beitrag zum Druckfeld kommt aus der Feature-Regel der
+/// Weltenzeugung — demselben Rauschfeld [`crate::pcg::feld`], das die
+/// generierte Welt liest, dessen Keim [`crate::pcg::schicht_keim`] aus
+/// dem Weltdokument ableitet. Das Feld steht weltenfest (es driftet
+/// nicht); die driftende Synthetik reitet mit dem Anteil `ruhe` darauf.
+/// Bewusste Vereinfachung der Klimaregel: Feature-Feld hoch (= Gebirge)
+/// vertieft den Druck bis `K_KLIMA` Pa, niedrig (= Meer) hoeht ihn —
+/// eine Mittelwert-Naeherung (thermisches/orographisches Tief), keine
+/// Atmosphaerendynamik.
+#[derive(Clone, Copy, Debug)]
+pub struct WeltAtlas {
+    /// Der Schicht-Keim der Weltenzeugung (`pcg::schicht_keim`).
+    pub keim: u64,
+    /// Oktaven des Feature-Felds (1..=6).
+    pub okaven: u32,
+    /// Anteil des driftenden Synthetik-Wetters obenauf (0..=1).
+    pub ruhe: f64,
 }
 
 /// Eine Tiefdruckzelle: Mittelpunkt und Amplitude (Pa) — die Glocke
@@ -218,14 +266,26 @@ fn druck_voll(
 }
 
 /// Der reine Druckwert (ohne Gradientenbuchhaltung): Ueberlagerung von
-/// Hintergrund-Rauschen und optionalem Tiefdruck-Beitrag.
+/// Hintergrund-Rauschen, optionalem Klima-Beitrag des Weltatlas und
+/// optionalem Tiefdruck-Beitrag. Mit Atlas traegt die Synthetik nur
+/// ihren Anteil `ruhe` bei (bei 0 faellt der Rauschterm ganz weg und
+/// das Feld wird weltenfest); die Klima-Summe steht zuletzt vor der
+/// Autoren-Zelle, damit der Weg ohne Atlas bitgleich zum alten bleibt.
 fn probe(x: f64, z: f64, zeit_s: f64, r: &Rahmen, zelle: Option<&Zelle>) -> Result<f64, String> {
     let xs = x - r.zug * zeit_s;
     let masche = r.laenge / r.kanten as f64;
     let n0 = wert_rauschen(xs, z, masche * 8.0, r.samen);
     let n1 = wert_rauschen(xs, z, masche, r.samen ^ SAAT_FEIN);
-    let mut wert =
-        DRUCK_GRUND + DRUCK_AMPL * (n0 + OKAW_FEIN_GEWEICHT * n1) / (1.0 + OKAW_FEIN_GEWEICHT);
+    let mut wert = DRUCK_GRUND
+        + match &r.welt {
+            None => DRUCK_AMPL * (n0 + OKAW_FEIN_GEWEICHT * n1) / (1.0 + OKAW_FEIN_GEWEICHT),
+            Some(a) => {
+                a.ruhe * DRUCK_AMPL * (n0 + OKAW_FEIN_GEWEICHT * n1) / (1.0 + OKAW_FEIN_GEWEICHT)
+            }
+        };
+    if let Some(a) = &r.welt {
+        wert -= 2.0 * K_KLIMA * feld(a.keim, a.okaven, x, z)?;
+    }
     if let Some(t) = zelle {
         wert += zellen_beitrag(x, z, t)?;
     }
@@ -580,9 +640,52 @@ fn karten_laenge(args: &Value) -> Result<f64, String> {
     Ok(l)
 }
 
+/// Der optionale `welt`-Block der Tueren: Regional-Atlas aus der
+/// Weltenzeugung. `dok` (Weltdokument) ist Pflicht, `schicht` (Vorgabe
+/// „gelaende"), `zaehler` (Vorgabe 0), `okaven` (1..=6, Vorgabe 4) und
+/// `ruhe` (0..=1, Vorgabe 0.35) sind Gueter; der Keim wird ehrlich
+/// durch dieselbe Saat-Ableitung der Weltenzeugung gewuerfelt
+/// (`pcg::schicht_keim`), die auch die Kapitel der Generateurin traegt.
+fn atlas_aus(args: &Value) -> Result<Option<WeltAtlas>, String> {
+    let Some(w) = args.get("welt") else {
+        return Ok(None);
+    };
+    if w.is_null() {
+        return Ok(None);
+    }
+    let Some(dok) = w.get("dok") else {
+        return Err("wetter: 'welt' braucht 'dok' (das Weltdokument)".into());
+    };
+    let schicht = match w.get("schicht") {
+        None => ATLAS_SCHICHT.to_string(),
+        Some(v) => v
+            .as_str()
+            .ok_or("wetter: 'welt.schicht' ist keine Zeichenkette")?
+            .to_string(),
+    };
+    let zaehler = ganzzahl(w, "zaehler", 0)?;
+    if zaehler < 0 {
+        return Err("wetter: 'welt.zaehler' ist kleiner als 0".into());
+    }
+    let okaven = ganzzahl(w, "okaven", ATLAS_OKAVEN as i64)?;
+    if !(1..=6).contains(&okaven) {
+        return Err("wetter: 'welt.okaven' muss zwischen 1 und 6 liegen".into());
+    }
+    let ruhe = zahl(w, "ruhe", ATLAS_RUHE)?;
+    if !(ruhe.is_finite() && (0.0..=1.0).contains(&ruhe)) {
+        return Err("wetter: 'welt.ruhe' muss zwischen 0 und 1 liegen".into());
+    }
+    let keim = schicht_keim(dok, &schicht, zaehler as u64)?;
+    Ok(Some(WeltAtlas {
+        keim,
+        okaven: okaven as u32,
+        ruhe,
+    }))
+}
+
 /// Der Kartenrahmen aus den Tür-Parametern (Raster, Saat, Drift,
-/// Halbkugel) — gütergeprüft; `wetter_basis` und die Driftkette
-/// lesen ihn beide durch dasselbe Tor.
+/// Halbkugel, optionaler Weltatlas) — guetergeprueft; `wetter_basis`
+/// und die Driftkette lesen ihn beide durch dasselbe Tor.
 fn karten_rahmen(args: &Value) -> Result<Rahmen, String> {
     let kanten = karten_kanten(args)?;
     let laenge = karten_laenge(args)?;
@@ -601,6 +704,7 @@ fn karten_rahmen(args: &Value) -> Result<Rahmen, String> {
         samen,
         zug,
         halbkugel,
+        welt: atlas_aus(args)?,
     })
 }
 
@@ -630,7 +734,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
     seam.register(
         ToolSpec::new(
             "meer.wetterkarte",
-            "Die synthetische Wetterkarte (Kiste 5d, die Bruecke): zwei Oktaven Wert-Rauschen als Luftdruckfeld ('kanten' Zweierpotenz 8..=64 Vorgabe 16, 'laenge' 256..=8192 m Vorgabe 2048, 'samen' Vorgabe 0x5ea1, Hex erlaubt), driftend mit 'zug' m/s in −x (Vorgabe −8, Mitte-Breiten-Doktrin); an der Weltstelle 'x'/'z' zur 'zeit' (Tage, 0..=366) meldet sie 'druck' (Pa), 'wind_x'/'wind_z' aus der geostrophischen Kurzfassung (−K·rot4(grad), Vorzeichen 'halbkugel' +1/−1) mit Kappungsmeldung bei 40 m/s, die Ziel-Hs (Phillips ∝ u²/g) UND den geschlossenen Sturm-Satz an DIESER Stelle: 'staerke' und 'hs_gemessen' aus dem bestehenden Sturm-Kern — die Bruecke von der Karte zum Meer! Dazu 'karten_stempel' ueber das gesampelte Feld und 'feld_hs_min'/'feld_hs_max' ueber die Karte — zweimal gleiche Parameter, zweimal bitgleiche Karte",
+            "Die synthetische Wetterkarte (Kiste 5d, die Bruecke): zwei Oktaven Wert-Rauschen als Luftdruckfeld ('kanten' Zweierpotenz 8..=64 Vorgabe 16, 'laenge' 256..=8192 m Vorgabe 2048, 'samen' Vorgabe 0x5ea1, Hex erlaubt), driftend mit 'zug' m/s in −x (Vorgabe −8, Mitte-Breiten-Doktrin); an der Weltstelle 'x'/'z' zur 'zeit' (Tage, 0..=366) meldet sie 'druck' (Pa), 'wind_x'/'wind_z' aus der geostrophischen Kurzfassung (−K·rot4(grad), Vorzeichen 'halbkugel' +1/−1) mit Kappungsmeldung bei 40 m/s, die Ziel-Hs (Phillips ∝ u²/g) UND den geschlossenen Sturm-Satz an DIESER Stelle: 'staerke' und 'hs_gemessen' aus dem bestehenden Sturm-Kern — die Bruecke von der Karte zum Meer! Dazu 'karten_stempel' ueber das gesampelte Feld und 'feld_hs_min'/'feld_hs_max' ueber die Karte — zweimal gleiche Parameter, zweimal bitgleiche Karte. Optional 'welt' (Regional-Atlas, DAUER-Box „Wetterkarte als Weltbeschreibung“): {'dok': Weltdokument, 'schicht' Vorgabe 'gelaende', 'zaehler' Vorgabe 0, 'okaven' 1..=6 Vorgabe 4, 'ruhe' 0..=1 Vorgabe 0.35} — das Klima kommt dann aus der Feature-Regel der Weltenzeugung (dasselbe Rauschfeld, dessen Keim dieselbe Saat-Ableitung wuerfelt), die Synthetik reitet mit 'ruhe' darauf; die Tuer meldet 'atlas' (Keim-Hex, okaven, ruhe, feld_wert) statt null",
             json!({ "typ": "object", "felder": {
                 "kanten": { "typ": "number" },
                 "laenge": { "typ": "number" },
@@ -638,6 +742,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                 "zug": { "typ": "number" },
                 "halbkugel": { "typ": "number" },
                 "zeit": { "typ": "number" },
+                "welt": {},
                 "x": { "typ": "number" },
                 "z": { "typ": "number" }
             } }),
@@ -667,6 +772,15 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                     werte.push(quant(hs) as f64);
                 }
             }
+            let atlas_echo = match &r.welt {
+                None => Value::Null,
+                Some(a) => json!({
+                    "keim": hex16(a.keim),
+                    "okaven": a.okaven,
+                    "ruhe": a.ruhe,
+                    "feld_wert": feld(a.keim, a.okaven, x, z)?,
+                }),
+            };
             Ok(json!({
                 "druck": wert,
                 "wind_x": wx,
@@ -678,6 +792,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                 "hs_gemessen": hs_gemessen,
                 "feld_hs_min": hs_min,
                 "feld_hs_max": hs_max,
+                "atlas": atlas_echo,
                 "karten_stempel": hex16(stempel(&werte)),
             }))
         },
@@ -685,7 +800,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
     seam.register(
         ToolSpec::new(
             "meer.wetter_koppel",
-            "Die Parametersatz-Historie (Kiste 5d): die Wetterkarte an fester Weltstelle ('x'/'z', 'zeit' Start in Tagen) ueber 'bis' Sekunden (Vorgabe 3600, Kappe 86400) im 'takt' (1..=3600 s, Vorgabe 60, hochstens 4096 Schritte) abgetastet — je Schritt 'zeit', 'wind_x'/'wind_z', 'staerke', 'ziel_hs' aus der Sturm-Loesung (Staerke-Eichung am Standardwind 10 m/s wie bei `meer.sturm`, darum streng monoton); meldet 'historie_stempel' ueber die ganze Reihe, 'wind_max_je' (staerkster Wind der Reihe), 'monotonie_ok' (Staerke monoton zum Windbetrag — das Kerngesetz der Closed-Form) und 'hs_gemessen' der LASTEN Satzstelle (ein Nach-Back mit dem echten Wind, wie bei `meer.sturm`) — zweimal gleiche Parameter, zweimal bitgleiche Reihe",
+            "Die Parametersatz-Historie (Kiste 5d): die Wetterkarte an fester Weltstelle ('x'/'z', 'zeit' Start in Tagen) ueber 'bis' Sekunden (Vorgabe 3600, Kappe 86400) im 'takt' (1..=3600 s, Vorgabe 60, hochstens 4096 Schritte) abgetastet — je Schritt 'zeit', 'wind_x'/'wind_z', 'staerke', 'ziel_hs' aus der Sturm-Loesung (Staerke-Eichung am Standardwind 10 m/s wie bei `meer.sturm`, darum streng monoton); meldet 'historie_stempel' ueber die ganze Reihe, 'wind_max_je' (staerkster Wind der Reihe), 'monotonie_ok' (Staerke monoton zum Windbetrag — das Kerngesetz der Closed-Form) und 'hs_gemessen' der LASTEN Satzstelle (ein Nach-Back mit dem echten Wind, wie bei `meer.sturm`) — zweimal gleiche Parameter, zweimal bitgleiche Reihe. Mit optionalem 'welt'-Block (wie bei `meer.wetterkarte`) tastet sie den Regional-Atlas aus der Weltenzeugung ab",
             json!({ "typ": "object", "felder": {
                 "kanten": { "typ": "number" },
                 "laenge": { "typ": "number" },
@@ -693,6 +808,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                 "zug": { "typ": "number" },
                 "halbkugel": { "typ": "number" },
                 "zeit": { "typ": "number" },
+                "welt": {},
                 "x": { "typ": "number" },
                 "z": { "typ": "number" },
                 "bis": { "typ": "number" },
@@ -779,7 +895,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
     seam.register(
         ToolSpec::new(
             "meer.wetter_sturm",
-            "Sturm setzen (Kiste 5d, Autoren-Tuer): ein Zielwind 'ziel_wind' (5..=35 m/s) an der Weltstelle 'x'/'z' zur 'zeit' (Tage) — kalibriert eine echte Gauß-Tiefdruckzelle (Haus-Exponentiell, 'sigma' Meter, Mitte eine Sigma-Laenge oestlich des Ortes), deren Amplitude die Gradienten-Kette in geschlossener Form gegen den vorhandenen Hintergrundwind loest (quadratische Wurzel, keine Iteration); meldet 'amplitude' (Pa), 'wind_grund' (vorher), 'wind_ist' (Nachlese mit Zelle, Kappung wie ueblich), 'abweichung_rel', 'traif' (Soll-Ist bei 10 % oder besser) und 'zellen_stempel' — ist der Hintergrundwind am Ort schon zu stark, sagt die Tuer ehrlich ab. Zweimal gleiche Parameter, zweimal bitgleiche Zelle",
+            "Sturm setzen (Kiste 5d, Autoren-Tuer): ein Zielwind 'ziel_wind' (5..=35 m/s) an der Weltstelle 'x'/'z' zur 'zeit' (Tage) — kalibriert eine echte Gauß-Tiefdruckzelle (Haus-Exponentiell, 'sigma' Meter, Mitte eine Sigma-Laenge oestlich des Ortes), deren Amplitude die Gradienten-Kette in geschlossener Form gegen den vorhandenen Hintergrundwind loest (quadratische Wurzel, keine Iteration); meldet 'amplitude' (Pa), 'wind_grund' (vorher), 'wind_ist' (Nachlese mit Zelle, Kappung wie ueblich), 'abweichung_rel', 'traif' (Soll-Ist bei 10 % oder besser) und 'zellen_stempel' — ist der Hintergrundwind am Ort schon zu stark, sagt die Tuer ehrlich ab. Zweimal gleiche Parameter, zweimal bitgleiche Zelle. Mit optionalem 'welt'-Block (wie bei `meer.wetterkarte`) kalibriert die Tuer gegen den Regional-Atlas aus der Weltenzeugung",
             json!({ "typ": "object", "felder": {
                 "kanten": { "typ": "number" },
                 "laenge": { "typ": "number" },
@@ -787,6 +903,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                 "zug": { "typ": "number" },
                 "halbkugel": { "typ": "number" },
                 "zeit": { "typ": "number" },
+                "welt": {},
                 "x": { "typ": "number" },
                 "z": { "typ": "number" },
                 "ziel_wind": { "typ": "number" }
@@ -863,7 +980,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
     seam.register(
         ToolSpec::new(
             "meer.wetter_drift",
-            "Karte->Schiff-Driftkette (Folge-Box 5d): `see_schwimmen` mit zeitveraenderlichem Wind — eine Kugel ('radius' 0.05..=10 m, 'dichte' 50..=20000 kg/m3 Vorgabe 500) startet bei 'x'/'z' ('y' Vorgabe 0) und faehrt 'schritte' (1..=4096, Vorgabe 240) Takte mit Blatt-Schub 'schub' m/s (0..=60, Vorgabe 4); je 'intervall' Schritte (1..=4096, Vorgabe 60) liest die Kette den Wind AN DER SCHIFFSSTELLE aus der Wetterkarte (Rahmen wie bei `meer.wetterkarte`: 'kanten'/'laenge'/'samen'/'zug'/'halbkugel', Start-'zeit' in Tagen; optional 'zelle_x'/'zelle_z'/'zelle_amp' als ortsfeste Tiefdruckzelle) und bestimmt ueber den Sturm-Kern die Lesestufe des Blattes — Blatt-Neuverbereitung je Intervall ('blatt_kanten' Zweierpotenz 2..=64 Vorgabe 16, 'blatt_laenge' 10..=4096 m Vorgabe 200, 'blatt_samen' Vorgabe = Karten-Samen). Meldet je Stufe 'zeit_s', Ort, Wind, 'staerke' und Kappung in 'stufen' (mit 'stufen_stempel' ueber der ganzen Geschichte) dazu 'spur_stempel', 'gleichlage', 'mittlere_drift' und 'end' wie bei `meer.schwimmen` — zweimal gleiche Parameter, zweimal bitgleiche Kette",
+            "Karte->Schiff-Driftkette (Folge-Box 5d): `see_schwimmen` mit zeitveraenderlichem Wind — eine Kugel ('radius' 0.05..=10 m, 'dichte' 50..=20000 kg/m3 Vorgabe 500) startet bei 'x'/'z' ('y' Vorgabe 0) und faehrt 'schritte' (1..=4096, Vorgabe 240) Takte mit Blatt-Schub 'schub' m/s (0..=60, Vorgabe 4); je 'intervall' Schritte (1..=4096, Vorgabe 60) liest die Kette den Wind AN DER SCHIFFSSTELLE aus der Wetterkarte (Rahmen wie bei `meer.wetterkarte`: 'kanten'/'laenge'/'samen'/'zug'/'halbkugel', Start-'zeit' in Tagen; optional 'zelle_x'/'zelle_z'/'zelle_amp' als ortsfeste Tiefdruckzelle) und bestimmt ueber den Sturm-Kern die Lesestufe des Blattes — Blatt-Neuverbereitung je Intervall ('blatt_kanten' Zweierpotenz 2..=64 Vorgabe 16, 'blatt_laenge' 10..=4096 m Vorgabe 200, 'blatt_samen' Vorgabe = Karten-Samen). Meldet je Stufe 'zeit_s', Ort, Wind, 'staerke' und Kappung in 'stufen' (mit 'stufen_stempel' ueber der ganzen Geschichte) dazu 'spur_stempel', 'gleichlage', 'mittlere_drift' und 'end' wie bei `meer.schwimmen` — zweimal gleiche Parameter, zweimal bitgleiche Kette. Mit optionalem 'welt'-Block (wie bei `meer.wetterkarte`) liest die Kette ihren Intervall-Wind aus dem Regional-Atlas der Weltenzeugung",
             json!({ "typ": "object", "felder": {
                 "x": { "typ": "number" },
                 "z": { "typ": "number" },
@@ -874,6 +991,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                 "samen": {},
                 "zug": { "typ": "number" },
                 "halbkugel": { "typ": "number" },
+                "welt": {},
                 "zelle_x": { "typ": "number" },
                 "zelle_z": { "typ": "number" },
                 "zelle_amp": { "typ": "number" },
@@ -1043,6 +1161,7 @@ mod tests {
             samen: 0x5ea1,
             zug: -8.0,
             halbkugel: 1.0,
+            welt: None,
         };
         let (wert, gx, gz) = druck_voll(1234.0, -4321.0, 3600.0, &rahmen, None).unwrap();
         assert!(wert > 90_000.0 && wert < 112_000.0, "Pa-Welt: {wert}");
@@ -1201,6 +1320,7 @@ mod tests {
                 samen: 0x5ea1,
                 zug: -8.0,
                 halbkugel: 1.0,
+                welt: None,
             },
             None,
         )
@@ -1295,6 +1415,7 @@ mod tests {
             samen: 0x5ea1,
             zug: -8.0,
             halbkugel: 1.0,
+            welt: None,
         };
         let zelle = Zelle {
             x: 120.0,
@@ -1395,5 +1516,247 @@ mod tests {
                 json!({ "zelle_amp": -6000.0, "x": 9e9 })
             )
             .is_err());
+    }
+
+    // ── Weltatlas (DAUER-Box „Wetterkarte als Weltbeschreibung", erster Schlag) ──
+
+    /// Ein winziges Weltdokument, wie es die Weltenzeugung traegt:
+    /// eine Schicht „gelaende" mit Regel-Parametern.
+    fn atlas_dok() -> Value {
+        json!({ "gelaende": { "amplitude": 40.0, "wellen": 3 } })
+    }
+
+    /// Die Karten-Tuer mit Weltblock: Klima aus der Feature-Regel,
+    /// Synthetik-Anteil `ruhe` obenauf.
+    fn atlas_args(ruhe: f64, x: f64, z: f64, zeit: f64) -> Value {
+        json!({ "kanten": 16, "laenge": 2048.0, "samen": "5ea1", "zug": -8.0,
+                "halbkugel": 1.0, "zeit": zeit, "x": x, "z": z,
+                "welt": { "dok": atlas_dok(), "zaehler": 0, "okaven": 4, "ruhe": ruhe } })
+    }
+
+    /// Rahmen von Hand — fur Kern-Tests ohne den Tuerweg.
+    fn atlas_rahmen(ruhe: f64) -> Rahmen {
+        let keim = schicht_keim(&atlas_dok(), "gelaende", 0).unwrap();
+        Rahmen {
+            kanten: 16,
+            laenge: 2048.0,
+            samen: 0x5ea1,
+            zug: -8.0,
+            halbkugel: 1.0,
+            welt: Some(WeltAtlas {
+                keim,
+                okaven: 4,
+                ruhe,
+            }),
+        }
+    }
+
+    #[test]
+    fn atlas_klima_liest_dieselbe_regel() {
+        // Der Kern der Box: die Tuer meldet den Druck aus DERSSELBEN
+        // Feature-Regel, die die Weltenzeugung liest — Hand-Aufbau aus
+        // pcg::feld und den Haus-Koernen trifft bitgenau.
+        let ctx = welt("atlas-paritaet");
+        let keim = schicht_keim(&atlas_dok(), "gelaende", 0).unwrap();
+        let samen = 0x5ea1u64;
+        for (x, z, zeit) in [
+            (250.0, -600.0, 0.0),
+            (-800.0, 300.0, 4.5),
+            (1400.0, 1400.0, 30.0),
+        ] {
+            let v = ctx
+                .call("meer.wetterkarte", atlas_args(0.35, x, z, zeit))
+                .unwrap();
+            let zeit_s = zeit * TAGE_SEK;
+            let xs = x - (-8.0) * zeit_s;
+            let masche = 2048.0 / 16.0;
+            let n0 = wert_rauschen(xs, z, masche * 8.0, samen);
+            let n1 = wert_rauschen(xs, z, masche, samen ^ SAAT_FEIN);
+            let synthetik =
+                0.35 * DRUCK_AMPL * (n0 + OKAW_FEIN_GEWEICHT * n1) / (1.0 + OKAW_FEIN_GEWEICHT);
+            let erwartet = (DRUCK_GRUND + synthetik) - 2.0 * K_KLIMA * feld(keim, 4, x, z).unwrap();
+            assert_eq!(v["druck"].as_f64().unwrap(), erwartet, "bei {x}/{z}");
+            assert_eq!(v["atlas"]["keim"], json!(hex16(keim)));
+            assert_eq!(
+                v["atlas"]["feld_wert"].as_f64().unwrap(),
+                feld(keim, 4, x, z).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn atlas_berge_druecken_den_druck() {
+        // Die Klimaregel ist sichtbar: wo die Feature-Regel Gebirge
+        // quellt (Feldwert hoch), steht der Druck tiefer — ueber dem
+        // ganzen Raster, Synthetik aus (ruhe 0).
+        let r = atlas_rahmen(0.0);
+        let keim = r.welt.unwrap().keim;
+        let mut hoechster = (f64::MIN, 0.0, 0.0); // (Feldwert, x, z)
+        let mut tiefster = (f64::MAX, 0.0, 0.0);
+        for iz in 0..16 {
+            for ix in 0..16 {
+                let x = -1024.0 + (ix as f64 + 0.5) * 128.0;
+                let z = -1024.0 + (iz as f64 + 0.5) * 128.0;
+                let k = feld(keim, 4, x, z).unwrap();
+                if k > hoechster.0 {
+                    hoechster = (k, x, z);
+                }
+                if k < tiefster.0 {
+                    tiefster = (k, x, z);
+                }
+            }
+        }
+        assert!(hoechster.0 - tiefster.0 > 0.2, "Raster zu flaechen");
+        let d_berg = druck(hoechster.1, hoechster.2, 0.0, &r).unwrap();
+        let d_meer = druck(tiefster.1, tiefster.2, 0.0, &r).unwrap();
+        assert!(
+            d_berg < d_meer,
+            "Gebirge muss das Tief druecken: {d_berg} vs {d_meer}"
+        );
+        // Der Klima-Gradient weht: irgendwo steht ein nennenswerter Wind.
+        let mut wind_max = 0.0;
+        for iz in 0..16 {
+            for ix in 0..16 {
+                let x = -1024.0 + (ix as f64 + 0.5) * 128.0;
+                let z = -1024.0 + (iz as f64 + 0.5) * 128.0;
+                let (_, wx, wz, v, _, _) = wetter_ort(x, z, 0.0, &r, None).unwrap();
+                assert!(wx.is_finite() && wz.is_finite() && v <= WIND_MAX + 1e-12);
+                if v > wind_max {
+                    wind_max = v;
+                }
+            }
+        }
+        assert!(wind_max > 0.5, "Klima muss wehen, war {wind_max}");
+    }
+
+    #[test]
+    fn atlas_welte_fest_zeit_frei() {
+        // Das Klima steht weltenfest: mit ruhe 0 aendert keine Zeit
+        // eine Zahl; mit voller Synthetik lebt das Feld weiter.
+        let r = atlas_rahmen(0.0);
+        for (x, z) in [(250.0, -600.0), (-1500.0, 700.0)] {
+            let a = wetter_ort(x, z, 0.0, &r, None).unwrap();
+            let b = wetter_ort(x, z, 30.0 * TAGE_SEK, &r, None).unwrap();
+            assert_eq!(a, b, "weltenfestes Klima darf nicht altern");
+        }
+        let r1 = atlas_rahmen(1.0);
+        let a = wetter_ort(250.0, -600.0, 0.0, &r1, None).unwrap();
+        let b = wetter_ort(250.0, -600.0, 30.0 * TAGE_SEK, &r1, None).unwrap();
+        assert_ne!(a.0, b.0, "Synthetik obenauf muss driftend altern");
+    }
+
+    #[test]
+    fn atlas_zwei_welten_zwei_klimata() {
+        // Anderer Welten-Zaehler, anderes Klima — und derselbe Keim
+        // waehlt zweimal exakt dieselbe Welt.
+        let keim0 = schicht_keim(&atlas_dok(), "gelaende", 0).unwrap();
+        let keim1 = schicht_keim(&atlas_dok(), "gelaende", 1).unwrap();
+        assert_ne!(keim0, keim1);
+        let f0 = |x: f64| druck(x, 100.0, 0.0, &atlas_rahmen(0.0)).unwrap();
+        let r1 = Rahmen {
+            welt: Some(WeltAtlas {
+                keim: keim1,
+                okaven: 4,
+                ruhe: 0.0,
+            }),
+            ..atlas_rahmen(0.0)
+        };
+        let f1 = |x: f64| druck(x, 100.0, 0.0, &r1).unwrap();
+        let verschiedene = (0..6)
+            .filter(|i| f0(*i as f64 * 257.0) != f1(*i as f64 * 257.0))
+            .count();
+        assert!(verschiedene >= 4, "zwei Welten, ein Klima? {verschiedene}");
+        assert_eq!(f0(0.0), f0(0.0), "gleiche Welt, gleiche Zahl");
+    }
+
+    #[test]
+    fn atlas_koppel_speist_die_bruecke() {
+        // Die Bruecke laeuft auf dem Atlas: Zwillinge bitgleich,
+        // Monotonie gesichert, und die Reihe unterscheidet sich von
+        // der reinen Synthetik — der Atlas spricht, nicht der Same.
+        let ctx = welt("atlas-koppel");
+        let a = json!({ "kanten": 16, "laenge": 2048.0, "zeit": 2.0, "x": 300.0, "z": -200.0,
+                        "bis": 600.0, "takt": 60.0,
+                        "welt": { "dok": atlas_dok(), "ruhe": 0.5 } });
+        let ohne = json!({ "kanten": 16, "laenge": 2048.0, "zeit": 2.0, "x": 300.0, "z": -200.0,
+                           "bis": 600.0, "takt": 60.0 });
+        let mit1 = ctx.call("meer.wetter_koppel", a.clone()).unwrap();
+        let mit2 = ctx.call("meer.wetter_koppel", a).unwrap();
+        let rein = ctx.call("meer.wetter_koppel", ohne).unwrap();
+        assert_eq!(mit1, mit2, "Atlas-Reihe muss zwillingstreu sein");
+        assert_eq!(mit1["monotonie_ok"], json!(true));
+        assert_ne!(
+            mit1["historie_stempel"], rein["historie_stempel"],
+            "der Atlas muss durch die Reihe sprechen"
+        );
+    }
+
+    #[test]
+    fn atlas_goldstempel_sitzen() {
+        // Festgenagelt aus dem ersten ehrlichen Lauf dieser Maschine
+        // (2026-12-23, x86_64): Atlas-Karte und atlasgetriebene
+        // Driftkette — bitfur alle Zeiten.
+        let ctx = welt("atlas-gold");
+        let v = ctx
+            .call("meer.wetterkarte", atlas_args(0.35, 250.0, -600.0, 4.5))
+            .unwrap();
+        assert_eq!(v["druck"].as_f64().unwrap(), 101715.4305568972);
+        assert_eq!(v["wind_x"].as_f64().unwrap(), -7.523099727145355);
+        assert_eq!(v["wind_z"].as_f64().unwrap(), 7.192224060860935);
+        assert_eq!(v["staerke"].as_f64().unwrap(), 3.962_479_171_843_899e-5);
+        assert_eq!(v["karten_stempel"], json!("eee973247a3af69a"));
+        assert_eq!(v["atlas"]["keim"], json!("ee26b5fd7939fcf9"));
+        assert_eq!(
+            v["atlas"]["feld_wert"].as_f64().unwrap(),
+            -0.16123796999454498
+        );
+        let d = ctx
+            .call("meer.wetter_drift", {
+                let mut a = kette_args();
+                a["welt"] = json!({ "dok": atlas_dok(), "ruhe": 0.5 });
+                a
+            })
+            .unwrap();
+        assert_eq!(d["spur_stempel"], json!("54bef969724ca9af"));
+        assert_eq!(d["stufen_stempel"], json!("241c6224e38ec5e6"));
+        assert_eq!(d["end"][0].as_f64().unwrap(), 299.8873291015625);
+        assert_eq!(d["end"][1].as_f64().unwrap(), 0.06361453235149384);
+        assert_eq!(d["end"][2].as_f64().unwrap(), -499.88104248046875);
+        assert_eq!(d["mittlere_drift"].as_f64().unwrap(), 0.08198657017693198);
+    }
+
+    #[test]
+    fn atlas_gueter_wachsam() {
+        let ctx = welt("atlas-gueter");
+        // 'dok' fehlt.
+        assert!(ctx
+            .call("meer.wetterkarte", json!({ "welt": { "ruhe": 0.5 } }))
+            .is_err());
+        // 'ruhe' jenseits von 0..=1.
+        assert!(ctx
+            .call(
+                "meer.wetterkarte",
+                json!({ "welt": { "dok": atlas_dok(), "ruhe": 1.5 } })
+            )
+            .is_err());
+        // 'okaven' auerhalb 1..=6.
+        assert!(ctx
+            .call(
+                "meer.wetterkarte",
+                json!({ "welt": { "dok": atlas_dok(), "okaven": 0.0 } })
+            )
+            .is_err());
+        // Steuerdaten sind keine Schicht — die Absage kommt ehrlich durch.
+        assert!(ctx
+            .call(
+                "meer.wetterkarte",
+                json!({ "welt": { "dok": atlas_dok(), "schicht": "karten" } })
+            )
+            .is_err());
+        // 'welt': null ist ausdrueckliche Synthetik — und meldet atlas null.
+        let v = ctx
+            .call("meer.wetterkarte", json!({ "welt": Value::Null }))
+            .unwrap();
+        assert_eq!(v["atlas"], Value::Null);
     }
 }

@@ -43,6 +43,7 @@ fn rahmen() -> Rahmen {
         samen: 0x5ea1,
         zug: -8.0,
         halbkugel: 1.0,
+        welt: None,
     }
 }
 

@@ -969,7 +969,16 @@ stack once the media basics are through. Plan details:
       weather atlases derived from the world-gen feature rules feed
       the `meer.wetter*` bridge, so climate and storms read from the
       generated world instead of a seeded synth (registered 2026-12-13
-      at the 5d landing, DAUER duty)
+      at the 5d landing, DAUER duty; *first strike landed 2026-12-23:*
+      the optional `welt` block on the card frame —
+      `meer.wetterkarte`/`_koppel`/`_sturm`/`_drift` read the climate
+      from the world-gen's feature field (the very `pcg::feld` whose
+      keim `schicht_keim` rolls from the world document; default layer
+      "gelaende"), the drifting synth rides on top at weight `ruhe`,
+      and at `ruhe` 0 the field stands world-fixed; a golden pin,
+      parity against a hand readout of the same rule, and a
+      two-worlds test guard the atlas. Honest remainder: regional
+      multi-layer atlases and the authority of real M12 card rules)
 - [x] Map→ship drift chain: `see_schwimmen` with time-varying wind —
       the weather history steers the read tier per interval, which
       needs per-interval tile re-baking (registered 2026-12-13 at the
