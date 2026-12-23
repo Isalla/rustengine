@@ -399,7 +399,9 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   — mit ehrlicher Absage, wo kein Löser dahintersteht. `meer.wetter*`
   treibt den Sturm aus einer gesäten synthetischen Druckkarte — und
   mit `meer.wetter_drift` steuert es einen schwimmenden Körper: Wind
-  je Intervall am Schiff gelesen, das Blatt dazu neu verbacken. Mit
+  je Intervall am Schiff gelesen, das Blatt dazu neu verbacken; mit
+  `segl`-Block fährt das Schiff aus dem Wind selbst (Segelpolare,
+  No-Go-Zone, Kiel und Wasserwiderstand). Mit
   optionalem `welt`-Block liest die Karte ihr Klima aus der
   Feature-Regel der erzeugten Welt statt aus der gesäten Synthetik.
 - **Weltuhr (`weltuhr.*`)** — eine deterministische Zeitfunktion für

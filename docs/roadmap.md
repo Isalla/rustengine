@@ -987,7 +987,15 @@ stack once the media basics are through. Plan details:
       ship's position from the map every `intervall` steps (low cell
       included), derives the read tier through the closed-form storm
       kernel and re-bakes the tile; a golden stamp, a twin gate and
-      stage parity against the direct map reading guard the chain)
+      stage parity against the direct map reading guard the chain.
+      Since the same strike the ship sails on the wind itself: the
+      `segl` block (course, sail area, displacement) drives through
+      the sail polar `segel_kraft` — apparent wind, no-go zone,
+      beam-reach peak, reefing in the sea state — with a keel (lateral
+      speed through the water is killed) and quadratic water drag;
+      the door reports logbook numbers (`fahrt_stempel`,
+      `mittlere_fahrt`, heeling) and a golden stamp plus kernel parity
+      guard the sailing chain too)
 - [ ] Follow-up (registered 2026-12-13 when M14 closed, rides with
       M8): spray & wetness feeds — the crest fold hands particles to
       the M8 effect path and `schwimmen.naesse` wetness drives

@@ -1078,7 +1078,14 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       der Karte (Tiefdruckzelle inklusive), bestimmt die Lesestufe über
       den Sturm-Kern in geschlossener Form und bereitet das Blatt neu
       vor; Goldstempel, Zwillingstor und Stufen-Parität mit der
-      direkten Kartenablesung bewachen die Kette)
+      direkten Kartenablesung bewachen die Kette. Seit demselben Schlag
+      fährt das Schiff darauf aus dem Winde: der `segl`-Block (Kurs,
+      Segelfläche, Verdrängung) treibt über die Segelpolare
+      `segel_kraft` — scheinbarer Wind, No-Go-Zone, Raumwind-Gipfel,
+      Reffen im Seegang — mit Kiel (seitliche Fahrt relativ zum Wasser
+      wird getilgt) und quadratischem Wasserwiderstand; die Tür meldet
+      Logbuch-Zahlen (`fahrt_stempel`, `mittlere_fahrt`, Krängung) und
+      Goldstempel wie Kernparität bewachen auch die Segelkette)
 - [ ] Folge-Box (registriert 2026-12-13 beim M14-Schluss, reist mit
       M8): Gischt- und Nässe-Speisung — die Kammfaltung übergibt
       Teilchen an den M8-Effektpfad und die Nässe aus

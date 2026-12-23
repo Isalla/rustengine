@@ -9,7 +9,10 @@
 //! gelandet: die Karte→Schiff-Driftkette (`karte_schiff_kette`, Tür
 //! `meer.wetter_drift`) — `see_schwimmen` mit zeitveränderlichem Wind,
 //! die Wetterkarte steuert die Lesestufe je Intervall durch
-//! Blatt-Neuverbereitung. Der DAUER-Box „Wetterkarte als Welt-
+//! Blatt-Neuverbereitung. Und das Schiff fährt jetzt selbst: die
+//! Segelkette [`karte_segl_kette`] mit Segelpolare [`segel_kraft`] —
+//! scheinbarer Wind, No-Go-Zone, Kiel und Wasserwiderstand statt
+//! vorgespieltem Schub (Tür-Block `segl`). Der DAUER-Box „Wetterkarte als Welt-
 //! beschreibung" ist der erste Schlag gelandet: der optionale
 //! `welt`-Block am Kartenrahmen (Weltatlas [`WeltAtlas`]) liest das
 //! Klima aus der Feature-Regel der Weltenzeugung — demselben
@@ -90,6 +93,25 @@ pub const ATLAS_OKAVEN: u32 = 4;
 /// Vorgabe-Anteil des driftenden Synthetik-Wetters, das auf dem
 /// Klima reitet (0..=1) — 0 meint reine Welt, 1 das Feld von jeher.
 pub const ATLAS_RUHE: f64 = 0.35;
+/// Kraftfaktor der Segelfläche: `kraft = SEGEL_FAKTOR·flaeche·aw²·pol`
+/// (≈ ½·ρ_Luft·C, als Hausfaktor zusammengefasst, dokumentierte
+/// Mittel-Regel ohne aufwendige Aerodynamik).
+pub const SEGEL_FAKTOR: f64 = 1.2;
+/// Kosinus-Grenze der No-Go-Zone: bei `c >= SEGEL_NOGO` (Wind von
+/// vorn, ca. 35°) lufft das Segel — keine Kraft. Gleiches gilt bei
+/// `c <= −1` (Wind direkt von achtern), wo die Polare auf Null
+/// ausläuft; der Gipfel liegt knapp hinter dem Raumwind.
+pub const SEGEL_NOGO: f64 = 0.82;
+/// Quadratischer Wasserwiderstand `reib = WASSER_REIB·v_rel²` (1/m) —
+/// begrenzt die Fahrt auf etwa `sqrt(antrieb/WASSER_REIB)`.
+pub const WASSER_REIB: f64 = 0.03;
+/// Dämpfungsrate (1/s) des Kielforms: seitliche Fahrt RELATIV ZUM
+/// Wasser wird mit dieser Rate herausgezogen (Mitreißer-Kern),
+/// vorwärts darf sie stehen bleiben — das ist der Kiel.
+pub const KIEL_SEITLICH: f64 = 8.0;
+/// Wieviel der Seegang (Lesestufe 0..=1) von der Segelwirkung
+/// schluckt (0..=1) — bei Stufe 1 ist das Segel gerefft.
+pub const SEEGANG_DAMPF: f64 = 0.6;
 /// Druck-Schwelle (Pa): unter ihr fängt die Karte an zu regnen —
 /// die M17-Regenregel der Kopplung (Kiste 3, „Nasser Fels").
 pub const REGEN_SCHWELLE: f64 = DRUCK_GRUND - 600.0;
@@ -980,7 +1002,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
     seam.register(
         ToolSpec::new(
             "meer.wetter_drift",
-            "Karte->Schiff-Driftkette (Folge-Box 5d): `see_schwimmen` mit zeitveraenderlichem Wind — eine Kugel ('radius' 0.05..=10 m, 'dichte' 50..=20000 kg/m3 Vorgabe 500) startet bei 'x'/'z' ('y' Vorgabe 0) und faehrt 'schritte' (1..=4096, Vorgabe 240) Takte mit Blatt-Schub 'schub' m/s (0..=60, Vorgabe 4); je 'intervall' Schritte (1..=4096, Vorgabe 60) liest die Kette den Wind AN DER SCHIFFSSTELLE aus der Wetterkarte (Rahmen wie bei `meer.wetterkarte`: 'kanten'/'laenge'/'samen'/'zug'/'halbkugel', Start-'zeit' in Tagen; optional 'zelle_x'/'zelle_z'/'zelle_amp' als ortsfeste Tiefdruckzelle) und bestimmt ueber den Sturm-Kern die Lesestufe des Blattes — Blatt-Neuverbereitung je Intervall ('blatt_kanten' Zweierpotenz 2..=64 Vorgabe 16, 'blatt_laenge' 10..=4096 m Vorgabe 200, 'blatt_samen' Vorgabe = Karten-Samen). Meldet je Stufe 'zeit_s', Ort, Wind, 'staerke' und Kappung in 'stufen' (mit 'stufen_stempel' ueber der ganzen Geschichte) dazu 'spur_stempel', 'gleichlage', 'mittlere_drift' und 'end' wie bei `meer.schwimmen` — zweimal gleiche Parameter, zweimal bitgleiche Kette. Mit optionalem 'welt'-Block (wie bei `meer.wetterkarte`) liest die Kette ihren Intervall-Wind aus dem Regional-Atlas der Weltenzeugung",
+            "Karte->Schiff-Driftkette (Folge-Box 5d): `see_schwimmen` mit zeitveraenderlichem Wind — eine Kugel ('radius' 0.05..=10 m, 'dichte' 50..=20000 kg/m3 Vorgabe 500) startet bei 'x'/'z' ('y' Vorgabe 0) und faehrt 'schritte' (1..=4096, Vorgabe 240) Takte mit Blatt-Schub 'schub' m/s (0..=60, Vorgabe 4); je 'intervall' Schritte (1..=4096, Vorgabe 60) liest die Kette den Wind AN DER SCHIFFSSTELLE aus der Wetterkarte (Rahmen wie bei `meer.wetterkarte`: 'kanten'/'laenge'/'samen'/'zug'/'halbkugel', Start-'zeit' in Tagen; optional 'zelle_x'/'zelle_z'/'zelle_amp' als ortsfeste Tiefdruckzelle) und bestimmt ueber den Sturm-Kern die Lesestufe des Blattes — Blatt-Neuverbereitung je Intervall ('blatt_kanten' Zweierpotenz 2..=64 Vorgabe 16, 'blatt_laenge' 10..=4096 m Vorgabe 200, 'blatt_samen' Vorgabe = Karten-Samen). Meldet je Stufe 'zeit_s', Ort, Wind, 'staerke' und Kappung in 'stufen' (mit 'stufen_stempel' ueber der ganzen Geschichte) dazu 'spur_stempel', 'gleichlage', 'mittlere_drift' und 'end' wie bei `meer.schwimmen` — zweimal gleiche Parameter, zweimal bitgleiche Kette. Mit optionalem 'welt'-Block (wie bei `meer.wetterkarte`) liest die Kette ihren Intervall-Wind aus dem Regional-Atlas der Weltenzeugung. Mit 'segl'-Block ({'kurs': [x,z] Bugrichtung, 'flaeche' m² 0.5..=5000, 'verdraengung' kg 20..=2000000) fährt das Schiff aus dem WINDE statt aus dem Schub: scheinbarer Wind und Segelpolare (No-Go-Zone, Gipfel am Raumwind, Reffen im Seegang), Kiel und Wasserwiderstand treiben den Rumpf — 'schub' ist dann bedeutungslos, und die Tür meldet zusätzlich 'fahrt_stempel', 'mittlere_fahrt' (Log, relativ zum Wasser), 'hoechste_kraengung', 'ende_fahrt' und das 'segl'-Echo",
             json!({ "typ": "object", "felder": {
                 "x": { "typ": "number" },
                 "z": { "typ": "number" },
@@ -1001,6 +1023,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                 "radius": { "typ": "number" },
                 "dichte": { "typ": "number" },
                 "schub": { "typ": "number" },
+                "segl": {},
                 "schritte": { "typ": "number" },
                 "intervall": { "typ": "number" }
             } }),
@@ -1046,23 +1069,88 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                     "drift: Intervall muss zwischen 1 und {SCHRITTE_MAX} liegen"
                 ));
             }
-            let erg = karte_schiff_kette(
-                &karten,
-                zelle.as_ref(),
-                zeit_s,
-                bk as usize,
-                zahl(&args, "blatt_laenge", 200.0)?,
-                blatt_samen,
-                zahl(&args, "schub", 4.0)?,
-                (x, y, z),
-                zahl(&args, "radius", 0.5)?,
-                zahl(&args, "dichte", 500.0)?,
-                schritte as u64,
-                intervall as u64,
-            )?;
-            let mut werte = Vec::with_capacity(erg.stufen.len() * 6);
-            let mut stufen = Vec::with_capacity(erg.stufen.len());
-            for s in &erg.stufen {
+            // Optionaler Segel-Block: Fahrt aus dem Wind statt Schub.
+            let segel = match args.get("segl") {
+                None | Some(Value::Null) => None,
+                Some(Value::Object(_)) => {
+                    let v = &args["segl"];
+                    let kurs = v
+                        .get("kurs")
+                        .and_then(Value::as_array)
+                        .filter(|a| a.len() == 2)
+                        .ok_or("Parameter 'segl.kurs' braucht zwei Zahlen [x,z]")?;
+                    Some(Segel::neu(
+                        (
+                            kurs[0]
+                                .as_f64()
+                                .ok_or("segl.kurs: keine Zahl")?,
+                            kurs[1]
+                                .as_f64()
+                                .ok_or("segl.kurs: keine Zahl")?,
+                        ),
+                        v.get("flaeche")
+                            .and_then(Value::as_f64)
+                            .ok_or("Parameter 'segl.flaeche' keine Zahl")?,
+                        v.get("verdraengung")
+                            .and_then(Value::as_f64)
+                            .ok_or("Parameter 'segl.verdraengung' keine Zahl")?,
+                    )?)
+                }
+                Some(_) => return Err("Parameter 'segl' kein Objekt".into()),
+            };
+            let (erg_drift, erg_stufen, segl_echo) = match &segel {
+                Some(s) => {
+                    let e = karte_segl_kette(
+                        &karten,
+                        zelle.as_ref(),
+                        zeit_s,
+                        bk as usize,
+                        zahl(&args, "blatt_laenge", 200.0)?,
+                        blatt_samen,
+                        s,
+                        (x, y, z),
+                        zahl(&args, "radius", 0.5)?,
+                        zahl(&args, "dichte", 500.0)?,
+                        schritte as u64,
+                        intervall as u64,
+                    )?;
+                    (
+                        e.drift,
+                        e.stufen,
+                        Some(json!({
+                            "fahrt_stempel": hex16(e.fahrt_stempel),
+                            "mittlere_fahrt": e.mittlere_fahrt,
+                            "hoechste_kraengung": e.hoechste_kraengung,
+                            "ende_fahrt": [e.ende_fahrt.0, e.ende_fahrt.1],
+                            "segel": {
+                                "kurs": [s.kurs.0, s.kurs.1],
+                                "flaeche": s.flaeche,
+                                "verdraengung": s.verdraengung,
+                            },
+                        })),
+                    )
+                }
+                None => {
+                    let erg = karte_schiff_kette(
+                        &karten,
+                        zelle.as_ref(),
+                        zeit_s,
+                        bk as usize,
+                        zahl(&args, "blatt_laenge", 200.0)?,
+                        blatt_samen,
+                        zahl(&args, "schub", 4.0)?,
+                        (x, y, z),
+                        zahl(&args, "radius", 0.5)?,
+                        zahl(&args, "dichte", 500.0)?,
+                        schritte as u64,
+                        intervall as u64,
+                    )?;
+                    (erg.drift, erg.stufen, None)
+                }
+            };
+            let mut werte = Vec::with_capacity(erg_stufen.len() * 6);
+            let mut stufen = Vec::with_capacity(erg_stufen.len());
+            for s in &erg_stufen {
                 werte.push(quant(s.wind.0) as f64);
                 werte.push(quant(s.wind.1) as f64);
                 werte.push(quant(s.staerke) as f64);
@@ -1076,17 +1164,357 @@ pub fn register_wetter_tools(seam: &mut Seam) {
                     "gekappt": s.gekappt,
                 }));
             }
-            Ok(json!({
-                "stufenanzahl": erg.stufen.len(),
+            let mut antwort = json!({
+                "stufenanzahl": erg_stufen.len(),
                 "stufen": stufen,
                 "stufen_stempel": hex16(stempel(&werte)),
-                "spur_stempel": hex16(erg.drift.spur_stempel),
-                "gleichlage": erg.drift.gleichlage,
-                "mittlere_drift": erg.drift.mittlere_drift,
-                "end": [erg.drift.end[0], erg.drift.end[1], erg.drift.end[2]],
-            }))
+                "spur_stempel": hex16(erg_drift.spur_stempel),
+                "gleichlage": erg_drift.gleichlage,
+                "mittlere_drift": erg_drift.mittlere_drift,
+                "end": [erg_drift.end[0], erg_drift.end[1], erg_drift.end[2]],
+            });
+            if let Some(m) = segl_echo {
+                if let Some(obj) = m.as_object() {
+                    for (k, v) in obj {
+                        antwort[k] = v.clone();
+                    }
+                }
+            }
+            Ok(antwort)
         },
     );
+}
+
+// ── Segelkette: das Schiff fährt aus dem Wind ─────────────────────────
+
+/// Die Segel-Ausrichtung des Schiffes (Segelkette, Folge-Box 5d):
+/// Kurs (Vorwärts-Einheitsvektor, wird normiert aufgenommen),
+/// Segelfläche (m²) und Verdrängung (kg). Alles `Copy` wie der Rest.
+#[derive(Clone, Copy, Debug)]
+pub struct Segel {
+    /// Normierter Kurs-Vektor (x, z) — wohin der Bug zeigt.
+    pub kurs: (f64, f64),
+    /// Segelfläche (m²), 0.5..=5000.
+    pub flaeche: f64,
+    /// Verdrängung (kg), 20..=2_000_000.
+    pub verdraengung: f64,
+}
+
+impl Segel {
+    /// Nimmt Kurs, Fläche und Verdrängung ab — der Kurs wird
+    /// normiert, die Güteprüfung hält Wächter.
+    pub fn neu(kurs: (f64, f64), flaeche: f64, verdraengung: f64) -> Result<Self, String> {
+        if !(kurs.0.is_finite() && kurs.1.is_finite()) {
+            return Err("segl: Kurs ist nicht endlich".into());
+        }
+        let l2 = kurs.0 * kurs.0 + kurs.1 * kurs.1;
+        if l2 < 1e-8 {
+            return Err("segl: Kurs ist ein Punkt — kein Bug, keine Fahrt".into());
+        }
+        let l = l2.sqrt();
+        if !(flaeche.is_finite() && (0.5..=5000.0).contains(&flaeche)) {
+            return Err("segl: Segelflaeche muss zwischen 0.5 und 5000 m2 liegen".into());
+        }
+        if !(verdraengung.is_finite() && (20.0..=2_000_000.0).contains(&verdraengung)) {
+            return Err("segl: Verdraengung muss zwischen 20 und 2000000 kg liegen".into());
+        }
+        Ok(Segel {
+            kurs: (kurs.0 / l, kurs.1 / l),
+            flaeche,
+            verdraengung,
+        })
+    }
+}
+
+/// Die Segelpolare als reine Datentür: gegeben wahrer Wind, Fahrt
+/// über Grund, Strom, Kurs und Lesestufe meldet sie die Beschleunigung
+/// (x, z m/s²) und die Krängungsskala 0..=1 (Quer-Kraft über Gewicht,
+/// dokumentierter Skalar, kein Neigungswinkel).
+///
+/// Die Rechnung ist bewusst Volksschul-Arithmetik (`+ - * / sqrt`):
+/// scheinbarer Wind `aw = wind − fahrt` (die Luft hängt am Grund);
+/// `c = −(aw-Einheitsvektor · kurs)` ist der Kosinus des Anwindwinkels
+/// (1 = Wind von vorn); die Polare `pol = (NOGO − c)·(c + 1)` auf dem
+/// Band `−1 < c < NOGO` lufft in der No-Go-Zone und vor dem Wind,
+/// ihr Gipfel liegt knapp achter dem Raumwind — eine dokumentierte
+/// Mittel-Regel ohne Segel-Tricks. Der Kraftvektor steht senkrecht
+/// auf die geschtzte Segelsehne (`n = aw-Hut + kurs-Hut`, normiert);
+/// der Seegang refft die Fläche bei `SEEGANG_DAMPF·stufe`, und der
+/// Wasserwiderstand `WASSER_REIB·v_rel²` bremst relativ zum Strom.
+/// Der Kiel (seitliche Fahrt tilgen) ist Integrationswerk und lebt
+/// in der Kette, nicht hier.
+pub fn segel_kraft(
+    wind: (f64, f64),
+    fahrt: (f64, f64),
+    strom: (f64, f64),
+    segel: &Segel,
+    stufe: f64,
+) -> Result<(f64, f64, f64), String> {
+    for w in [wind.0, wind.1, fahrt.0, fahrt.1, strom.0, strom.1, stufe] {
+        if !w.is_finite() {
+            return Err("segl: Kraft-Eingabe ist nicht endlich".into());
+        }
+    }
+    let stufe_k = stufe.clamp(0.0, 1.0);
+    // Scheinbarer Wind und sein Kosinus gegen den Bug.
+    let (awx, awz) = (wind.0 - fahrt.0, wind.1 - fahrt.1);
+    let aw2 = awx * awx + awz * awz;
+    // Wasserwiderstand (immer, auch bei Flaute am Segel).
+    let (relx, relz) = (fahrt.0 - strom.0, fahrt.1 - strom.1);
+    let rel2 = relx * relx + relz * relz;
+    let mut ax = 0.0;
+    let mut az = 0.0;
+    let mut kraengung = 0.0;
+    if aw2 > 0.0 {
+        let vaw = aw2.sqrt();
+        let ux = awx / vaw;
+        let uz = awz / vaw;
+        let c = -(ux * segel.kurs.0 + uz * segel.kurs.1);
+        if c < SEGEL_NOGO {
+            let pol = (SEGEL_NOGO - c) * (c + 1.0);
+            if pol > 0.0 {
+                let wirk = segel.flaeche * (1.0 - SEEGANG_DAMPF * stufe_k);
+                let kraft = SEGEL_FAKTOR * wirk * aw2 * pol;
+                let beschl = kraft / segel.verdraengung;
+                // Normale auf die Sehne: Summe der Einheitsvektoren.
+                let nx = ux + segel.kurs.0;
+                let nz = uz + segel.kurs.1;
+                let nn = (nx * nx + nz * nz).sqrt();
+                let (n_x, n_z) = (nx / nn, nz / nn);
+                ax += beschl * n_x;
+                az += beschl * n_z;
+                // Krängungsskala: Queranteil der Kraft über Gewicht.
+                let quer = (n_x * -segel.kurs.1 + n_z * segel.kurs.0).abs();
+                let skala = kraft * quer / (segel.verdraengung * G);
+                kraengung = if skala > 1.0 { 1.0 } else { skala };
+            }
+        }
+    }
+    if rel2 > 0.0 {
+        let vrel = rel2.sqrt();
+        let reib = WASSER_REIB * rel2 / vrel;
+        ax -= reib * relx;
+        az -= reib * relz;
+    }
+    Ok((ax, az, kraengung))
+}
+
+/// Ergebnis der Segelkette: wie bei der Driftkette Spur und Stufen,
+/// dazu Logbuch-Zahlen — Stempel über der Fahrt relativ zum Wasser je
+/// Schritt, mittlere Fahrt (Fenster wie `mittlere_drift`), höchste
+/// Krängung und Endfahrt.
+#[derive(Clone, Debug)]
+pub struct SegelErgebnis {
+    pub drift: DriftErgebnis,
+    /// Die gelesenen Stufen — eine je Intervallgrenze.
+    pub stufen: Vec<Stufe>,
+    /// Stempel über (fahrt_x, fahrt_z) je Schritt — das Logbuch.
+    pub fahrt_stempel: u64,
+    /// Mittlere Fahrt relativ zum Wasser über letzten 600 Schritte.
+    pub mittlere_fahrt: f64,
+    /// Höchste Krängungsskala über die ganze Kette.
+    pub hoechste_kraengung: f64,
+    /// Fahrt relativ zum Wasser beim letzten Schritt (x, z).
+    pub ende_fahrt: (f64, f64),
+}
+
+/// Die Segelkette: die Driftkette mit SEGEL statt Schub. Je Intervall
+/// liest sie Wind AN DER SCHIFFSSTELLE und verbereitet das Blatt neu
+/// (Auftrieb, Mitreißer vertikal, Takt — dieselbe Rechnung wie in der
+/// Driftkette; das Blatt liegt ortsfest, ohne Schiebe-Versatz);
+/// der Vortrieb kommt aus `segel_kraft`: scheinbarer Wind, Polare,
+/// Kiel (seitliche Fahrt relativ zum Wasser wird mit `KIEL_SEITLICH`
+/// herausgezogen) und quadratischer Wasserwiderstand. Ohne Wind kein
+/// Vortrieb, in der No-Go-Zone lufft es, und der Strom treibt das
+/// Schiff trotzdem — Fahrphysik statt vorgespielter Schubvektor.
+#[allow(clippy::too_many_arguments)]
+pub fn karte_segl_kette(
+    karten: &Rahmen,
+    zelle: Option<&Zelle>,
+    start_zeit_s: f64,
+    blatt_kanten: usize,
+    blatt_laenge: f64,
+    blatt_samen: u64,
+    segel: &Segel,
+    start: (f64, f64, f64),
+    radius: f64,
+    dichte: f64,
+    schritte: u64,
+    intervall: u64,
+) -> Result<SegelErgebnis, String> {
+    if !(2..=64).contains(&blatt_kanten) || blatt_kanten & blatt_kanten.saturating_sub(1) != 0 {
+        return Err("segl-kette: Blatt-Kantenlaenge muss Zweierpotenz 2..=64 sein".into());
+    }
+    if !(blatt_laenge.is_finite() && (10.0..=4096.0).contains(&blatt_laenge)) {
+        return Err("segl-kette: Blatt-Laenge muss zwischen 10 und 4096 Metern liegen".into());
+    }
+    if !(dichte.is_finite() && (50.0..=20000.0).contains(&dichte)) {
+        return Err("segl-kette: Koerper-dichte muss zwischen 50 und 20000 kg/m3 liegen".into());
+    }
+    if !(radius.is_finite() && (0.05..=10.0).contains(&radius)) {
+        return Err("segl-kette: Koerper-radius muss zwischen 0.05 und 10 Metern liegen".into());
+    }
+    if schritte > SCHRITTE_MAX {
+        return Err(format!(
+            "segl-kette: {schritte} Schritte uebersteigen das Maximum {SCHRITTE_MAX}"
+        ));
+    }
+    if intervall == 0 || intervall > SCHRITTE_MAX {
+        return Err(format!(
+            "segl-kette: Intervall muss zwischen 1 und {SCHRITTE_MAX} liegen"
+        ));
+    }
+    let mut welt = World::new(WorldCfg::default());
+    let koerper = welt.add(Body::sphere(
+        glam::Vec3::new(start.0 as f32, start.1 as f32, start.2 as f32),
+        radius as f32,
+        1.0,
+    ));
+    let dt = welt.cfg.fixed_dt as f64;
+    let mut feld = vec![0.0; blatt_kanten * blatt_kanten];
+    let mut strom = (0.0, 0.0);
+    let mut wind = (0.0, 0.0);
+    let mut haltung = 0.0_f64;
+    let mut stufen: Vec<Stufe> = Vec::new();
+    let mut spur: Vec<f64> = Vec::with_capacity(schritte as usize * 3);
+    let mut fahrt_log: Vec<f64> = Vec::with_capacity(schritte as usize * 2);
+    let mut tiefe_summe = 0.0_f64;
+    let mut drift_summe = 0.0_f64;
+    let mut fahrt_summe = 0.0_f64;
+    let mut fenster = 0_u64;
+    let mut hoechste_k = 0.0_f64;
+    let (kx, kz) = segel.kurs;
+    for schritt in 0..schritte {
+        if schritt % intervall == 0 {
+            // Die Wettergeschichte an der Schiffsstelle lesen —
+            // bitbildgleich zur Driftkette.
+            let b = welt.body(koerper);
+            let (px, pz) = (b.pos.x as f64, b.pos.z as f64);
+            let zeit_s = start_zeit_s + schritt as f64 * dt;
+            let (_, wx, wz, v, ziel_hs, gekappt) = wetter_ort(px, pz, zeit_s, karten, zelle)?;
+            let staerke = if v <= 0.0 || ziel_hs <= 0.0 {
+                0.0
+            } else {
+                let messung =
+                    sturm_setzung(ziel_hs, wx, wz, blatt_kanten, blatt_laenge, blatt_samen)?;
+                messung["staerke"]
+                    .as_f64()
+                    .ok_or("Sturm-Kern meldet keine Staerke")?
+            };
+            feld = spektral_kachel(
+                blatt_kanten,
+                blatt_laenge,
+                wx,
+                wz,
+                staerke,
+                blatt_samen,
+                0.0,
+            )?;
+            strom = (wx * STROM_FAKTOR, wz * STROM_FAKTOR);
+            wind = (wx, wz);
+            haltung = staerke;
+            stufen.push(Stufe {
+                zeit_s,
+                ort: (px, pz),
+                wind: (wx, wz),
+                staerke,
+                gekappt,
+            });
+        }
+        // Koerpertakt: Schwimmen wie in der Driftkette — nur die
+        // wagrechte Bewegung kommt aus dem Segel statt aus dem Schub.
+        let b = welt.body(koerper);
+        let (px, py, pz) = (b.pos.x as f64, b.pos.y as f64, b.pos.z as f64);
+        let hoehe = see_abtasten(&feld, blatt_kanten, blatt_laenge, 0.0, 0.0, px, pz)?;
+        let eintauch = hoehe - (py - radius);
+        let v_anteil = if eintauch < 0.0 {
+            0.0
+        } else if eintauch > 2.0 * radius {
+            1.0
+        } else {
+            eintauch / (2.0 * radius)
+        };
+        if eintauch > 0.0 {
+            let b = welt.body_mut(koerper);
+            b.sleeping = false;
+        }
+        let hub = (RHO_WASSER / dichte) * G * v_anteil;
+        let b = welt.body_mut(koerper);
+        let vy = b.lin.y as f64;
+        let vx = b.lin.x as f64;
+        let vz = b.lin.z as f64;
+        b.lin.y = (mitreißen(vy, 0.0, SENK_KOEFF * v_anteil, dt) + hub * dt) as f32;
+        // Segel: Kraft, dann Kiel — seitliche Fahrt relativ zum
+        // Wasser wird herausgezogen, vorwaerts bleibt stehen.
+        let (ax, az, kraengung) = segel_kraft(wind, (vx, vz), strom, segel, haltung)?;
+        if kraengung > hoechste_k {
+            hoechste_k = kraengung;
+        }
+        let vx = vx + ax * dt;
+        let vz = vz + az * dt;
+        let relx = vx - strom.0;
+        let relz = vz - strom.1;
+        let vor = relx * kx + relz * kz;
+        let sx = mitreißen(relx - vor * kx, 0.0, KIEL_SEITLICH, dt);
+        let sz = mitreißen(relz - vor * kz, 0.0, KIEL_SEITLICH, dt);
+        b.lin.x = (strom.0 + vor * kx + sx) as f32;
+        b.lin.z = (strom.1 + vor * kz + sz) as f32;
+        welt.step();
+        let b = welt.body(koerper);
+        let (x, y, z) = (b.pos.x as f64, b.pos.y as f64, b.pos.z as f64);
+        let (vx, vz) = (b.lin.x as f64, b.lin.z as f64);
+        let (f_rx, f_rz) = (vx - strom.0, vz - strom.1);
+        spur.extend_from_slice(&[x, y, z]);
+        fahrt_log.extend_from_slice(&[f_rx, f_rz]);
+        if schritt + 600 >= schritte {
+            tiefe_summe += hoehe - y;
+            drift_summe += (vx * vx + vz * vz).sqrt();
+            fahrt_summe += (f_rx * f_rx + f_rz * f_rz).sqrt();
+            fenster += 1;
+        }
+    }
+    let (gl, md) = if fenster > 0 {
+        (tiefe_summe / fenster as f64, drift_summe / fenster as f64)
+    } else {
+        (0.0, 0.0)
+    };
+    let mf = if fenster > 0 {
+        fahrt_summe / fenster as f64
+    } else {
+        0.0
+    };
+    let end = if spur.is_empty() {
+        let b = welt.body(koerper);
+        [b.pos.x as f64, b.pos.y as f64, b.pos.z as f64]
+    } else {
+        [
+            spur[spur.len() - 3],
+            spur[spur.len() - 2],
+            spur[spur.len() - 1],
+        ]
+    };
+    let (ex, ez) = if fahrt_log.is_empty() {
+        (0.0, 0.0)
+    } else {
+        (
+            fahrt_log[fahrt_log.len() - 2],
+            fahrt_log[fahrt_log.len() - 1],
+        )
+    };
+    Ok(SegelErgebnis {
+        drift: DriftErgebnis {
+            spur_stempel: stempel(&spur),
+            spur,
+            gleichlage: gl,
+            mittlere_drift: md,
+            end,
+        },
+        stufen,
+        fahrt_stempel: stempel(&fahrt_log),
+        mittlere_fahrt: mf,
+        hoechste_kraengung: hoechste_k,
+        ende_fahrt: (ex, ez),
+    })
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────
@@ -1758,5 +2186,234 @@ mod tests {
             .call("meer.wetterkarte", json!({ "welt": Value::Null }))
             .unwrap();
         assert_eq!(v["atlas"], Value::Null);
+    }
+
+    // ── Segelkette (Folge-Box 5d: das Schiff fährt aus dem Wind) ──
+
+    /// Standard-Rahmen der Wetterkarte (wie `karte_args`).
+    fn segel_karte() -> Rahmen {
+        Rahmen {
+            kanten: 16,
+            laenge: 2048.0,
+            samen: 0x5ea1,
+            zug: -8.0,
+            halbkugel: 1.0,
+            welt: None,
+        }
+    }
+
+    /// Wind an der Startstelle — damit die Kurse ehrlich zum Wetter
+    /// gelegt werden koennen (Raumwind, No-Go, achterer Wind).
+    fn start_wind() -> (f64, f64) {
+        let (_, wx, wz, _, _, _) = wetter_ort(250.0, -600.0, 0.0, &segel_karte(), None).unwrap();
+        (wx, wz)
+    }
+
+    /// Ein Kurs quer zum Wind (c = 0): die Einheitsvektoren stehn
+    /// senkrecht auf dem Wind-Vektor.
+    fn quer_kurs(wind: (f64, f64)) -> (f64, f64) {
+        let w = (wind.0 * wind.0 + wind.1 * wind.1).sqrt();
+        (-wind.1 / w, wind.0 / w)
+    }
+
+    fn segel_args(kurs: (f64, f64)) -> Value {
+        json!({ "kanten": 16, "laenge": 2048.0, "samen": "5ea1", "zug": -8.0,
+                "halbkugel": 1.0, "zeit": 0.0, "x": 250.0, "z": -600.0,
+                "blatt_kanten": 16, "blatt_laenge": 200.0,
+                "radius": 0.5, "dichte": 500.0,
+                "schritte": 1200, "intervall": 60,
+                "segl": { "kurs": [kurs.0, kurs.1], "flaeche": 20.0, "verdraengung": 2000.0 } })
+    }
+
+    /// Wie `segel_args`, aber mit wahlbarem Zug — fuer Tests auf einer
+    /// im Ort stehenden Wetterkarte (`zug` 0) ohne Zeitdrift des Felds.
+    fn segel_args_zug(kurs: (f64, f64), zug: f64) -> Value {
+        let mut a = segel_args(kurs);
+        a["zug"] = json!(zug);
+        a
+    }
+
+    #[test]
+    fn segl_polar_sitzt() {
+        // Die Polare als Datentür: No-Go lufft, vor dem Wind lufft es
+        // auch, am Raumwind steht Vortrieb — und der Gipfel liegt
+        // knapp achter dem Raumwind. Nur Vektorarithmetik, kein Winkel.
+        let s = Segel::neu((1.0, 0.0), 20.0, 2000.0).unwrap();
+        // Wind von vorn (blaest gegen den Bug): c = 1.
+        let (ax, az, k) = segel_kraft((-10.0, 0.0), (0.0, 0.0), (0.0, 0.0), &s, 0.0).unwrap();
+        assert_eq!((ax, az, k), (0.0, 0.0, 0.0), "No-Go muss luffen");
+        // Wind direkt von achtern: c = -1, Polare laeuft auf Null.
+        let (ax, az, _) = segel_kraft((10.0, 0.0), (0.0, 0.0), (0.0, 0.0), &s, 0.0).unwrap();
+        assert_eq!((ax, az), (0.0, 0.0), "vor dem Wind lufft es");
+        // Wind querab: c = 0, Vortrieb vorwaerts und Leewardrift.
+        let (ax, az, k) = segel_kraft((0.0, -10.0), (0.0, 0.0), (0.0, 0.0), &s, 0.0).unwrap();
+        assert!(ax > 0.0, "Raumwind muss voranbringen, war {ax}");
+        assert!(az < 0.0, "die Kraft muss auch lee-waerts druecken");
+        assert!(k > 0.0 && k <= 1.0, " Kraengung im Band, war {k}");
+        // Gipfel knapp achter dem Raumwind: u·kurs = +0.09 (c = −0.09)
+        // traegt mehr vorwaerts als exakter Raumwind c = 0.
+        let u = (0.09, -(1.0f64 - 0.09 * 0.09).sqrt());
+        let (gx, _, _) =
+            segel_kraft((10.0 * u.0, 10.0 * u.1), (0.0, 0.0), (0.0, 0.0), &s, 0.0).unwrap();
+        assert!(
+            gx > ax,
+            "Gipfel muss hinter dem Raumwind liegen: {gx} vs {ax}"
+        );
+        // Mehr Fahrt im Wind laesst die Polare verduften: der
+        // scheinbare Wind sinkt, der Zug bricht weg.
+        let zug = |f: f64| {
+            let (ax, _, _) = segel_kraft((0.0, -10.0), (0.0, -f), (0.0, 0.0), &s, 0.0).unwrap();
+            ax
+        };
+        assert!(zug(5.0) < zug(1.0), "Fahrt im Wind muss den Zug mindern");
+    }
+
+    #[test]
+    fn segl_raumwind_fahrt() {
+        // Quer zum Wind gelegter Kurs auf ortsfester Karte (zug 0):
+        // das Schiff faehrt — Logfahrt im bandaebigen Rahmen und
+        // Raumgewinn entlang des Kurses.
+        let wind = start_wind();
+        let kurs = quer_kurs(wind);
+        let ctx = welt("segl-raumwind");
+        let v = ctx
+            .call("meer.wetter_drift", segel_args_zug(kurs, 0.0))
+            .unwrap();
+        let fahrt = v["mittlere_fahrt"].as_f64().unwrap();
+        assert!(fahrt > 2.0, "Raumwind muss Fahrt machen, war {fahrt}");
+        assert!(fahrt < 12.0, "Fahrt muss im Rahmen bleiben, war {fahrt}");
+        let end = &v["end"];
+        let dx = end[0].as_f64().unwrap() - 250.0;
+        let dz = end[2].as_f64().unwrap() + 600.0;
+        assert!(
+            dx * kurs.0 + dz * kurs.1 > 10.0,
+            "Raumgewinn langs des Kurses fehlt: {dx},{dz}"
+        );
+        assert_eq!(v["segel"]["flaeche"], json!(20.0));
+        assert!(v["fahrt_stempel"].as_str().unwrap().len() == 16);
+        assert!(v["hoechste_kraengung"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn segl_no_go_stand_am_wind() {
+        // Bug in den Wind: gelufft, keine Fahrt — nur der Strom treibt.
+        let wind = start_wind();
+        let w = (wind.0 * wind.0 + wind.1 * wind.1).sqrt();
+        let kurs = (-wind.0 / w, -wind.1 / w); // gegen die Blastrichtung
+        let ctx = welt("segl-nogo");
+        let v = ctx.call("meer.wetter_drift", segel_args(kurs)).unwrap();
+        let fahrt = v["mittlere_fahrt"].as_f64().unwrap();
+        assert!(fahrt < 0.3, "No-Go darf nicht fahren, war {fahrt}");
+        assert_eq!(v["ende_fahrt"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn segl_seegang_refft() {
+        // Reffen als Kernel-Eigenschaft: hohere Stufe schlägt die
+        // Segelwirkung linear nieder (SEEGANG_DAMPF), und Stufen
+        // auerhalb 0..=1 werden geklemmt wie im Haus ueblich.
+        let s = Segel::neu((1.0, 0.0), 20.0, 2000.0).unwrap();
+        let zug = |stufe: f64| {
+            let (ax, _, _) = segel_kraft((0.0, -10.0), (0.0, 0.0), (0.0, 0.0), &s, stufe).unwrap();
+            ax
+        };
+        assert!(zug(0.5) < zug(0.0), "halbe Stufe muss drosseln");
+        assert!(zug(1.0) < zug(0.5), "Stufe 1 muss staerker drosseln");
+        assert!(zug(1.0) > 0.0, "gerefft segelt man weiter, man steht nicht");
+        assert_eq!(zug(-3.0), zug(0.0), "Stufe wird bei 0 geklemmt");
+        assert_eq!(zug(9.0), zug(1.0), "Stufe wird bei 1 geklemmt");
+    }
+
+    #[test]
+    fn segl_tuer_spricht_dem_kern() {
+        // Tuer und Kernel treffen sich bitgenau auf dieselben Zahlen.
+        let kurs = quer_kurs(start_wind());
+        let s = Segel::neu(kurs, 20.0, 2000.0).unwrap();
+        let karten = segel_karte();
+        let kern = karte_segl_kette(
+            &karten,
+            None,
+            0.0,
+            16,
+            200.0,
+            0x5ea1,
+            &s,
+            (250.0, 0.0, -600.0),
+            0.5,
+            500.0,
+            1200,
+            60,
+        )
+        .unwrap();
+        let ctx = welt("segl-paritaet");
+        let v = ctx.call("meer.wetter_drift", segel_args(kurs)).unwrap();
+        assert_eq!(v["spur_stempel"], json!(hex16(kern.drift.spur_stempel)));
+        assert_eq!(v["fahrt_stempel"], json!(hex16(kern.fahrt_stempel)));
+        assert_eq!(v["mittlere_fahrt"].as_f64().unwrap(), kern.mittlere_fahrt);
+        assert_eq!(
+            v["mittlere_drift"].as_f64().unwrap(),
+            kern.drift.mittlere_drift
+        );
+        assert_eq!(v["end"][0].as_f64().unwrap(), kern.drift.end[0]);
+        assert_eq!(
+            v["hoechste_kraengung"].as_f64().unwrap(),
+            kern.hoechste_kraengung
+        );
+    }
+
+    #[test]
+    fn segl_zwillinge_bitgleich() {
+        let ctx = welt("segl-zwilling");
+        let args = segel_args(quer_kurs(start_wind()));
+        let a = ctx.call("meer.wetter_drift", args.clone()).unwrap();
+        let b = ctx.call("meer.wetter_drift", args).unwrap();
+        assert_eq!(a, b, "Segel-Kette musste bitgleich zweifeln");
+    }
+
+    #[test]
+    fn segl_gueter_wachsam() {
+        let ctx = welt("segl-gueter");
+        // Kurs als Punkt.
+        assert!(ctx
+            .call("meer.wetter_drift", segel_args((0.0, 0.0)))
+            .is_err());
+        // Flaeche unter der unteren Kante.
+        let mut a = segel_args((1.0, 0.0));
+        a["segl"]["flaeche"] = json!(0.1);
+        assert!(ctx.call("meer.wetter_drift", a).is_err());
+        // Verdraengung fehlt.
+        let mut a = segel_args((1.0, 0.0));
+        a["segl"].as_object_mut().unwrap().remove("verdraengung");
+        assert!(ctx.call("meer.wetter_drift", a).is_err());
+        // 'segl' kein Objekt.
+        let mut a = segel_args((1.0, 0.0));
+        a["segl"] = json!(5.0);
+        assert!(ctx
+            .call("meer.wetter_drift", {
+                a["segl"] = json!("segel");
+                a
+            })
+            .is_err());
+        // 'segl': null ist ausdruecklicher Schubweg — ohne Segel-Echo.
+        let mut a = segel_args((1.0, 0.0));
+        a["segl"] = Value::Null;
+        let v = ctx.call("meer.wetter_drift", a).unwrap();
+        assert!(v.get("segl").is_none());
+    }
+
+    #[test]
+    fn segl_goldstempel_sitzen() {
+        // Festgenagelt aus dem ersten ehrlichen Lauf dieser Maschine
+        // (2026-12-23, x86_64): Segelkette am Raumwind — bitfur alle Zeiten.
+        let ctx = welt("segl-gold");
+        let v = ctx
+            .call("meer.wetter_drift", segel_args(quer_kurs(start_wind())))
+            .unwrap();
+        assert_eq!(v["spur_stempel"], json!("5c5f7922fa4945a0"));
+        assert_eq!(v["fahrt_stempel"], json!("20c5e4fb5230ed58"));
+        assert_eq!(v["stufen_stempel"], json!("4b5ef8dcca55403c"));
+        assert_eq!(v["mittlere_fahrt"].as_f64().unwrap(), 1.4621172752512466);
+        assert_eq!(v["end"][0].as_f64().unwrap(), 247.34095764160156);
+        assert_eq!(v["end"][2].as_f64().unwrap(), -630.8975219726563);
     }
 }
