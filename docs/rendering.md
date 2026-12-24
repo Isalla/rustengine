@@ -802,7 +802,54 @@ the cheap fallback pipeline has no shader of its own yet. Those are
 the follow-up strikes; the doctrine holds: pin runs stay synchronous
 and bit-identical.
 
-## 13. Realistic limits
+## 13. Two-stage storage (M30 box 2) — shaders in cans
+
+The kitchen's second stage is `re_wgpu::einwecker`: translation
+(WGSL→SPIR-V) is carried in like the kitchen's cook step — a `FnMut`
+the module never invents, so gates run without naga while the render
+path later passes the real translator through. `hole` answers for a
+stamp: a matching can in the cache dir returns its content without a
+gram of translation work (`treff`), anything else translates and
+cans the result (`arbeit`, `gelegt`).
+
+The can format is strict like the rest of the house: magic, schema,
+marker, length, content, an FNV-1a checksum over the content. A torn
+write, a corrupted body or trailing bytes are always a discard — the
+canner throws away what it cannot prove and re-bakes; it never lies
+about its content. A foreign marker (other translator, other target)
+is a plain miss, no suspicion. Writes are atomic — `.part` first,
+then `rename` — so a boot in the middle of a write never sees half a
+can. And write misfortune is never fatal: when the plate refuses
+(no directory, full, whatever), `io_fehler` counts and the picture
+still gets its content from the hand, not the larder — the kitchen
+must not fail at packing. Cans above `max_dose` translate but never
+get stored (`zu_gross`), so a lying translator costs work, not disk.
+
+Stage two is making the driver cache a deliberate choice:
+`treiber_caches` names the paths (Mesa `MESA_SHADER_CACHE_DIR` on
+Linux — where RADV and ANV keep translated shaders), and
+`setze_treiber_caches` bends them into a chosen root. Honest: the
+engine's discard only checks its own cans; whatever the driver does
+internally beyond that stays outside its control and stays
+documented, not claimed. On the honest ledger of what the driver
+remembers: Mesa's disk cache survives restarts and is keyed by driver
+version — a driver update empties it by definition; NVIDIA's driver
+keeps its own binary caches (`~/.cache/nvidia`) that the engine
+neither reads nor invalidates; a wipe of the chosen root is always
+allowed and always safe, the next boot simply translates again.
+
+`tests/einwecker.rs` (8 gates) pins the no-work second start, the
+five ways a can gets destroyed and every one lands as a discard, the
+foreign marker without suspicion, the size cap and non-fatal plate
+misfortune, the atomic road leaving no `.part` behind, failed
+translation leaving no half can, and a re-run baking bit-identical
+cans in two larders.
+
+Honest leftovers: the render path does not yet pass a real naga
+translator (the wiring awaits the kitchen's own strike), and the
+vendor paths beyond Mesa are documented, not driven.
+
+## 14. Realistic limits
 
 * The DLSS/XeSS SDKs are hardware- and license-dependent — they are
   adapters, never a precondition; the engine works fully without them.

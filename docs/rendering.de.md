@@ -863,7 +863,57 @@ die billige Ersatz-Pipeline hat noch keinen eigenen Shader. Das sind
 die Folgeschläge; die Doktrin hält: Pin-Läufe bleiben synchron und
 bitgleich.
 
-## 13. Realistische Grenzen
+## 13. Zweistufiger Speicher (M30 Kiste 2) — Shader in Dosen
+
+Stufe zwei der Küche ist `re_wgpu::einwecker`: die Übersetzung
+(WGSL→SPIR-V) ist hereingetragen wie das Kochwerk — ein `FnMut`, das
+das Modul nie selbst erfindet, also fahren die Tore ohne naga, während
+der Renderpfad später den echten Übersetzer durchreicht. `hole`
+antwortet auf eine Prägung: eine passende Dose in der Kammer liefert
+ihren Inhalt ohne einen Gram Übersetzungsarbeit (`treff`), sonst wird
+übersetzt und eingeweckt (`arbeit`, `gelegt`).
+
+Das Dosenformat ist streng wie der Rest des Hauses: Magie, Schema,
+Marke, Länge, Inhalt, eine FNV-1a-Prüfsumme über den Inhalt. Ein
+abgebrochener Schreib, ein zerrütteter Inhalt oder Reste sind immer
+ein Wurf — der Einwecker wirft weg, was er nicht beweisen kann, und
+backt neu; über seinen Inhalt lügt er nie. Eine fremde Marke (anderer
+Übersetzer, anderes Ziel) ist schlicht ein Nicht-Treffer, kein
+Verdacht. Eingeweckt wird atomar — erst `.part`, dann `rename` — ein
+Start mitten im Schreib sieht nie eine halbe Dose. Und Schreib-Pech
+ist nie tödlich: schlägt die Platte (kein Verzeichnis, voll, was auch
+immer), zählt `io_fehler` und das Bild bekommt den Inhalt trotzdem —
+aus der Hand, nicht aus der Kammer; die Küche darf am Einpacken nicht
+scheitern. Dosen über `max_dose` werden übersetzt, aber nie gelegt
+(`zu_gross`), ein lügender Übersetzer kostet Arbeit, nicht Platte.
+
+Stufe zwei macht den Treiber-Cache zur bewussten Wahl:
+`treiber_caches` nennt die Pfade (Mesa `MESA_SHADER_CACHE_DIR` auf
+Linux — dort merken RADV und ANV übersetzte Shader), und
+`setze_treiber_caches` biegt sie in die gewählte Wurzel. Ehrlich: der
+eigene Wurf prüft nur die eigenen Dosen; was der Treiber intern
+darüber hinaus tut, entzieht sich der Kontrolle und bleibt
+dokumentiert, nicht behauptet. Auf der ehrlichen Rechnung, was sich
+der Treiber merkt: Mesas Platten-Cache überlebt Neustarts und ist an
+die Treiber-Version gebunden — ein Treiber-Update leert ihn per
+Definition; der NVIDIA-Treiber führt eigene binäre Caches
+(`~/.cache/nvidia`), die die Engine weder liest noch ungültig macht;
+ein Wischen der gewählten Wurzel ist immer erlaubt und immer sicher —
+der nächste Start übersetzt eben wieder.
+
+`tests/einwecker.rs` (8 Tore) nagelt den arbeitsfreien zweiten Start,
+die fünf Weisen, eine Dose zu zerstören (jede landet als Wurf), die
+fremde Marke ohne Verdacht, die Obergrenze und das nicht-tödliche
+Platten-Pech, den atomaren Pfad ohne `.part`-Rest, die fehlgeschlagene
+Übersetzung ohne halbe Dose und ein Nachfahren, das in zwei Kammern
+bitgleiche Dosen backt.
+
+Ehrliche Reste: der Renderpfad reicht noch keinen echten
+naga-Übersetzer durch (die Verkabelung wartet auf den eigenen Schlag
+der Küche), und die Hersteller-Pfade jenseits von Mesa sind
+dokumentiert, nicht gefahren.
+
+## 14. Realistische Grenzen
 
 * DLSS/XeSS-SDKs sind Hardware- und Lizenz-abhängig — sie sind Adapter,
   nie Grundvoraussetzung; die Engine funktioniert ohne sie vollständig.

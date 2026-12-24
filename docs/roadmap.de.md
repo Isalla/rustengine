@@ -2999,6 +2999,21 @@ Hintergrund, während gespielt wird.*
       Treiber-Cache bewusst machen (Mesa `MESA_SHADER_CACHE_DIR`,
       Vulkan-Pfade der Hersteller) — ehrlich dokumentiert, was sich
       der Treiber merkt und was nicht
+      *(erster Schlag gelandet 2026-12-24: `re_wgpu::einwecker` trägt
+      die Mechanik — eine Dose über der Prägung in der
+      Cache-Wurzel; ihr strenges Format (Magie, Schema, Marke, Länge,
+      Inhalt, FNV-1a) macht abgebrochene und zerrüttete Dosen immer
+      zum Wurf, nie zur Lüge; atomarer Schreib über `.part` und
+      `rename`; Platten-Pech zählt `io_fehler` und reicht den Inhalt
+      trotzdem aus der Hand — die Küche darf am Einpacken nicht
+      scheitern; Dosen über der Grenze werden übersetzt, nie gelegt;
+      und `setze_treiber_caches` biegt Mesas `MESA_SHADER_CACHE_DIR`
+      in die gewählte Wurzel (`tests/einwecker.rs`: 8 Tore;
+      docs/rendering.md §13). Ehrlicher Rest: der Renderpfad reicht
+      noch keinen echten naga-Übersetzer durch — die Übersetzung ist
+      hereingetragen, ihre Verkabelung wartet auf den eigenen Schlag
+      der Küche; Hersteller-Pfade jenseits von Mesa sind
+      dokumentiert, nicht gefahren)*
 - [ ] `grafik.vorwaerme`-Tür: das Spiel meldet der Küche, was die
       nächste Zelle braucht (Materialien, Türen, Wetter); die
       Vorhersage speist das Streaming; opt-in, Maus und Agentin

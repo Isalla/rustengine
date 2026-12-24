@@ -36,6 +36,7 @@ pub mod belag;
 pub mod brechung;
 pub mod clipmap;
 pub mod deferred;
+pub mod einwecker;
 pub mod fieldgpu;
 pub mod film;
 pub mod fx;

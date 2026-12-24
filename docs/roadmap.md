@@ -2802,6 +2802,20 @@ while the game is played.*
       deliberate choice (Mesa `MESA_SHADER_CACHE_DIR`, vendor
       Vulkan paths) — honestly documented for what the driver
       remembers and what it does not
+      *(first strike landed 2026-12-24: `re_wgpu::einwecker` carries
+      the mechanism — a stamp-keyed can in the cache dir whose strict
+      format (magic, schema, marker, length, content, FNV-1a) makes a
+      torn or corrupted can always a discard, never a lie; atomic
+      writes via `.part` plus `rename`; plate misfortune counts
+      `io_fehler` and still hands out the content — the kitchen must
+      not fail at packing; cans above the cap translate but never
+      store; and `setze_treiber_caches` bends Mesa's
+      `MESA_SHADER_CACHE_DIR` into the chosen root
+      (`tests/einwecker.rs`: 8 gates; docs/rendering.md §13). Honest
+      leftover: the render path does not yet pass a real naga
+      translator through — the translation step is carried in, and
+      its wiring awaits the kitchen's own strike; vendor paths beyond
+      Mesa are documented, not driven)*
 - [ ] `grafik.vorwaerme` door: the game tells the kitchen what the
       next cell needs (materials, doors, weather); prediction is
       fed by streaming; opt-in, mouse and agent through the same

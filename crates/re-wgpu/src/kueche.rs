@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const FNV_GRUND: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
-fn fnv(h: u64, b: &[u8]) -> u64 {
+pub(crate) fn fnv(h: u64, b: &[u8]) -> u64 {
     let mut s = h;
     for &byte in b {
         s ^= byte as u64;
@@ -42,6 +42,8 @@ fn fnv(h: u64, b: &[u8]) -> u64 {
     }
     s
 }
+
+pub(crate) const FNV_ANFANG: u64 = FNV_GRUND;
 
 /// Der hungrigste Ast zuerst: Antrittsmenge, dann Sichtbares, dann
 /// Vorhergesehenes, dann der Rest.
