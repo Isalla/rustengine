@@ -107,7 +107,9 @@ Löschen sind je eigene Türen, die aktive Sequenz ist eine von Panel
 und Agentin geteilte Zelle — die Bibliothekszeilen des Panels listen
 jede Folge als Klickpunkt und benennen die aktive um oder kopieren
 sie durch genau diese Türen) und der Audio-Editor (`audio.*`: Busse, undo-sichere
-Klang-Ereignisse über deterministische Sinus-/Sweep-/Rausch-Synthese,
+Klang-Ereignisse über deterministische Sinus-, Sweep-, Rausch- und
+Wellen-Synthese (Sägezahn, Rechteck, Dreieck) mit benannter
+ADSR-Hüllkurve,
 Offline-Mix mit Peak/RMS, Live-Wiedergabe auf virtueller Uhr,
 WAV-Ausgabe). Ebenso der Verhaltensgraph-Editor (`behavior.*`: endliche
 Zustandsmaschinen — Zustände mit Eintrittswirkungen, überwachte

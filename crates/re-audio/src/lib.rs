@@ -58,6 +58,7 @@ pub mod sfx;
 pub mod spatial;
 pub mod stream;
 pub mod wav;
+pub mod wellen;
 
 pub use backend::Silent;
 pub use bus::{Bus, Send, MASTER};
@@ -74,3 +75,4 @@ pub use reverb::Reverb;
 pub use sample::Sample;
 pub use spatial::{attenuate, dir_of, pan_of, pan_weights, Listener};
 pub use stream::{BufferEngine, Chunk, OwnedEngine, VoiceEngine, VoiceFeed, VoiceStream};
+pub use wellen::{Adsr, Welle};

@@ -2471,7 +2471,22 @@ the exact slot picks itself before the tour (M28).*
 - [ ] Waveforms and envelope: sawtooth, square and triangle beside
       the sine; a real ADSR (attack, decay, sustain, release) as
       named patch fields — deterministic f32 arithmetic, the same
-      clamp discipline as `audio.event.add`
+      clamp discipline as `audio.event.add` *(first strike
+      landed 2026-12-24: the core `re_audio::wellen` ships sawtooth,
+      square and triangle as piecewise-linear pulses on phase 0..1
+      and the four named fields as a piecewise-linear curve; `ton()`
+      merges pulse, level and gate point by point in f32 — no
+      transcendental at all, twin runs mix bit-identical.
+      `audio.event.add` and `_set` take `attack`, `decay`, `sustain`
+      and `release` (seconds clamp to 0..=10, sustain to 0..=1,
+      non-finite values fall back to the pass-through curve), the
+      patch (`audio.ai.*`) knows all eleven fields and `audio.get`
+      reads the curve back; forms with a named curve swap the 5 ms
+      edge ramp for the ADSR, while old documents without the four
+      fields stay bit-identical on the legacy path — five core gates
+      and four door gates stand watch. Honest leftovers: the shapes
+      are not bandlimited — high frequencies alias as plain step
+      functions — and the panel does not draw the curve yet.)*
 - [ ] A note lattice: a `note` field (semitone → Hz) plus scale and
       quantization helpers, so `audio.ai.music` can write melodies
       and chords instead of bundles of single tones

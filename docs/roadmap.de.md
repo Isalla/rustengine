@@ -2650,7 +2650,23 @@ der Tour (M28).*
       neben dem Sinus; eine echte ADSR (Attack, Decay, Sustain,
       Release) als benannte Patch-Felder — deterministische
       f32-Rechenkette, dieselbe Klemm-Disziplin wie bei
-      `audio.event.add`
+      `audio.event.add` *(erster Schlag
+      gelandet 2026-12-24: der Kern `re_audio::wellen` liefert
+      Sägezahn, Rechteck und Dreieck als stücklineare Impulse auf der
+      Phase 0..1 und die vier benannten Felder als stücklineare Kurve;
+      `ton()` fügt Impuls, Pegel und Tor Punkt für Punkt in f32 —
+      kein einziges Transzendente, Zwillinge mischen bitgleich.
+      `audio.event.add` und `_set` nehmen `attack`, `decay`,
+      `sustain` und `release` an (Sekunden klemmen auf 0..=10,
+      Hallen auf 0..=1, Nicht-Endliches fällt auf die
+      Durchlasse-Kurve zurück), der Patch (`audio.ai.*`) kennt alle
+      elf Felder und `audio.get` liest die Kurve zurück; Formen mit
+      benannter Kurve tauschen die 5-ms-Randblende gegen die ADSR,
+      Altdokumente ohne die vier Felder bleiben bitgleich auf dem
+      alten Pfad — fünf Kern-Tore und vier Tür-Tore wachen.
+      Ehrlicher Rest: die Formen sind nicht bandbegrenzt — hohe
+      Frequenzen altern als reine Sprungfunktion —, und das Panel
+      zeichnet die Kurve noch nicht.)*
 - [ ] Ein Noten-Lattice: ein `note`-Feld (Halbton → Hz) plus
       Skalen- und Quantisierungs-Helfer, damit `audio.ai.music`
       Melodien und Akkorde schreiben kann statt Bündel aus

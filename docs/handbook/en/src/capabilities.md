@@ -98,7 +98,9 @@ doors of their own, the active sequence is one cell shared by panel
 and agent — the panel's library rows list every sequence as a click
 target and rename or duplicate the active one through these very
 doors) and the audio editor (`audio.*`: buses, undo-safe sound
-events over deterministic sine/sweep/noise synthesis, offline mix with
+events over deterministic sine/sweep/noise and waveform
+synthesis (sawtooth, square, triangle) with a named ADSR envelope,
+offline mix with
 peak/RMS stats, live playback on a virtual clock, WAV export) all ship
 over this seam. The behavior-graph editor (`behavior.*`: finite state
 machines — states with entry actions, guarded transitions and a numeric

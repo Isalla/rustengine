@@ -46,6 +46,12 @@ pub enum SoundForm {
     Sweep,
     /// Deterministisches Rauschen (LCG aus `seed`).
     Rauschen,
+    /// Saegezahn — Rampe von -1 nach +1 (`re_audio::wellen`).
+    Saegezahn,
+    /// Rechteck — halbe Periode +1, halbe -1 (`re_audio::wellen`).
+    Rechteck,
+    /// Dreieck — linear zwischen -1 und +1 (`re_audio::wellen`).
+    Dreieck,
 }
 
 impl SoundForm {
@@ -54,8 +60,12 @@ impl SoundForm {
             "sinus" => Ok(Self::Sinus),
             "sweep" => Ok(Self::Sweep),
             "rauschen" => Ok(Self::Rauschen),
+            "saegezahn" => Ok(Self::Saegezahn),
+            "rechteck" => Ok(Self::Rechteck),
+            "dreieck" => Ok(Self::Dreieck),
             other => Err(format!(
-                "unbekannte Klangform '{other}' (sinus|sweep|rauschen)"
+                "unbekannte Klangform '{other}' \
+                 (sinus|sweep|rauschen|saegezahn|rechteck|dreieck)"
             )),
         }
     }
@@ -65,7 +75,15 @@ impl SoundForm {
             Self::Sinus => "sinus",
             Self::Sweep => "sweep",
             Self::Rauschen => "rauschen",
+            Self::Saegezahn => "saegezahn",
+            Self::Rechteck => "rechteck",
+            Self::Dreieck => "dreieck",
         }
+    }
+
+    /// Zaehlt die Form zu den dreien, die der Wellen-Kern baut?
+    fn ist_welle(self) -> bool {
+        matches!(self, Self::Saegezahn | Self::Rechteck | Self::Dreieck)
     }
 }
 
@@ -90,6 +108,31 @@ pub struct SoundEvent {
     pub pan: f32,
     /// Saat fur Rauschen (alle Formen tragen ihn, nur Rauschen nutzt ihn).
     pub seed: u64,
+    /// ADSR: Anstiegszeit in Sekunden (0..=10; 0 = sofort an).
+    #[serde(default)]
+    pub attack: f32,
+    /// ADSR: Abfallzeit auf den Hallen in Sekunden (0..=10; 0 = keiner).
+    #[serde(default)]
+    pub decay: f32,
+    /// ADSR: Hallen-Pegel (0..=1; alter Bau ohne Feld = 1 = Durchlass).
+    #[serde(default = "sustain_voll")]
+    pub sustain: f32,
+    /// ADSR: Verklingzeit in Sekunden (0..=10; 0 = hartes Tor am Ende).
+    #[serde(default)]
+    pub release: f32,
+}
+
+/// Serde-Standard fuer ein fehlendes Hallen-Feld: volle Durchlasse-Kurve.
+fn sustain_voll() -> f32 {
+    1.0
+}
+
+impl SoundEvent {
+    /// Die benannten vier Felder als Kurve des Kerns — klemmt Muell
+    /// auf die Neutralwerte zurueck (Altbau bleibt bitgleich durchlassig).
+    pub fn huellkurve(&self) -> re_audio::Adsr {
+        re_audio::Adsr::neu(self.attack, self.decay, self.sustain, self.release)
+    }
 }
 
 /// Ein Mischer-Bus mit Verstarkung.
@@ -143,12 +186,15 @@ pub struct MixStats {
 }
 
 /// Synthese-Kern: Samples eines Ereignisses, Mono, am Rand 5 ms
-/// ein-/ausgeblendet (kein Klick). Gleiche Ein- und Ausgaben wie der
-/// spatere Geraetepfad — die Referenz sitzt hier.
+/// ein-/ausgeblendet (kein Klick) — oder, wenn die vier ADSR-Felder
+/// eine Kurve formen, diese Kurve statt der Blende. Gleiche Ein- und
+/// Ausgaben wie der spatere Geraetepfad — die Referenz sitzt hier.
 pub fn synthetisiere(e: &SoundEvent, rate: u32) -> Vec<f32> {
     let n = (e.dauer as f64 * rate as f64).round() as usize;
     let mut aus = vec![0.0f32; n];
     let ramp = ((0.005 * rate as f32) as usize).min(n / 2);
+    let kurve = e.huellkurve();
+    let geformt = !kurve.eben();
     match e.form {
         SoundForm::Sinus => {
             for (i, a) in aus.iter_mut().enumerate() {
@@ -181,17 +227,44 @@ pub fn synthetisiere(e: &SoundEvent, rate: u32) -> Vec<f32> {
                 *a = r * 0.12;
             }
         }
+        form => {
+            // Saegezahn, Rechteck, Dreieck: der Kern traegt die Kurve
+            // schon Punkt fuer Punkt in sich — stuecklinear, ohne
+            // Transzendente, bitgleich auf jeder Plattform.
+            let welle = match form {
+                SoundForm::Saegezahn => re_audio::Welle::Saegezahn,
+                SoundForm::Rechteck => re_audio::Welle::Rechteck,
+                _ => re_audio::Welle::Dreieck,
+            };
+            let kern = re_audio::wellen::ton(welle, e.freq, &kurve, e.dauer, rate);
+            for (a, k) in aus.iter_mut().zip(kern) {
+                *a = k * 0.25;
+            }
+        }
     }
-    let ramp_n = ramp.max(1) as f32;
+    if !geformt {
+        let ramp_n = ramp.max(1) as f32;
+        for (i, a) in aus.iter_mut().enumerate() {
+            let g = if i < ramp {
+                i as f32 / ramp_n
+            } else if i + ramp >= n {
+                (n - i) as f32 / ramp_n
+            } else {
+                1.0
+            };
+            *a *= g;
+        }
+        return aus;
+    }
+    if e.form.ist_welle() {
+        return aus;
+    }
+    // Sinus, Sweep, Rauschen mit benannter Kurve: die Kurve tritt an
+    // die Stelle der Blende — An- und Abschwellen besorgen die Felder.
+    let rate_f = rate.max(1) as f32;
+    let halte = (e.dauer - kurve.release).max(0.0);
     for (i, a) in aus.iter_mut().enumerate() {
-        let g = if i < ramp {
-            i as f32 / ramp_n
-        } else if i + ramp >= n {
-            (n - i) as f32 / ramp_n
-        } else {
-            1.0
-        };
-        *a *= g;
+        *a *= kurve.pegel(i as f32 / rate_f, halte);
     }
     aus
 }
@@ -864,9 +937,10 @@ fn edit(
 /// gangbar waere.
 const PATCH_SYSTEM: &str = concat!(
     "Du bist Klang-Synthesizer einer Engine. Antworte NUR mit einem ",
-    "JSON-Objekt ohne Text drumherum: {\"art\":\"sinus|sweep|rauschen\", ",
+    "JSON-Objekt ohne Text drumherum: {\"art\":\"sinus|sweep|rauschen|saegezahn|rechteck|dreieck\", ",
     "\"freq\": Hz 20-20000, \"freq_ziel\": Hz, \"dauer\": Sekunden ",
-    "0.05-60, \"gain\": 0-2, \"pan\": -1..1, \"seed\": ganze Zahl}. ",
+    "0.05-60, \"gain\": 0-2, \"pan\": -1..1, \"seed\": ganze Zahl, ",
+    "\"attack/decay/release\": Sekunden 0-10, \"sustain\": 0-1}. ",
     "Keine Erklaerung, kein Markdown."
 );
 
@@ -918,7 +992,19 @@ fn json_aus_antwort(text: &str) -> Result<Value, String> {
 }
 
 /// Die erlaubten Patch-Felder — unbekanntes wird beim Namen genannt.
-const PATCH_FELDER: [&str; 7] = ["art", "freq", "freq_ziel", "dauer", "gain", "pan", "seed"];
+const PATCH_FELDER: [&str; 11] = [
+    "art",
+    "freq",
+    "freq_ziel",
+    "dauer",
+    "gain",
+    "pan",
+    "seed",
+    "attack",
+    "decay",
+    "sustain",
+    "release",
+];
 
 /// Patch -> Klang-Ereignis: dieselben Klemmbereiche wie bei
 /// `audio.event.add`; der Bus kommt spaeter von der Tür.
@@ -953,6 +1039,10 @@ fn patch_zu_event(name: &str, patch: &Value, seed_basis: u64) -> Result<SoundEve
             .get("seed")
             .and_then(|v| v.as_u64())
             .unwrap_or(seed_basis),
+        attack: geklemmt(patch, "attack", 0.0, 0.0, re_audio::wellen::SEK_KAPPE),
+        decay: geklemmt(patch, "decay", 0.0, 0.0, re_audio::wellen::SEK_KAPPE),
+        sustain: geklemmt(patch, "sustain", 1.0, 0.0, 1.0),
+        release: geklemmt(patch, "release", 0.0, 0.0, re_audio::wellen::SEK_KAPPE),
     })
 }
 
@@ -1010,6 +1100,10 @@ fn demo_doc() -> AudioDoc {
                 bus: "master".into(),
                 pan: 0.0,
                 seed: 1,
+                attack: 0.0,
+                decay: 0.0,
+                sustain: 1.0,
+                release: 0.0,
             },
             SoundEvent {
                 name: "horn".into(),
@@ -1022,6 +1116,10 @@ fn demo_doc() -> AudioDoc {
                 bus: "sfx".into(),
                 pan: 0.0,
                 seed: 2,
+                attack: 0.0,
+                decay: 0.0,
+                sustain: 1.0,
+                release: 0.0,
             },
             SoundEvent {
                 name: "wind".into(),
@@ -1034,6 +1132,10 @@ fn demo_doc() -> AudioDoc {
                 bus: "sfx".into(),
                 pan: 0.0,
                 seed: 42,
+                attack: 0.0,
+                decay: 0.0,
+                sustain: 1.0,
+                release: 0.0,
             },
         ],
     }
@@ -1045,6 +1147,18 @@ fn geklemmt(args: &Value, feld: &str, standard: f32, lo: f32, hi: f32) -> f32 {
         .and_then(|v| v.as_f64())
         .map(|v| (v as f32).clamp(lo, hi))
         .unwrap_or(standard)
+}
+
+/// Die vier ADSR-Felder eines Argumentbündels, stets klemmend: Sekunden
+/// in 0..=10, Hallen in 0..=1; fehlende Felder geben die Durchlasse-Kurve.
+fn huellkurve_aus(args: &Value) -> (f32, f32, f32, f32) {
+    let k = re_audio::wellen::SEK_KAPPE;
+    (
+        geklemmt(args, "attack", 0.0, 0.0, k),
+        geklemmt(args, "decay", 0.0, 0.0, k),
+        geklemmt(args, "sustain", 1.0, 0.0, 1.0),
+        geklemmt(args, "release", 0.0, 0.0, k),
+    )
 }
 
 /// Haengt die Audio-Werkzeuge an die Naht.
@@ -1070,6 +1184,8 @@ pub fn register_audio_tools(
                         "ereignisse": doc.events.iter().map(|ev| json!({
                             "name": ev.name, "art": ev.form.as_str(), "dauer": ev.dauer,
                             "gain": ev.gain, "bus": ev.bus, "looping": ev.looping,
+                            "adsr": { "attack": ev.attack, "decay": ev.decay,
+                                      "sustain": ev.sustain, "release": ev.release },
                         })).collect::<Vec<_>>(),
                         "dauer": doc.dauer(),
                     })
@@ -1168,7 +1284,7 @@ pub fn register_audio_tools(
         seam.register(
             ToolSpec::new(
                 "audio.event.add",
-                "Ereignis anlegen: 'name', 'art' (sinus|sweep|rauschen), 'freq', 'freq_ziel', 'dauer', 'gain', 'looping', 'bus', 'pan', 'seed'",
+                "Ereignis anlegen: 'name', 'art' (sinus|sweep|rauschen|saegezahn|rechteck|dreieck), 'freq', 'freq_ziel', 'dauer', 'gain', 'looping', 'bus', 'pan', 'seed', ADSR 'attack', 'decay', 'sustain', 'release'",
                 json!({ "typ": "object", "felder": {
                     "name": { "typ": "string" },
                     "art": { "typ": "string" },
@@ -1179,7 +1295,11 @@ pub fn register_audio_tools(
                     "looping": { "typ": "boolean" },
                     "bus": { "typ": "string" },
                     "pan": { "typ": "number" },
-                    "seed": { "typ": "integer" }
+                    "seed": { "typ": "integer" },
+                    "attack": { "typ": "number" },
+                    "decay": { "typ": "number" },
+                    "sustain": { "typ": "number" },
+                    "release": { "typ": "number" }
                 } }),
             ),
             move |args| {
@@ -1208,6 +1328,7 @@ pub fn register_audio_tools(
                     .to_string();
                 let pan = geklemmt(&args, "pan", 0.0, -1.0, 1.0);
                 let seed = args.get("seed").and_then(|v| v.as_u64()).unwrap_or(1);
+                let (attack, decay, sustain, release) = huellkurve_aus(&args);
                 edit(&d, &st, &k, &format!("Ereignis '{name}' anlegen"), move |doc| {
                     if !doc.bus_exists(&bus) {
                         return Err(format!("Bus '{bus}' existiert nicht"));
@@ -1226,6 +1347,10 @@ pub fn register_audio_tools(
                         bus,
                         pan,
                         seed,
+                        attack,
+                        decay,
+                        sustain,
+                        release,
                     });
                     Ok(json!({ "ereignis": name, "art": form.as_str(), "dauer": dauer }))
                 })
@@ -1237,7 +1362,7 @@ pub fn register_audio_tools(
         seam.register(
             ToolSpec::new(
                 "audio.event.set",
-                "Ereignis-Felder andern: 'name' plus beliebige von 'freq', 'freq_ziel', 'dauer', 'gain', 'looping', 'bus', 'pan', 'seed'",
+                "Ereignis-Felder andern: 'name' plus beliebige von 'freq', 'freq_ziel', 'dauer', 'gain', 'looping', 'bus', 'pan', 'seed', 'attack', 'decay', 'sustain', 'release'",
                 json!({ "typ": "object", "felder": {
                     "name": { "typ": "string" },
                     "freq": { "typ": "number" },
@@ -1247,7 +1372,11 @@ pub fn register_audio_tools(
                     "looping": { "typ": "boolean" },
                     "bus": { "typ": "string" },
                     "pan": { "typ": "number" },
-                    "seed": { "typ": "integer" }
+                    "seed": { "typ": "integer" },
+                    "attack": { "typ": "number" },
+                    "decay": { "typ": "number" },
+                    "sustain": { "typ": "number" },
+                    "release": { "typ": "number" }
                 } }),
             ),
             move |args| {
@@ -1287,6 +1416,18 @@ pub fn register_audio_tools(
                     }
                     if let Some(v) = args.get("seed").and_then(|v| v.as_u64()) {
                         ev.seed = v;
+                    }
+                    if let Some(v) = args.get("attack").and_then(|v| v.as_f64()) {
+                        ev.attack = (v as f32).clamp(0.0, re_audio::wellen::SEK_KAPPE);
+                    }
+                    if let Some(v) = args.get("decay").and_then(|v| v.as_f64()) {
+                        ev.decay = (v as f32).clamp(0.0, re_audio::wellen::SEK_KAPPE);
+                    }
+                    if let Some(v) = args.get("sustain").and_then(|v| v.as_f64()) {
+                        ev.sustain = (v as f32).clamp(0.0, 1.0);
+                    }
+                    if let Some(v) = args.get("release").and_then(|v| v.as_f64()) {
+                        ev.release = (v as f32).clamp(0.0, re_audio::wellen::SEK_KAPPE);
                     }
                     Ok(json!({ "ereignis": name, "akzeptiert": true }))
                 })
@@ -2055,5 +2196,207 @@ mod tests {
         assert_eq!(out["busse"], json!(1));
         let pfad = ctx.workspace.resolve(&name).unwrap();
         let _ = std::fs::remove_file(&pfad);
+    }
+
+    fn ereignis<'a>(get: &'a Value, name: &str) -> &'a Value {
+        get["ereignisse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == json!(name))
+            .unwrap_or_else(|| panic!("Ereignis '{name}' nicht im Stand: {get}"))
+    }
+
+    #[test]
+    fn die_neuen_formen_und_die_adsr_gehen_durch_die_tuer() {
+        let ctx = ctx();
+        // Alle drei Wellenformen durch die Add-Tuer — gemeldet und
+        // zurueckgelesen, auch die Kurve steht im Stand.
+        ctx.call(
+            "audio.event.add",
+            json!({ "name": "zahn", "art": "saegezahn", "freq": 100.0, "dauer": 1.0,
+                    "attack": 0.25, "decay": 0.5, "sustain": 0.5, "release": 0.25 }),
+        )
+        .unwrap();
+        ctx.call(
+            "audio.event.add",
+            json!({ "name": "kant", "art": "rechteck", "freq": 100.0 }),
+        )
+        .unwrap();
+        ctx.call(
+            "audio.event.add",
+            json!({ "name": "spitz", "art": "dreieck", "freq": 100.0 }),
+        )
+        .unwrap();
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        assert_eq!(ereignis(&get, "zahn")["art"], json!("saegezahn"));
+        assert_eq!(ereignis(&get, "kant")["art"], json!("rechteck"));
+        assert_eq!(ereignis(&get, "spitz")["art"], json!("dreieck"));
+        let kurve = &ereignis(&get, "zahn")["adsr"];
+        assert_eq!(
+            (
+                kurve["attack"].as_f64().unwrap(),
+                kurve["decay"].as_f64().unwrap(),
+                kurve["sustain"].as_f64().unwrap(),
+                kurve["release"].as_f64().unwrap()
+            ),
+            (0.25, 0.5, 0.5, 0.25)
+        );
+        // Ohne Felder: die gerade Durchlasse-Kurve.
+        let kurve = &ereignis(&get, "kant")["adsr"];
+        assert_eq!(
+            (
+                kurve["attack"].as_f64().unwrap(),
+                kurve["decay"].as_f64().unwrap(),
+                kurve["sustain"].as_f64().unwrap(),
+                kurve["release"].as_f64().unwrap()
+            ),
+            (0.0, 0.0, 1.0, 0.0)
+        );
+        // Klemmung an der Tür: Ueberlauf-Sekunden und Ueberlauf-Hallen.
+        ctx.call(
+            "audio.event.add",
+            json!({ "name": "riesig", "art": "sinus", "attack": 99.0, "sustain": 4.0 }),
+        )
+        .unwrap();
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        let kurve = &ereignis(&get, "riesig")["adsr"];
+        assert_eq!(kurve["attack"].as_f64().unwrap(), 10.0);
+        assert_eq!(kurve["sustain"].as_f64().unwrap(), 1.0);
+        // Und das Setzen formt nach: die Senke nimmt, was die Quelle gab.
+        // Messstelle auf dem Achtel 0.125 — in f32 wie JSON exakt.
+        ctx.call(
+            "audio.event.set",
+            json!({ "name": "kant", "attack": 0.125, "release": -2.0 }),
+        )
+        .unwrap();
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        let kurve = &ereignis(&get, "kant")["adsr"];
+        assert_eq!(kurve["attack"].as_f64().unwrap(), 0.125);
+        assert_eq!(kurve["release"].as_f64().unwrap(), 0.0);
+    }
+
+    #[test]
+    fn der_patch_kennt_form_und_kurve() {
+        let e = patch_zu_event(
+            "ki",
+            &json!({ "art": "dreieck", "freq": 220.0,
+                     "attack": 99.0, "decay": -1.0, "sustain": 0.4, "release": 2.0 }),
+            5,
+        )
+        .unwrap();
+        assert_eq!(e.form, SoundForm::Dreieck);
+        assert_eq!(
+            (e.attack, e.decay, e.sustain, e.release),
+            (10.0, 0.0, 0.4, 2.0)
+        );
+        // Altbau-Patch ohne die vier Felder: Durchlasse-Kurve.
+        let alt = patch_zu_event("alt", &json!({ "art": "sinus" }), 1).unwrap();
+        assert!(alt.huellkurve().eben());
+        // Fremde Felder bleiben beim Namen genannt — auch alte Kandidaten.
+        assert!(
+            patch_zu_event("x", &json!({ "art": "sinus", "huelle": 0.5 }), 1)
+                .unwrap_err()
+                .contains("huelle")
+        );
+    }
+
+    #[test]
+    fn altpapier_faellt_in_die_durchlasse_kurve_zurueck() {
+        // Ein Dokumentblatt von vor der Kurve: keine vier Felder im
+        // JSON — beim Laden Durchlasse-Werte, und die Synthese bleibt
+        // bitgleich dem alten Pfad (Rampe statt Kurve).
+        let alt: SoundEvent = serde_json::from_str(
+            r#"{"name":"alt","form":"sinus","freq":440.0,"freq_ziel":440.0,
+               "dauer":0.5,"gain":1.0,"looping":false,"bus":"master","pan":0.0,"seed":3}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (alt.attack, alt.decay, alt.sustain, alt.release),
+            (0.0, 0.0, 1.0, 0.0)
+        );
+        assert!(alt.huellkurve().eben());
+        let wie_neu = SoundEvent {
+            name: "alt".into(),
+            form: SoundForm::Sinus,
+            freq: 440.0,
+            freq_ziel: 440.0,
+            dauer: 0.5,
+            gain: 1.0,
+            looping: false,
+            bus: "master".into(),
+            pan: 0.0,
+            seed: 3,
+            attack: 0.0,
+            decay: 0.0,
+            sustain: 1.0,
+            release: 0.0,
+        };
+        let a: Vec<u32> = synthetisiere(&alt, 44100)
+            .iter()
+            .map(|v| v.to_bits())
+            .collect();
+        let b: Vec<u32> = synthetisiere(&wie_neu, 44100)
+            .iter()
+            .map(|v| v.to_bits())
+            .collect();
+        assert_eq!(a, b, "Altpapier darf nicht anders klingen");
+        assert_eq!(a[0], 0.0f32.to_bits(), "Randblende steht noch");
+    }
+
+    #[test]
+    fn wellen_formen_mischen_bitgleich_und_im_rahmen() {
+        let base = SoundEvent {
+            name: "welle".into(),
+            form: SoundForm::Rechteck,
+            freq: 440.0,
+            freq_ziel: 440.0,
+            dauer: 0.5,
+            gain: 1.0,
+            looping: false,
+            bus: "master".into(),
+            pan: 0.0,
+            seed: 1,
+            attack: 0.05,
+            decay: 0.1,
+            sustain: 0.6,
+            release: 0.2,
+        };
+        let a: Vec<u32> = synthetisiere(&base, 44100)
+            .iter()
+            .map(|v| v.to_bits())
+            .collect();
+        let b: Vec<u32> = synthetisiere(&base, 44100)
+            .iter()
+            .map(|v| v.to_bits())
+            .collect();
+        assert_eq!(a, b, "derselbe Ton meldete zwei Wahrheiten");
+        let aus = synthetisiere(&base, 44100);
+        assert!(
+            aus.iter().all(|v| v.abs() <= 0.25 + 1.0e-7),
+            "Rahmen 0.25 haelt"
+        );
+        assert!(aus[0].abs() < 1.0e-6, "die Kurve schwillt an, kein Klick");
+        assert!(aus[aus.len() - 1].abs() < 1.0e-3, "die Kurve verklingt");
+        // Der Kern darunter: dieselben Punkte, die `wellen::ton` baut —
+        // die Tür scalaert sie nur auf 0.25.
+        let dreieck = SoundEvent {
+            form: SoundForm::Dreieck,
+            ..base.clone()
+        };
+        let kern = re_audio::wellen::ton(
+            re_audio::Welle::Dreieck,
+            base.freq,
+            &base.huellkurve(),
+            base.dauer,
+            44100,
+        );
+        assert!(
+            synthetisiere(&dreieck, 44100)
+                .iter()
+                .zip(&kern)
+                .all(|(v, k)| (v * 4.0 - k).abs() <= 1.0e-7),
+            "die Tür baut einen anderen Ton als der Kern"
+        );
     }
 }
