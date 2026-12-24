@@ -2436,6 +2436,21 @@ decides otherwise.*
       a control drop of water rings on the same floor, paint from a
       height folds as it lands; stamp chain of film field and decal
       list, comparable run to run
+       *(first strike landed 2026-12-24: `crates/re-editor/tests/
+       farbe_beweis.rs` proves it headless — four gates on one footprint:
+       the same bucket (2 litres) rings on the lake — at least four sign
+       flips at the observer, crest and trough — while its twin creeps as
+       a film on the land, its crest never growing past the rounding
+       truce (1e-9 m); poured paint spreads without a single ripple —
+       roughness and crest fall monotonically, the amount stays bit-true;
+       a stream from a height folds — measured 2.6 mm against 1.0 mm for
+       the timed trickle of the same 800 µl — and once it runs dry the
+       fold decays monotonically, the film knows no ringing; plus the
+       pinned stamp chain of the whole film field and the decal list
+       (every cell over 10 µm, in footprint order) — `4f31d4e54f082af8`,
+       identical run to run. Honestly: a core proof so far, no scene
+       doors yet for film, wall or shore, and no picture scene in the
+       window — no image pin touched; those follow with the doors.)*
 - *Parked thoughts, not scheduled:* the rope-coiling effect (honey
       braids as it piles), oobleck (solid under a blow, liquid at
       rest), colour mixing on the floor, slime trails that grip,

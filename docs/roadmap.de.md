@@ -2612,6 +2612,22 @@ M26 eingeplant, solange der Autor nicht anders entscheidet.*
       runzelt auf derselben Fläche, Farbe aus Höhe häuft Falten —
       Stempel-Kette aus Schicht-Feld und Dekal-Liste, von Lauf zu
       Lauf vergleichbar
+       *(erster Schlag gelandet 2026-12-24: `crates/re-editor/tests/
+       farbe_beweis.rs` beweist es headless — vier Tore auf demselben
+       Grundriss: derselbe Eimer (2 Liter) wellt im See — mindestens vier
+       Vorzeichenwechsel am Beobachter, Kamm und Mulde —, während sein
+       Zwilling auf dem Land als Film kriecht, dessen Kuppe nirgends über
+       den Rundungs-Frieden (1e-9 m) wächst; gegossene Farbe breitet sich
+       ohne einzige Welligkeit — Rauhigkeit und Kuppe fallen monoton, die
+       Menge bleibt bitgenau erhalten; ein Strahl aus Höhe häuft Falten —
+       gemessen 2,6 mm gegen 1,0 mm des getakteten Tropfens derselben
+       800 µl — und versiegt er, zerfällt die Falte wieder monoton,
+       Ringen kennt der Film nicht; dazu die festgenagelte Stempel-Kette
+       aus vollem Schicht-Feld plus Dekal-Liste (alle Zellen über 10 µm,
+       in Grundriss-Reihenfolge) — `4f31d4e54f082af8`, von Lauf zu Lauf
+       gleich. Ehrlich: Kern-Beweis, noch ohne Szenen-Türen für Film,
+       Wand und Ufer und ohne Bild-Szene im Fenster — kein Bild-Pin
+       angefasst; die folgen mit den Türen.)*
 - *Depot-Gedanken, nicht eingeplant:* Seilwinden-Effekt (Honig häuft
       sich in Schlingen), Oobleck (unter Schlag fest, in Ruhe flüssig),
       Farb-Mischen auf dem Boden, Schleim-Spuren mit Kleben, glimmende
