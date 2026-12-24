@@ -2718,6 +2718,19 @@ doors.*
       encrypted sessions
 - [ ] Gameplay replays: record the input stream, replay it
       byte-identical — M21's statistics seams feed the scoreboard
+      *(first strike landed 2026-12-24: `re_net::replay` carries the
+      `RPL1` container — magic, game name, tick rate, the §8 input
+      stream canonically sorted by (player, tick), and a hand-made
+      FNV-1a tail that catches corruption, not a forger; strict
+      decoders (wrong magic, cuts, rest, lying lengths, duplicate
+      rows, tick zero are errors), `fahren` steps a recording through
+      a `Replica` punctual as a host, and the gates pin golden bytes,
+      bit-identical re-bakes and the proof that the recording replays
+      the live match's full state track, tick by tick
+      (`tests/replay.rs`; docs/netcode.md §9). Honest leftover: the
+      M21 scoreboard seams are not wired yet — a recording carries no
+      match results — and no in-game recorder captures the live
+      stream to disk yet)*
 - [ ] VoIP: voice over the session; capture already lives in
       `re-audio` (`mikro`)
 

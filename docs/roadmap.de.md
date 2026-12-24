@@ -2910,6 +2910,21 @@ deterministische Zwillinge, Registry-Türen.*
 - [ ] Nachspiele: den Eingabe-Strom aufzeichnen und zeichengleich
       wieder abspielen — die Statistik-Nähte aus M21 speisen die
       Tafel
+      *(erster Schlag gelandet 2026-12-24: `re_net::replay` trägt den
+      `RPL1`-Behälter — Magie, Spielname, Taktrate, der Eingabe-Strom
+      in §8-Kodierung kanonisch nach (Spieler, Takt) sortiert, und am
+      Ende eine handgemachte FNV-1a-Prüfsumme, die Korruption fängt,
+      nicht einen Fälscher; strenge Decoder (fremde Magie,
+      Abschnitte, Reste, lügende Längen, doppelte Zeilen und Takt
+      Null sind Fehler), `fahren` schiebt eine Aufzeichnung
+      pünktlich wie beim Gastgeber durch einen `Replica`, und die
+      Tore nageln Gold-Bytes, bitgleiches Nachbacken und den Beweis
+      fest, dass die Aufnahme die volle Stand-Spur der Live-Partie
+      Takt für Takt nachspielt (`tests/replay.rs`; docs/netcode.md
+      §9). Ehrlicher Rest: die Statistik-Nähte aus M21 speisen die
+      Tafel noch nicht — eine Aufnahme trägt keine Partie-Ergebnisse —
+      und kein Spiel-Aufnehmer schreibt den Live-Strom noch auf
+      Platte)*
 - [ ] Sprechen unter Spielern (VoIP): Stimme über die Sitzung; die
       Aufnahme lebt schon in `re-audio` (`mikro`)
 

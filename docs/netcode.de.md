@@ -192,3 +192,33 @@ eine Schätzung schreitet, und ein Kunden-Zwilling, der vorausläuft
 und zurückspult, müssen an der Spitze bytegleich enden; derselbe
 Fahrplan, zweimal gefahren, hinterlässt bitgleiche Stand-Spuren;
 verjährte Korrekturen und die Vorwärts-Siegelung haben eigene Tore.
+
+## 9. Nachspiele (RPL1, M29 Kiste 3)
+
+Ein Nachspiel ist der Eingabe-Strom einer Partie und nichts weiter:
+Wer eine Aufzeichnung durch denselben Schritt-Mechanismus schickt
+wie die Live-Partie (§8), bekommt die Partie zurück — Takt für
+Takt, zeichengleich; die Determinismus-Doktrin als Speicherformat.
+`re_net::replay` trägt den Behälter **RPL1**: Magie
+`RPL1\0\0\0\0`, ein Varint-vorlängiger Spielname, eine
+Varint-Taktrate (Anzeige-Metadaten), der Eingabe-Strom in der
+Kodierung aus §8 (kanonisch nach `(Spieler, Takt)` sortiert —
+gleiche Mengen backen bitgleiche Bytes), und am Ende eine
+FNV-1a-Prüfsumme über alles Vorherige. Die Prüfsumme ist
+handgemacht und ehrlich: sie fängt Korruption und Riss, nicht
+einen entschlossenen Fälscher — eine Unterschrift trägt das
+Format nicht.
+
+Die Decoder bleiben so streng wie der Rest des Crates: fremde
+Magie, Abschnitte, Reste, lügende Längenfelder, doppelte
+`(Spieler, Takt)`-Zeilen und Takt Null sind Fehler, nie Winke.
+`replay::fahren` schiebt eine gelesene Folge taktrein durch einen
+`Replica`: je Takt erst notieren, dann schreiten — pünktlich wie
+beim Gastgeber, ohne Schätzung und ohne Rückspul.
+
+`tests/replay.rs` (6 Tore) nagelt Gold-Bytes fürs Layout fest,
+bitgleiches Nachbacken, eine Flip-jedes-Byte- und
+Abschnitt-überall-Beschädigungs-Prüfung, die stets im Fehler
+enden muss, und den Beweis, dass der aufgezeichnete Strom die
+volle Stand-Spur der Live-Partie nachspielt — Takt für Takt,
+nicht erst am Ende.

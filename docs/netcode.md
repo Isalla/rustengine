@@ -179,3 +179,30 @@ host twin that steps the full stream without guessing and a client
 twin that runs ahead and rewind must end byte-identical at the tip;
 the same script run twice leaves bit-identical state tracks; stale
 corrections and the forward seal have their own gates.
+
+## 9. Gameplay replay (RPL1, M29 box 3)
+
+A replay is the input stream of a match and nothing more: whoever
+pushes a recording through the same step mechanism as the live
+match (§8) gets the match back, tick by tick, byte-identical — the
+determinism doctrine as a storage format. `re_net::replay` carries
+the container **RPL1**: magic `RPL1\0\0\0\0`, a varint-prefixed
+game name, a varint tick rate (display metadata), the input stream
+in the §8 encoding (canonically sorted by `(player, tick)` — equal
+sets bake bit-identical bytes), and a trailing FNV-1a checksum
+over everything before it. The checksum is hand-made and honest:
+it catches corruption and tears, not a determined forger — the
+format carries no signature.
+
+Decoders stay as strict as the rest of the crate: wrong magic,
+short cuts, trailing bytes, lying length fields, duplicate
+`(player, tick)` rows and tick zero are errors, never hints.
+`replay::fahren` steps a read stream through a `Replica` in
+lockstep — per tick note first, then step, punctual as a host,
+with neither guesses nor rewinds.
+
+`tests/replay.rs` (6 gates) pins golden bytes for the layout,
+bit-identical re-bakes, a flip-every-byte and cut-everywhere
+corruption battery that must always end in an error, and the
+proof that the recorded stream replays the live match's full
+state track — tick by tick, not just at the tip.
