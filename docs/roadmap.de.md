@@ -2713,6 +2713,28 @@ der Tour (M28).*
       Ehrlicher Rest: Das Panel zeigt den Takt noch nicht, die
       Musik-Tür schreibt weiter Einzel-Ereignisse (Akkorde bleiben
       Bündel), und ein Klick-Arrangement fehlt.)*
+- [ ] Effekte-Baukasten: Soundeffekte aus Rezepten backen (Ton- und
+      Rausch-Anteil, gleitende Frequenz, Dämpfung, Schwank, Hülle) —
+      das Spiel ruft benannte Rezepte, Spieler und Agentin legen
+      eigene dazu, derselbe Same backt denselben Klang
+      *(Nutzerbestellung 2026-12-24, nach Kiste 3; erster Schlag
+      gelandet ebenda: der Kern `re_audio::effekte` braut neun
+      klemmende Zahlen zu Rahmen — SplitMix64 würfelt das Rauschen,
+      stücklineare Schwingung, Einpol-Dämpfung, Schwankzittern und
+      Dreieck-Hülle, kein Transzendente; fünf Kern-Tore wachen über
+      Vorrat, Länge und Rand, Samen, Müll und Dämpfer. Das
+      Audio-Dokument trägt die eigenen Rezepte als Daten (`rezepte`,
+      Altdokumente kennen nur den Vorrat); durch die Türen ruft es
+      das Spiel: `audio.sfx.list` zeigt den Vorrat (Klick, Schritt,
+      Schlag, Explosion, Surren, Piep, Platscher, Wischen) und die
+      eigenen Rezepte, `audio.sfx.set` backt oder überarbeitet eins
+      Feld für Feld — Müll wird Hausmaß, Undo nimmt jeden Tritt
+      zurück —, und `audio.sfx.play` wirft die Stimme live an
+      (derselbe Same backt bitgleich). `audio.get` liest die eigenen
+      Rezepte mit. Ehrlicher Rest: Die Rezepte leben nur als
+      Live-Türen — Offline-Mix, Sequenzer-Audiokeys und die
+      KI-Patch-Schiene kennen sie noch nicht, und das Panel backt
+      sie noch nicht.)*
 
 ## M28 — Finale: die Demo-Tour — ein Tag im Hafen ⬜
 

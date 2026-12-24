@@ -50,7 +50,7 @@ impl Welle {
     }
 
     /// Der Impuls bei der Phase in 0..1 — stücklinear, immer in -1..=1.
-    fn puls(self, phase: f32) -> f32 {
+    pub fn puls(self, phase: f32) -> f32 {
         match self {
             Self::Saegezahn => 2.0 * phase - 1.0,
             Self::Rechteck => {

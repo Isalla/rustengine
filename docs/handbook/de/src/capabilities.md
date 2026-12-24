@@ -48,7 +48,13 @@ Tempo, Schläge pro Takt und Unterteilung als Daten
 (`audio.tempo.set`, `audio.get`); `audio.ai.music` kann deren
 Rasterstufe übernehmen (`takt_raster`), und `seq.key.set` reitet
 den Takt: `schlag` setzt Keys auf Schlagzahlen, `rastern` hobelt
-sie auf die Stufe.
+sie auf die Stufe. Der Effekte-Baukasten macht
+Soundeffekte zu Daten: `audio.sfx.list` zeigt den Vorrat (Klick,
+Schritt, Schlag, Explosion, Surren, Piep, Platscher, Wischen) und die
+eigenen Rezepte des Dokuments, `audio.sfx.set` backt ein Rezept aus
+neun klemmenden Zahlen (Ton und Rauschen, gleitende Frequenz,
+Dämpfung, Schwank), und `audio.sfx.play` wirft es live ins Spiel —
+derselbe Same backt bitgleich.
 
 ## Welt-Werkzeuge
 

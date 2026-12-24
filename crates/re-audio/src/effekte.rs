@@ -1,0 +1,348 @@
+//! Ton-Kit Kiste 4 — der Effekte-Baukasten: Klangrezepte für
+//! Soundeffekte, die das Spiel ruft und der Spieler selbst backt.
+//!
+//! Ein [`Rezept`] beschreibt einen Ton im Baukasten-Sinne: wie viel
+//! Ton und wie viel Rauschen er trägt, welche Frequenz er wo startet
+//! und wohin gleitet, wie lang er ist, wie er ansteigt, wie dumpf er
+//! klingt und ob er schwankt. [`backen`] braut daraus Sample-Rahmen —
+//! ganz in der Doktrin des Hauses: nur stücklineare Rechnung, kein
+//! Transzendentes, kein System-Zufall. Das Rauschen würfelt eine
+//! SplitMix64-Saat (wie die Event-Bank in [`crate::sfx`]), darum
+//! würfelt derselbe Samen bitgleich denselben Klang.
+//!
+//! Die [`vorrat`]-Tafel nennt die fertigen Rezepte des Kastens —
+//! Klick, Schritt, Schlag, Explosion, Surren, Piep, Platscher,
+//! Wischen — und jeder darf eigene Rezepte dazulegen: alle Zahlen
+//! klemmen in [`Rezept::genormt`] in ihre Bereiche, Müll backt nicht,
+//! sondern wird Hausmaß.
+
+use crate::wellen::{Welle, SEK_KAPPE};
+
+/// SplitMix64-Schritt (Stahl-Golden-Ratio-Konstante) — dieselbe Quelle
+/// wie in [`crate::sfx`]: reine `u64`-Ganzzahlarithmetik, platformfest.
+const GOLDEN: u64 = 0x9E37_79B9_7F4A_7C15;
+
+/// Ein SplitMix64-Tritt: neuer Zustand und würfelnischer Wert.
+fn wuerfeln(zustand: u64) -> (u64, u64) {
+    let z = zustand.wrapping_add(GOLDEN);
+    let mut x = z;
+    x ^= x >> 30;
+    x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x ^= x >> 27;
+    x = x.wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    (z, x)
+}
+
+/// Das Klangrezept: neun Zahlen, die allesamt klemmen, nie stolpern.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rezept {
+    /// Die Tonform des tonalen Anteils.
+    pub welle: Welle,
+    /// Töner Anteil 0..=1 — der Rest ist Rauschen.
+    pub ton: f32,
+    /// Startfrequenz in Hz.
+    pub freq: f32,
+    /// Zielfrequenz in Hz — linear über die Länge geglitten.
+    pub freq_ziel: f32,
+    /// Länge in Sekunden (0.01..=10).
+    pub dauer: f32,
+    /// Anstiegszeit in Sekunden (0 = sofort hell).
+    pub angriff: f32,
+    /// Dämpfung 0..=1 — der Einpol-Filter, 0 hell, 1 dumpf.
+    pub klang: f32,
+    /// Schwanktiefe 0..=1 (Zittern der Lautstärke).
+    pub wanken: f32,
+    /// Schwankfrequenz in Hz (0..=40).
+    pub wanken_hz: f32,
+}
+
+impl Default for Rezept {
+    /// Der schlichte Ton: rechteck, rein tonal, 440 Hz, eine halbe
+    /// Sekunde, ohne Rand und ohne Schwank.
+    fn default() -> Self {
+        Self {
+            welle: Welle::Rechteck,
+            ton: 1.0,
+            freq: 440.0,
+            freq_ziel: 440.0,
+            dauer: 0.5,
+            angriff: 0.0,
+            klang: 0.0,
+            wanken: 0.0,
+            wanken_hz: 0.0,
+        }
+    }
+}
+
+impl Rezept {
+    /// Klemmt jede Zahl in ihren Bereich; nicht-endliche Werte fallen
+    /// auf das Default-Rezept-Feld zurück (Kiste-1-Disziplin).
+    pub fn genormt(mut self) -> Self {
+        self.ton = endlich(self.ton, 1.0).clamp(0.0, 1.0);
+        self.freq = endlich(self.freq, 440.0).clamp(1.0, 20_000.0);
+        self.freq_ziel = endlich(self.freq_ziel, self.freq).clamp(1.0, 20_000.0);
+        self.dauer = endlich(self.dauer, 0.5).clamp(0.01, SEK_KAPPE);
+        self.angriff = endlich(self.angriff, 0.0).clamp(0.0, SEK_KAPPE);
+        self.klang = endlich(self.klang, 0.0).clamp(0.0, 1.0);
+        self.wanken = endlich(self.wanken, 0.0).clamp(0.0, 1.0);
+        self.wanken_hz = endlich(self.wanken_hz, 0.0).clamp(0.0, 40.0);
+        self
+    }
+
+    /// Baut das Rezept aus rohen Zahlen — die Sprache der Tueren:
+    /// die acht Zahlen in Feldreihenfolge (`ton, freq, freq_ziel,
+    /// dauer, angriff, klang, wanken, wanken_hz`), jede klemmt,
+    /// Muell wird Hausmass.
+    pub fn baue(welle: Welle, roh: [f32; 8]) -> Self {
+        let [ton, freq, freq_ziel, dauer, angriff, klang, wanken, wanken_hz] = roh;
+        Self {
+            welle,
+            ton,
+            freq,
+            freq_ziel,
+            dauer,
+            angriff,
+            klang,
+            wanken,
+            wanken_hz,
+        }
+        .genormt()
+    }
+
+    /// Braut die Sample-Rahmen bei der gegebenen Satzrate:
+    /// gleitender Ton, würfelndes Rauschen, Einpol-Dämpfung,
+    /// Schwankzittern und eine dreieckige Hülle (Anstieg, Verklang).
+    /// Stets in -1..=1 — das Spiel darf sich nicht die Ohren brechen.
+    pub fn backen(&self, seed: u64, rate: u32) -> Vec<f32> {
+        let r = self.genormt();
+        let rate = rate.max(1_000) as usize;
+        let ramen = ((r.dauer * rate as f32) as usize).max(1);
+        let angriff_ram = ((r.angriff * rate as f32) as usize).min(ramen - 1);
+        let schritt = 1.0 / rate as f32;
+        let mut out = Vec::with_capacity(ramen);
+        let (mut ph, mut lfo, mut tief, mut zustand) = (0.0f32, 0.0f32, 0.0f32, seed);
+        for i in 0..ramen {
+            // Der Ton: Frequenz linear geglitten, Phase stücklinear.
+            let anteil = i as f32 / ramen as f32;
+            let f = r.freq + (r.freq_ziel - r.freq) * anteil;
+            ph += f * schritt;
+            ph -= ph.floor();
+            let saege = r.welle.puls(ph);
+            // Das Rauschen: ein Wurf je Rahmen, auf -1..=1 gemünzt.
+            let (z, wert) = wuerfeln(zustand);
+            zustand = z;
+            let zischen = (wert >> 40) as f32 / 8_388_608.0 - 1.0;
+            let s = r.ton * saege + (1.0 - r.ton) * zischen;
+            // Der Einpol-Daempfer: klang = 0 laesst durch, klang = 1
+            // schliesst die Eigenecke bis auf ein Hundertstel — der
+            // langsame Rest bleibt hörbar, Hausmass backt nie stumm.
+            if r.klang > 0.0 {
+                tief += (1.0 - r.klang * 0.99) * (s - tief);
+            } else {
+                tief = s;
+            }
+            // Der Schwank: ein Dreieck-Zittern hobelt den Pegel.
+            lfo += r.wanken_hz * schritt;
+            lfo -= lfo.floor();
+            let zitter = 1.0 - r.wanken * (0.5 - 0.5 * Welle::Dreieck.puls(lfo));
+            // Die Hülle: Anstieg, dann linearer Verklang bis zur letzten Rahm.
+            let huelle = if angriff_ram > 0 && i < angriff_ram {
+                i as f32 / angriff_ram as f32
+            } else {
+                (ramen - i) as f32 / (ramen - angriff_ram) as f32
+            };
+            out.push((tief * zitter * huelle).clamp(-1.0, 1.0));
+        }
+        out
+    }
+}
+
+/// Nicht-endliche Zahlen fallen aufs Hausmaß, endliche bleiben.
+fn endlich(wert: f32, heil: f32) -> f32 {
+    if wert.is_finite() {
+        wert
+    } else {
+        heil
+    }
+}
+
+/// Die Rezepte des Kastens, mit Namen.
+pub fn vorrat() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("klick", "trockener Nuss-Kurzschlag"),
+        ("schritt", "Leder auf Stein"),
+        ("schlag", "dumpfer Holzhieb"),
+        ("explosion", "Grollen mit Sausende"),
+        ("surren", "Werkstattmaschine"),
+        ("piep", "heller Melodiebiss"),
+        ("platscher", "Wasser vom Kiel"),
+        ("wischen", "Besen über Pflaster"),
+    ]
+}
+
+/// Der Name -> das Rezept; unbekannte Namen finden keins.
+pub fn rezept(name: &str) -> Option<Rezept> {
+    let r = match name {
+        "klick" => Rezept::baue(Welle::Rechteck, [0.0, 1.0, 1.0, 0.02, 0.0, 0.0, 0.0, 0.0]),
+        "schritt" => Rezept::baue(
+            Welle::Dreieck,
+            [0.15, 180.0, 60.0, 0.09, 0.002, 0.6, 0.0, 0.0],
+        ),
+        "schlag" => Rezept::baue(
+            Welle::Saegezahn,
+            [0.6, 120.0, 40.0, 0.25, 0.001, 0.75, 0.0, 0.0],
+        ),
+        "explosion" => Rezept::baue(
+            Welle::Saegezahn,
+            [0.25, 90.0, 25.0, 1.4, 0.02, 0.9, 0.3, 6.0],
+        ),
+        "surren" => Rezept::baue(
+            Welle::Rechteck,
+            [1.0, 110.0, 110.0, 0.8, 0.02, 0.3, 0.6, 24.0],
+        ),
+        "piep" => Rezept::baue(
+            Welle::Dreieck,
+            [1.0, 880.0, 880.0, 0.15, 0.01, 0.0, 0.0, 0.0],
+        ),
+        "platscher" => Rezept::baue(
+            Welle::Saegezahn,
+            [0.3, 600.0, 90.0, 0.3, 0.005, 0.5, 0.25, 14.0],
+        ),
+        "wischen" => Rezept::baue(Welle::Rechteck, [0.0, 1.0, 1.0, 0.35, 0.08, 0.85, 0.0, 0.0]),
+        _ => return None,
+    };
+    Some(r)
+}
+
+// ── Unit-Tore ──────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn der_vorrat_kennt_seine_namen() {
+        assert_eq!(vorrat().len(), 8);
+        for (name, _) in vorrat() {
+            let r = rezept(name).unwrap_or_else(|| panic!("Rezept '{name}' fehlt"));
+            assert_eq!(r, r.genormt(), "'{name}' steht nicht im Hausmaß");
+            assert!(r.ton >= 0.0 && r.ton <= 1.0);
+            assert!(r.dauer >= 0.01 && r.dauer <= SEK_KAPPE);
+        }
+        assert!(rezept("maulorgel").is_none(), "erfundene Namen backt nicht");
+    }
+
+    #[test]
+    fn das_backen_haelt_laenge_und_rahmen() {
+        for (name, _) in vorrat() {
+            let r = rezept(name).unwrap();
+            for rate in [22_050u32, 44_100, 48_000] {
+                let wellen = r.backen(7, rate);
+                let soll = (r.dauer * rate as f32) as usize;
+                assert!(
+                    wellen.len().abs_diff(soll) <= 1,
+                    "'{name}' bei {rate}: {} statt ~{soll}",
+                    wellen.len()
+                );
+                for v in &wellen {
+                    assert!(
+                        v.is_finite() && (-1.0..=1.0).contains(v),
+                        "'{name}' malt über den Rand"
+                    );
+                }
+            }
+        }
+        // Der Ton ist nicht stumm: jedes Rezept hebt die Hand.
+        for (name, _) in vorrat() {
+            let peak = rezept(name)
+                .unwrap()
+                .backen(7, 44_100)
+                .iter()
+                .fold(0.0f32, |m, v| m.max(v.abs()));
+            assert!(peak > 0.1, "'{name}' klingt nach nichts ({peak})");
+        }
+    }
+
+    #[test]
+    fn der_samen_mahlt_gleich_und_anders() {
+        for (name, _) in vorrat() {
+            let r = rezept(name).unwrap();
+            let a = r.backen(11, 44_100);
+            let b = r.backen(11, 44_100);
+            assert_eq!(
+                a.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                b.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "'{name}' würfelte dem Samen zwei Wahrheiten"
+            );
+            if r.ton < 1.0 {
+                // Rausch-Träger müssen auf anderer Saat anders klingen.
+                let c = r.backen(12, 44_100);
+                assert_ne!(
+                    a.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    c.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    "'{name}' ignoriert seinen Samen"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn der_muell_wird_hausmass() {
+        let mull = Rezept {
+            welle: Welle::Saegezahn,
+            ton: f32::NAN,
+            freq: -9_000.0,
+            freq_ziel: f32::INFINITY,
+            dauer: -1.0,
+            angriff: 1e9,
+            klang: 4.0,
+            wanken: f32::NEG_INFINITY,
+            wanken_hz: -7.0,
+        };
+        let heil = mull.genormt();
+        assert_eq!(heil.ton, 1.0, "NAN-Ton wird voller Ton");
+        assert_eq!(heil.freq, 1.0);
+        assert_eq!(
+            heil.freq_ziel, 1.0,
+            "INFINITY-Ziel faellt auf die Startfrequenz"
+        );
+        assert_eq!(heil.dauer, 0.01);
+        assert_eq!(heil.angriff, SEK_KAPPE);
+        assert_eq!(heil.klang, 1.0);
+        assert_eq!(heil.wanken, 0.0);
+        assert_eq!(heil.wanken_hz, 0.0);
+        let wellen = mull.backen(3, 44_100);
+        assert!(!wellen.is_empty());
+        assert!(wellen
+            .iter()
+            .all(|v| v.is_finite() && (-1.0..=1.0).contains(v)));
+        // Hausmass backt nie stumm: auch der harteste Muell hebt die Hand.
+        assert!(
+            wellen.iter().fold(0.0f32, |m, v| m.max(v.abs())) > 0.1,
+            "der Daempfer hat die Eigenecke ganz geschlossen"
+        );
+        // Ohne Satzrate backt die loweste erlaubte — nie ein Absturz.
+        assert!(!rezept("klick").unwrap().backen(0, 0).is_empty());
+    }
+
+    #[test]
+    fn der_daempfer_dunkelt_ab() {
+        // Derselbe Rausch-Same, einmal hell, einmal dumpf: der Dämpfer
+        // muss die Sprünge spürbar glätten — Zahl, nicht Gefühl.
+        let hell = Rezept::baue(Welle::Rechteck, [0.0, 1.0, 1.0, 0.2, 0.0, 0.0, 0.0, 0.0]);
+        let dumpf = Rezept::baue(Welle::Rechteck, [0.0, 1.0, 1.0, 0.2, 0.0, 0.95, 0.0, 0.0]);
+        let kantig = |w: &Vec<f32>| -> f64 {
+            w.windows(2)
+                .map(|p| (p[1] - p[0]).abs() as f64)
+                .sum::<f64>()
+                / w.len() as f64
+        };
+        let k_hell = kantig(&hell.backen(5, 44_100));
+        let k_dumpf = kantig(&dumpf.backen(5, 44_100));
+        assert!(
+            k_dumpf < k_hell * 0.5,
+            "der Dämpfer dunkelt nicht ab: {k_dumpf} gegen {k_hell}"
+        );
+    }
+}

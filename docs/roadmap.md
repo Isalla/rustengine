@@ -2529,6 +2529,27 @@ the exact slot picks itself before the tour (M28).*
       Honest leftovers: the panel does not show the tempo yet, the
       music door still writes single events (chords remain bundles),
       and a click-arranger is missing.)*
+- [ ] Effects workbench: sound effects baked from recipes (tone and
+      noise share, gliding frequency, damping, wobble, envelope) —
+      the game calls named recipes, player and agent forge their own,
+      and the same seed bakes the same sound *(user order 2026-12-24,
+      after Kiste 3; first strike landed the same day: the core
+      `re_audio::effekte` brews nine clamped numbers into frames —
+      SplitMix64 rolls the noise, piecewise-linear oscillation,
+      one-pole damping, wobble tremor and a triangle envelope, no
+      transcendental in sight; five core gates watch the stock, the
+      length and the bounds, the seed, the garbage and the damper.
+      The audio document carries its own recipes as data (`rezepte`,
+      legacy documents only know the stock); through the doors the
+      game calls them: `audio.sfx.list` shows the stock (click, step,
+      hit, explosion, hum, beep, splash, sweep) and the own recipes,
+      `audio.sfx.set` bakes or revises one field by field — garbage
+      becomes house measure, undo takes every step back —, and
+      `audio.sfx.play` rides the voice live (the same seed bakes
+      bit-identical). `audio.get` reads the own recipes along.
+      Honest leftovers: the recipes live only as live doors — the
+      offline mix, the sequencer's audio keys and the AI patch track
+      do not know them yet, and the panel does not bake them yet.)*
 
 ## M28 — Final: the demo tour — a day in the port ⬜
 

@@ -24,7 +24,9 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use re_agent::capability::ToolSpec;
-use re_audio::{Handle, Mixer, MixerCfg, OwnedEngine, Sample, VoiceCmd, VoiceFeed, MASTER};
+use re_audio::{
+    Handle, Mixer, MixerCfg, OwnedEngine, Rezept, Sample, VoiceCmd, VoiceFeed, Welle, MASTER,
+};
 use re_plugin::{
     EnginePlugin, PanelSpec, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
 };
@@ -207,6 +209,76 @@ impl Tempo {
     }
 }
 
+/// Das Klangrezept eines Soundeffekts (Ton-Kit Kiste 4): Name plus
+/// die neun Baukasten-Zahlen als Daten. Default ist das Haus-Rezept
+/// aus `re_audio::effekte`; alle Zahlen klemmen beim Bauen.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SfxRezept {
+    pub name: String,
+    /// Wellenform des tonalen Anteils (saegezahn|rechteck|dreieck).
+    pub welle: String,
+    pub ton: f32,
+    pub freq: f32,
+    pub freq_ziel: f32,
+    pub dauer: f32,
+    pub angriff: f32,
+    pub klang: f32,
+    pub wanken: f32,
+    pub wanken_hz: f32,
+}
+
+impl Default for SfxRezept {
+    /// Das Haus-Rezept: rechteck, rein tonal, 440 Hz, eine halbe Sekunde.
+    fn default() -> Self {
+        Self::aus_kern("", &Rezept::default())
+    }
+}
+
+impl SfxRezept {
+    /// Der Kern aus `re_audio::effekte` — unbekannte Welle wird Rechteck.
+    pub fn kern(&self) -> Rezept {
+        Rezept::baue(
+            Welle::parse(&self.welle).unwrap_or(Welle::Rechteck),
+            [
+                self.ton,
+                self.freq,
+                self.freq_ziel,
+                self.dauer,
+                self.angriff,
+                self.klang,
+                self.wanken,
+                self.wanken_hz,
+            ],
+        )
+    }
+
+    /// Ein Kern mit Namen — immer in Hausmass-Zahlen.
+    pub fn aus_kern(name: &str, r: &Rezept) -> Self {
+        Self {
+            name: name.to_string(),
+            welle: r.welle.as_str().to_string(),
+            ton: r.ton,
+            freq: r.freq,
+            freq_ziel: r.freq_ziel,
+            dauer: r.dauer,
+            angriff: r.angriff,
+            klang: r.klang,
+            wanken: r.wanken,
+            wanken_hz: r.wanken_hz,
+        }
+    }
+
+    /// Die Rezept-Angabe als JSON — dieselbe in `audio.get` und der Tür.
+    pub fn json(&self) -> Value {
+        json!({
+            "name": self.name, "welle": self.welle, "ton": self.ton,
+            "freq": self.freq, "freq_ziel": self.freq_ziel, "dauer": self.dauer,
+            "angriff": self.angriff, "klang": self.klang,
+            "wanken": self.wanken, "wanken_hz": self.wanken_hz,
+        })
+    }
+}
+
 /// Das Audio-Dokument: rein datenhaltig, klonbar fuer Undo.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AudioDoc {
@@ -215,6 +287,10 @@ pub struct AudioDoc {
     /// Das Takt-Dokument: Altdokumente ohne dieses Feld atmen 120/4/4.
     #[serde(default)]
     pub tempo: Tempo,
+    /// Die eigenen Klangrezepte (Ton-Kit Kiste 4): Altdokumente ohne
+    /// dieses Feld kennen nur den Vorrat des Kastens.
+    #[serde(default)]
+    pub rezepte: Vec<SfxRezept>,
 }
 
 impl AudioDoc {
@@ -234,6 +310,10 @@ impl AudioDoc {
 
     fn bus_exists(&self, name: &str) -> bool {
         name == "master" || self.buses.iter().any(|b| b.name == name)
+    }
+
+    fn find_rezept(&self, name: &str) -> Option<&SfxRezept> {
+        self.rezepte.iter().find(|r| r.name == name)
     }
 
     /// Spaetestes Ereignis-Ende in Sekunden (0 ohne Ereignisse).
@@ -523,6 +603,31 @@ impl AudioEngine {
             ende,
         });
         h.0
+    }
+
+    /// Einen Soundeffekt live in den Mixer werfen (Ton-Kit Kiste 4):
+    /// die Rahmen sind schon gebacken, die Stimme laeuft 2D auf dem
+    /// Master — dieselbe Schiene wie `spielen`. Meldet
+    /// (Griff, Peak, Rahmen).
+    pub fn werfen(&mut self, name: &str, wellen: &[f32], gain: f32, pan: f32) -> (u32, f32, usize) {
+        let peak = wellen.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        let h = mixer.play(
+            Sample::mono(wellen.to_vec()).at(self.rate),
+            VoiceCmd {
+                gain,
+                pan: pan.clamp(-1.0, 1.0),
+                ..Default::default()
+            },
+        );
+        drop(mixer);
+        let dauer = wellen.len() as f64 / self.rate.max(1) as f64;
+        self.stimmen.push(LebendeStimme {
+            ereignis: name.to_string(),
+            griff: h,
+            ende: self.takt + (dauer * self.rate as f64).round() as u64,
+        });
+        (h.0, peak, wellen.len())
     }
 
     /// Kiste 3: WAV-Datei als Sample-Zelle in den Mixer legen.
@@ -1228,6 +1333,7 @@ fn demo_doc() -> AudioDoc {
             gain: 1.0,
         }],
         tempo: Tempo::default(),
+        rezepte: Vec::new(),
         events: vec![
             SoundEvent {
                 name: "tick".into(),
@@ -1333,6 +1439,7 @@ pub fn register_audio_tools(
                         })).collect::<Vec<_>>(),
                         "dauer": doc.dauer(),
                         "tempo": doc.tempo.json(),
+                        "rezepte": doc.rezepte.iter().map(|r| r.json()).collect::<Vec<_>>(),
                     })
                 };
                 let eng = lock_engine(&e)?;
@@ -1341,6 +1448,7 @@ pub fn register_audio_tools(
                     "ereignisse": summary["ereignisse"],
                     "dauer": summary["dauer"],
                     "tempo": summary["tempo"],
+                    "rezepte": summary["rezepte"],
                     "stimmen": eng.aktive(),
                     "laufende": eng.aktive_namen(),
                     "takt": eng.takt(),
@@ -1468,6 +1576,147 @@ pub fn register_audio_tools(
                         Ok(doc.tempo.json())
                     },
                 )
+            },
+        );
+    }
+    {
+        let d = doc.clone();
+        seam.register(
+            ToolSpec::simple(
+                "audio.sfx.list",
+                "Vorrat des Effekte-Baukastens und die eigenen Rezepte des Dokuments",
+            ),
+            move |_| {
+                let eigene = lock_doc(&d)?
+                    .rezepte
+                    .iter()
+                    .map(|r| r.json())
+                    .collect::<Vec<_>>();
+                Ok(json!({
+                    "vorrat": re_audio::vorrat()
+                        .iter()
+                        .map(|(name, klang)| json!({"name": name, "klang": klang}))
+                        .collect::<Vec<_>>(),
+                    "eigene": eigene,
+                }))
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "audio.sfx.set",
+                "Klangrezept anlegen oder ändern: 'name' plus Baukasten-Zahlen — 'welle' (saegezahn|rechteck|dreieck), 'ton' (0-1 Ton-Anteil, Rest Rauschen), 'freq' und 'freq_ziel' (Hz, linear gleitend), 'dauer' (0.01-10 s), 'angriff' (s), 'klang' (0-1 Daempfung), 'wanken' und 'wanken_hz' (Schwank) — jedes Feld einzeln anderbar, alles klemmt, gibt die Hausmass-Zahlen zurück",
+                json!({ "typ": "object", "felder": {
+                    "name": { "typ": "string" },
+                    "welle": { "typ": "string" },
+                    "ton": { "typ": "number" },
+                    "freq": { "typ": "number" },
+                    "freq_ziel": { "typ": "number" },
+                    "dauer": { "typ": "number" },
+                    "angriff": { "typ": "number" },
+                    "klang": { "typ": "number" },
+                    "wanken": { "typ": "number" },
+                    "wanken_hz": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'name' fehlt")?
+                    .trim()
+                    .to_string();
+                if name.is_empty() {
+                    return Err("'name' ist leer".into());
+                }
+                // Rohe Zahlen: gegeben, oder was das bestehende Rezept
+                // traegt, oder Hausmass — die Tuer aendert nur, was sie nennt.
+                let heil = lock_doc(&d)?.find_rezept(&name).cloned().unwrap_or_default();
+                let welle = match args.get("welle").and_then(|v| v.as_str()) {
+                    Some(w) => Welle::parse(w)?,
+                    None => Welle::parse(&heil.welle).unwrap_or(Welle::Rechteck),
+                };
+                let zahl = |key: &str, heil: f32| -> f32 {
+                    args.get(key)
+                        .and_then(|v| v.as_f64())
+                        .map(|v| v as f32)
+                        .unwrap_or(heil)
+                };
+                let roh = [
+                    zahl("ton", heil.ton),
+                    zahl("freq", heil.freq),
+                    zahl("freq_ziel", heil.freq_ziel),
+                    zahl("dauer", heil.dauer),
+                    zahl("angriff", heil.angriff),
+                    zahl("klang", heil.klang),
+                    zahl("wanken", heil.wanken),
+                    zahl("wanken_hz", heil.wanken_hz),
+                ];
+                let eintrag = SfxRezept::aus_kern(&name, &Rezept::baue(welle, roh));
+                edit(&d, &st, &k, "Klangrezept geaendert", move |doc| {
+                    match doc.rezepte.iter_mut().find(|r| r.name == eintrag.name) {
+                        Some(alt) => *alt = eintrag.clone(),
+                        None => doc.rezepte.push(eintrag.clone()),
+                    }
+                    Ok(eintrag.json())
+                })
+            },
+        );
+    }
+    {
+        let (d, e) = (doc.clone(), engine.clone());
+        seam.register(
+            ToolSpec::new(
+                "audio.sfx.play",
+                "Soundeffekt live anwerfen: 'name' (eigenes Rezept aus 'audio.sfx.set' oder Vorrat: klick, schritt, schlag, explosion, surren, piep, platscher, wischen), optional 'seed', 'gain' (0-4), 'pan' (-1..=1) — ohne Geraet stumm, Zahlen wahr; derselbe Same backt bitgleich",
+                json!({ "typ": "object", "felder": {
+                    "name": { "typ": "string" },
+                    "seed": { "typ": "integer" },
+                    "gain": { "typ": "number" },
+                    "pan": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'name' fehlt")?
+                    .to_string();
+                let (kern, quelle) = {
+                    let doc = lock_doc(&d)?;
+                    match doc.find_rezept(&name) {
+                        Some(r) => (r.kern(), "eigen"),
+                        None => match re_audio::rezept(&name) {
+                            Some(r) => (r, "vorrat"),
+                            None => {
+                                return Err(format!(
+                                    "Rezept '{name}' fehlt (audio.sfx.list zeigt den Vorrat)"
+                                ))
+                            }
+                        },
+                    }
+                };
+                let seed = args.get("seed").and_then(|v| v.as_u64()).unwrap_or(7);
+                let gain = args
+                    .get("gain")
+                    .and_then(|v| v.as_f64())
+                    .map(|v| v as f32)
+                    .unwrap_or(1.0)
+                    .clamp(0.0, 4.0);
+                let pan = args
+                    .get("pan")
+                    .and_then(|v| v.as_f64())
+                    .map(|v| v as f32)
+                    .unwrap_or(0.0);
+                let rate = lock_engine(&e)?.rate();
+                let wellen = kern.backen(seed, rate);
+                let (griff, peak, rahmen) = lock_engine(&e)?.werfen(&name, &wellen, gain, pan);
+                Ok(json!({
+                    "gestartet": name, "quelle": quelle, "stimme": griff,
+                    "peak": peak, "rahmen": rahmen, "seed": seed,
+                }))
             },
         );
     }
@@ -2770,5 +3019,114 @@ mod tests {
         // Altpapier ohne Takt-Fall faellt in die Hausatmung zurueck.
         let alt: AudioDoc = serde_json::from_value(json!({ "buses": [], "events": [] })).unwrap();
         assert_eq!(alt.tempo, Tempo::default());
+    }
+
+    #[test]
+    fn die_effekt_bank_klingt_aus_dem_vorrat() {
+        let ctx = ctx();
+        // Die Bank zeigt acht Rezepte und (noch) keine eigenen.
+        let liste = ctx.call("audio.sfx.list", json!({})).unwrap();
+        assert_eq!(liste["vorrat"].as_array().unwrap().len(), 8);
+        assert!(liste["eigene"].as_array().unwrap().is_empty());
+        // Aus dem Vorrat werfen: Zahlen wahr, auch ohne Geraet.
+        let klang = ctx
+            .call("audio.sfx.play", json!({ "name": "klick" }))
+            .unwrap();
+        assert_eq!(klang["quelle"], json!("vorrat"));
+        assert!(klang["rahmen"].as_u64().unwrap() > 0);
+        assert!(klang["peak"].as_f64().unwrap() > 0.1, "{klang}");
+        // Derselbe Same backt bitgleich — die Bank wuerfelt nicht zweimal.
+        let wieder = ctx
+            .call("audio.sfx.play", json!({ "name": "klick" }))
+            .unwrap();
+        assert_eq!(klang["peak"], wieder["peak"]);
+        assert_eq!(klang["rahmen"], wieder["rahmen"]);
+        // Eine andere Saat wuerfelt hoerenwert anders (Rausch-Rezept).
+        let fremd = ctx
+            .call("audio.sfx.play", json!({ "name": "wischen", "seed": 99 }))
+            .unwrap();
+        assert_ne!(
+            fremd["peak"],
+            ctx.call("audio.sfx.play", json!({ "name": "wischen", "seed": 7 }))
+                .unwrap()["peak"]
+        );
+        // Erfundene Namen backt nicht — die Bank nennt den Weg.
+        let fehler = ctx
+            .call("audio.sfx.play", json!({ "name": "maulorgel" }))
+            .unwrap_err();
+        assert!(fehler.contains("audio.sfx.list"), "{fehler}");
+        // Das Spiel darf die Stimme wieder einfangen.
+        assert_eq!(
+            ctx.call("audio.stop", json!({ "name": "klick" })).unwrap()["gestoppt"],
+            json!(2)
+        );
+    }
+
+    #[test]
+    fn eigene_rezepte_wandern_mit_dokument_undo_und_tuer() {
+        let ctx = ctx();
+        // Muell durch die Tuer wird Hausmass: jede Zahl klemmt.
+        let out = ctx
+            .call(
+                "audio.sfx.set",
+                json!({
+                    "name": "donner", "welle": "saegezahn", "ton": 5.0,
+                    "freq": -9000.0, "freq_ziel": 90000.0, "dauer": 2.0,
+                    "klang": 4.0, "wanken_hz": -7.0,
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ton"].as_f64().unwrap(), 1.0);
+        assert_eq!(out["freq"].as_f64().unwrap(), 1.0);
+        assert_eq!(out["freq_ziel"].as_f64().unwrap(), 20000.0);
+        assert_eq!(out["klang"].as_f64().unwrap(), 1.0);
+        assert_eq!(out["wanken_hz"].as_f64().unwrap(), 0.0);
+        // Das Dokument traegt das Rezept — die Bank zeigt es unter eigenen.
+        assert_eq!(
+            ctx.call("audio.get", json!({})).unwrap()["rezepte"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            ctx.call("audio.sfx.list", json!({})).unwrap()["eigene"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        // Teilen wie der Vorrat ruft, und nur das genannte Feld wandert.
+        let klang = ctx
+            .call("audio.sfx.play", json!({ "name": "donner" }))
+            .unwrap();
+        assert_eq!(klang["quelle"], json!("eigen"));
+        assert!(klang["peak"].as_f64().unwrap() > 0.1, "{klang}");
+        let out = ctx
+            .call("audio.sfx.set", json!({ "name": "donner", "freq": 60.0 }))
+            .unwrap();
+        assert_eq!(out["freq"].as_f64().unwrap(), 60.0);
+        assert_eq!(out["freq_ziel"].as_f64().unwrap(), 20000.0);
+        assert_eq!(out["dauer"].as_f64().unwrap(), 2.0);
+        // Eine unbekannte Welle wird genannt, bevor nichts angefasst wird.
+        assert!(ctx
+            .call(
+                "audio.sfx.set",
+                json!({ "name": "x", "welle": "maulorgel" })
+            )
+            .is_err());
+        // Undo nimmt beide Tritte zurueck — das Dokument wird heil.
+        ctx.call("editor.undo", json!({})).unwrap();
+        ctx.call("editor.undo", json!({})).unwrap();
+        assert!(ctx.call("audio.get", json!({})).unwrap()["rezepte"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert!(ctx
+            .call("audio.sfx.play", json!({ "name": "donner" }))
+            .is_err());
+        // Altpapier ohne Rezepte-Feld bleibt leer.
+        let alt: AudioDoc = serde_json::from_value(json!({ "buses": [], "events": [] })).unwrap();
+        assert!(alt.rezepte.is_empty());
     }
 }
