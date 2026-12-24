@@ -2319,6 +2319,17 @@ otherwise.*
       floor, a tank chain goes off, a stone plunks into water and
       the surface answers with a rolling wave; run-to-run
       comparable stamp chains in every state
+       *(first strike landed 2026-12-24: `re-editor` integration test
+       `tests/abriss_beweis.rs` — six gates, twin runs bit-equal, pinned
+       stamps: tree `7eb423f69ce8b2aa`, house `5ac3c0bcc8d66f05`, tank
+       chain `2143325d924bb435`, wave `fc8e4c5ff20fc26a`, one chain over
+       all four states `3db281740e89d7d8`. The stone hands off at M25
+       (`an_wasser`) and M14 answers: the new adapter `FlachKarte::schlag`
+       digs a crater into the sheet that springs back and rolls outward
+       from the impact; dry land honestly refuses. Honest gaps: the
+       windowed picture scene does not tap these numbers yet — it stays
+       for the picture step, no image pin was touched; the strike is a
+       volume crater, not a splash with foam or droplets.)*
 - *Parked thoughts, not scheduled:* burning wrecks that stay
       burning, spreading fire, mud that sticks, deformation under
       tracks, re-usable structural frames for authored buildings —

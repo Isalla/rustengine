@@ -45,6 +45,15 @@ pub const SCHAUM_ZERFALL: f64 = 0.95;
 /// Schritt-Kappe pro Backvorgang (64·64-Blatt, 4096 Schritte sind
 /// Schluss — die JSON-Laufzeit bleibt ehrlich).
 pub const SCHRITTE_MAX: u64 = 4096;
+/// Dichte eines Steinbrockens (Hauswert, kg/m³ — Granit).
+pub const STEIN_DICHTE: f64 = 2500.0;
+/// Tempo-Gewinn beim Eintauchen: pro m/s waechst die gehobene Menge um
+/// diesen Anteil — lineare Naeherung, Hauswert, kein Messwert.
+pub const TEMPO_GEWINN: f64 = 0.05;
+/// Unterhalb dieser Muldentiefe (Meter) antwortet die Oberflaeche
+/// nicht mehr — was der Loeser nicht mehr heben kann, ist keine Welle,
+/// sondern Rundung. Ehrliche Absage statt stiller Null.
+pub const MULDE_MIN: f64 = 1e-4;
 
 /// Der Karten-Zustand: Ruhtiefe (0 = Land, statisch), Auslenkung eta
 /// um die stille Wasserlinie, Facen-Geschwindigkeiten u (n+1 Facen je
@@ -193,6 +202,64 @@ impl FlachKarte {
             }
         }
         Ok(())
+    }
+
+    /// Ein Stein plumpst ins Blatt: was er verdraengt, fehlt der
+    /// Oberflaeche als Mulde, und der Loeser fuehrt diese Mulde in
+    /// rollende Wellen ueber. `masse` in Kilogramm, `tempo` in
+    /// Metern pro Sekunde beim Eintauchen. Die verdraengte Menge ist
+    /// `masse / STEIN_DICHTE`, die Muldentiefe diese Menge pro
+    /// Zellflaeche mit linearem Tempo-Gewinn, der Fussabdruck
+    /// waechst mit der Wurzel der Menge pro Flaeche — rationale
+    /// Arithmetik dazu `sqrt` als Haustrechenart. Land bleibt
+    /// trocken, Muell sagt ab, Schwaechlinge unter `MULDE_MIN`
+    /// Metern Mulde sagen ebenfalls ab, und die Mulde durchstoessen
+    /// weder das Bett noch die Meter-Kappe der Quelle. Meldet die
+    /// deponierte Muldentiefe.
+    pub fn schlag(&mut self, sx: usize, sz: usize, masse: f64, tempo: f64) -> Result<f64, String> {
+        if sx >= self.kanten || sz >= self.kanten {
+            return Err("Flachwasser: Schlag ausserhalb des Blatts".into());
+        }
+        if !masse.is_finite() || masse <= 0.0 {
+            return Err("Flachwasser: 'masse' braucht positive endliche Kilogramm".into());
+        }
+        if !tempo.is_finite() || tempo < 0.0 {
+            return Err("Flachwasser: 'tempo' braucht endliche Meter pro Sekunde".into());
+        }
+        let i = sz * self.kanten + sx;
+        if self.tiefe[i] <= 0.0 {
+            return Err("Flachwasser: der Schlag trifft Land — kein Wasser, keine Welle".into());
+        }
+        let menge = masse / STEIN_DICHTE;
+        let zelle = self.masche * self.masche;
+        let hub = menge * (1.0 + tempo * TEMPO_GEWINN) / zelle;
+        let mulde = hub.min(0.9 * self.tiefe[i]).min(1.0);
+        if !(mulde.is_finite() && mulde >= MULDE_MIN) {
+            return Err("Flachwasser: der Schlag hebt zu wenig Wasser fuer eine Welle".into());
+        }
+        let schritt = (menge / zelle).sqrt().clamp(1.0, 4.0);
+        let r2 = schritt * schritt;
+        let n = self.kanten;
+        let x0 = sx.saturating_sub(schritt as usize + 1);
+        let x1 = (sx + schritt as usize + 1).min(n - 1);
+        let z0 = sz.saturating_sub(schritt as usize + 1);
+        let z1 = (sz + schritt as usize + 1).min(n - 1);
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                let j = z * n + x;
+                if self.tiefe[j] <= 0.0 {
+                    continue;
+                }
+                let dx = x as f64 - sx as f64;
+                let dz = z as f64 - sz as f64;
+                let d2 = dx * dx + dz * dz;
+                if d2 < r2 {
+                    let f = 1.0 - d2 / r2;
+                    self.eta[j] -= mulde * f * f;
+                }
+            }
+        }
+        Ok(mulde)
     }
 
     /// Ein Zeitschritt: Impuls aus dem eta-Gefaelle, Stetigkeit aus
@@ -873,6 +940,71 @@ mod tests {
                 .schaum
             ))
         );
+    }
+
+    #[test]
+    fn schlag_graebt_die_mulde_und_die_welle_rollt() {
+        // Ein Stein plumpst in die See: zuerst die Mulde, dann eine
+        // Welle, die vom Einschlag fort wandert.
+        let mut karte = FlachKarte::setze(32, 2.0, 8.0, 40.0).unwrap();
+        let mulde = karte.schlag(16, 20, 25_000.0, 9.0).unwrap();
+        assert!(mulde > 0.0 && mulde <= 1.0, "Mulde: {mulde}");
+        assert!(
+            karte.eta[20 * 32 + 16] < 0.0,
+            "der Einschlag muss eine Mulde hinterlassen"
+        );
+        let stille = karte.eta_max();
+        for _ in 0..24 {
+            karte.schritt().unwrap();
+        }
+        assert!(
+            karte.eta_max() > stille + 0.05,
+            "die Mulde muss als Welle zurueckfedern: {}",
+            karte.eta_max()
+        );
+        // Wanderung: weit draussen hat es sich gehoben, wo vorher
+        // nichts war — die rollende Welle ist fortgerueckt.
+        let gewandert = (0..32usize)
+            .flat_map(|z| (0..32usize).map(move |x| (z, x)))
+            .filter(|(z, x)| {
+                let dx = *x as f64 - 16.0;
+                let dz = *z as f64 - 20.0;
+                dx * dx + dz * dz >= 36.0
+            })
+            .map(|(z, x)| karte.eta[z * 32 + x])
+            .fold(0.0f64, f64::max);
+        assert!(
+            gewandert > 0.02,
+            "die rollende Welle muss vom Einschlag fort wandern: {gewandert}"
+        );
+        // Und die Loesung bleibt eingehegt — der Schlag divergiert nie.
+        for _ in 0..400 {
+            karte.schritt().unwrap();
+        }
+        assert!(karte.eta.iter().all(|w| w.is_finite()));
+        assert!(karte.eta_max() < 8.0, "die Mulde wellt im Rahmen");
+    }
+
+    #[test]
+    fn schlag_muell_und_land_sagen_ab() {
+        let mut karte = FlachKarte::setze(16, 2.0, 8.0, 40.0).unwrap();
+        // Muell: Masse und Tempo haben klare Grenzen.
+        assert!(karte.schlag(8, 8, f64::NAN, 4.0).is_err());
+        assert!(karte.schlag(8, 8, -3.0, 4.0).is_err());
+        assert!(karte.schlag(8, 8, 3.0, f64::NAN).is_err());
+        assert!(karte.schlag(8, 8, 3.0, -1.0).is_err());
+        assert!(
+            karte.schlag(16, 8, 3.0, 1.0).is_err(),
+            "ausserhalb des Blatts"
+        );
+        // Land (Zeile 0 ist trocken) bleibt, wo es ist: keine Mulde,
+        // keine Welle, kein Eintrag ins eta-Feld.
+        assert!(karte.schlag(8, 0, 40_000.0, 9.0).is_err());
+        assert!(karte.eta.iter().all(|w| *w == 0.0));
+        // Der winzige Splitter hebt zu wenig fuer eine Welle — ehrliche
+        // Absage statt stiller Null.
+        assert!(karte.schlag(8, 8, 1e-9, 0.0).is_err());
+        assert!(karte.eta.iter().all(|w| *w == 0.0));
     }
 
     /// Frische Welt mit Registry — Muster wie in den meer-Tuer-Tests.

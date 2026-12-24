@@ -405,6 +405,15 @@ Konsole erreicht sie ohnehin alle):
   Holz 40 s), Metall bleibt liegen, wo es zum Liegen kam, und was unter
   die Wasserlinie fällt, geht an M25. Ehrlich: ein Konto, kein
   Körperstapel — keine Kontakte, keine Tür.
+- **Der Abriss steht als Beweis da**: `re-editor/tests/abriss_beweis.rs`
+  verknüpft die Kästen rechenhaft — der Baum fällt zur Säge, das Haus
+  geht Geschoss für Geschoss, die Tank-Kette zündet durch und versiegt
+  unter der Schwelle, und ein Stein übergibt bei M25, worauf M14 mit
+  `FlachKarte::schlag` antwortet: Mulde, die als Welle vom Einschlag
+  fort wandert. Sechs Tore, Zwillingssläufe bitgleich, Stempel
+  festgenagelt. Ehrlich: die Bild-Szene im Fenster folgt dem
+  Bild-Schritt; der Schlag ist eine Volumen-Mulde, kein Splash mit
+  Schaum.
 - **Materialien**: `material.export {material, pfad}` schreibt ein
   Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
   ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie

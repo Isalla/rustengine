@@ -2489,6 +2489,19 @@ Hinter M25 eingeplant, solange der Autor nicht anders entscheidet.*
       eine Tank-Kette zündet durch, ein Stein plumpst ins Wasser und
       die Oberfläche antwortet mit rollender Welle; in jedem Zustand
       von Lauf zu Lauf vergleichbare Stempel-Ketten
+       *(erster Schlag gelandet 2026-12-24: `re-editor`-Integrationstest
+       `tests/abriss_beweis.rs` — sechs Tore, je Zwillingsslauf bitgleich,
+       festgenagelte Stempel: Baum `7eb423f69ce8b2aa`, Haus
+       `5ac3c0bcc8d66f05`, Tank-Kette `2143325d924bb435`, Welle
+       `fc8e4c5ff20fc26a`, die Kette über alle vier Zustände
+       `3db281740e89d7d8`. Der Stein übergibt bei M25 (`an_wasser`) und
+       M14 antwortet: der neue Adapter `FlachKarte::schlag` gräbt die
+       Mulde ins Blatt, die zurückfedert und als Welle vom Einschlag fort
+       wandert; trockenes Land sagt ehrlich ab. Honest gaps: die
+       Bild-Szene im Fenster zapft diese Zahlen noch nicht — sie bleibt
+       dem Bild-Schritt vorbehalten, kein Bild-Pin wurde angefasst; der
+       Schlag ist eine Volumen-Mulde, kein Splash mit Schaum oder
+       Tropfen.)*
 - *Depot-Gedanken, nicht eingeplant:* weiter brennende Wracks,
       übergreifendes Feuer, klebriger Schlamm, Bodenverdichtung unter
       Ketten, wiederverwendbare Trag-Skelette für gebaute Häuser —

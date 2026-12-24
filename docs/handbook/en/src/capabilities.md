@@ -378,6 +378,14 @@ name, the console reaches all of them anyway):
   metal lies where it came to rest, and anything below the waterline
   is handed to M25. Honestly: an account, not a pile of bodies — no
   contacts, no door.
+- **The demolition stands proven**: `re-editor/tests/abriss_beweis.rs`
+  chains the boxes by numbers alone — the tree falls toward the saw,
+  the house walks down floor over floor, the tank chain goes off and
+  dries up under the threshold, and a stone hands off at M25, where
+  M14 answers with `FlachKarte::schlag`: a crater that springs back
+  and rolls outward from the impact. Six gates, twin runs bit-equal,
+  stamps pinned. Honestly: the windowed picture scene follows the
+  picture step; the strike is a volume crater, not a splash of foam.
 - **Materials**: `material.export {material, pfad}` writes one
   library material as engine JSON, `material.import {pfad}` adds a
   JSON back to the library with file-stamp dedup like `asset.lade` —
