@@ -2267,6 +2267,29 @@ otherwise.*
       material falloff, chain reaction into nearby tanks and
       stocks; the crater digs itself into M12's terrain through the
       very carving door the rivers already use
+      *(first strike landed 2026-12-24: the core `re_physics::sprengung`
+      plus the editor's crater door `sprengen.krater`. The wave:
+      impulse `wucht/(1+d)` (rational falloff), damage radius scaled
+      per material (glass 1.5 · wood 1.0 · stone 0.7 · metal 0.5),
+      energy falling linearly — junk hits nothing. `detoniere` counts
+      the chain: every tank whose hit would be stage 2 on its own
+      damage account becomes the next wave itself, each target at most
+      once, in wave order — `panzer_zuenden` strikes vehicle tanks
+      directly (box 4), `traeger_sprengen` blasts building parts and
+      leaves the collapse to `Gebaeude::stuerze` (box 5). The crater
+      digs through the same carving machine as `wasser.carve`: etch
+      profile `tiefe*(1-u^2)^2` over the distance to the impact,
+      through the history, undo-safe; blast twice and you dig deeper;
+      a dry crater writes no history. Gates: pressure falloff across
+      every junk case; the material boundary — glass hit, metal not;
+      the linear wave, impulse pointing away from the center; the
+      chain lights A, B, C in wave order and dies below the
+      threshold; the armor seam ignites only the neighbour; one blast
+      takes out the stand and the tower follows; the walk stamps
+      bit-identical (`7543126ade344ffc`). Editor gate: floor and slope
+      parity with the river profile, a second blast deeper, double
+      undo exact, dry crater and parameter junk answered honestly,
+      twins leave a bit-identical relief stamp (535 gates).)*
 - [ ] Rubble knows its material: stones stack and settle (coarse
       stage, honestly marked), splinters rot on a timer, metal
       parts stay where they lay; what falls into water becomes

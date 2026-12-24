@@ -63,6 +63,7 @@ mod joint;
 mod rigid;
 mod schaden;
 mod solver;
+mod sprengung;
 mod stepper;
 mod stoff;
 mod vehicle;
@@ -77,6 +78,10 @@ pub use joint::{Joint, JointKind};
 pub use rigid::{Aabb, Body, Shape};
 pub use schaden::{material_name, Antwort, Material, Schaden};
 pub use solver::SolverCfg;
+pub use sprengung::{
+    detoniere, druck, panzer_zuenden, traeger_sprengen, wirk_radius, zundet, Detonation, Treffer,
+    Welle, Ziel,
+};
 pub use stepper::{Stepper, StepperCfg, StepperReport};
 pub use stoff::{DruckCfg, DruckKoerper, Ort, Stoff, StoffCfg};
 pub use vehicle::Kart;

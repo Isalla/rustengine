@@ -2434,6 +2434,30 @@ Hinter M25 eingeplant, solange der Autor nicht anders entscheidet.*
       Material-Abfall, Kettenreaktion in benachbarte Tanks und
       Träger; der Krater gräbt sich durch dieselbe Schnitz-Tür ins
       M12-Gelände, die auch die Flüsse benutzen
+      *(erster Schlag gelandet 2026-12-24: Kern `re_physics::sprengung`
+      plus die Krater-Tür `sprengen.krater` im Editor. Die Welle:
+      Impuls `wucht/(1+d)` (rationaler Abfall), Schadensradius je
+      Material skaliert (Glas 1,5 · Holz 1,0 · Stein 0,7 · Metall 0,5),
+      Energie linear fallend — Müll trifft nichts. `detoniere` zählt
+      die Kette: jeder Tank, dessen Treffer auf dem eigenen
+      Schaden-Konto Stufe 2 wäre, wird selbst zur Welle, jedes Ziel
+      höchstens einmal, in Wellenordnung — `panzer_zuenden` schlägt
+      direkt auf Fahrzeug-Tanks (Kiste 4), `traeger_sprengen` prengt
+      Bauteile und überlässt den Einsturz `Gebaeude::stuerze`
+      (Kiste 5). Der Krater gräbt durch dieselbe Schnitz-Maschine wie
+      `wasser.carve`: Aetzprofil `tiefe·(1−u²)²` über der Entfernung
+      zum Einschlag, durch die Historie, undo-sicher; wer zweimal
+      sprengt, gräbt tiefer; trockene Krater schreiben keine
+      Historie. Tore: Druckabfall über allen Müllfällen;
+      Materialgrenze Glas trifft / Metall nicht; lineare Welle,
+      Stoßrichtung vom Zentrum fort; Kette zündet A, B, C in
+      Wellenordnung und versiegt unter der Schwelle; die Panzer-Naht
+      entzündet nur den Nachbarn; ein Knall prengt die Stütze und der
+      Turm folgt; der Walk stempelt bitgleich (`7543126ade344ffc`).
+      Editor-Tor: Sohle, Böschung parity mit dem Flussprofil, zweiter
+      Knall tiefer, doppeltes Undo exakt, trockener Krater und
+      Parameter-Müll ehrlich, Zwillinge bitgleicher Relief-Stempel
+      (535 Tore).)*
 - [ ] Trümmer kennen ihr Material: Steine stapeln und setzen sich
       (grobe Stufe, ehrlich so gekennzeichnet), Splitter verrotten auf
       Zeit, Metallteile bleiben liegen, wo sie zum Liegen kamen; was

@@ -143,6 +143,12 @@ impl EnginePlugin for WasserPlugin {
             self.state.clone(),
             self.undo.clone(),
         );
+        register_krater_tools(
+            &mut seam,
+            self.terrain.clone(),
+            self.state.clone(),
+            self.undo.clone(),
+        );
         Ok(())
     }
 }
@@ -1192,6 +1198,149 @@ pub fn carve_aendern(
     meldung(&nachher, true)
 }
 
+// ── Die Krater-Tür: Sprengung carvt durch dieselbe Schnitz-Maschine ──
+
+/// Kanonischer Kratertext: Ort, Radius, Tiefe — gequantelt. Gleiche
+/// Beschreibung, gleiche Bytes; der Stempel hängt daran.
+fn krater_text(x: f64, z: f64, radius: f64, tiefe: f64) -> String {
+    format!(
+        "x{};z{};r{};t{}",
+        quant(x),
+        quant(z),
+        quant(radius),
+        quant(tiefe)
+    )
+}
+
+/// Der Krater-Plan: ein Knall im Gelände — dieselbe Aetzprofil-Tür
+/// wie die Rinne, nur über die Entfernung zum Einschlag statt zur
+/// Kurve. `radius` ist die volle Wurfweite, `tiefe` die Mitte.
+pub fn krater_plan(
+    gelaende: &TerrainDoc,
+    x: f64,
+    z: f64,
+    radius: f64,
+    tiefe: f64,
+) -> Result<CarvePlan, String> {
+    if gelaende.seiten == 0
+        || !(gelaende.masche.is_finite() && gelaende.masche > 0.0)
+        || gelaende.stoetzpunkte.len() != (gelaende.seiten * gelaende.seiten) as usize
+    {
+        return Err("kein Relief — erst terrain.new oder terrain.demo".to_string());
+    }
+    if !x.is_finite()
+        || !z.is_finite()
+        || !radius.is_finite()
+        || radius <= 0.0
+        || !tiefe.is_finite()
+        || tiefe <= 0.0
+    {
+        return Err("Krater braucht endliche 'x', 'z', 'radius' > 0 und 'tiefe' > 0".to_string());
+    }
+    let masche = gelaende.masche as f64;
+    let seiten = gelaende.seiten as i64;
+    let sicherung = radius + masche;
+    let ix0 = ((x - sicherung) / masche).floor().max(0.0) as i64;
+    let ix1 = ((x + sicherung) / masche).ceil().min(seiten as f64 - 1.0) as i64;
+    let iz0 = ((z - sicherung) / masche).floor().max(0.0) as i64;
+    let iz1 = ((z + sicherung) / masche).ceil().min(seiten as f64 - 1.0) as i64;
+    if ix0 > ix1 || iz0 > iz1 {
+        // Der Knall liegt weit ausserhalb des Reliefs: ehrliche
+        // leere Arbeit, keine Wurzel.
+        return Ok(CarvePlan {
+            stellen: Vec::new(),
+            sohle: 0.0,
+            schritt: 0.0,
+            stempel: hex16(fnv1a(&krater_text(x, z, radius, tiefe))),
+            laenge: radius,
+        });
+    }
+    let flaeche = (ix1 - ix0 + 1) as u64 * (iz1 - iz0 + 1) as u64;
+    if flaeche > MAX_CARBEIT {
+        return Err(format!(
+            "Krater-Arbeit {flaeche} Wurzeln uebersteigt die Kappe {MAX_CARBEIT} — 'radius' verkleinern"
+        ));
+    }
+    let mut stellen: Vec<(usize, f64)> = Vec::new();
+    let mut sohle = 0.0_f64;
+    for iz in iz0..=iz1 {
+        for ix in ix0..=ix1 {
+            // Weltlage — dieselbe Adresse wie beim Fluss-Carve.
+            let px = (ix as f32 * gelaende.masche) as f64;
+            let pz = (iz as f32 * gelaende.masche) as f64;
+            let dx = px - x;
+            let dz = pz - z;
+            let abstand = (dx * dx + dz * dz).sqrt();
+            let tief = aetzend(abstand, radius, tiefe);
+            if tief > 0.0 {
+                stellen.push(((iz * seiten + ix) as usize, tief));
+                if tief > sohle {
+                    sohle = tief;
+                }
+            }
+        }
+    }
+    Ok(CarvePlan {
+        stellen,
+        sohle,
+        schritt: 0.0,
+        stempel: hex16(fnv1a(&krater_text(x, z, radius, tiefe))),
+        laenge: radius,
+    })
+}
+
+/// Kraten durch die Tür: planen, Nachbau in die Historie, melden —
+/// dieselbe Schnitz-Maschine wie `carve_aendern`, inklusive des
+/// trockenen Plans ohne Historie.
+pub fn krater_aendern(
+    x: f64,
+    z: f64,
+    radius: f64,
+    tiefe: f64,
+    terrain: &SharedTerrainDoc,
+    state: &SharedEditorState,
+    undo: &SharedCommandStack<EditorState>,
+) -> Result<Value, String> {
+    let vorher = lock_relief(terrain)?.clone();
+    let plan = krater_plan(&vorher, x, z, radius, tiefe)?;
+    let meldung = |nachher: &TerrainDoc, geaendert: bool| -> Result<Value, String> {
+        let (min, max, mittel) = nachher.statistiken();
+        Ok(json!({
+            "krater": krater_text(x, z, radius, tiefe),
+            "beruehrte_punkte": plan.stellen.len(),
+            "sohle_quant": quant(plan.sohle),
+            "stempel": plan.stempel,
+            "geaendert": geaendert,
+            "min": min,
+            "max": max,
+            "mittel": mittel,
+            "relief_stempel": hex16(crate::terrain::dokumente_stempel(nachher)),
+            "hinweis": "Sprengung graebt durch dieselbe Schnitz-Tuer wie die Fuesse: wer zweimal sprengt, graebt tiefer — editor.undo gleicht wieder aus.",
+        }))
+    };
+    if plan.stellen.is_empty() {
+        return meldung(&vorher, false);
+    }
+    let mut nachher = vorher.clone();
+    carve_anwenden(&mut nachher, &plan);
+    {
+        let mut kette = undo
+            .lock()
+            .map_err(|_| "Historien-Sperre vergiftet".to_string())?;
+        let mut zustand = crate::lock(state)?;
+        kette.execute(
+            Box::new(CarveBefehl {
+                doc: terrain.clone(),
+                vorher: Box::new(vorher),
+                nachher: Box::new(nachher.clone()),
+                beschreibung: format!("Krater bei ({},{}) sprengen", quant(x), quant(z)),
+            }),
+            &mut zustand,
+        )?;
+    }
+    meldung(&nachher, true)
+}
+
 // ── Kasten 3: Gewaesser-Abzug der Streuung ──────────────────────────
 
 /// Eine Kurve im Abzug: ihr Pfad mit Schutz-Zaun. Der bbox-Test
@@ -1464,6 +1613,44 @@ fn register_carve_tools(
                 .ok_or("Parameter 'kurve' fehlt")?;
             let schritt = args.get("schritt").and_then(|v| v.as_f64());
             carve_aendern(dok, name, &terrain, &state, &undo, schritt)
+        },
+    );
+}
+
+/// Die Sprengungs-Tür: der Krater gräbt sich durch dieselbe
+/// Schnitz-Maschine ins Relief, die auch die Flüsse benutzen.
+fn register_krater_tools(
+    seam: &mut Seam,
+    terrain: SharedTerrainDoc,
+    state: SharedEditorState,
+    undo: SharedCommandStack<EditorState>,
+) {
+    seam.register(
+        ToolSpec::new(
+            "sprengen.krater",
+            "Eine Sprengung im Gelaende: 'x', 'z', 'radius', 'tiefe' — senkt jeden Stuetzpunkt in Wurfweite um das Aetzprofil tiefe*(1-u^2)^2 ueber der Entfernung zum Einschlag, durch dieselbe Schnitz-Maschine wie wasser.carve, durch die Historie, undo-sicher; meldet beruehrte Punkte, tiefste Sohle und Relief-Stempel. Wer zweimal sprengt, graebt tiefer",
+            json!({ "typ": "object", "felder": {
+                "x": { "typ": "number" },
+                "z": { "typ": "number" },
+                "radius": { "typ": "number" },
+                "tiefe": { "typ": "number" }
+            } }),
+        ),
+        move |args| {
+            let reel = |f: &str| -> Result<f64, String> {
+                args.get(f)
+                    .and_then(|v| v.as_f64())
+                    .ok_or(format!("Parameter '{f}' fehlt"))
+            };
+            krater_aendern(
+                reel("x")?,
+                reel("z")?,
+                reel("radius")?,
+                reel("tiefe")?,
+                &terrain,
+                &state,
+                &undo,
+            )
         },
     );
 }
@@ -2141,6 +2328,117 @@ mod tests {
             )
             .unwrap_err();
         assert!(klage.contains("Kappe"), "{klage}");
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+        let _ = std::fs::remove_dir_all(kahl.workspace.root());
+    }
+
+    #[test]
+    fn krater_grammt_durch_dieselbe_tuer_und_ist_undo_sicher() {
+        let ctx = welt("krater");
+        ctx.call(
+            "terrain.new",
+            json!({ "seiten": 64, "masche": 4.0, "seed": 7, "okaven": 4, "hoehe": 6.0 }),
+        )
+        .unwrap();
+        let hoehe = |x: f64, z: f64| -> f64 {
+            ctx.call("terrain.height", json!({ "punkt": [x, z] }))
+                .unwrap()["hoehe"]
+                .as_f64()
+                .unwrap()
+        };
+        let mittig = hoehe(128.0, 128.0);
+        let rand = hoehe(132.0, 128.0);
+        let aussen = hoehe(160.0, 128.0);
+        let meldung = ctx
+            .call(
+                "sprengen.krater",
+                json!({ "x": 128.0, "z": 128.0, "radius": 12.0, "tiefe": 4.0 }),
+            )
+            .unwrap();
+        assert_eq!(meldung["geaendert"], json!(true));
+        assert!(meldung["beruehrte_punkte"].as_u64().unwrap() > 0);
+        assert_eq!(meldung["sohle_quant"], json!(quant(4.0)));
+        // Volle Mitte, ferne Welt ruhig.
+        assert!(
+            (hoehe(128.0, 128.0) - (mittig - 4.0)).abs() < 1e-4,
+            "Kratermitte fehlt"
+        );
+        assert_eq!(hoehe(160.0, 128.0), aussen);
+        // Und dasselbe Aetzprofil wie die Rinne: bei vier Metern von
+        // zwolf (u = 1/3) graebt der Knall 4*(1-u^2)^2 Meter.
+        let u = 4.0 / 12.0;
+        let r = 1.0 - u * u;
+        let soll = 4.0 * r * r;
+        assert!(
+            (hoehe(132.0, 128.0) - (rand - soll)).abs() < 1e-4,
+            "Kraterboeschung fehlt"
+        );
+        // Wer zweimal sprengt, graebt tiefer — durch die Historie.
+        let zweiter = ctx
+            .call(
+                "sprengen.krater",
+                json!({ "x": 128.0, "z": 128.0, "radius": 12.0, "tiefe": 4.0 }),
+            )
+            .unwrap();
+        assert_eq!(zweiter["geaendert"], json!(true));
+        assert!((hoehe(128.0, 128.0) - (mittig - 8.0)).abs() < 1e-4);
+        ctx.call("editor.undo", json!({})).unwrap();
+        assert!((hoehe(128.0, 128.0) - (mittig - 4.0)).abs() < 1e-4);
+        ctx.call("editor.undo", json!({})).unwrap();
+        assert!((hoehe(128.0, 128.0) - mittig).abs() < 1e-6);
+        // Trocken: fern ausserhalb graebt nichts und schreibt nichts.
+        let weit = ctx
+            .call(
+                "sprengen.krater",
+                json!({ "x": 9000.0, "z": 9000.0, "radius": 8.0, "tiefe": 2.0 }),
+            )
+            .unwrap();
+        assert_eq!(weit["geaendert"], json!(false));
+        assert_eq!(hoehe(128.0, 128.0), mittig);
+        // Muell: fehlende und unsaubere Parameter sind eine klare Absage.
+        assert!(ctx
+            .call("sprengen.krater", json!({ "x": 128.0, "z": 128.0 }))
+            .unwrap_err()
+            .contains("radius"));
+        assert!(ctx
+            .call(
+                "sprengen.krater",
+                json!({ "x": 128.0, "z": 128.0, "radius": -1.0, "tiefe": 2.0 })
+            )
+            .unwrap_err()
+            .contains("radius"));
+        // Ohne Relief: dieselbe ehrliche Absage wie die Rinne.
+        let kahl = welt("kahlkrater");
+        assert!(kahl
+            .call(
+                "sprengen.krater",
+                json!({ "x": 1.0, "z": 1.0, "radius": 2.0, "tiefe": 1.0 })
+            )
+            .unwrap_err()
+            .contains("kein Relief"));
+        // Zwillinge: derselbe Knall, bitgleich derselbe Relief-Stempel.
+        let einer = |name: &str| -> String {
+            let c = welt(name);
+            c.call(
+                "terrain.new",
+                json!({ "seiten": 32, "masche": 4.0, "seed": 11, "okaven": 3, "hoehe": 5.0 }),
+            )
+            .unwrap();
+            let m = c
+                .call(
+                    "sprengen.krater",
+                    json!({ "x": 62.0, "z": 62.0, "radius": 9.0, "tiefe": 2.5 }),
+                )
+                .unwrap();
+            let out = m["relief_stempel"].as_str().unwrap().to_string();
+            let _ = std::fs::remove_dir_all(c.workspace.root());
+            out
+        };
+        assert_eq!(
+            einer("zwilling1"),
+            einer("zwilling2"),
+            "zwei Wahrheiten im Relief"
+        );
         let _ = std::fs::remove_dir_all(ctx.workspace.root());
         let _ = std::fs::remove_dir_all(kahl.workspace.root());
     }

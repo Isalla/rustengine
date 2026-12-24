@@ -365,6 +365,13 @@ name, the console reaches all of them anyway):
   and the progressive collapse walks floor over floor. Overload
   topples even without a blast. Honestly: no door, and fallen
   elements are state rather than rubble bodies.
+- **Explosion is a door**: `re_physics::sprengung` carries the wave —
+  impulse `wucht/(1+d)`, damage radius scaled per material, linear
+  energy; `detoniere` counts the tanks' chain reaction, and the seam
+  adapters ignite vehicle armor and blast building parts into their
+  collapse. The editor door `sprengen.krater` digs its crater through
+  the very carving machine the rivers use — undo-safe, blasting twice
+  digs deeper.
 - **Materials**: `material.export {material, pfad}` writes one
   library material as engine JSON, `material.import {pfad}` adds a
   JSON back to the library with file-stamp dedup like `asset.lade` —

@@ -392,6 +392,13 @@ Konsole erreicht sie ohnehin alle):
   die Stütze weg und der fortlaufende Einsturz geht Geschoss für
   Geschoss. Überlast bricht auch ohne Sprengung. Ehrlich: keine Tür,
   gefallene Elemente sind Zustand statt Trümmerkörper.
+- **Sprengung ist eine Tür**: `re_physics::sprengung` trägt die Welle
+  — Impuls `wucht/(1+d)`, Schadensradius nach Material skaliert,
+  lineare Energie; `detoniere` zählt die Kettenreaktion der Tanks,
+  die Naht-Adapter zünden Fahrzeug-Panzer und prengen Träger zum
+  Gebäude-Einsturz. Die Editor-Tür `sprengen.krater` gräbt den Krater
+  durch dieselbe Schnitz-Maschine wie die Flüsse — undo-sicher,
+  zweimal sprengen gräbt tiefer.
 - **Materialien**: `material.export {material, pfad}` schreibt ein
   Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
   ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie
