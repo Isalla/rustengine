@@ -262,6 +262,56 @@ impl FlachKarte {
         Ok(mulde)
     }
 
+    /// Die Quell-Tür (M27 Kiste 4): `menge` Kubikmeter Wasser, still
+    /// in eine nasse Zelle gegossen — kein Puls, keine Geschwindigkeit,
+    /// keine Form; nur der Stand steigt um die Menge pro Zellflaeche,
+    /// unter der einen Meter-Kappe wie bei Quelle und Schlag. Land,
+    /// Muell und Ueberlauf weisen die Tür ab und lassen das Blatt
+    /// unangetastet. Meldet den neuen Stand.
+    pub fn giessen(&mut self, gx: usize, gz: usize, menge: f64) -> Result<f64, String> {
+        if gx >= self.kanten || gz >= self.kanten {
+            return Err("Flachwasser: Giessen ausserhalb des Blatts".into());
+        }
+        if !menge.is_finite() || menge <= 0.0 {
+            return Err("Flachwasser: Giessen braucht endliche Kubikmeter > 0".into());
+        }
+        let i = gz * self.kanten + gx;
+        if self.tiefe[i] <= 0.0 {
+            return Err("Flachwasser: die Quelle trifft Land — kein Wasser, kein Guss".into());
+        }
+        let hub = menge / (self.masche * self.masche);
+        if self.eta[i] + hub > 1.0 {
+            return Err("Flachwasser: der Guss uebersteigt die Meter-Kappe".into());
+        }
+        self.eta[i] += hub;
+        Ok(self.eta[i])
+    }
+
+    /// Die Senken-Tür (M27 Kiste 4): `menge` Kubikmeter Wasser, still
+    /// aus einer nassen Zelle abgepumpt — der Stand sinkt um die Menge
+    /// pro Zellflaeche, und er darf das Bett nie durchstossen: die
+    /// Grenze liegt bei 0.9 mal Ruhtiefe unter der Wasserlinie, wie im
+    /// Schlag. Land, Muell und Uebersaugen weisen die Tür ab und lassen
+    /// das Blatt unangetastet. Meldet den neuen Stand.
+    pub fn zapfen(&mut self, zx: usize, zz: usize, menge: f64) -> Result<f64, String> {
+        if zx >= self.kanten || zz >= self.kanten {
+            return Err("Flachwasser: Zapfen ausserhalb des Blatts".into());
+        }
+        if !menge.is_finite() || menge <= 0.0 {
+            return Err("Flachwasser: Zapfen braucht endliche Kubikmeter > 0".into());
+        }
+        let i = zz * self.kanten + zx;
+        if self.tiefe[i] <= 0.0 {
+            return Err("Flachwasser: die Senke trifft Land — kein Wasser, kein Zapfen".into());
+        }
+        let hub = menge / (self.masche * self.masche);
+        if self.eta[i] - hub < -(0.9 * self.tiefe[i]) {
+            return Err("Flachwasser: die Senke wuerde das Bett durchstossen".into());
+        }
+        self.eta[i] -= hub;
+        Ok(self.eta[i])
+    }
+
     /// Ein Zeitschritt: Impuls aus dem eta-Gefaelle, Stetigkeit aus
     /// den Facen-Fluessen, dann Brandung lesen und Schaum zerfallen
     /// lassen. Land blockiert als Mauer; nach jedem Schritt wird die

@@ -414,6 +414,17 @@ name, the console reaches all of them anyway):
   hours, paint stalls on the way. Honestly: a single-lane column
   without a floor plan; splashes and material tinting follow with
   the door into the scene.
+- **Two regimes, one border**: `re_editor::ufer` holds lake and film
+  on the same footprint — a bucket into the lake is an impact with a
+  wave (M14's strike), the same bucket onto the floor a film with a
+  rim (box 2's creep). Trade runs only through two doors that know
+  mass alone: the source door (`FlachKarte::giessen` — no pulse, no
+  faces, only the level rises) and the sink door (`FlachKarte::zapfen`
+  — the bed is never pierced); `Ufer::abfliessen` and
+  `Ufer::schaepfen` run them, asking the receiver first. There is no
+  shared wave stock: while the lake sloshes, the film still holds
+  exactly the litres poured. New on the film side: `Film::leeren`.
+  Honestly: the doors are explicit, no automatic flooding.
 - **Materials**: `material.export {material, pfad}` writes one
   library material as engine JSON, `material.import {pfad}` adds a
   JSON back to the library with file-stamp dedup like `asset.lade` —

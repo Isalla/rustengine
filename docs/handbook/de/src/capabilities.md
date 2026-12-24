@@ -442,6 +442,17 @@ Konsole erreicht sie ohnehin alle):
   1618 s, Honig Stunden, Farbe bleibt stehen. Ehrlich: einspurige
   Kolonne ohne Grundriss; Spritzer und Materialetönung folgen mit
   der Tür in die Szene.
+- **Zwei Regime, eine Grenze**: `re_editor::ufer` hält See und Film
+  auf demselben Grundriss — der Eimer in den See ist ein Aufschlag mit
+  Welle (M14s Schlag), derselbe Eimer auf den Boden ein Film mit Rand
+  (Kiste 2s Kriechen). Getauscht wird nur durch zwei Türen, die nur
+  Masse kennen: die Quell-Tür (`FlachKarte::giessen` — kein Puls, keine
+  Facen, nur der Stand steigt) und die Senken-Tür (`FlachKarte::zapfen`
+  — das Bett wird nie durchstossen); `Ufer::abfliessen` und
+  `Ufer::schaepfen` führen sie aus, erst klopft der Empfänger. Es gibt
+  keinen gemeinsamen Wellen-Fundus: während der See schwällt, führt der
+  Film litergenau, was gegossen ward. `Film::leeren` gibt's neu auf der
+  Filmseite. Ehrlich: Türen sind explizit, keine automatische Schwemme.
 - **Materialien**: `material.export {material, pfad}` schreibt ein
   Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
   ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie

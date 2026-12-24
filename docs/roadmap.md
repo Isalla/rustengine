@@ -2411,6 +2411,26 @@ decides otherwise.*
       floor is a film with a rim; where they meet (paint into the
       puddle) they trade through source and sink doors, never a
       shared wave stock
+       *(first strike landed 2026-12-24: `re_editor::ufer` sets the
+       border — one lake and one film on the same footprint, two
+       regimes, no shared stock. A bucket into the lake is M14's
+       strike (trough, rolling wave); the same bucket onto the floor
+       is box 2's film (creep, never a trough, the crest never grows).
+       The trade runs through two doors that know only mass:
+       `FlachKarte::giessen` (source door — no pulse, no faces, only
+       the level rises, under the one-metre cap) and `FlachKarte::zapfen`
+       (sink door — the level falls, the bed is never pierced);
+       `Ufer::abfliessen` and `Ufer::schaepfen` run them: the receiver
+       is asked first, the sender yields only then — every refusal
+       leaves both worlds bit-identical. Six gates: one bucket two
+       regimes, the source door quiet and true to the amount (only
+       that one cell rises, faces stay zero), the sink with its bed
+       guard, no shared stock (while the lake sloshes 400 steps after
+       a strike, the film still holds exactly the poured litres),
+       junk refusal, bit-identical twins. On the film side, new:
+       `Film::leeren` — empty one cell, reporting its amount (a gate
+       in re-physics). Honestly: the doors are explicit, no automatic
+       flooding; the stamped proof scene follows as the last box.)*
 - [ ] Proof scene: the paint test — headless, deterministic — poured
       paint spreads without a single ripple (energy decay monotone),
       a control drop of water rings on the same floor, paint from a

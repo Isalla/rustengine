@@ -57,6 +57,7 @@ pub mod szene;
 pub mod terrain;
 #[cfg(test)]
 mod tueren_fuzz;
+pub mod ufer;
 pub mod undo;
 pub mod vfx;
 pub mod voice;

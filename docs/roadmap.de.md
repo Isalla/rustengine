@@ -2585,6 +2585,27 @@ M26 eingeplant, solange der Autor nicht anders entscheidet.*
       Film mit Rand; wo beide sich treffen (Farbe in die Lache),
       tauschen sie über Quell- und Senken-Türen, nicht über einen
       gemeinsamen Wellen-Fundus
+       *(erster Schlag gelandet 2026-12-24: `re_editor::ufer` stellt
+       die Grenze — ein See und ein Film auf demselben Grundriss,
+       zwei Regime, kein gemeinsamer Fundus. Der Eimer in den See ist
+       M14s Schlag (Mulde, rollende Welle); derselbe Eimer auf den
+       Boden ist Kiste-2s Film (Kriechen, nie eine Mulde, die Kuppe
+       wächst nie). Der Tausch geht durch zwei Türen, die nur Masse
+       kennen: `FlachKarte::giessen` (Quell-Tür — kein Puls, keine
+       Facen, nur der Stand steigt, Meter-Kappe) und
+       `FlachKarte::zapfen` (Senken-Tür — der Stand sinkt, das Bett
+       wird nie durchstossen); `Ufer::abfliessen` und `Ufer::schaepfen`
+       führen sie auf: erst klopft der Empfänger, nur dann gibt der
+       Sender her — jede Absage lässt beide Welten bitgleich heil.
+       Sechs Tore: ein Eimer zwei Regime, Quell-Tür still und
+       mengentreu (nur die eine Zelle steigt, Facen bleiben null),
+       Senke mit Bettwächter, kein gemeinsamer Fundus (während der
+       See nach dem Schlag 400 Schritte schwällt, führt der Film
+       litergenau, was gegossen ward), Muell-Absage, Zwillinge
+       bitgleich. Film-seitig neu: `Film::leeren` — das Leeren einer
+       Zelle mit Mengenmeldung (Tor in re-physics). Ehrlich: die
+       Türen sind explizit, keine automatische Schwemme; Beweis-Szene
+       mit Stempel-Kette folgt als letzte Kiste.)*
 - [ ] Beweis-Szene: der Farbe-Test — headless und deterministisch:
       gegossene Farbe breitet sich ohne einzige Welligkeit gleichmäßig
       aus (Energie-Zerfall monoton), ein Kontroll-Tropfen Wasser

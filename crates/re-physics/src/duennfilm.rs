@@ -130,6 +130,22 @@ impl Film {
         Ok(())
     }
 
+    /// Eine Zelle leer schaepfen: ihr ganzer Stand geht fort, die
+    /// Zelle bleibt staubtrocken zurueck. Meldet die Kubikmeter, die
+    /// sie fuehrte. Eine leere oder falsche Zelle weist die Tür ab
+    /// und laesst das Feld unangetastet.
+    pub fn leeren(&mut self, zelle: usize) -> Result<f32, String> {
+        if zelle >= self.hoehe.len() {
+            return Err("duennfilm: die Zelle liegt ausserhalb des Feldes".into());
+        }
+        let masse = self.hoehe[zelle] * self.masche * self.masche;
+        if masse <= 0.0 {
+            return Err("duennfilm: die Zelle fuehrt kein Wasser".into());
+        }
+        self.hoehe[zelle] = 0.0;
+        Ok(masse)
+    }
+
     /// Die Gesamtmenge im Feld in Kubikmetern — dieselbe
     /// Summenreihenfolge in jedem Lauf. Der Kriechstrom ist eine
     /// Umverteilung: er verliert nichts.
@@ -326,6 +342,43 @@ mod tests {
         assert!(Film::neu(8, 0.1, 0.0).is_err());
         assert!(Film::aus_substanz(8, 0.1, "Quecksilber").is_err());
         assert_eq!(film.dicken().to_vec(), vorher, "jede Absage ließ ihn heil");
+    }
+
+    #[test]
+    fn das_leeren_gibt_die_menge_und_laesst_den_rest_stehn() {
+        let mut film = gegossen("oel");
+        for _ in 0..30 {
+            film.schritt(1.0).expect("schritt");
+        }
+        let vorher = film.menge();
+        let vor_dem_leeren = film.dicken().to_vec();
+        // Die Mitte fuehrt noch Wasser — sie wird geleert.
+        let mitte = film.kanten() * film.kanten() / 2;
+        let masse = film.leeren(mitte).expect("leeren");
+        assert!(masse > 0.0, "die gegossene Zelle fuehrt etwas: {masse}");
+        assert_eq!(film.hoehe(mitte), 0.0, "geleert ist geleert");
+        assert!(
+            (film.menge() - (vorher - masse)).abs() < 1.0e-9,
+            "das Leeren verliert nichts: {vorher} - {masse}"
+        );
+        // Muell und Trockenes weisen die Tür ab, das Feld bleibt heil.
+        let nach_dem_leeren = film.dicken().to_vec();
+        assert!(film.leeren(9999).is_err());
+        assert!(
+            film.leeren(mitte).is_err(),
+            "wer trocken ist, gibt nichts her"
+        );
+        assert_eq!(
+            film.dicken().to_vec(),
+            nach_dem_leeren,
+            "die Absagen ließen ihn heil"
+        );
+        // Und nur die Mitte ward geleert, jede andere Reihe steht still.
+        for (i, (alt, neu)) in vor_dem_leeren.iter().zip(&nach_dem_leeren).enumerate() {
+            if i != mitte {
+                assert_eq!(*alt, *neu, "Reihe {i} wurde angefasst, nicht die Mitte");
+            }
+        }
     }
 
     #[test]
