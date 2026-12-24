@@ -434,7 +434,12 @@ Four eras joined the registry after the basics above:
   very same water: `meer.sediment` reports bed load, resuspension and
   deposition and from them the concentration — its clarity `1−konz`
   is the very number `meer.truebung` takes, one truth rather than two
-  knobs; a flat sea and a rock floor stay bit-exactly clear.
+  knobs; a flat sea and a rock floor stay bit-exactly clear. And the
+  proof scenes reckon headless: `re_render::beweis` lets M14's slosh
+  swim the striped pot floor through the water (still water shows it
+  bit-exactly naked) and carries the sediment plume through time —
+  flood clouds, ebb clears bit-exactly per step, the stamp chain stays
+  identical from run to run.
 - **World clock (`weltuhr.*`)** — one deterministic time function for
   the whole world: world seconds bake the sun ray, the sky colour, the
   season's tent weights and a PCG colour dress on house trigonometry,

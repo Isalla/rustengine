@@ -2229,6 +2229,22 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       Sediment-Fahne, die Trübung steigt, das Wasser klart wieder auf
       wie die Fahne sinkt, eine von Lauf zu Lauf vergleichbare
       Stempel-Kette
+      *(erster Schlag gelandet 2026-12-24: der Kern `re_render::beweis`
+      beweist beide Szenen headless in Haus-Arithmetik — der Topf tastt
+      den gestreiften Boden am gebrochenen Ort (`Schwimmen = Neigung ·
+      Tiefe · 0,25`, die Kleine-Winkel-Naeherung), sodass die ruhige
+      Flaeche bitgenau den nackten Boden zeigt, waehrend M14s
+      Schwall-Loeser das Bild sichtbar verbiegt; die Stempel-Paare
+      stehen fuer beide Zustaende fest (`ea8e72bda425d325` Ruhe,
+      `4d808e62a53d5e93` Wall, an 0,25-m-Streifen gelesen); die
+      Strand-Kette fuehrt die Fahne durch die Zeit
+      (`k += (resusp·(1−k) − absetz·k)·dt`) auf genau den Zahlen des
+      Sediment-Kerns, bei Ebbe halbiert sich die Konzentration bitgenau
+      je Schritt, und die Flut-Ebbe-Kette stempelt
+      `a922607bd58500f7` von Lauf zu Lauf bitgleich; ehrlich: das ist
+      der Rechen-Beweis, noch nicht das Fensterbild — die Szenen-
+      Pipeline bleibt unangetastet, Idle-Bild und alle Goldstempel
+      bleiben bitgleich, die Szenen-Anzapfung folgt in eigenem Schritt)*
 - [ ] Raumklang: Hall- und Verdeckungszonen, dass Höhle und Feld
       ohne Autor-Glück verschieden klingen, und ein Tauch-Mix, wenn
       das Ohr unter Wasser geht — `route_reverb` (M8) ist die Naht,

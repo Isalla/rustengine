@@ -462,7 +462,11 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   und Ablagerung und daraus die Konzentration — ihre Klarheit
   `1−konz` ist genau die Zahl, die `meer.truebung` nimmt, eine
   Wahrheit, nicht zwei Regler; glatte See und Felsboden bleiben
-  bitgenau klar.
+  bitgenau klar. Und die Beweis-Szenen rechnen headless nach:
+  `re_render::beweis` lässt den M14-Schwall den gestreiften Topfboden
+  durch das Wasser schwimmen (ruhige Fläche zeigt ihn bitgenau nackt)
+  und führt die Sediment-Fahne durch die Zeit — Flut trübt, Ebbe klärt
+  bitgenau je Schritt, die Stempel-Kette bleibt von Lauf zu Lauf gleich.
 - **Weltuhr (`weltuhr.*`)** — eine deterministische Zeitfunktion für
   die ganze Welt: aus Weltsekunden backt sie Sonnenstrahl,
   Himmelsfarbe, die Zeltgewichte der Jahreszeiten und ein PCG-Farbkleid

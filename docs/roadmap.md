@@ -2067,6 +2067,21 @@ behind the security phase unless the author decides otherwise.*
       over a sandy shallow raises a sediment plume, the turbidity
       climbs, the water clears again as the plume settles, a
       run-to-run comparable stamp chain
+      *(first strike landed 2026-12-24: the core `re_render::beweis`
+      proves both scenes headless in house arithmetic — the pot samples
+      the striped floor at the refracted place (`swim = slope · depth ·
+      0.25`, the small-angle approximation), so still water shows the
+      naked floor bit-exactly while M14's sloshing solver visibly bends
+      the picture, with stamp pairs pinned for both states
+      (`ea8e72bda425d325` calm, `4d808e62a53d5e93` slosh — read off the
+      0.25 m stripes); the beach chain carries the plume through time
+      (`k += (resusp·(1−k) − settle·k)·dt`) on the sediment core's very
+      numbers, so ebb tide halves the concentration bit-exactly per
+      step and the flood-then-ebb chain stamps `a922607bd58500f7`
+      run-to-run identically; honest: this is the reckoning proof, not
+      yet the window picture — the scene pipeline stays untouched, the
+      idle image and all gold stamps stay bit-identical, the viewport
+      hookup waits for its own step)*
 - [ ] Room acoustics: reverb and occlusion zones so cave and field
       sound different without authoring luck, and a submerged mix
       when the ear goes under water — `route_reverb` (M8) is the
