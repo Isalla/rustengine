@@ -373,6 +373,13 @@ Konsole erreicht sie ohnehin alle):
   Material-Identität an die Löser-Naht. Ehrlich: Trümmer-LOD und
   Formtreue (Convex-Hull-Körper) folgen, keine Tür ruft den Zerbruch
   auf.
+- **Bäume fällen**: `re_physics::baum` entscheidet aus Kerbe, Tiefe,
+  Rückhöhe und Wind das Schicksal (sauber, Wind, Bock, Stecken),
+  wiegt Wurzelhalt gegen das Kipp-Moment und lässt den Stamm in
+  einer echten Gelenk-Welt dorthin fallen, wohin die Entscheidung
+  zeigt — Zwillinge bitgleich. `explosion` zerschmettert Stamm und
+  Krone per Same-Zerbruch. Ehrlich: keine Tür, Quader-Stamm, Bock
+  als Kick.
 - **Materialien**: `material.export {material, pfad}` schreibt ein
   Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
   ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie

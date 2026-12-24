@@ -2359,6 +2359,27 @@ Hinter M25 eingeplant, solange der Autor nicht anders entscheidet.*
       fällt, bricht an der Kerbe, die Wurzeln reißen aus dem Grund;
       Sprengung fällt den Baum nicht — sie zerlegt ihn (Stamm zu
       Splittern, Krone zu Astwerk)
+      *(erster Schlag gelandet 2026-12-24: der Kern `re_physics::baum`
+      — `faellig` entscheidet aus Kerbe, Tiefe, Rückhöhe und Wind das
+      Schicksal: sauber nach der Kerbe (bitgenau ihre Normale), Wind
+      ab `8·Tiefe` m/s, Bock bei zu dünner Scharnierlinie oder Rück
+      unter der Linie, Stecken ohne Biß; `wurzeln` rechnet Wurzelhalt
+      ∝ Radius³ gegen das Kipp-Moment — reißt der Ballen, sitzt das
+      Scharnier am Boden; `faellen` baut eine echte M22-Welt (Boden,
+      Stumpf, Stamm, Scharnier) und fällt den Baum, bis er liegt —
+      dorthin, wohin die Entscheidung zeigt, Zwillinge bitgleich;
+      `explosion` zerschmettert Stamm und Krone durch
+      `zerbruch::zerlege` — gleicher Same, bitgleich dieselben
+      Splitter, Wucht zählt Stücke, Müll zerfällt zu nichts. Tore:
+      Schicksalsscheidung über allen Schwellen; Windgrenze 2,6 hält /
+      2,9 gewinnt; Kerb-Richtung bitgenau; der Fall liegt und zeigt
+      nach +x; Wurzel hält bei Festigkeit 10 und reißt bei 1; die
+      Explosion stempelt, und mehr Wucht splittert mehr. Der
+      Fäll-Walk stempelt von Lauf zu Lauf bitgleich
+      (`edc3f0701f76b5fa`). Ehrlich: keine Tür ruft den Baum auf;
+      Stamm ist Quader statt Zylinder, Krone ein Kasten; der Bock
+      simuliert den Scharnier-Bruch als Kick — Aufspringen gehört an
+      die Kontakt-Naht)*
 - [ ] Fahrzeuge: Schaden wandert von der Delle bis zum Totalschaden —
       Türen reißen ab, Achsen brechen (M22s Gelenke), ein brennender
       Tank raucht und zählt seine Zeit herunter, sein Bersten ist der

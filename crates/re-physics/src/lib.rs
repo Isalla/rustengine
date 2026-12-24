@@ -55,6 +55,7 @@
 //! * Soft-Body/Flüssigkeiten bleiben eigene spätere Kästen — M14 (Wasser)
 //!   koppelt zweistufig über Kräfte, nicht über Teilchen-Zwänge.
 
+mod baum;
 mod contact;
 mod joint;
 mod rigid;
@@ -66,6 +67,7 @@ mod vehicle;
 mod world;
 mod zerbruch;
 
+pub use baum::{explosion, faellen, faellig, wurzeln, Entwurf, Ergebnis, Schicksal};
 pub use contact::Contact;
 pub use joint::{Joint, JointKind};
 pub use rigid::{Aabb, Body, Shape};

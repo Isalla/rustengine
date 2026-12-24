@@ -2194,6 +2194,26 @@ otherwise.*
       falls, cracks at the hinge, tears its roots out of the ground;
       explosives don't fell a tree — they shred it (trunk to
       splinters, crown to branch debris)
+      *(first strike landed 2026-12-24: the core `re_physics::baum`
+      — `faellig` reads the fate from notch, depth, back-cut height
+      and wind: a clean fall along the notch (bit-exactly its normal),
+      wind winning past `8·depth` m/s, a barber chair when the hinge
+      line is too thin or the back cut sits below it, a jam with no
+      bite; `wurzeln` weighs root hold ∝ radius³ against the tipping
+      moment — when the ball tears, the hinge sits at ground level;
+      `faellen` builds a real M22 world (ground, stump, trunk, hinge)
+      and drops the tree until it lies — where the decision points,
+      twins bit-identical; `explosion` shreds trunk and crown through
+      `zerbruch::zerlege` — same seed, bit-identical splinters, force
+      counts pieces, junk fractures to nothing. Gates: the fate splits
+      across every threshold; the wind boundary holds at 2.6 and wins
+      at 2.9; the notch direction is bit-exact; the fall lands and
+      points at +x; roots hold at strength 10 and tear at 1; the blast
+      stamps and more force shreds more. The felling walk stamps
+      bit-identical from run to run (`edc3f0701f76b5fa`). Honestly:
+      no door calls the tree; the trunk is a cuboid, not a tapered
+      cylinder, and the crown a box; the chair simulates the hinge
+      break as a harder kick — bouncing belongs to the contact seam)*
 - [ ] Vehicles: damage walks from dent to total loss — doors rip off,
       axles break (M22's joints), a burning tank smokes and time-
       caps, and its burst is the next explosion in the chain

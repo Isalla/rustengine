@@ -348,6 +348,12 @@ name, the console reaches all of them anyway):
   hands mass-weighted cuboids with material identity to the solver
   seam. Honestly: debris-LOD and shape fidelity (a hull body)
   follow, and no door calls the fracture yet.
+- **Felling trees**: `re_physics::baum` reads the fate from notch,
+  depth, back-cut height and wind (clean, wind, chair, jam), weighs
+  root hold against the tipping moment, and drops the trunk in a
+  real jointed world — where the decision points, twins
+  bit-identical. `explosion` shreds trunk and crown through seeded
+  fracturing. Honestly: no door, cuboid trunks, the chair is a kick.
 - **Materials**: `material.export {material, pfad}` writes one
   library material as engine JSON, `material.import {pfad}` adds a
   JSON back to the library with file-stamp dedup like `asset.lade` —
