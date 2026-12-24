@@ -2727,7 +2727,17 @@ muss ein Agent Tür für Tür nachbauen können.*
 
 - [ ] Der Auftakt: die Projekt-Intro folgt schreibt `seq.ai.direct`
       aus einem Satz; überquerte Signal-Keys geben Kapitelwechsel an
-      das Gameplay (`signal.poll`)
+      das Gameplay (`signal.poll`) *(erster Schlag
+      gelandet 2026-12-24: die ganze Kette läuft Tür für Tür und ist
+      gemessen — ein Modell schreibt über `seq.ai.direct` die
+      Intro-Folge aus einem Satz (Kamera-Spur und Signal-Spur mit
+      Kapitelmarken), die Wiedergabe reitet die Marken, `signal.poll`
+      liefert jeden Kapitelwechsel genau einmal ans Gameplay und die
+      Kasse bleibt danach leer, Undo nimmt den ganzen Auftakt zurück;
+      ein Tor wacht über der Kette. Ehrlicher Rest: das ist der
+      Mechanismus-Beweis, nicht die Schau selbst — die Hafen-Inhalte
+      (Terrain, Wasser, Nav, VFX, Material, Partitur) und ihre
+      Kapitel kommen mit den folgenden Kisten.)*
 - [ ] Die Welt: ein M12-Terrain-Seed plus Landschaftsbemalung und
       M14-Wasser — jeder Rechner zeigt denselben Hafen
 - [ ] Die Leute: Nav-Patrouillen und Verhaltensgraphen; Audio-Cues

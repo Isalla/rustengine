@@ -2543,7 +2543,17 @@ agent can rebuild door by door.*
 
 - [ ] The opening: the project's intro sequence is written by
       `seq.ai.direct` from one sentence; crossed signal keys hand
-      chapter changes to gameplay (`signal.poll`)
+      chapter changes to gameplay (`signal.poll`) *(first strike
+      landed 2026-12-24: the whole chain runs door by door and is
+      measured — a model writes the intro sequence from one sentence
+      over `seq.ai.direct` (a camera track and a signal track with
+      chapter marks), playback rides the marks, `signal.poll` hands
+      each chapter change to the gameplay exactly once and leaves the
+      box empty afterwards, and undo takes the whole opening back;
+      one gate watches the chain. Honest leftover: this is the
+      mechanism proof, not the show itself — the port's content
+      (terrain, water, nav, VFX, material, score) and its chapters
+      arrive with the following boxes.)*
 - [ ] The world: one M12 terrain seed plus landscape paint and M14
       water — the same port on every machine
 - [ ] The locals: nav patrols and behavior graphs; audio cues from

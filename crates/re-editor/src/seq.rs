@@ -3118,6 +3118,62 @@ mod tests {
     }
 
     #[test]
+    fn der_auftakt_fuehrt_regie_und_kapitel_gehen_an() {
+        // M28 Kiste 1: ein Satz wird Folge, und die ueberquerten
+        // Signal-Keys geben die Kapitelwechsel an das Gameplay —
+        // die ganze Kette laeuft durch die Tueren, kein Panel noetig.
+        let ctx = regie_welt(concat!(
+            "```json\n",
+            "{\"titel\":\"Ein Tag im Hafen\",\"einstellungen\":[",
+            "{\"zeit\":0.0,\"bild\":\"Kran im Morgenlicht\"},",
+            "{\"zeit\":1.5,\"bild\":\"Kai erwacht\"}],",
+            "\"rezept\":\"spur blick camera\\n",
+            "key blick 0.0 pos -6 3 8 yaw 0.7 pitch -0.1\\n",
+            "key blick 1.5 pos 0 2 4 yaw 0.0 pitch -0.05\\n",
+            "spur kapitel signal\\n",
+            "key kapitel 1.0 sende kapitel_kran\\n",
+            "key kapitel 2.0 sende kapitel_kai\\n\"}\n",
+            "```"
+        ));
+        let vorher = ctx.call("seq.get", json!({})).unwrap();
+        let bericht = ctx
+            .call(
+                "seq.ai.direct",
+                json!({ "text": "Ein Tag im Hafen: erst erwacht der Kran, dann der Kai." }),
+            )
+            .expect("der Auftakt fuehrt Regie");
+        assert_eq!(bericht["quelle"], json!("assistent"));
+        assert_eq!(bericht["titel"], json!("Ein Tag im Hafen"));
+        assert_eq!(bericht["spuren"].as_array().unwrap().len(), 2);
+        assert_eq!(bericht["dauer"], json!(2.0));
+        // Die Wiedergabe reitet die Kapitelmarken: jeder Wechsel kommt
+        // genau einmal in der Kasse an und wird dort abgeholt.
+        ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+        let schritt = ctx.call("cutscene.tick", json!({ "dt": 1.2 })).unwrap();
+        assert_eq!(schritt["cues"], json!(1));
+        let poll = ctx.call("signal.poll", json!({})).unwrap();
+        assert_eq!(poll["anzahl"], json!(1));
+        assert_eq!(poll["signale"][0]["signal"], json!("kapitel_kran"));
+        assert_eq!(
+            ctx.call("signal.poll", json!({})).unwrap()["anzahl"],
+            json!(0),
+            "die Kasse meldet jedes Kapitel nur einmal"
+        );
+        let schritt = ctx.call("cutscene.tick", json!({ "dt": 1.0 })).unwrap();
+        assert_eq!(schritt["cues"], json!(1));
+        let poll = ctx.call("signal.poll", json!({})).unwrap();
+        assert_eq!(poll["signale"][0]["signal"], json!("kapitel_kai"));
+        assert_eq!(
+            ctx.call("signal.peek", json!({})).unwrap()["anzahl"],
+            json!(0)
+        );
+        // Undo nimmt den ganzen Auftakt zurueck — die Kasse bleibt,
+        // was sie holte, das Dokument wird heil.
+        ctx.call("editor.undo", json!({})).expect("undo");
+        assert_eq!(ctx.call("seq.get", json!({})).unwrap(), vorher);
+    }
+
+    #[test]
     fn regie_unlesbare_rezeptur_laesst_dokument_heil() {
         // 'pos 1 2' fehlt die dritte Zahl: der Parser nennt es, bevor
         // das Dokument angefasst wird — keine halben Folgen.
