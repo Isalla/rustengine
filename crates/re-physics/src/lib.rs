@@ -58,6 +58,7 @@
 mod contact;
 mod joint;
 mod rigid;
+mod schaden;
 mod solver;
 mod stepper;
 mod stoff;
@@ -67,6 +68,7 @@ mod world;
 pub use contact::Contact;
 pub use joint::{Joint, JointKind};
 pub use rigid::{Aabb, Body, Shape};
+pub use schaden::{material_name, Antwort, Material, Schaden};
 pub use solver::SolverCfg;
 pub use stepper::{Stepper, StepperCfg, StepperReport};
 pub use stoff::{DruckCfg, DruckKoerper, Ort, Stoff, StoffCfg};

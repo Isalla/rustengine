@@ -2308,6 +2308,22 @@ Hinter M25 eingeplant, solange der Autor nicht anders entscheidet.*
       verbeult und reißt, Glas bricht; Schaden sammelt sichtbar an
       (vor dem Schrott kommt die Delle) und ist türseitig lesbar und
       reparierbar
+      *(erster Schlag gelandet 2026-12-24: der Kern `re_physics::schaden`
+      — Schaden als Summe, Stufe aus Schwellen: Holz splittert ab 0,25
+      und bricht bei 1,0, Stein traegt mehr (0,35/0,75/1,2), Metall ist
+      zaeh (Wirkung 0,45, Bruch erst bei 1,4), Glas ist spröde: ein
+      Schlag unter der Schwelle hinterlaesst BITGENAU nichts, einer
+      darueber bricht sofort; vor dem Schrott steht die Delle — die
+      Stufe folgt der Summe und ueberspringt bei kleinen Schlaegen
+      nichts. Energie teilt sich in Schlucken und Durchgang (der Rest
+      wirft den Koerper weiter — M22s Naht); Reparatur senkt Summe und
+      Stufe, bei Glas ehrlich Scheiben-Tausch; Muell (NaN, negativ)
+      ruehrt nichts an. Tore: derselbe Schlag antwortet je Material
+      anders; die Holz-Stufenkette 0,1,1,2,2,2,3...; Kette und
+      Stufengang; der Entscheidungs-Walk stempelt von Lauf zu Lauf
+      bitgleich (`cae311f1f008bd24`). Ehrlich: die `schaden.*`-Tuer
+      fehlt noch — lesbar ist der Zustand ueber `bericht`/`stufe_wort`
+      (ASCII) vorbereitet, die Same-Stueckelung wohnt in Kiste 2)*
 - [ ] Deterministischer Zerbruch: Stückelung nach Same — gleiches
       Objekt, gleicher Schlag, gleicher Same ⇒ gleiche Stücke; die
       Brocken sind konvexe Physik-Körper mit eigener Material-Identität

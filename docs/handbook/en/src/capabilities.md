@@ -332,6 +332,14 @@ name, the console reaches all of them anyway):
   `Klanglage` hands its decay straight through `route_reverb`. No
   editor door taps it yet; the scene supplies geometry, the hookup
   follows.
+  follows.
+- **Damage as a state**: `re_physics::schaden` keeps damage as a sum,
+  not a flag — thresholds per material (wood splinters and breaks,
+  stone spalls and cracks, metal dents and tears), glass brittle: a
+  blow under the threshold leaves bit-exactly nothing; energy splits
+  into swallowed and passed, repair lowers the stage (for glass: swap
+  the pane). The `bericht` reads ASCII; no `schaden.*` door taps it
+  yet.
 - **Materials**: `material.export {material, pfad}` writes one
   library material as engine JSON, `material.import {pfad}` adds a
   JSON back to the library with file-stamp dedup like `asset.lade` —

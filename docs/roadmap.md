@@ -2327,6 +2327,22 @@ while the game is played.*
       next cell needs (materials, doors, weather); prediction is
       fed by streaming; opt-in, mouse and agent through the same
       door
+      *(first strike landed 2026-12-24: the core `re_physics::schaden`
+      — damage as a sum, stage from thresholds: wood splinters at 0.25
+      and breaks at 1.0, stone carries more (0.35/0.75/1.2), metal is
+      tough (effect 0.45, break only at 1.4), glass is brittle: a blow
+      under the threshold leaves bit-exactly nothing, one over it
+      breaks at once; the dent comes before the wreck — the stage
+      follows the sum and skips nothing under small blows. Energy
+      splits into swallowed and passed (the rest keeps the body moving
+      — M22's seam); repair lowers sum and stage, and for glass it
+      honestly means swapping the pane; junk (NaN, negative) stirs
+      nothing. Gates: the same blow answers differently per material;
+      the wood stage chain 0,1,1,2,2,2,3...; chaining and stage walk;
+      the decision walk stamps bit-identical from run to run
+      (`cae311f1f008bd24`). Honestly: the `schaden.*` door is still
+      missing — readability is prepared via `bericht`/`stufe_wort`
+      (ASCII), seeded chunking lives in box 2)*
 
 
 ## Giants and parked thoughts — not scheduled ⬜

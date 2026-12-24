@@ -356,6 +356,14 @@ Konsole erreicht sie ohnehin alle):
   reicht ihre Hallzeit direkt durch `route_reverb` weiter. Eine
   Editor-Tür zapft ihn noch nicht an; die Szene liefert Geometrie,
   die Anzapfung folgt.
+  die Anzapfung folgt.
+- **Schaden als Zustand**: `re_physics::schaden` hält Schaden als
+  Summe, nicht als Flag — Schwellen je Material (Holz splittert und
+  bricht, Stein platzt ab und reißt, Metall verbeult und reißt),
+  Glas spröde: ein Schlag unter der Schwelle hinterlässt bitgenau
+  nichts; die Energie teilt sich in Schlucken und Durchgang, Reparatur
+  senkt die Stufe (bei Glas: Scheiben-Tausch). Der `bericht` liest
+  ASCII; eine `schaden.*`-Tür zapft ihn noch nicht an.
 - **Materialien**: `material.export {material, pfad}` schreibt ein
   Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
   ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie
