@@ -354,6 +354,11 @@ name, the console reaches all of them anyway):
   real jointed world — where the decision points, twins
   bit-identical. `explosion` shreds trunk and crown through seeded
   fracturing. Honestly: no door, cuboid trunks, the chair is a kick.
+- **Vehicle damage**: `re_physics::fahrzeug` walks from dent to total
+  loss — six parts with their own damage accounts, ripped doors drive
+  on, bent axles halve the speed, the tank smokes, ignites and bursts
+  on a linear countdown; its pressure is the chain's next explosion.
+  Honestly: axles are not solver joints yet, doors do not fly off.
 - **Materials**: `material.export {material, pfad}` writes one
   library material as engine JSON, `material.import {pfad}` adds a
   JSON back to the library with file-stamp dedup like `asset.lade` —

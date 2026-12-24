@@ -380,6 +380,12 @@ Konsole erreicht sie ohnehin alle):
   zeigt — Zwillinge bitgleich. `explosion` zerschmettert Stamm und
   Krone per Same-Zerbruch. Ehrlich: keine Tür, Quader-Stamm, Bock
   als Kick.
+- **Fahrzeug-Schaden**: `re_physics::fahrzeug` wandert von der Delle
+  zum Totalschaden — sechs Teile mit eigenen Schaden-Konten,
+  abgerissene Türen fahren weiter, krumme Achsen halbieren das Tempo,
+  der Tank raucht, zündet und berstet nach linearem Countdown; sein
+  Druck ist der nächste Knall der Kette. Ehrlich: Achsen noch ohne
+  echte Löser-Gelenke, Türen fliegen nicht ab.
 - **Materialien**: `material.export {material, pfad}` schreibt ein
   Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
   ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie

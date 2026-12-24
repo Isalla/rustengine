@@ -2384,6 +2384,26 @@ Hinter M25 eingeplant, solange der Autor nicht anders entscheidet.*
       Türen reißen ab, Achsen brechen (M22s Gelenke), ein brennender
       Tank raucht und zählt seine Zeit herunter, sein Bersten ist der
       nächste Knall in der Kette
+      *(erster Schlag gelandet 2026-12-24: der Kern `re_physics::fahrzeug`
+      — sechs Teile (Rahmen, zwei Türen, zwei Achsen, Tank) tragen je
+      ihr eigenes `Schaden`-Konto aus Kiste 1, Masse je Teil: dünnes
+      Blech nimmt pro Schlag mehr Wirkung; abgerissene Tür (Stufe 3)
+      fährt noch, krumme Achse halbiert das Tempo, gebrochene
+      Vorderachse bricht die Lenkung, zwei Brüche oder Rahmenbruch
+      sind Totalschaden; der Tank raucht ab Stufe 1, zündet ab Stufe 2
+      und zählt bei festem Takt linear herunter — am Grund berstet er
+      mit festem Druck, und `uebergebe` macht den Nachbar-Tank zum
+      nächsten Knall in der Kette; der Platzende frisst keine Schläge
+      mehr. Tore: Tür reißt und der Wagen fährt; Achsen krümmen,
+      brechen, halten; Rauch, Flamme, bersten nach ~20 Sekunden
+      (1200 Schritte, Zwillinge bitgleich); die Kette zündet B, ohne
+      Bersten gibt es nichts, und Zwillinge aschen bitgleich ein; Müll
+      (NaN, negativ) rührt nichts an; der Bericht ist ASCII und stabil
+      (`tuer_links=bruch`, `tank=geplatzt`). Der Fahrzeug-Walk stempelt
+      von Lauf zu Lauf bitgleich (`8974072265f45e5a`). Ehrlich: die
+      Achsen sind noch keine echten M22-Gelenke im Löser, und
+      abgerissene Türen fliegen nicht ab — die Übergabe an die
+      Löser-Naht folgt; kein Rauchbild, linearer Verbrauch)*
 - [ ] Gebäude: Lastpfade sind das Modell — jede Wand und jeder Balken
       kennt seine Last; fliegt eine Wand raus, fällt nur das Fach über
       ihr; fällt eine Stütze, geht der fortlaufende Einsturz durchs

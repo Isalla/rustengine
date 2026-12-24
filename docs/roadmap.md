@@ -2217,6 +2217,26 @@ otherwise.*
 - [ ] Vehicles: damage walks from dent to total loss — doors rip off,
       axles break (M22's joints), a burning tank smokes and time-
       caps, and its burst is the next explosion in the chain
+      *(first strike landed 2026-12-24: the core `re_physics::fahrzeug`
+      — six parts (frame, two doors, two axles, tank) each carry their
+      own `Schaden` account from box 1, mass per part: thin sheet takes
+      more effect per blow; a ripped door (stage 3) still drives, a
+      bent axle halves the speed, a broken front axle breaks the
+      steering, two breaks or a frame break is total loss; the tank
+      smokes from stage 1, ignites from stage 2 and counts down linearly
+      at a fixed rate — at the bottom it bursts with a fixed pressure,
+      and `uebergebe` makes the neighbour's tank the next explosion in
+      the chain; a burst hull feasts on no more blows. Gates: the door
+      tears and the wagon drives on; axles bend, break, hold; smoke,
+      flame, bursting after ~20 seconds (1200 steps, twins bit-
+      identical); the chain ignites B, nothing passes without a burst,
+      and twins burn down bit-identical; junk (NaN, negative) stirs
+      nothing; the report is ASCII and stable (`tuer_links=bruch`,
+      `tank=geplatzt`). The vehicle walk stamps bit-identical from run
+      to run (`8974072265f45e5a`). Honestly: the axles are not yet real
+      M22 joints in the solver, and torn doors do not fly off — the
+      handover to the solver seam follows; no smoke image, linear
+      consumption)*
 - [ ] Buildings: load paths are the model — every wall and beam
       knows what it carries; blast one wall out and only the span
       above falls, remove the stand and the progressive collapse
