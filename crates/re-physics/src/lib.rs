@@ -57,6 +57,7 @@
 
 mod baum;
 mod contact;
+mod duennfilm;
 mod fahrzeug;
 mod gebaeude;
 mod joint;
@@ -86,6 +87,7 @@ pub use sprengung::{
 };
 pub use stepper::{Stepper, StepperCfg, StepperReport};
 pub use stoff::{DruckCfg, DruckKoerper, Ort, Stoff, StoffCfg};
+pub use duennfilm::{Film, HAUCH_GRENZE, KRIECH, NAHT_KAPPE};
 pub use substanz::{namen, standard, Substanz, Tafel as SubstanzTafel, FELDER as SUBSTANZ_FELDER};
 pub use truemmer::{rotzeit, Haufen, Haufenstueck, SETZFARKTOR, SETZZEIT};
 pub use vehicle::Kart;

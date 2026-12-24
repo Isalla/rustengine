@@ -422,6 +422,15 @@ Konsole erreicht sie ohnehin alle):
   Feld — Muell, unbekannte Stoffe und Felder sagen ab und lassen die
   Tafel unangetastet. Ehrlich: Näherungswerte aus dem Alltag, kein
   Panel, der Shader trinkt erst mit dem Dünnfilm.
+- **Der Dünnfilm kriecht, statt zu wellen**: `re_physics::duennfilm`
+  breitet eine Schichtdicke über ebenen Grund — pro Naht wandert ein
+  Viertel des Gefälles als Kappe, der Anteil wächst mit der Kubik der
+  Dicke und fällt mit der Zähigkeit. Keine Kuppe wächst über die
+  höchste vorher, die Rauhigkeit fällt Schritt für Schritt, die Menge
+  bleibt bitgenau, Zwillinge sind bitgleich; die Zähigkeit ordnet die
+  Welt: Wasser > Farbe > Honig. Die Tafel ist die Quelle
+  (`Film::aus_substanz`). Ehrlich: Boden nur — Wand, Tür und
+  Materialetönung folgen mit den Tropfen.
 - **Materialien**: `material.export {material, pfad}` schreibt ein
   Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
   ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie

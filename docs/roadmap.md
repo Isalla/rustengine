@@ -2368,6 +2368,21 @@ decides otherwise.*
       slow, honey noticeably slower, water sheers off at once;
       monotone decay is the test promise: no overshoot, no ringing,
       provable run to run
+       *(first strike landed 2026-12-24: `re_physics::duennfilm`
+       carries the solver — a field of layer depth over flat ground;
+       per seam and step a fraction of the slope moves, and that
+       fraction grows with the cube of the thickness (against a 1 mm
+       scale) and falls with the viscosity. The quarter-per-seam cap
+       is the whole promise: no crest rises above the highest before,
+       roughness falls step by step, the amount stays bit-exact, and a
+       pour never flows back. Five gates: amount fidelity, monotone
+       decay, the viscosity ordering (water > paint > honey after 80
+       steps), junk refusal, bit-identical twins. The table from box 1
+       is the source — `Film::aus_substanz` drinks the same viscosity.
+       Honest gaps: the film lies on the floor; the wall-and-floor
+       field and the door into the scene follow with the drops (box
+       3); the thickness scale is a house measure, not a measurement —
+       in bare SI metres the cube would be numerically dead.)*
 - [ ] Drops, runs, sticking: droplets crawl down walls, draw trails,
       gather in corners; splashes tint materials (M16), the skin
       dries over time and falls silent — what is dry stops flowing

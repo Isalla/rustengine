@@ -2540,6 +2540,22 @@ M26 eingeplant, solange der Autor nicht anders entscheidet.*
       und gleichmäßig, Honig spürbar langsamer, Wasser rinnt sofort
       ab; monotoner Zerfall ist Test-Versprechen: kein Überschießen,
       kein Schwingen, von Lauf zu Lauf beweisbar
+       *(erster Schlag gelandet 2026-12-24: `re_physics::duennfilm`
+       trägt den Löser — ein Feld Schichtdicke auf ebenem Grund, pro
+       Naht und Schritt wandert ein Anteil des Gefälles, und der
+       Anteil wächst mit der Kubik der Dicke (auf ein Maßstab von 1 mm
+       bezogen) und fällt mit der Zähigkeit. Die Kappe von einem
+       Viertel pro Naht ist das ganze Versprechen: keine Kuppe wächst
+       über die höchste vorher, die Rauhigkeit fällt Schritt für
+       Schritt, die Menge bleibt bitgenau erhalten, und ein Guss
+       färbt nie zurück. Fünf Tore: Mengentreue, monotoner Zerfall,
+       die Zähigkeits-Ordnung (Wasser > Farbe > Honig nach 80
+       Schritten), Muell-Absage, Zwilling bitgleich. Die Tafel aus
+       Kiste 1 ist die Quelle — `Film::aus_substanz` trinkt dieselbe
+       Zahigkeit. Honest gaps: der Film liegt auf dem Boden, Wand und
+       Boden-Feld und die Tür in die Szene folgen mit den Tropfen
+       (Kiste 3); der Dickemaßstab ist ein Hausmaß, keine Messgröße,
+       in reinen SI-Metern wäre die Kubik numerisch tot.)*
 - [ ] Tropfen, Runzeln, Anhaften: Tropfen laufen an Wänden herab,
       ziehen Bahnen, sammeln sich in Ecken; Spritzer färben Material
       (M16), die Haut trocknet mit der Zeit und wird still — was

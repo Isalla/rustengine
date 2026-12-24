@@ -394,6 +394,15 @@ name, the console reaches all of them anyway):
   field — junk, unknown substances and unknown fields refuse and
   leave the table untouched. Honestly: everyday approximations, no
   panel, and the shader drinks once the thin film arrives.
+- **The thin film creeps instead of waving**: `re_physics::duennfilm`
+  spreads a layer depth over flat ground — at most a quarter of the
+  slope per seam, the fraction growing with the cube of the thickness
+  and falling with viscosity. No crest rises above the highest
+  before, roughness falls step by step, the amount stays bit-exact,
+  twins are bit-identical, and viscosity orders the world:
+  water > paint > honey. The substance table is the source
+  (`Film::aus_substanz`). Honestly: floor only — wall, door and
+  material tinting follow with the drops.
 - **Materials**: `material.export {material, pfad}` writes one
   library material as engine JSON, `material.import {pfad}` adds a
   JSON back to the library with file-stamp dedup like `asset.lade` —
