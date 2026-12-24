@@ -2820,6 +2820,18 @@ while the game is played.*
       next cell needs (materials, doors, weather); prediction is
       fed by streaming; opt-in, mouse and agent through the same
       door
+      *(first strike landed 2026-12-24: `re_wgpu::vorwaerme` — one
+      door, one command set, so mouse and agent press the same
+      `Befehl`s; opt-in (closed until `Ein`, refusals change nothing
+      but a counter); hard name/count/cell caps turn lying reports
+      into a `Vorwand`, never a hint; reports per cell merge as
+      sorted sets with last-weather-wins; `vorhersage` lays the need
+      out canonically and `spuele` carries it into the kitchen at
+      stage Vorhergesehen — behind the boot set, and never a stamp
+      twice; `vergisst` caps old cells off as streaming moves on
+      (`tests/vorwaerme.rs`: 8 gates; docs/rendering.md §14). Honest
+      leftover: the door is the mechanism, not yet a caller —
+      `re-editor` and the streaming layer do not press `Melde` yet)*
 
 ## Giants and parked thoughts — not scheduled ⬜
 

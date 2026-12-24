@@ -3018,6 +3018,19 @@ Hintergrund, während gespielt wird.*
       nächste Zelle braucht (Materialien, Türen, Wetter); die
       Vorhersage speist das Streaming; opt-in, Maus und Agentin
       durch dieselbe Tür
+      *(erster Schlag gelandet 2026-12-24: `re_wgpu::vorwaerme` —
+      eine Tür, ein Befehlsvorrat, Maus wie Agentin drücken dieselben
+      `Befehl`e; opt-in (zu bis `Ein`, Abweisungen ändern nichts als
+      einen Zähler); harte Namens-, Mengen- und Zell-Grenzen machen
+      lügende Meldungen zum `Vorwand`, nie zum Wink; Meldungen je
+      Zelle verschmelzen als sortierte Mengen mit letztem Wetter;
+      `vorhersage` legt den Bedarf kanonisch aus und `spüle` trägt
+      ihn auf Stufe Vorhergesehen in die Küche — hinter dem Boot-Set,
+      und nie eine Prägung zweimal; `vergisst` kappt alte Zellen ab,
+      wenn das Streaming nachrückt (`tests/vorwaerme.rs`: 8 Tore;
+      docs/rendering.md §14). Ehrlicher Rest: die Tür ist der
+      Mechanismus, noch kein Anrufer — `re-editor` und die
+      Streaming-Schicht drücken `Melde` noch nicht)*
 
 
 ## Riesen und geparkte Gedanken — nicht terminiert ⬜

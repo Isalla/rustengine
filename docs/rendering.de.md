@@ -913,7 +913,49 @@ naga-Übersetzer durch (die Verkabelung wartet auf den eigenen Schlag
 der Küche), und die Hersteller-Pfade jenseits von Mesa sind
 dokumentiert, nicht gefahren.
 
-## 14. Realistische Grenzen
+## 14. Die Vorwärm-Tür (M30 Kiste 3) — `grafik.vorwaerme`
+
+Die Küche nimmt Bestellungen durch eine einzige Tür entgegen:
+`re_wgpu::vorwaerme`. Das Spiel (oder die Streaming-Schicht) meldet,
+was die nächste Zelle braucht — Materialien, Feature-Türen wie
+`godrays`, ein Wetter-Kennwort — je Zell-Kennung, und die Küche
+bekommt das passende Rezept auf Stufe `Vorhergesehen` zu schmoren,
+hinter allem, was Boot-Set und Sichtbares schon verlangen. Vorwärmen
+ist nie dringend; es legt nur da.
+
+Eine Tür, ein Befehlsvorrat: Maus wie Agentin drücken dieselben
+`Befehl`e — es gibt keinen zweiten Hebel, an dem man heimlich vorbei
+kochen könnte. Die Tür ist **opt-in**: zu bis `Ein`, jede Meldung
+gegen eine zuere Tür ist eine Abweisung, die nichts außer einem
+Zähler ändert. Meldungen werden hart geprüft (Namens- und
+Mengengrenzen, eine Zell-Obergrenze): lügende oder überlaufende
+Meldungen sind ein `Vorwand`, nie ein Wink.
+
+Meldungen derselben Zelle **verschmelzen**: Materialien und Türen
+wachsen als sortierte Mengen zusammen (ein `BTreeSet`, keine
+Hash-Lotterie), und das Wetter der letzten Meldung gilt — das
+neueste Wort über den Himmel ersetzt das alte. `vorhersage` legt den
+Bedarf kanonisch aus (erst Zelle, dann Name), derselbe
+Meldungs-Fahrplan ergibt also bitgleiche Vorhersagen; `spüle` trägt
+sie in die Küche, und weil jede Zeile eine bestimmte Prägung hat,
+spült dieselbe Bedarfsmenge die Küche nie zweimal an. `vergisst`
+kappt alte Zellen ab, wenn das Streaming nachrückt; was die Tür
+vergisst, bleibt in der Kammer — die Küche wirft nichts zurück.
+
+`tests/vorwaerme.rs` (8 Tore) nagelt den Opt-in-Zwang, die volle
+Vorwand-Batterie (kein Abgewiesenes hat je gefüllt), Verschmelzen
+mit letztem Wetter, kanonische Vorhersage und Präge-Gleichheit, das
+Spülen hinter das Boot-Set ohne doppelte Prägungen, `vergisst` als
+Streaming-Kappe, die harte Zell-Grenze (bekannte Zellen melden
+weiter), und ein Nachfahren, dessen Tür, Auslage und Küche bitgleich
+zeichnen.
+
+Ehrliche Reste: die Tür ist der Mechanismus, noch kein Anrufer —
+`re-editor` und die Streaming-Schicht drücken `Melde` noch nicht,
+und die Vorhersage speist, wer meldet, nicht der
+Terrain-Streamer selbst.
+
+## 15. Realistische Grenzen
 
 * DLSS/XeSS-SDKs sind Hardware- und Lizenz-abhängig — sie sind Adapter,
   nie Grundvoraussetzung; die Engine funktioniert ohne sie vollständig.

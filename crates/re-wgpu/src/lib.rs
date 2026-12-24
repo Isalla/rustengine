@@ -54,6 +54,7 @@ pub mod rr;
 pub mod sdf;
 pub mod tiefenlicht;
 pub mod ui;
+pub mod vorwaerme;
 pub mod vsm;
 pub mod wolkenform;
 

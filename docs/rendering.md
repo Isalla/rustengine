@@ -849,7 +849,47 @@ Honest leftovers: the render path does not yet pass a real naga
 translator (the wiring awaits the kitchen's own strike), and the
 vendor paths beyond Mesa are documented, not driven.
 
-## 14. Realistic limits
+## 14. The prewarm door (M30 box 3) — `grafik.vorwaerme`
+
+The kitchen takes orders through one door: `re_wgpu::vorwaerme`.
+The game (or the streaming layer) reports what the next cell needs —
+materials, feature doors like `godrays`, a weather keyword — per cell
+id, and the kitchen is told to simmer the matching recipes at stage
+`Vorhergesehen`, behind everything the boot set and the visible
+already demand. Prewarm is never urgent; it only ever queues.
+
+One door, one command set: mouse and agent press the same `Befehl`s —
+there is no second lever to cook past quietly. The door is **opt-in**:
+closed until `Ein`, every report against a closed door is a refusal
+that changes nothing but a counter. Reports are checked hard (name
+and count caps, a cell-list cap): lying or overflowing reports are a
+`Vorwand`, never a hint.
+
+Reports for the same cell **merge**: materials and doors grow as
+sorted sets (a `BTreeSet`, no hash lottery), and the last report's
+weather wins — the newest word about the sky replaces the old.
+`vorhersage` lays the need out canonically (cell first, then name),
+so the same report plan yields bit-identical predictions;
+`spuele` carries them into the kitchen, and because each row's
+`praegung` is deterministic, re-spilling the same need is a no-op —
+the kitchen never queues a stamp twice. `vergisst` caps old cells off
+when streaming moves on; what the door forgets stays in the larder —
+the kitchen throws nothing back.
+
+`tests/vorwaerme.rs` (8 gates) pins the opt-in insistence, the full
+refusal battery (nothing rejected ever filled the door), merging
+with last-weather-wins, canonical prediction and stamp equality,
+spilling into the kitchen behind the boot set without double
+stamps, `vergisst` as the streaming cap, the hard cell ceiling that
+lets known cells keep reporting, and a re-run whose door,
+prediction and kitchen all draw bit-identically.
+
+Honest leftovers: the door is the mechanism, not yet a caller —
+`re-editor` and the streaming layer do not yet press `Melde`, and
+the prediction is fed by whoever reports, not by the terrain
+streamer itself.
+
+## 15. Realistic limits
 
 * The DLSS/XeSS SDKs are hardware- and license-dependent — they are
   adapters, never a precondition; the engine works fully without them.
