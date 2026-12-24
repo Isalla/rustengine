@@ -42,6 +42,7 @@ pub mod fx;
 pub mod glanz;
 pub mod godrays;
 pub mod kaustik;
+pub mod kueche;
 pub mod meer;
 pub mod meshdf;
 pub mod offline;

@@ -826,7 +826,44 @@ brechen.*
 | M8 | GPU-Partikel + Effekt-Graphen, Audio-Mixer + SFX-Events | Testszene: Beschuss mit Licht, Rauch, Sound |
 | M9 | WebGPU-Build des Leitfeatures | Kameraflug Strategie→Ego im Browser |
 
-## 12. Realistische Grenzen
+## 12. Hintergrund-Küche (M30 Kiste 1) — Shimmer simmern
+
+`re_wgpu::kueche` ist Registry und Speisekammer: Ein `Rezept`
+beschreibt eine Pipeline als Spezifikation (Name, Shader-Bytes,
+Layout-Kennung) und trägt ihre `praegung` — eine handgemachte FNV-1a
+über alle Felder, also backt dieselbe Spezifikation bitgleich und die
+Kammer ist eine Karte, kein Hash-Glück. `anmelden` legt Rezepte mit
+einer `Stufe` in die Warteschlange — Antrittsmenge, Sichtbares,
+Vorhergesehenes, Rest — und `abeite` kocht je Aufruf höchstens
+`budget` Platten in kanonischer Ordnung (Stufe, dann
+Melde-Reihenfolge). Das Kochwerk ist hereingetragen: ein
+`FnMut(&Rezept) -> Result<(), String>`, das die Küche nie selbst
+erfindet — so fährt die Tor-Welt ohne GPU und ohne Uhr. Ein
+missglücktes Kochwerk zählt `gescheitert`, trägt seinen `grund` und
+geht nie wieder in die Warteschlange — blindes Wiederholen wäre
+Betrug am Takt; ein frisches `anmelden` ist der neue Versuch.
+
+Der Renderpfad fragt mit `waehle`: eine fertige Prägung wird scharf
+gezeichnet, alles andere mit der billigen Ersatz-Pipeline — scharf
+geschaltet im nächsten Frame, wenn die Küche geliefert hat. `sync`
+ist die Pin-Straße: eine gemeldete Prägung kocht sofort, queue hin,
+queue her — Pin-Läufe fahren die Küche synchron, und ihre Bild-Stempel
+bleiben bitgleich.
+
+`tests/kueche.rs` (8 Tore) nagelt die kanonische Prägung (jedes Feld
+trägt bei, auch die Längen-Grenze), die stufen-geordnete Schlange,
+Doppel-Meldung als Hebung nie Senkung, das Budget, den Gift-Weg
+(gezählt, begründet, draußen), die `sync`-Straße mit ihrem
+`fremd`-Fehler und ein Nachfahren, das bitgleiche Küche backt.
+
+Ehrliche Reste der Kiste: die Küche ist der Mechanismus — der
+`pipe_graph` des Renderers und die eifrigen Init-Pipelines laufen
+noch nicht über sie, kein Hintergrund-Thread treibt `abeite` an, und
+die billige Ersatz-Pipeline hat noch keinen eigenen Shader. Das sind
+die Folgeschläge; die Doktrin hält: Pin-Läufe bleiben synchron und
+bitgleich.
+
+## 13. Realistische Grenzen
 
 * DLSS/XeSS-SDKs sind Hardware- und Lizenz-abhängig — sie sind Adapter,
   nie Grundvoraussetzung; die Engine funktioniert ohne sie vollständig.

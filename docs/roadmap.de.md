@@ -2978,6 +2978,21 @@ Hintergrund, während gespielt wird.*
       geschaltet; Prioritäts-Schlange: Boot-Set, Sichtbares,
       Vorhergesagtes, Rest. Idle-Bild und Beweis-Stempel bleiben
       bitgleich — Pin-Läufe fahren die Küche synchron
+      *(erster Schlag gelandet 2026-12-24: `re_wgpu::kueche` trägt
+      die Mechanik — ein `Rezept` mit handgemachter FNV-1a-`praegung`,
+      eine stufen-geordnete Schlange (Boot-Set, Sichtbares,
+      Vorhergesehenes, Rest), die je Aufruf `budget` Platten in
+      kanonischer Ordnung gart, `waehle` antwortet dem Renderpfad
+      scharf oder Ersatz, die Pin-Straße `sync` kocht eine gemeldete
+      Prägung sofort, und das Kochwerk ist hereingetragen, nie
+      erfunden — also fahren Tore ohne GPU und ohne Uhr, und Gift
+      zählt `gescheitert` mit `grund` und geht nie wieder in die
+      Schlange (`tests/kueche.rs`: 8 Tore; docs/rendering.md §12).
+      Ehrlicher Rest: die Mechanik ist noch keine Verkabelung —
+      `pipe_graph` und die eifrigen Init-Pipelines laufen noch nicht
+      über die Küche, kein Hintergrund-Thread treibt `abeite`, und
+      die billige Ersatz-Pipeline hat noch keinen eigenen Shader;
+      bis dahin bleiben Pin-Läufe synchron und bitgleich)*
 - [ ] Zweistufiger Speicher: nagas WGSL→SPIR-V-Ausgabe über dem
       Shader-Stempel in einem Cache-Verzeichnis verankern (zweiter
       Start: keine eigene Übersetzungsarbeit), dazu den

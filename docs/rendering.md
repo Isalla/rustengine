@@ -768,7 +768,41 @@ that piles up swell when the weather turns bad.*
 | M8 | GPU particles + effect graphs, audio mixer + SFX events | test scene: gunfire with light, smoke, sound |
 | M9 | WebGPU build of the signature feature | strategy→first-person camera flight in the browser |
 
-## 12. Realistic limits
+## 12. Background kitchen (M30 box 1) — shaders simmer
+
+`re_wgpu::kueche` is the registry and larder: a `Rezept` describes a
+pipeline as a specification (name, shader bytes, layout id) and
+carries a `praegung` — a hand-made FNV-1a over all fields, so the
+same spec bakes a bit-identical stamp and the larder is a map, not
+hash luck. `anmelden` queues recipes with a `Stufe` — boot set,
+visible, predicted, rest — and `abeite` cooks at most `budget` plates
+per call in canonical order (stage, then registration order). The
+cook itself is carried in: a `FnMut(&Rezept) -> Result<(), String>`
+the kitchen never invents, so the gate world runs without a GPU and
+without a clock. A failed cook counts `gescheitert`, carries its
+`grund`, and never re-enters the queue — blind retry would cheat the
+frame; a fresh `anmelden` is the new attempt.
+
+The render path asks `waehle`: a finished stamp draws sharp, anything
+else draws the cheap fallback pipeline — switched sharp at the next
+frame once the kitchen delivered. `sync` is the pin road: a registered
+stamp cooks immediately, queue notwithstanding, so pin runs drive the
+kitchen synchronously and image stamps stay bit-identical.
+
+`tests/kueche.rs` (8 gates) pins the canonical stamp (every field
+contributes, boundaries too), the stage-ordered queue, re-register
+lifting but never lowering, budgeting, the poison path (counted,
+grounded, gone), the `sync` road with its `fremd` error, and a
+re-run baking a bit-identical kitchen.
+
+Honest leftovers of the box: the kitchen is the mechanism — the
+renderer's `pipe_graph` and the eager init pipelines do not yet
+register through it, no background thread drives `abeite` yet, and
+the cheap fallback pipeline has no shader of its own yet. Those are
+the follow-up strikes; the doctrine holds: pin runs stay synchronous
+and bit-identical.
+
+## 13. Realistic limits
 
 * The DLSS/XeSS SDKs are hardware- and license-dependent — they are
   adapters, never a precondition; the engine works fully without them.

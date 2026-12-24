@@ -2781,6 +2781,21 @@ while the game is played.*
       queue: boot set, visible, predicted, rest. Idle image and
       evidence stamps stay bit-identical — pin runs drive the
       kitchen synchronously
+      *(first strike landed 2026-12-24: `re_wgpu::kueche` carries the
+      mechanism — a `Rezept` spec with a hand-made FNV-1a `praegung`,
+      a stage-ordered queue (boot, visible, predicted, rest) cooked
+      `budget` plates at a time in canonical order, `waehle` answering
+      the render path with sharp-or-fallback, a `sync` pin-road that
+      cooks a registered stamp immediately, and a carried-in cook
+      step the kitchen never invents — so gates run without GPU and
+      without a clock, and a poison counts `gescheitert` with its
+      `grund` and never re-enters the queue (`tests/kueche.rs`: 8
+      gates; docs/rendering.md §12). Honest leftover: the mechanism
+      is not yet the wiring — `pipe_graph` and the eager init
+      pipelines do not register through the kitchen yet, no
+      background thread drives `abeite`, and the cheap fallback has
+      no shader of its own yet; pin runs stay synchronous and
+      bit-identical meanwhile)*
 - [ ] Two-stage storage: anchor naga's WGSL→SPIR-V output above the
       shader stamp in a cache directory (second launch: no
       translation work of our own), and make the driver cache a
