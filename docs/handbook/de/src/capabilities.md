@@ -349,6 +349,13 @@ Konsole erreicht sie ohnehin alle):
   an. Das Blatt bleibt unangetastet — das Sample lebt in der
   Live-Engine. Die Zeile im Audio-Panel lädt und startet pro Klick
   eine Datei.
+- **Raumklang-Kern**: `re_audio::raumklang` entscheidet nach Geometrie,
+  nicht nach Autoren-Glück: Hall-Zonen (Kreis, Preset, Anteil),
+  Verdeckung durch Scheiben (rationale Sehnen-Dämpfung, freie Sicht =
+  bitgenau die Eins) und der Tauch-Mix nach Tiefe — die `Klanglage`
+  reicht ihre Hallzeit direkt durch `route_reverb` weiter. Eine
+  Editor-Tür zapft ihn noch nicht an; die Szene liefert Geometrie,
+  die Anzapfung folgt.
 - **Materialien**: `material.export {material, pfad}` schreibt ein
   Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
   ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie

@@ -2266,6 +2266,23 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       ohne Autor-Glück verschieden klingen, und ein Tauch-Mix, wenn
       das Ohr unter Wasser geht — `route_reverb` (M8) ist die Naht,
       auf der das wächst (Lücken-Abgleich 2026-12-16)
+      *(erster Schlag gelandet 2026-12-24: der Kern `re_audio::raumklang`
+      — Hall-Zonen als Kreise mit Preset und Anteil (die erste tragende
+      Stelle in Listenreihenfolge entscheidet, kein Raten), Verdeckung
+      durch Scheiben mit rationaler Sehnen-Dämpfung
+      (`1/(1 + lane·dichte)`, Höhe dreimal so hart wie Tiefe; freie
+      Sicht liefert bitgenau die Eins) und der Tauch-Mix nach Tiefe:
+      Pegel sinkt, der Eine-Pole-Pol wird träge, der Hall-Anteil
+      steigt — bei Tiefe 0 stehen die Luftwerte exakt da. Die
+      `Klanglage` reicht ihre Hallzeit unmittelbar durch
+      `route_reverb` (M8), der zugehörige `Daempfer` lässt bei Pol 1
+      jedes Sample bitgenau durch. Tore: Höhle gegen Feld mit
+      demselben Impuls gemessen — der späte Schwanz wirft über das
+      Zehnfache; der Entscheidungs-Walk stempelt von Lauf zu Lauf
+      bitgleich (`28f05129a9b59604`); ehrlich: Mixer und Editor-Tür
+      zapfen den Kern noch nicht an — die Szene liefert Geometrie,
+      die Anzapfung folgt in eigenem Schritt; die Audio-Tore des
+      Bestands laufen unverändert weiter)*
 - *Depot-Gedanken, nicht eingeplant:* Perlen und Sprudeln,
       Regen-Tüpfel auf stehendem Wasser, wallende Wasserpflanzen, Eis
       und Zufrieren — jeder wird ein Kasten, wenn der Boden darunter

@@ -51,6 +51,7 @@ pub mod immersive;
 pub mod mixer;
 pub mod out;
 pub mod pow2;
+pub mod raumklang;
 pub mod reverb;
 pub mod sample;
 pub mod sfx;
@@ -66,6 +67,9 @@ pub use immersive::{
 };
 pub use mixer::{Handle, Mixer, MixerCfg, VoiceCmd};
 pub use out::{binaural_law, foa_decode_stereo, foa_encode, vbap_51, BinauralLaw, Layout};
+pub use raumklang::{
+    deckung, lage, tauch_mix, zone_at, Bedeckung, Daempfer, KlangZone, Klanglage, TauchMix, Wand,
+};
 pub use reverb::Reverb;
 pub use sample::Sample;
 pub use spatial::{attenuate, dir_of, pan_of, pan_weights, Listener};

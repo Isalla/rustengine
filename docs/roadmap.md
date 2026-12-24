@@ -2103,6 +2103,23 @@ behind the security phase unless the author decides otherwise.*
       sound different without authoring luck, and a submerged mix
       when the ear goes under water — `route_reverb` (M8) is the
       seam it grows on (gap audit 2026-12-16)
+      *(first strike landed 2026-12-24: the core `re_audio::raumklang`
+      — reverb zones as circles carrying a preset and a share (the
+      first zone that holds the ear decides, in list order, no
+      guessing), occlusion by discs with rational chord damping
+      (`1/(1 + lane·dichte)`, highs three times as hard as the
+      whole; an unobstructed line returns bit-exactly one) and the
+      submerged mix by depth: level falls, the one-pole coefficient
+      turns sluggish, the reverb share climbs — at depth 0 the air
+      values stand there exactly. The `Klanglage` hands its decay
+      straight through `route_reverb` (M8), and the matching
+      `Daempfer` passes every sample bit-exactly at pole 1. Gates:
+      cave against field measured with the same impulse — the late
+      tail throws more than ten times as much; the decision walk
+      stamps bit-identical from run to run (`28f05129a9b59604`);
+      honestly: mixer and editor door do not tap the core yet — the
+      scene supplies geometry, the hookup follows in its own step;
+      the existing audio gates keep running unchanged)*
 - *Parked thoughts, not scheduled:* bubbles and fizz, rain dimples on
       still water, waving water plants, ice and freeze-over — each
       becomes a box once the ground under it exists.

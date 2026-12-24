@@ -325,6 +325,13 @@ name, the console reaches all of them anyway):
   `spielen` starts it as a 2D voice on the master bus. The sheet
   stays untouched — the sample lives in the live engine. The audio
   panel row loads and starts one file per click.
+- **Room acoustics core**: `re_audio::raumklang` decides by geometry
+  rather than authoring luck: reverb zones (circle, preset, share),
+  occlusion by discs (rational chord damping, an unobstructed line
+  returns bit-exactly one) and the submerged mix by depth — the
+  `Klanglage` hands its decay straight through `route_reverb`. No
+  editor door taps it yet; the scene supplies geometry, the hookup
+  follows.
 - **Materials**: `material.export {material, pfad}` writes one
   library material as engine JSON, `material.import {pfad}` adds a
   JSON back to the library with file-stamp dedup like `asset.lade` —
