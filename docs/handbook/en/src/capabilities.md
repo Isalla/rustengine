@@ -372,6 +372,12 @@ name, the console reaches all of them anyway):
   collapse. The editor door `sprengen.krater` digs its crater through
   the very carving machine the rivers use — undo-safe, blasting twice
   digs deeper.
+- **Rubble knows its material**: `re_physics::truemmer` keeps the
+  account of what stayed down — stones stack and settle exactly once
+  (a coarse stage), splinters rot on a timer (glass 8 s, wood 40 s),
+  metal lies where it came to rest, and anything below the waterline
+  is handed to M25. Honestly: an account, not a pile of bodies — no
+  contacts, no door.
 - **Materials**: `material.export {material, pfad}` writes one
   library material as engine JSON, `material.import {pfad}` adds a
   JSON back to the library with file-stamp dedup like `asset.lade` —

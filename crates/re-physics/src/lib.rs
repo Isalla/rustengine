@@ -66,6 +66,7 @@ mod solver;
 mod sprengung;
 mod stepper;
 mod stoff;
+mod truemmer;
 mod vehicle;
 mod world;
 mod zerbruch;
@@ -84,6 +85,7 @@ pub use sprengung::{
 };
 pub use stepper::{Stepper, StepperCfg, StepperReport};
 pub use stoff::{DruckCfg, DruckKoerper, Ort, Stoff, StoffCfg};
+pub use truemmer::{rotzeit, Haufen, Haufenstueck, SETZFARKTOR, SETZZEIT};
 pub use vehicle::Kart;
 pub use world::{World, WorldCfg};
 pub use zerbruch::{als_brocken, wurf, zerlege, Brokken, Ebne, Flug, Pkt, Stueck};

@@ -399,6 +399,12 @@ Konsole erreicht sie ohnehin alle):
   Gebäude-Einsturz. Die Editor-Tür `sprengen.krater` gräbt den Krater
   durch dieselbe Schnitz-Maschine wie die Flüsse — undo-sicher,
   zweimal sprengen gräbt tiefer.
+- **Trümmer kennen ihr Material**: `re_physics::truemmer` führt das
+  Konto der Liegengebliebenen — Steine stapeln sich und setzen sich
+  genau einmal (grobe Stufe), Splitter verrotten auf Zeit (Glas 8 s,
+  Holz 40 s), Metall bleibt liegen, wo es zum Liegen kam, und was unter
+  die Wasserlinie fällt, geht an M25. Ehrlich: ein Konto, kein
+  Körperstapel — keine Kontakte, keine Tür.
 - **Materialien**: `material.export {material, pfad}` schreibt ein
   Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
   ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie

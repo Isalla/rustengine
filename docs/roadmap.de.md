@@ -2463,6 +2463,27 @@ Hinter M25 eingeplant, solange der Autor nicht anders entscheidet.*
       Zeit, Metallteile bleiben liegen, wo sie zum Liegen kamen; was
       ins Wasser fällt, ist M25s Sache — Spritzer, Welle und Nasse
       sind längst Türen von M14 und M25
+      *(erster Schlag gelandet 2026-12-24: Kern `re_physics::truemmer`
+      — der Haufen als Konto der Liegengebliebenen. Steine stapeln:
+      `hoehe` wächst um `masse/flaeche`; bei `SETZZEIT` (600 s) setzt
+      sich der Haufen genau einmal um `SETZFARKTOR` (0,75) — eine
+      grobe Stufe, als solche gekennzeichnet, kein Kriechmodell.
+      Splitter verrotten auf Zeit: Glas nach 8 s, Holz nach 40 s
+      (`rotzeit`), Stein und Metall nie; Metall liegt, wo es zum
+      Liegen kam, unverrückt. Was unter der Wasserlinie fällt, geht
+      an M25: `an_wasser` zählt die Übergabe, stapelt nicht mit, und
+      Spritzer, Welle und Nasse bleiben dortige Türen. Muell rechnet
+      mit: nicht endliche Masse oder Ort landet nirgends,
+      Muell-Zeitschritte rühren das Alter nicht an, `bericht` ist
+      ASCII und zweimal dieselbe Wahrheit. Acht Tore: jede Art kennt
+      ihre Zeit, Splitter faulen pünktlich, Metall bleibt liegen,
+      Stapel und die eine Setzung, die Wasser-Übergabe samt Müll,
+      Muell rührt den Haufen nicht an, der Bericht stabil, der Walk
+      stempelt bitgleich (`08bbc55f8a02b2f4`). Ehrliche Lücken: der
+      Haufen ist ein Konto, kein Löser-Körperstapel — es gibt keine
+      Kontaktgeometrie und kein Rutschen; keine Tür, der Kern sitzt
+      noch in keiner Szene; die Verrottung ist Zählen, kein
+      Materialabbau an der Festigkeit.)*
 - [ ] Beweis-Szenen: der Abriss-Test — headless und deterministisch —
       der Baum fällt zur Säge, das Haus geht Geschoss für Geschoss,
       eine Tank-Kette zündet durch, ein Stein plumpst ins Wasser und

@@ -2295,6 +2295,25 @@ otherwise.*
       parts stay where they lay; what falls into water becomes
       M25's problem — the splash, the wave and the wet are already
       M14's and M25's doors
+      *(first strike landed 2026-12-24: the core `re_physics::truemmer`
+      — the heap as the account of what stayed down. Stones stack:
+      `hoehe` grows by `masse/flaeche`; at `SETZZEIT` (600 s) the heap
+      settles exactly once by `SETZFARKTOR` (0.75) — a coarse stage,
+      marked as such, not a creep model. Splinters rot on a timer:
+      glass after 8 s, wood after 40 s (`rotzeit`), stone and metal
+      never; metal lies where it came to rest, unmoved. Anything that
+      falls below the waterline is handed to M25: `an_wasser` counts
+      the hand-off and does not stack with the rest, while splash,
+      wave and wet stay those doors. Junk still computes: non-finite
+      mass or place lands nowhere, junk time steps leave ages alone,
+      and `bericht` is ASCII and the same truth twice. Eight gates:
+      every material knows its time, splinters rot on schedule, metal
+      stays put, the stack and its single settlement, the water
+      hand-off including junk, junk leaves the heap alone, the report
+      is stable, and the walk stamps bit-identical (`08bbc55f8a02b2f4`).
+      Honest gaps: the heap is an account, not a solver body pile —
+      no contact geometry, no sliding; no door, the core sits in no
+      scene yet; rot is counting, not strength lost in the material.)*
 - [ ] Proof scenes: the demolition test — headless, deterministic —
       a tree falls toward the saw, the house walks down floor over
       floor, a tank chain goes off, a stone plunks into water and
