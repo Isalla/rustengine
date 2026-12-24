@@ -52,7 +52,13 @@ recipes, `audio.sfx.set` bakes a recipe from nine clamped numbers
 `audio.sfx.play` rides it live into the game — the same seed bakes
 bit-identical. The audio panel carries the
 workbench: the name field, the bake button and clicking a recipe row
-all go through the same doors.
+all go through the same doors. The mixing desk hands its knobs
+through the same door: `audio.sfx.play` takes `speed` (pitch and
+tempo), `hall` (a reverb send to the bus that boots with the
+engine), `bus` (a target bus on the live rail) and as an offset
+`verzoegerung` in seconds or `schlag` in tempo beats;
+`audio.bus.add` and `audio.bus.gain.set` mirror buses onto the live
+rail.
 
 ## World tools
 

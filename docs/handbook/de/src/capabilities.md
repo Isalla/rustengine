@@ -56,7 +56,12 @@ neun klemmenden Zahlen (Ton und Rauschen, gleitende Frequenz,
 Dämpfung, Schwank), und `audio.sfx.play` wirft es live ins Spiel —
 derselbe Same backt bitgleich. Das Audio-Panel trägt die
 Werkbank: Namensfeld und Backen-Knopf ebenso wie der Klick auf eine
-Rezept-Zeile gehen durch dieselben Türen.
+Rezept-Zeile gehen durch dieselben Türen. Das Mischpult reicht seine Regler
+durch dieselbe Tür: `audio.sfx.play` nimmt `speed` (Tonhöhe und
+Tempo), `hall` (Hall-Weg zum startenden Hall-Bus), `bus` (Zielbus
+der lebendigen Schiene) und als Versatz `verzoegerung` in Sekunden
+oder `schlag` in Taktschlägen; `audio.bus.add` und
+`audio.bus.gain.set` spiegeln Busse auf die Live-Schiene.
 
 ## Welt-Werkzeuge
 

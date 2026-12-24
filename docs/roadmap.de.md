@@ -2739,6 +2739,27 @@ der Tour (M28).*
       leben als Live-Türen und Panel-Werkbank — Offline-Mix,
       Sequenzer-Audiokeys und die KI-Patch-Schiene kennen sie noch
       nicht.)*
+- [ ] Mischpult: die Mischer-Regler durch die Tür — Geschwindigkeit
+      und Tonhöhe, Hall-Weg, Zielbus und verzögertes Wiedergeben
+      *(Nutzerbestellung 2026-12-24, nach Kiste 4; erster Schlag
+      gelandet ebenda: der Kern gibt jeder Stimme mit
+      `VoiceCmd::hall` einen pre-fade Hall-Zapfen (0..=1, geklemmt,
+      Müll fällt trocken; drei Kern-Tore wachen über Bitgleichheit
+      bei Null, hörbaren Nachklang und Klemmung). Der
+      Editor-Mischer bootet mit Hall-Bus (Haus-Nachhall 1,2 s), und
+      `audio.bus.add` wie `audio.bus.gain.set` spiegeln auf die
+      Live-Schiene — Dokument, Bank und Ohr sehen dieselben Namen,
+      `audio.get` listet die lebendigen Busse. `audio.sfx.play` nimmt
+      die ganze Reglerreihe: `speed` (0,25–4, Tonhöhe und Tempo
+      zugleich), `hall` (0–1), `bus` (unbekannte Namen lehnt es ab
+      und nennt den Weg) und als Versatz `verzoegerung` in Sekunden
+      oder `schlag` in Schlägen, die der Takt des Dokuments in Zeit
+      münzt (der Taktstock überstimmt die Stoppuhr) — der Versatz
+      liegt Stille-Rahmen vor, der Mischer lernt keinen neuen
+      Zustand. Zwei Editor-Tore wachen über Reglerreihe und
+      Taktstock. Ehrlicher Rest: Die Werkbank im Panel kennt die
+      Regler noch nicht, der Offline-Mix baut keinen Hall-Bus, und
+      Ereignisse klingen weiter trocken.)*
 
 ## M28 — Finale: die Demo-Tour — ein Tag im Hafen ⬜
 

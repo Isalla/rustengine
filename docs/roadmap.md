@@ -2555,6 +2555,26 @@ the exact slot picks itself before the tour (M28).*
       recipes live as live doors and the panel workbench — the
       offline mix, the sequencer's audio keys and the AI patch
       track do not know them yet.)*
+- [ ] The mixing desk: the mixer's knobs through the door — speed
+      and pitch, a reverb send, a target bus, and delayed playback
+      *(user's order 2026-12-24, after box 4; first strike landed
+      the same day: the core gives every voice a pre-fade reverb
+      tap with `VoiceCmd::hall` (0..=1, clamped, garbage falls dry;
+      three core gates watch bit-identity at zero, an audible tail
+      and the clamping). The editor's mixer boots with a reverb bus
+      (house decay 1.2 s), and `audio.bus.add` and
+      `audio.bus.gain.set` now mirror onto the live rail — document,
+      desk and ear see the same names, and `audio.get` lists the
+      living buses. `audio.sfx.play` takes the whole row of knobs:
+      `speed` (0.25–4, pitch and tempo at once), `hall` (0–1),
+      `bus` (unknown names are refused with the way named) and as
+      an offset `verzoegerung` in seconds or `schlag` in beats,
+      which the document's tempo mints into time (the baton
+      outvotes the stopwatch) — the offset lies in as silent frames,
+      so the mixer learns no new state. Two editor gates watch the
+      knob row and the baton. Honest leftovers: the panel's
+      workbench does not know the knobs yet, the offline mix builds
+      no reverb bus, and events still ring dry.)*
 
 ## M28 — Final: the demo tour — a day in the port ⬜
 

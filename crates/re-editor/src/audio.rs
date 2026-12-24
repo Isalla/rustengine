@@ -502,6 +502,41 @@ pub struct StromStimme {
     engine: OwnedEngine,
 }
 
+/// Wie ein geworfener Effekt auf dem Live-Mischer klingt (Ton-Kit
+/// Kiste 5): die Mischpult-Regler, die Maus und Agentin durch die
+/// Türen reichen. Default ist der Stand von Kiste 4: Master, trocken,
+/// einfach, ohne Versatz.
+#[derive(Clone, Copy, Debug)]
+pub struct Wurf {
+    pub gain: f32,
+    pub pan: f32,
+    /// Wiedergabe-Multiplikator (0.25..=4) — senkt und hebt Tonhöhe
+    /// und Tempo zugleich.
+    pub speed: f32,
+    /// Hall-Weg 0..=1 — pre-fade-Zapfen in die Hall-Zone.
+    pub hall: f32,
+    /// Zielbus-Index auf der Live-Schiene (0 = Master). Ein
+    /// ungültiger Index fällt stumm auf den Master zurück — die
+    /// Tür lehnt unbekannte Namen vorher ab.
+    pub bus: usize,
+    /// Startversatz in Rahmen: so viel Stille liegt vor den Rahmen,
+    /// damit der Mischer dafür keinen neuen Zustand kennen muss.
+    pub anfang: usize,
+}
+
+impl Default for Wurf {
+    fn default() -> Self {
+        Wurf {
+            gain: 1.0,
+            pan: 0.0,
+            speed: 1.0,
+            hall: 0.0,
+            bus: 0,
+            anfang: 0,
+        }
+    }
+}
+
 /// Der Live-Mischer des Editors: Stimmen, Takt, letzte Misch-Statistik.
 /// Das Dokument bleibt davon unberuehrt — Wiedergabe aendert nie Historie.
 pub struct AudioEngine {
@@ -534,10 +569,15 @@ impl AudioEngine {
         let mut mixer = Mixer::new(MixerCfg {
             sample_rate: 48_000,
             voices: 32,
+            // Ton-Kit Kiste 5: ein Hall-Bus wohnt von Boot an auf Index 1
+            // (Master ist 0) — jede Stimme kann ihn über VoiceCmd::hall
+            // anzapfen. Die Nachhallzeit steht im Hausmaß des MixerCfg.
+            reverb_bus: Some(1),
             ..Default::default()
         });
-        // Master-Bus allein ist gueltig; ohne validate malt der
-        // Mixer bewusst Stille.
+        mixer.add_bus("hall");
+        // Master- und Hall-Bus allein sind gueltig; ohne validate malt
+        // der Mixer bewusst Stille.
         let _ = mixer.validate();
         Self {
             mixer: Arc::new(Mutex::new(mixer)),
@@ -605,29 +645,85 @@ impl AudioEngine {
         h.0
     }
 
-    /// Einen Soundeffekt live in den Mixer werfen (Ton-Kit Kiste 4):
-    /// die Rahmen sind schon gebacken, die Stimme laeuft 2D auf dem
-    /// Master — dieselbe Schiene wie `spielen`. Meldet
-    /// (Griff, Peak, Rahmen).
-    pub fn werfen(&mut self, name: &str, wellen: &[f32], gain: f32, pan: f32) -> (u32, f32, usize) {
+    /// Einen Soundeffekt live in den Mixer werfen (Ton-Kit Kiste 4,
+    /// Regler aus Kiste 5): die Rahmen sind schon gebacken, `wurf`
+    /// traegt Pan, Verstarkung, Geschwindigkeit, Hall-Weg, Zielbus
+    /// und Startversatz — der Versatz liegt als Stille vor den
+    /// Rahmen, bitgenau und ohne Mischer-Zustand. Meldet
+    /// (Griff, Peak, Rahmen inkl. Versatz).
+    pub fn werfen(&mut self, name: &str, wellen: &[f32], wurf: &Wurf) -> (u32, f32, usize) {
         let peak = wellen.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let mut puffer = vec![0.0f32; wurf.anfang];
+        puffer.extend_from_slice(wellen);
+        let rahmen = puffer.len();
+        let dauer = rahmen as f64 / self.rate.max(1) as f64;
         let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        let bus = if wurf.bus > 0 && wurf.bus < mixer.bus_count() {
+            wurf.bus
+        } else {
+            0
+        };
         let h = mixer.play(
-            Sample::mono(wellen.to_vec()).at(self.rate),
+            Sample::mono(puffer).at(self.rate),
             VoiceCmd {
-                gain,
-                pan: pan.clamp(-1.0, 1.0),
+                gain: wurf.gain,
+                pan: wurf.pan.clamp(-1.0, 1.0),
+                speed: if wurf.speed.is_finite() {
+                    wurf.speed.clamp(0.25, 4.0)
+                } else {
+                    1.0
+                },
+                hall: wurf.hall,
+                bus,
                 ..Default::default()
             },
         );
         drop(mixer);
-        let dauer = wellen.len() as f64 / self.rate.max(1) as f64;
         self.stimmen.push(LebendeStimme {
             ereignis: name.to_string(),
             griff: h,
             ende: self.takt + (dauer * self.rate as f64).round() as u64,
         });
-        (h.0, peak, wellen.len())
+        (h.0, peak, rahmen)
+    }
+
+    /// Bus auf die Live-Schiene heben (Kiste 5): unbekannter Name wird
+    /// angehaengt, bekannter bekommt nur die Verstarkung; meldet den
+    /// Index. Validiert neu — der Hall-Zapfen bleibt stehen.
+    pub fn bus_hinzufuegen(&mut self, name: &str, gain: f32) -> usize {
+        let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = mixer.find_bus(name) {
+            mixer.bus_mut(i).gain = gain;
+            return i;
+        }
+        let i = mixer.add_bus(name);
+        mixer.bus_mut(i).gain = gain;
+        let _ = mixer.validate();
+        i
+    }
+
+    /// Bus-Index auf der Live-Schiene; None fuer unbekannte Namen.
+    pub fn bus_index(&self, name: &str) -> Option<usize> {
+        let mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        mixer.find_bus(name)
+    }
+
+    /// Die Bus-Namen der Live-Schiene, Index-Reihenfolge.
+    pub fn bus_namen(&self) -> Vec<String> {
+        let mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        mixer.bus_names().iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Bus-Verstaerkung auf der Live-Schiene; meldet, ob es den Bus gab.
+    pub fn set_bus_gain(&mut self, name: &str, gain: f32) -> bool {
+        let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        match mixer.find_bus(name) {
+            Some(i) => {
+                mixer.bus_mut(i).gain = gain;
+                true
+            }
+            None => false,
+        }
     }
 
     /// Kiste 3: WAV-Datei als Sample-Zelle in den Mixer legen.
@@ -1451,6 +1547,7 @@ pub fn register_audio_tools(
                     "rezepte": summary["rezepte"],
                     "stimmen": eng.aktive(),
                     "laufende": eng.aktive_namen(),
+                    "busse_lebendig": eng.bus_namen(),
                     "takt": eng.takt(),
                     "letzter_mix": eng.letzter_mix().map(|m| json!({
                         "dauer": m.dauer, "peak": m.peak, "rms": m.rms,
@@ -1460,11 +1557,11 @@ pub fn register_audio_tools(
         );
     }
     {
-        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        let (d, st, k, e) = (doc.clone(), state.clone(), stack.clone(), engine.clone());
         seam.register(
             ToolSpec::new(
                 "audio.bus.add",
-                "Bus anlegen: 'name', 'gain' (0..=4, Standard 1)",
+                "Bus anlegen: 'name', 'gain' (0..=4, Standard 1) — der Bus lebt sogleich auch auf der Live-Schiene (Ton-Kit Kiste 5)",
                 json!({ "typ": "object", "felder": {
                     "name": { "typ": "string" },
                     "gain": { "typ": "number" }
@@ -1476,11 +1573,12 @@ pub fn register_audio_tools(
                     .and_then(|v| v.as_str())
                     .ok_or("Parameter 'name' fehlt")?
                     .to_string();
-                if name.is_empty() || name == "master" {
-                    return Err("Bus-Name leer oder reserviert ('master')".into());
+                if name.is_empty() || name == "master" || name == "hall" {
+                    return Err("Bus-Name leer oder reserviert ('master', 'hall')".into());
                 }
                 let gain = geklemmt(&args, "gain", 1.0, 0.0, 4.0);
-                edit(&d, &st, &k, &format!("Bus '{name}' anlegen"), move |doc| {
+                let live = name.clone();
+                let out = edit(&d, &st, &k, &format!("Bus '{name}' anlegen"), move |doc| {
                     if doc.buses.iter().any(|b| b.name == name) {
                         return Err(format!("Bus '{name}' existiert schon"));
                     }
@@ -1489,16 +1587,22 @@ pub fn register_audio_tools(
                         gain,
                     });
                     Ok(json!({ "bus": name, "gain": gain }))
-                })
+                })?;
+                // Kiste 5: die Bank spiegelt den Bus auf die Live-Schiene —
+                // Agentin und Panel hoeren dieselben Namen wie das Dokument.
+                // Undo kehrt nur das Dokument um; die Live-Busse bleiben
+                // stehen (Wiedergabe aendert nie Historie — hier umgekehrt).
+                lock_engine(&e)?.bus_hinzufuegen(&live, gain);
+                Ok(out)
             },
         );
     }
     {
-        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        let (d, st, k, e) = (doc.clone(), state.clone(), stack.clone(), engine.clone());
         seam.register(
             ToolSpec::new(
                 "audio.bus.gain.set",
-                "Bus-Verstarkung setzen: 'name', 'gain' (0..=4)",
+                "Bus-Verstarkung setzen: 'name', 'gain' (0..=4) — auch auf der Live-Schiene (Ton-Kit Kiste 5)",
                 json!({ "typ": "object", "felder": {
                     "name": { "typ": "string" },
                     "gain": { "typ": "number" }
@@ -1515,7 +1619,8 @@ pub fn register_audio_tools(
                     .and_then(|v| v.as_f64())
                     .filter(|v| v.is_finite())
                     .ok_or("Parameter 'gain' fehlt")? as f32;
-                edit(
+                let live = name.clone();
+                let out = edit(
                     &d,
                     &st,
                     &k,
@@ -1529,7 +1634,10 @@ pub fn register_audio_tools(
                         b.gain = gain.clamp(0.0, 4.0);
                         Ok(json!({ "bus": name, "gain": b.gain }))
                     },
-                )
+                )?;
+                // Kiste 5: dieselbe Verstarkung auch auf der Live-Schiene.
+                lock_engine(&e)?.set_bus_gain(&live, geklemmt(&args, "gain", 1.0, 0.0, 4.0));
+                Ok(out)
             },
         );
     }
@@ -1670,12 +1778,17 @@ pub fn register_audio_tools(
         seam.register(
             ToolSpec::new(
                 "audio.sfx.play",
-                "Soundeffekt live anwerfen: 'name' (eigenes Rezept aus 'audio.sfx.set' oder Vorrat: klick, schritt, schlag, explosion, surren, piep, platscher, wischen), optional 'seed', 'gain' (0-4), 'pan' (-1..=1) — ohne Geraet stumm, Zahlen wahr; derselbe Same backt bitgleich",
+                "Soundeffekt live anwerfen: 'name' (eigenes Rezept aus 'audio.sfx.set' oder Vorrat: klick, schritt, schlag, explosion, surren, piep, platscher, wischen), optional 'seed', 'gain' (0-4), 'pan' (-1..=1) und die Mischpult-Regler (Kiste 5): 'speed' (0.25-4, Tonhoehe und Tempo zugleich), 'hall' (0-1 Hall-Weg), 'bus' (Zielbus-Name, 'audio.get' zeigt die lebendigen), 'verzoegerung' (0-10 s Startversatz) oder 'schlag' (Versatz in Schlaegen gemuenzt vom Takt-Dokument, ueberstimmt 'verzoegerung') — ohne Geraet stumm, Zahlen wahr; derselbe Same backt bitgleich",
                 json!({ "typ": "object", "felder": {
                     "name": { "typ": "string" },
                     "seed": { "typ": "integer" },
                     "gain": { "typ": "number" },
-                    "pan": { "typ": "number" }
+                    "pan": { "typ": "number" },
+                    "speed": { "typ": "number" },
+                    "hall": { "typ": "number" },
+                    "bus": { "typ": "string" },
+                    "verzoegerung": { "typ": "number" },
+                    "schlag": { "typ": "number" }
                 } }),
             ),
             move |args| {
@@ -1710,12 +1823,55 @@ pub fn register_audio_tools(
                     .and_then(|v| v.as_f64())
                     .map(|v| v as f32)
                     .unwrap_or(0.0);
+                // Mischpult-Regler (Kiste 5): Muell faellt auf neutral.
+                let zahl = |key: &str, heil: f64| -> f64 {
+                    args.get(key)
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(heil)
+                };
+                let speed = zahl("speed", 1.0).clamp(0.25, 4.0);
+                let hall = zahl("hall", 0.0).clamp(0.0, 1.0);
+                // Zielbus: Name auf der Live-Schiene; 'master' ist Standard.
+                let bus_name = args
+                    .get("bus")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("master")
+                    .to_string();
+                let bus = lock_engine(&e)?
+                    .bus_index(&bus_name)
+                    .ok_or_else(|| format!("Bus '{bus_name}' fehlt (audio.get zeigt die Busse)"))?;
+                // Startversatz: 'schlag' muenzt der Takt des Dokuments in
+                // Zeit und ueberstimmt 'verzoegerung'; beides in Rahmen
+                // gemuenzt, die werfen als Stille vorlegt.
+                let takt_s = {
+                    let doc = lock_doc(&d)?;
+                    f64::from(doc.tempo.schlag())
+                };
+                let versatz_s = match args.get("schlag").and_then(|v| v.as_f64()) {
+                    Some(b) => b.max(0.0) * takt_s,
+                    None => zahl("verzoegerung", 0.0).max(0.0),
+                }
+                .min(10.0);
                 let rate = lock_engine(&e)?.rate();
+                let anfang = (versatz_s * rate as f64).round() as usize;
                 let wellen = kern.backen(seed, rate);
-                let (griff, peak, rahmen) = lock_engine(&e)?.werfen(&name, &wellen, gain, pan);
+                let (griff, peak, rahmen) = lock_engine(&e)?.werfen(
+                    &name,
+                    &wellen,
+                    &Wurf {
+                        gain,
+                        pan,
+                        speed: speed as f32,
+                        hall: hall as f32,
+                        bus,
+                        anfang,
+                    },
+                );
                 Ok(json!({
                     "gestartet": name, "quelle": quelle, "stimme": griff,
                     "peak": peak, "rahmen": rahmen, "seed": seed,
+                    "speed": speed, "hall": hall, "bus": bus_name,
+                    "anfang": anfang,
                 }))
             },
         );
@@ -3128,5 +3284,99 @@ mod tests {
         // Altpapier ohne Rezepte-Feld bleibt leer.
         let alt: AudioDoc = serde_json::from_value(json!({ "buses": [], "events": [] })).unwrap();
         assert!(alt.rezepte.is_empty());
+    }
+
+    #[test]
+    fn mischpult_regler_gehen_durch_die_tuer() {
+        let ctx = ctx();
+        // Bus auf der Live-Schiene: bus.add spiegelt ihn, audio.get
+        // zeigt ihn lebendig — samt dem Hall-Bus, der von Boot an wohnt.
+        ctx.call("audio.bus.add", json!({ "name": "drum" }))
+            .unwrap();
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        let lebendig: Vec<&str> = get["busse_lebendig"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap_or_default())
+            .collect();
+        assert!(
+            lebendig.contains(&"hall"),
+            "der Hall-Bus wohnt von Boot an: {lebendig:?}"
+        );
+        assert!(
+            lebendig.contains(&"drum"),
+            "die Tuer spiegelt den Bus: {lebendig:?}"
+        );
+        // 'hall' ist reserviert — niemand darf dem Raum den Bus wegnehmen.
+        assert!(ctx
+            .call("audio.bus.add", json!({ "name": "hall" }))
+            .is_err());
+        // Reglerreihe durch die Tür: speed, hall, bus, Versatz — die
+        // Tür meldet jede Zahl zurück, die Stimme läuft.
+        let klang = ctx
+            .call(
+                "audio.sfx.play",
+                json!({ "name": "klick", "speed": 2.0, "hall": 0.5,
+                        "bus": "drum", "verzoegerung": 0.5 }),
+            )
+            .unwrap();
+        assert_eq!(klang["speed"], json!(2.0));
+        assert_eq!(klang["hall"], json!(0.5));
+        assert_eq!(klang["bus"], json!("drum"));
+        assert_eq!(klang["anfang"], json!(24000), "0.5 s bei 48 kHz");
+        assert!(klang["peak"].as_f64().unwrap() > 0.1, "{klang}");
+        assert!(ctx.call("audio.get", json!({})).unwrap()["laufende"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "klick"));
+        // Erfundener Bus: die Tür lehnt ab und nennt den Weg.
+        let fehler = ctx
+            .call(
+                "audio.sfx.play",
+                json!({ "name": "klick", "bus": "maulklang" }),
+            )
+            .unwrap_err();
+        assert!(fehler.contains("audio.get"), "{fehler}");
+        // Müll klemmt: speed 100 wird 4, hall 4 wird volle Breite.
+        let klemm = ctx
+            .call(
+                "audio.sfx.play",
+                json!({ "name": "klick", "speed": 100.0, "hall": 4.0 }),
+            )
+            .unwrap();
+        assert_eq!(klemm["speed"], json!(4.0));
+        assert_eq!(klemm["hall"], json!(1.0));
+    }
+
+    #[test]
+    fn schlag_muenzt_den_versatz_aufs_takt_dokument() {
+        let ctx = ctx();
+        // Haus-Tempo 120: Schlag = 0,5 s — zwei Schläge sind 48000 Rahmen.
+        ctx.call("audio.tempo.set", json!({ "bpm": 120.0 }))
+            .unwrap();
+        let klang = ctx
+            .call("audio.sfx.play", json!({ "name": "klick", "schlag": 2.0 }))
+            .unwrap();
+        assert_eq!(klang["anfang"], json!(48000));
+        // Schnelleres Tempo, kürzerer Weg: 240 bpm → Schlag = 0,25 s.
+        ctx.call("audio.tempo.set", json!({ "bpm": 240.0 }))
+            .unwrap();
+        let schnell = ctx
+            .call("audio.sfx.play", json!({ "name": "klick", "schlag": 2.0 }))
+            .unwrap();
+        assert_eq!(schnell["anfang"], json!(24000));
+        // 'schlag' überstimmt 'verzoegerung' — der Taktstock gilt vor
+        // der Stoppuhr; die Rahmen zählen den Versatz mit (die Stimme
+        // lebt länger).
+        let zweier = ctx
+            .call(
+                "audio.sfx.play",
+                json!({ "name": "klick", "schlag": 1.0, "verzoegerung": 9.0 }),
+            )
+            .unwrap();
+        assert_eq!(zweier["anfang"], json!(12000));
+        assert!(zweier["rahmen"].as_u64().unwrap() > 12000);
     }
 }

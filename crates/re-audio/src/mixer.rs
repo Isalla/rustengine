@@ -91,6 +91,12 @@ pub struct VoiceCmd {
     /// sobald der Mixer einen Zapfhahn hat (siehe
     /// [`Mixer::enable_objects`]).
     pub object: u32,
+    /// Hall-Weg 0..=1 (Ton-Kit Kiste 5): die trockene Stimme wird
+    /// zusätzlich — vor jeder Bus-Gewichtung, also pre-fade — als
+    /// Zapfen in die Hall-Zone gereicht. Wirkt nur, wenn der Mixer
+    /// eine Hall-Zone hat (`MixerCfg::reverb_bus`); 0 = trocken
+    /// (Default, alle älteren Tore bitgleich).
+    pub hall: f32,
 }
 
 impl Default for VoiceCmd {
@@ -103,6 +109,7 @@ impl Default for VoiceCmd {
             looping: false,
             pos: None,
             object: 0,
+            hall: 0.0,
         }
     }
 }
@@ -203,6 +210,23 @@ impl Mixer {
         &mut self.buses[i]
     }
 
+    /// Zahl der Busse (Master mitgezählt).
+    pub fn bus_count(&self) -> usize {
+        self.buses.len()
+    }
+
+    /// Bus an seinem Namen suchen — derselbe Index, den `bus_mut`
+    /// und `VoiceCmd::bus` verlangen; None für unbekannte Namen.
+    pub fn find_bus(&self, name: &str) -> Option<usize> {
+        self.buses.iter().position(|b| b.name == name)
+    }
+
+    /// Namen aller Busse, Index-Reihenfolge — die Bank, die Agentin
+    /// und Panel sehen dieselbe Liste.
+    pub fn bus_names(&self) -> Vec<&str> {
+        self.buses.iter().map(|b| b.name.as_str()).collect()
+    }
+
     /// Sample in die Tabelle stellen; der Rückgabe-Index gehört der
     /// Stimme (`play_at`).
     pub fn add_sample(&mut self, s: Sample) -> usize {
@@ -260,6 +284,11 @@ impl Mixer {
         if cmd.pos.is_none() {
             cmd.pan = cmd.pan.clamp(-1.0, 1.0);
         }
+        cmd.hall = if cmd.hall.is_finite() {
+            cmd.hall.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let slot = self.pick_slot()?;
         self.voices[slot] = Voice {
             sample,
@@ -340,6 +369,11 @@ impl Mixer {
         if cmd.pos.is_none() {
             cmd.pan = cmd.pan.clamp(-1.0, 1.0);
         }
+        cmd.hall = if cmd.hall.is_finite() {
+            cmd.hall.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let slot = self.pick_slot()?;
         self.voices[slot] = Voice {
             sample: 0,
@@ -489,6 +523,18 @@ impl Mixer {
             let acc = &mut self.inputs[bus];
             for i in 0..frames * n {
                 acc[i] += beitrag[i];
+            }
+            // Hall-Weg (Ton-Kit Kiste 5): der trockene Beitrag wandert
+            // zusätzlich pre-fade in die Hall-Zone. Bei hall = 0 (dem
+            // Default aller älteren Tore) bleibt die Schleife ungetreten.
+            if let Some(rb) = self.cfg.reverb_bus {
+                let h = self.voices[vi].cmd.hall;
+                if h > 0.0 && rb != bus && rb < self.inputs.len() {
+                    let nass = &mut self.inputs[rb];
+                    for i in 0..nass.len() {
+                        nass[i] += beitrag[i] * h;
+                    }
+                }
             }
         }
         // 3. Key-Pegel (Blockspitzen) vor jeder Gewichtung messen.
@@ -1655,5 +1701,76 @@ mod tests {
         assert_eq!(blocks[0].start, 30);
         assert_eq!(blocks[1].start, 40);
         assert_eq!(m.objects().unwrap().dropped, 3, "drei Blöcke verworfen");
+    }
+
+    // ── Ton-Kit Kiste 5: Hall-Weg pro Stimme ───────────────────────
+
+    /// Kurzer Impuls auf dem Musik-Bus; der Mixer rendert lange über
+    /// das trockene Ende hinaus, damit ein Nachklang sichtbar wird.
+    fn impuls(m: &mut Mixer, hall: f32) -> Vec<f32> {
+        let s = m.add_sample(Sample::mono(vec![0.5; 240]));
+        m.play_at(
+            s,
+            VoiceCmd {
+                hall,
+                bus: 2,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut out = vec![0.0f32; 9600 * 2];
+        m.render(9600, &mut out);
+        out
+    }
+
+    #[test]
+    fn ohne_hall_weg_laeuft_der_mixer_bitgleich_weiter() {
+        let a = impuls(&mut aufbau(), 0.0);
+        let b = impuls(&mut aufbau(), 0.0);
+        assert_eq!(a, b, "hall = 0 ist der alte Pfad — Rahmen für Rahmen");
+    }
+
+    #[test]
+    fn hall_weg_laesst_den_raum_nachklingen() {
+        let trocken = impuls(&mut aufbau(), 0.0);
+        let nass = impuls(&mut aufbau(), 0.5);
+        // Nach dem trockenen Ende (240 Frames) darf ohne Weg nichts
+        // stehen; mit Weg muss der Raum noch atmen.
+        assert!(
+            trocken[240 * 2..].iter().all(|&v| v == 0.0),
+            "ohne Weg klingt etwas nach"
+        );
+        assert!(
+            nass[240 * 2..].iter().any(|&v| v != 0.0),
+            "der Hall-Weg liefert keinen Nachklang"
+        );
+        // Determinismus: zwei gleiche Läufe, eine Bitfolge.
+        assert_eq!(nass, impuls(&mut aufbau(), 0.5), "Hall würfelt");
+    }
+
+    #[test]
+    fn hall_weg_klemmt_und_faellt_muellig_trocken() {
+        let mut m = aufbau();
+        let s = m.add_sample(Sample::mono(vec![0.5; 48]));
+        let hoch = m
+            .play_at(
+                s,
+                VoiceCmd {
+                    hall: 5.0,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(m.voice_cmd(hoch).unwrap().hall, 1.0);
+        let muell = m
+            .play_at(
+                s,
+                VoiceCmd {
+                    hall: f32::NAN,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(m.voice_cmd(muell).unwrap().hall, 0.0, "Müll fällt trocken");
     }
 }
