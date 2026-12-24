@@ -2573,8 +2573,9 @@ the exact slot picks itself before the tour (M28).*
       outvotes the stopwatch) — the offset lies in as silent frames,
       so the mixer learns no new state. Two editor gates watch the
       knob row and the baton. Honest leftovers: the panel's
-      workbench does not know the knobs yet, the offline mix builds
-      no reverb bus, and events still ring dry.)*
+      workbench does not know the knobs yet; that the offline mix
+      built no reverb bus and events still rang dry, box 7 takes
+      up for the reverb.)*
 - [ ] New arts for effects: reverse, echo, saturation and filters
       *(user's order 2026-12-24, landed the same day as the second
       strike: the core brews five arts over finished frames in
@@ -2593,7 +2594,38 @@ the exact slot picks itself before the tour (M28).*
       checks that neutral arts leave the frame count and the peak
       bit-identical. Honest leftovers: the recipes do not carry the
       arts yet (nine numbers they remain), the panel does not show
-      them, and the offline mix knows neither reverb nor arts.)*
+      them, and the offline mix knows no arts — the reverb half of
+      that follows with box 7.)*
+- [ ] Tuning and sidechain: autotune as a grid in the recipes, reverb
+      on document events, sidechain ducking on the buses
+      *(user's order 2026-12-24, landed the same day as the third
+      strike: the core gives a recipe a grid through `stimmton`
+      (0..=1, clamped) and `stimmung` (a table from `noten::SKALEN`,
+      None stays chromatic), applied by `backen` before it bakes —
+      `schnappe` climbs the steps in integers, no transcendental; two
+      core gates watch that 437 Hz at full tune bakes bit-identical
+      to a plainly called 440, that half a tune still stands crooked,
+      and that the major table pulls 466 Hz onto the 440. The
+      editor's recipe carries the tune as data: `stimmton` and
+      `stimmung` (a name, a table, house default chromatic),
+      `audio.sfx.set` takes both and refuses invented names by name,
+      and old paper without the fields stays free and chromatic.
+      Second stroke: every event gains `hall` (0..=1) through
+      `audio.event.add`, `_set` and the AI patch (thirteen fields),
+      and the offline mix only raises the reverb zone when an event
+      truly wants the room — dry old documents mix bit-identical.
+      Third stroke: the bus carries the sidechain (`key`,
+      `threshold`, `ratio`, `attack_ms`, `release_ms`), the new door
+      `audio.bus.duck.set` mirrors it onto the live rail (the echo
+      reports `live`), `audio.get` shows the ducking on the bus, and
+      nobody is its own key. On the way, every new bus now hands its
+      weighted self to the master — without that tap the sound used
+      to vanish inside it. Four editor gates and two core gates
+      watch; re-audio counts 108, re-editor 566. Honest leftovers:
+      the tune works in the own recipes, not on the live throw
+      (`audio.sfx.play` has no tune knob), the panel shows neither
+      grid nor ducking, and the door's live mirror — like
+      `audio.bus.add` (box 5) — does not roll back under undo.)*
 
 ## M28 — Final: the demo tour — a day in the port ⬜
 

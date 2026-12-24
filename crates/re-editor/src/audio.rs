@@ -127,6 +127,10 @@ pub struct SoundEvent {
     /// ADSR: Verklingzeit in Sekunden (0..=10; 0 = hartes Tor am Ende).
     #[serde(default)]
     pub release: f32,
+    /// Hall-Weg 0..=1 (Kiste 7): wie viel vom Klang in den Raum geht;
+    /// Altbau ohne Feld bleibt trocken (0).
+    #[serde(default)]
+    pub hall: f32,
 }
 
 /// Serde-Standard fuer ein fehlendes Hallen-Feld: volle Durchlasse-Kurve.
@@ -142,11 +146,58 @@ impl SoundEvent {
     }
 }
 
-/// Ein Mischer-Bus mit Verstarkung.
+/// Ein Mischer-Bus mit Verstarkung — und (Kiste 7) seinem
+/// Sidechain-Ducking: `key` nennt den Bus, dessen Pegel diesen hier
+/// absenkt; ohne Key oder bei Ratio 1 bleibt die Schiene still.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AudioBus {
     pub name: String,
     pub gain: f32,
+    /// Der Key-Bus beim Namen ('master' oder ein anderer Bus); None =
+    /// kein Ducking. Altbau ohne Feld duckt nicht.
+    #[serde(default)]
+    pub key: Option<String>,
+    /// Pegel, unter dem der Key nichts wirkt (0..=1).
+    #[serde(default = "schwelle_haus")]
+    pub threshold: f32,
+    /// Kompressionsverhaltnis (1 = aus, 4 = 4:1).
+    #[serde(default = "ratio_haus")]
+    pub ratio: f32,
+    /// Attack in Millisekunden (1..=1000).
+    #[serde(default = "attack_haus")]
+    pub attack_ms: f32,
+    /// Release in Millisekunden (10..=4000).
+    #[serde(default = "release_haus")]
+    pub release_ms: f32,
+}
+
+/// Hausmasse der Ducking-Felder: eine Schiene ohne Key duckt nicht.
+fn schwelle_haus() -> f32 {
+    0.5
+}
+fn ratio_haus() -> f32 {
+    1.0
+}
+fn attack_haus() -> f32 {
+    20.0
+}
+fn release_haus() -> f32 {
+    250.0
+}
+
+impl Default for AudioBus {
+    /// Ein Bus wie das Haus ihn legt: Name plus Verstarkung, kein Ducking.
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            gain: 1.0,
+            key: None,
+            threshold: schwelle_haus(),
+            ratio: ratio_haus(),
+            attack_ms: attack_haus(),
+            release_ms: release_haus(),
+        }
+    }
 }
 
 /// Das Takt-Dokument (Ton-Kit Kiste 3): Tempo als Daten — Schlaege pro
@@ -226,6 +277,20 @@ pub struct SfxRezept {
     pub klang: f32,
     pub wanken: f32,
     pub wanken_hz: f32,
+    /// Stimmton 0..=1 (Kiste 7): Autotune-lite — wie hart die
+    /// Frequenzen auf die Stimmung gerast werden; Altbau ohne Feld
+    /// bleibt frei (0).
+    #[serde(default)]
+    pub stimmton: f32,
+    /// Die Stimmung beim Namen ('chromatisch', 'dur', 'moll',
+    /// 'pentatonisch', 'blues'); Altbau ohne Feld ist chromatisch.
+    #[serde(default = "stimmung_chromatisch")]
+    pub stimmung: String,
+}
+
+/// Serde-Standard fuer ein fehlendes Stimmung-Feld: chromatisch.
+fn stimmung_chromatisch() -> String {
+    "chromatisch".to_string()
 }
 
 impl Default for SfxRezept {
@@ -251,6 +316,7 @@ impl SfxRezept {
                 self.wanken_hz,
             ],
         )
+        .gestimmt(self.stimmton, stimmungstafel(&self.stimmung))
     }
 
     /// Ein Kern mit Namen — immer in Hausmass-Zahlen.
@@ -266,6 +332,8 @@ impl SfxRezept {
             klang: r.klang,
             wanken: r.wanken,
             wanken_hz: r.wanken_hz,
+            stimmton: r.stimmton,
+            stimmung: stimmungsname(r.stimmung).to_string(),
         }
     }
 
@@ -276,7 +344,28 @@ impl SfxRezept {
             "freq": self.freq, "freq_ziel": self.freq_ziel, "dauer": self.dauer,
             "angriff": self.angriff, "klang": self.klang,
             "wanken": self.wanken, "wanken_hz": self.wanken_hz,
+            "stimmton": self.stimmton, "stimmung": self.stimmung,
         })
+    }
+}
+
+/// Die Stufen-Tafel zum Stimmungsnamen; chromatisch und unbekannte
+/// Namen meinen keine Tafel (der Kern rastet dann auf Halbtöne).
+fn stimmungstafel(name: &str) -> Option<&'static [i32]> {
+    let voll = re_audio::noten::skala("chromatisch")?;
+    re_audio::noten::skala(name).filter(|s| *s != voll)
+}
+
+/// Der Name einer Stufen-Tafel — das Gegenstück; ohne Treffer bleibt
+/// die chromatische Leiter der Name.
+fn stimmungsname(tafel: Option<&[i32]>) -> &'static str {
+    match tafel {
+        None => "chromatisch",
+        Some(t) => re_audio::noten::SKALEN_NAMEN
+            .iter()
+            .copied()
+            .find(|n| re_audio::noten::skala(n) == Some(t))
+            .unwrap_or("chromatisch"),
     }
 }
 
@@ -424,16 +513,62 @@ pub fn synthetisiere(e: &SoundEvent, rate: u32) -> Vec<f32> {
 pub fn mischen(d: &AudioDoc, rate: u32) -> Result<(MixStats, Vec<f32>), String> {
     let dauer = d.dauer().clamp(0.0, 60.0) as f64;
     let rahmen = (dauer * rate as f64).round() as usize;
+    // Hall (Kiste 7): nur wenn wirklich ein Ereignis in den Raum will,
+    // bekommt der Mischer eine Hall-Zone — sonst bleibt der Weg, der
+    // die Alterung bitgleich laesst, unangetastet.
+    let hall_noetig = d.events.iter().any(|e| e.hall > 0.0);
     let mut m = Mixer::new(MixerCfg {
         sample_rate: rate,
         voices: 32,
+        reverb_bus: hall_noetig.then_some(1 + d.buses.len()),
         ..Default::default()
     });
     let mut bus_idx: Vec<(String, usize)> = Vec::new();
     for b in &d.buses {
         let i = m.add_bus(&b.name);
-        m.bus_mut(i).gain = b.gain;
+        let bus = m.bus_mut(i);
+        bus.gain = b.gain;
+        // Ohne Zapfen zum Master verpufft der Klang in der Schiene —
+        // jede Schiene reicht ihr gewichtetes Eigen unveraendert durch.
+        bus.sends.push(re_audio::bus::Send {
+            bus: MASTER,
+            gain: 1.0,
+        });
         bus_idx.push((b.name.clone(), i));
+    }
+    if hall_noetig {
+        m.add_bus("hall");
+    }
+    // Die Keys erst nach allen Bussen — ein Schluessel darf auf jeden
+    // Bus zeigen, auch auf einen, der spaeter in der Liste steht, und
+    // auf die zwei festen Schienen 'master' und 'hall' (Kiste 7).
+    let schiene = |name: &str| -> Option<usize> {
+        bus_idx
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, i)| *i)
+            .or_else(|| match name {
+                "master" => Some(MASTER),
+                "hall" if hall_noetig => Some(1 + d.buses.len()),
+                _ => None,
+            })
+    };
+    for b in &d.buses {
+        let Some(schluessel) = b.key.as_deref().and_then(schiene) else {
+            continue;
+        };
+        let Some(&(_, ziel)) = bus_idx.iter().find(|(n, _)| n == &b.name) else {
+            continue;
+        };
+        if schluessel == ziel {
+            continue;
+        }
+        let bus = m.bus_mut(ziel);
+        bus.key = Some(schluessel);
+        bus.threshold = b.threshold;
+        bus.ratio = b.ratio;
+        bus.attack_ms = b.attack_ms;
+        bus.release_ms = b.release_ms;
     }
     for e in &d.events {
         let bus = bus_idx
@@ -449,6 +584,7 @@ pub fn mischen(d: &AudioDoc, rate: u32) -> Result<(MixStats, Vec<f32>), String> 
                 pan: e.pan.clamp(-1.0, 1.0),
                 bus,
                 looping: e.looping,
+                hall: e.hall,
                 ..Default::default()
             },
         );
@@ -619,16 +755,25 @@ impl AudioEngine {
         self.letzter_mix = Some(s);
     }
 
-    /// Ein Ereignis live anwerfen (Synthese wie im Offline-Mix).
+    /// Ein Ereignis live anwerfen (Synthese wie im Offline-Mix);
+    /// Zielbus und Hall-Weg des Dokuments gelten auch hier (Kiste 7) —
+    /// ein Bus, den die Live-Schiene nicht kennt, spielt nach Master.
     pub fn spielen(&mut self, e: &SoundEvent) -> u32 {
         let s = Sample::mono(synthetisiere(e, self.rate)).at(self.rate);
         let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        let bus = if e.bus.is_empty() {
+            MASTER
+        } else {
+            mixer.find_bus(&e.bus).unwrap_or(MASTER)
+        };
         let h = mixer.play(
             s,
             VoiceCmd {
                 gain: e.gain,
                 pan: e.pan.clamp(-1.0, 1.0),
                 looping: e.looping,
+                hall: e.hall,
+                bus,
                 ..Default::default()
             },
         );
@@ -690,7 +835,9 @@ impl AudioEngine {
 
     /// Bus auf die Live-Schiene heben (Kiste 5): unbekannter Name wird
     /// angehaengt, bekannter bekommt nur die Verstarkung; meldet den
-    /// Index. Validiert neu — der Hall-Zapfen bleibt stehen.
+    /// Index. Ein neuer Bus bekommt sogleich den Zapfen zum Master —
+    /// ohne ihn ware die Schiene eine Sackgasse. Validiert neu; der
+    /// Hall-Zapfen bleibt stehen.
     pub fn bus_hinzufuegen(&mut self, name: &str, gain: f32) -> usize {
         let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(i) = mixer.find_bus(name) {
@@ -698,7 +845,12 @@ impl AudioEngine {
             return i;
         }
         let i = mixer.add_bus(name);
-        mixer.bus_mut(i).gain = gain;
+        let bus = mixer.bus_mut(i);
+        bus.gain = gain;
+        bus.sends.push(re_audio::bus::Send {
+            bus: MASTER,
+            gain: 1.0,
+        });
         let _ = mixer.validate();
         i
     }
@@ -713,6 +865,38 @@ impl AudioEngine {
     pub fn bus_namen(&self) -> Vec<String> {
         let mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
         mixer.bus_names().iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Sidechain-Ducking auf der Live-Schiene setzen (Kiste 7): Key
+    /// beim Namen, None loest das Ducking; meldet, ob Bus und Key da waren.
+    pub fn set_bus_duck(
+        &mut self,
+        name: &str,
+        key: Option<&str>,
+        threshold: f32,
+        ratio: f32,
+        attack_ms: f32,
+        release_ms: f32,
+    ) -> bool {
+        let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        let ziel = match mixer.find_bus(name) {
+            Some(i) => i,
+            None => return false,
+        };
+        let k = match key {
+            None => None,
+            Some(k) => match mixer.find_bus(k) {
+                Some(i) if i != ziel => Some(i),
+                _ => return false,
+            },
+        };
+        let bus = mixer.bus_mut(ziel);
+        bus.key = k;
+        bus.threshold = threshold;
+        bus.ratio = ratio;
+        bus.attack_ms = attack_ms;
+        bus.release_ms = release_ms;
+        true
     }
 
     /// Bus-Verstaerkung auf der Live-Schiene; meldet, ob es den Bus gab.
@@ -1263,7 +1447,7 @@ fn json_aus_antwort(text: &str) -> Result<Value, String> {
 }
 
 /// Die erlaubten Patch-Felder — unbekanntes wird beim Namen genannt.
-const PATCH_FELDER: [&str; 12] = [
+const PATCH_FELDER: [&str; 13] = [
     "art",
     "freq",
     "freq_ziel",
@@ -1276,6 +1460,7 @@ const PATCH_FELDER: [&str; 12] = [
     "decay",
     "sustain",
     "release",
+    "hall",
 ];
 
 /// Halbton-Angabe eines Argumentbündels: gerundet auf den Kammzahn
@@ -1335,6 +1520,7 @@ fn patch_zu_event(name: &str, patch: &Value, seed_basis: u64) -> Result<SoundEve
         decay: geklemmt(patch, "decay", 0.0, 0.0, re_audio::wellen::SEK_KAPPE),
         sustain: geklemmt(patch, "sustain", 1.0, 0.0, 1.0),
         release: geklemmt(patch, "release", 0.0, 0.0, re_audio::wellen::SEK_KAPPE),
+        hall: geklemmt(patch, "hall", 0.0, 0.0, 1.0),
     })
 }
 
@@ -1428,6 +1614,7 @@ fn demo_doc() -> AudioDoc {
         buses: vec![AudioBus {
             name: "sfx".into(),
             gain: 1.0,
+            ..Default::default()
         }],
         tempo: Tempo::default(),
         rezepte: Vec::new(),
@@ -1448,6 +1635,7 @@ fn demo_doc() -> AudioDoc {
                 decay: 0.0,
                 sustain: 1.0,
                 release: 0.0,
+                hall: 0.0,
             },
             SoundEvent {
                 name: "horn".into(),
@@ -1465,6 +1653,7 @@ fn demo_doc() -> AudioDoc {
                 decay: 0.0,
                 sustain: 1.0,
                 release: 0.0,
+                hall: 0.0,
             },
             SoundEvent {
                 name: "wind".into(),
@@ -1482,6 +1671,7 @@ fn demo_doc() -> AudioDoc {
                 decay: 0.0,
                 sustain: 1.0,
                 release: 0.0,
+                hall: 0.0,
             },
         ],
     }
@@ -1521,18 +1711,26 @@ pub fn register_audio_tools(
     {
         let (d, e) = (doc.clone(), engine.clone());
         seam.register(
-            ToolSpec::simple("audio.get", "Busse, Ereignisse, Live-Stimmen und letzte Mix-Statistik"),
+            ToolSpec::simple(
+                "audio.get",
+                "Busse, Ereignisse, Live-Stimmen und letzte Mix-Statistik",
+            ),
             move |_| {
                 let summary = {
                     let doc = lock_doc(&d)?;
                     json!({
-                        "busse": doc.buses.iter().map(|b| json!({"name": b.name, "gain": b.gain})).collect::<Vec<_>>(),
+                        "busse": doc.buses.iter().map(|b| json!({"name": b.name, "gain": b.gain,
+                            "ducking": b.key.as_ref().map(|k| json!({"key": k,
+                                "threshold": b.threshold, "ratio": b.ratio,
+                                "attack_ms": b.attack_ms, "release_ms": b.release_ms}))
+                            })).collect::<Vec<_>>(),
                         "ereignisse": doc.events.iter().map(|ev| json!({
                             "name": ev.name, "art": ev.form.as_str(), "dauer": ev.dauer,
                             "gain": ev.gain, "bus": ev.bus, "looping": ev.looping,
                             "freq": ev.freq, "note": ev.note,
                             "adsr": { "attack": ev.attack, "decay": ev.decay,
                                       "sustain": ev.sustain, "release": ev.release },
+                            "hall": ev.hall,
                         })).collect::<Vec<_>>(),
                         "dauer": doc.dauer(),
                         "tempo": doc.tempo.json(),
@@ -1586,6 +1784,7 @@ pub fn register_audio_tools(
                     doc.buses.push(AudioBus {
                         name: name.clone(),
                         gain,
+                        ..Default::default()
                     });
                     Ok(json!({ "bus": name, "gain": gain }))
                 })?;
@@ -1595,6 +1794,107 @@ pub fn register_audio_tools(
                 // stehen (Wiedergabe aendert nie Historie — hier umgekehrt).
                 lock_engine(&e)?.bus_hinzufuegen(&live, gain);
                 Ok(out)
+            },
+        );
+    }
+    {
+        let (d, st, k, e) = (doc.clone(), state.clone(), stack.clone(), engine.clone());
+        seam.register(
+            ToolSpec::new(
+                "audio.bus.duck.set",
+                "Sidechain-Ducking eines Buses (Kiste 7): 'name', 'key' (Bus-Name, leer = aus) sowie 'threshold' (0-1), 'ratio' (1-20, 1 = aus), 'attack_ms' (1-1000), 'release_ms' (10-4000) — auch auf der Live-Schiene",
+                json!({ "typ": "object", "felder": {
+                    "name": { "typ": "string" },
+                    "key": { "typ": "string" },
+                    "threshold": { "typ": "number" },
+                    "ratio": { "typ": "number" },
+                    "attack_ms": { "typ": "number" },
+                    "release_ms": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'name' fehlt")?
+                    .to_string();
+                // Der Key: genannt oder geerbt; leer ist kein Schluessel.
+                let heil = {
+                    let doc = lock_doc(&d)?;
+                    doc.buses
+                        .iter()
+                        .find(|b| b.name == name)
+                        .cloned()
+                        .ok_or_else(|| format!("Bus '{name}' existiert nicht"))?
+                };
+                let key = match args.get("key") {
+                    Some(v) => match v.as_str() {
+                        Some("") | None => None,
+                        Some(k) => Some(k.trim().to_string()),
+                    },
+                    None => heil.key.clone(),
+                };
+                if let Some(k) = &key {
+                    if k == &name {
+                        return Err("Ein Bus darf nicht sein eigener Schluessel sein".into());
+                    }
+                    let doc = lock_doc(&d)?;
+                    if *k != "master"
+                        && *k != "hall"
+                        && !doc.buses.iter().any(|b| b.name == *k)
+                    {
+                        return Err(format!("Key-Bus '{k}' fehlt (audio.get zeigt die Busse)"));
+                    }
+                }
+                let zahl = |schluessel: &str, heil: f32| -> f32 {
+                    args.get(schluessel)
+                        .and_then(|v| v.as_f64())
+                        .map(|v| v as f32)
+                        .unwrap_or(heil)
+                };
+                let threshold = zahl("threshold", heil.threshold).clamp(0.0, 1.0);
+                let ratio = zahl("ratio", heil.ratio).clamp(1.0, 20.0);
+                let attack_ms = zahl("attack_ms", heil.attack_ms).clamp(1.0, 1_000.0);
+                let release_ms = zahl("release_ms", heil.release_ms).clamp(10.0, 4_000.0);
+                let innere = key.clone();
+                let live_name = name.clone();
+                let out = edit(
+                    &d,
+                    &st,
+                    &k,
+                    &format!("Bus '{name}' Ducking"),
+                    move |doc| {
+                        let b = doc
+                            .buses
+                            .iter_mut()
+                            .find(|b| b.name == name)
+                            .ok_or_else(|| format!("Bus '{name}' existiert nicht"))?;
+                        b.key = innere.clone();
+                        b.threshold = threshold;
+                        b.ratio = ratio;
+                        b.attack_ms = attack_ms;
+                        b.release_ms = release_ms;
+                        Ok(json!({
+                            "bus": name, "key": b.key, "threshold": b.threshold,
+                            "ratio": b.ratio, "attack_ms": b.attack_ms,
+                            "release_ms": b.release_ms,
+                        }))
+                    },
+                )?;
+                // Kiste 7: dieselbe Bewegung auf der Live-Schiene.
+                let live = lock_engine(&e)?.set_bus_duck(
+                    &live_name,
+                    key.as_deref(),
+                    threshold,
+                    ratio,
+                    attack_ms,
+                    release_ms,
+                );
+                let mut antwort = out;
+                if let Some(obj) = antwort.as_object_mut() {
+                    obj.insert("live".into(), json!(live));
+                }
+                Ok(antwort)
             },
         );
     }
@@ -1716,7 +2016,7 @@ pub fn register_audio_tools(
         seam.register(
             ToolSpec::new(
                 "audio.sfx.set",
-                "Klangrezept anlegen oder ändern: 'name' plus Baukasten-Zahlen — 'welle' (saegezahn|rechteck|dreieck), 'ton' (0-1 Ton-Anteil, Rest Rauschen), 'freq' und 'freq_ziel' (Hz, linear gleitend), 'dauer' (0.01-10 s), 'angriff' (s), 'klang' (0-1 Daempfung), 'wanken' und 'wanken_hz' (Schwank) — jedes Feld einzeln anderbar, alles klemmt, gibt die Hausmass-Zahlen zurück",
+                "Klangrezept anlegen oder ändern: 'name' plus Baukasten-Zahlen — 'welle' (saegezahn|rechteck|dreieck), 'ton' (0-1 Ton-Anteil, Rest Rauschen), 'freq' und 'freq_ziel' (Hz, linear gleitend), 'dauer' (0.01-10 s), 'angriff' (s), 'klang' (0-1 Daempfung), 'wanken' und 'wanken_hz' (Schwank), sowie die Stimmung: 'stimmton' (0-1 Autotune-lite) und 'stimmung' (chromatisch|dur|moll|pentatonisch|blues) — jedes Feld einzeln anderbar, alles klemmt, gibt die Hausmass-Zahlen zurück",
                 json!({ "typ": "object", "felder": {
                     "name": { "typ": "string" },
                     "welle": { "typ": "string" },
@@ -1727,7 +2027,9 @@ pub fn register_audio_tools(
                     "angriff": { "typ": "number" },
                     "klang": { "typ": "number" },
                     "wanken": { "typ": "number" },
-                    "wanken_hz": { "typ": "number" }
+                    "wanken_hz": { "typ": "number" },
+                    "stimmton": { "typ": "number" },
+                    "stimmung": { "typ": "string" }
                 } }),
             ),
             move |args| {
@@ -1763,7 +2065,26 @@ pub fn register_audio_tools(
                     zahl("wanken", heil.wanken),
                     zahl("wanken_hz", heil.wanken_hz),
                 ];
-                let eintrag = SfxRezept::aus_kern(&name, &Rezept::baue(welle, roh));
+                // Die Stimmung (Kiste 7): gegeben oder geerbt; ein
+                // unbekannter Name ist ein Fehler, kein Ratespiel.
+                let stimmung = match args.get("stimmung").and_then(|v| v.as_str()) {
+                    Some(s) => {
+                        let gerufen = s.trim().to_lowercase();
+                        if re_audio::noten::skala(&gerufen).is_none() {
+                            return Err(format!(
+                                "Stimmung '{s}' fehlt (eine von: {})",
+                                re_audio::noten::SKALEN_NAMEN.join("|")
+                            ));
+                        }
+                        gerufen
+                    }
+                    None => heil.stimmung.clone(),
+                };
+                let stimmton = zahl("stimmton", heil.stimmton).clamp(0.0, 1.0);
+                let eintrag =
+                    SfxRezept::aus_kern(&name, &Rezept::baue(welle, roh).gestimmt(stimmton, {
+                        stimmungstafel(&stimmung)
+                    }));
                 edit(&d, &st, &k, "Klangrezept geaendert", move |doc| {
                     match doc.rezepte.iter_mut().find(|r| r.name == eintrag.name) {
                         Some(alt) => *alt = eintrag.clone(),
@@ -1926,7 +2247,7 @@ pub fn register_audio_tools(
         seam.register(
             ToolSpec::new(
                 "audio.event.add",
-                "Ereignis anlegen: 'name', 'art' (sinus|sweep|rauschen|saegezahn|rechteck|dreieck), 'freq', 'freq_ziel', 'dauer', 'gain', 'looping', 'bus', 'pan', 'seed', 'note' (Halbton 0-127, ueberstimmt 'freq'), ADSR 'attack', 'decay', 'sustain', 'release'",
+                "Ereignis anlegen: 'name', 'art' (sinus|sweep|rauschen|saegezahn|rechteck|dreieck), 'freq', 'freq_ziel', 'dauer', 'gain', 'looping', 'bus', 'pan', 'seed', 'note' (Halbton 0-127, ueberstimmt 'freq'), ADSR 'attack', 'decay', 'sustain', 'release' und 'hall' (0-1 Hall-Weg)",
                 json!({ "typ": "object", "felder": {
                     "name": { "typ": "string" },
                     "art": { "typ": "string" },
@@ -1942,7 +2263,8 @@ pub fn register_audio_tools(
                     "attack": { "typ": "number" },
                     "decay": { "typ": "number" },
                     "sustain": { "typ": "number" },
-                    "release": { "typ": "number" }
+                    "release": { "typ": "number" },
+                    "hall": { "typ": "number" }
                 } }),
             ),
             move |args| {
@@ -1978,6 +2300,7 @@ pub fn register_audio_tools(
                 let pan = geklemmt(&args, "pan", 0.0, -1.0, 1.0);
                 let seed = args.get("seed").and_then(|v| v.as_u64()).unwrap_or(1);
                 let (attack, decay, sustain, release) = huellkurve_aus(&args);
+                let hall = geklemmt(&args, "hall", 0.0, 0.0, 1.0);
                 edit(&d, &st, &k, &format!("Ereignis '{name}' anlegen"), move |doc| {
                     if !doc.bus_exists(&bus) {
                         return Err(format!("Bus '{bus}' existiert nicht"));
@@ -2001,10 +2324,11 @@ pub fn register_audio_tools(
                         decay,
                         sustain,
                         release,
+                        hall,
                     });
                     Ok(json!({
                         "ereignis": name, "art": form.as_str(), "dauer": dauer,
-                        "freq": freq, "note": note,
+                        "freq": freq, "note": note, "hall": hall,
                     }))
                 })
             },
@@ -2015,7 +2339,7 @@ pub fn register_audio_tools(
         seam.register(
             ToolSpec::new(
                 "audio.event.set",
-                "Ereignis-Felder andern: 'name' plus beliebige von 'freq', 'freq_ziel', 'dauer', 'gain', 'looping', 'bus', 'pan', 'seed', 'note' (Halbton 0-127, ueberstimmt 'freq'), 'attack', 'decay', 'sustain', 'release'",
+                "Ereignis-Felder andern: 'name' plus beliebige von 'freq', 'freq_ziel', 'dauer', 'gain', 'looping', 'bus', 'pan', 'seed', 'note' (Halbton 0-127, ueberstimmt 'freq'), 'attack', 'decay', 'sustain', 'release' und 'hall' (0-1 Hall-Weg, Kiste 7)",
                 json!({ "typ": "object", "felder": {
                     "name": { "typ": "string" },
                     "freq": { "typ": "number" },
@@ -2030,7 +2354,8 @@ pub fn register_audio_tools(
                     "attack": { "typ": "number" },
                     "decay": { "typ": "number" },
                     "sustain": { "typ": "number" },
-                    "release": { "typ": "number" }
+                    "release": { "typ": "number" },
+                    "hall": { "typ": "number" }
                 } }),
             ),
             move |args| {
@@ -2088,6 +2413,9 @@ pub fn register_audio_tools(
                     }
                     if let Some(v) = args.get("release").and_then(|v| v.as_f64()) {
                         ev.release = (v as f32).clamp(0.0, re_audio::wellen::SEK_KAPPE);
+                    }
+                    if let Some(v) = args.get("hall").and_then(|v| v.as_f64()) {
+                        ev.hall = (v as f32).clamp(0.0, 1.0);
                     }
                     Ok(json!({ "ereignis": name, "akzeptiert": true }))
                 })
@@ -3019,6 +3347,7 @@ mod tests {
             decay: 0.0,
             sustain: 1.0,
             release: 0.0,
+            hall: 0.0,
         };
         let a: Vec<u32> = synthetisiere(&alt, 44100)
             .iter()
@@ -3050,6 +3379,7 @@ mod tests {
             decay: 0.1,
             sustain: 0.6,
             release: 0.2,
+            hall: 0.0,
         };
         let a: Vec<u32> = synthetisiere(&base, 44100)
             .iter()
@@ -3481,5 +3811,243 @@ mod tests {
             verkehrt["peak"], gerade["peak"],
             "die Umkehrung staucht nicht"
         );
+    }
+
+    #[test]
+    fn die_stimmung_reist_durch_die_tuer() {
+        let ctx = ctx();
+        let out = ctx
+            .call(
+                "audio.sfx.set",
+                json!({ "name": "lied", "welle": "saegezahn", "freq": 437.0,
+                        "freq_ziel": 437.0, "dauer": 0.25,
+                        "stimmton": 3.0, "stimmung": "Dur" }),
+            )
+            .unwrap();
+        // Der Stimmton klemmt auf die volle Breite, die Stimmung wird
+        // hausmassig klein geschrieben.
+        assert_eq!(out["stimmton"].as_f64().unwrap(), 1.0, "{out}");
+        assert_eq!(out["stimmung"], json!("dur"));
+        // Das Dokument traegt beides — audio.get zeigt dieselbe Wahrheit.
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        let eigen = &get["rezepte"].as_array().unwrap()[0];
+        assert_eq!(eigen["stimmton"].as_f64().unwrap(), 1.0);
+        assert_eq!(eigen["stimmung"], json!("dur"));
+        // Ein erfundener Name wird beim Namen genannt, nichts wandert.
+        assert!(ctx
+            .call(
+                "audio.sfx.set",
+                json!({ "name": "lied", "stimmung": "maulorgel" })
+            )
+            .is_err());
+        // Der Rast selbst: 437 Hz mit vollem Stimmton backt bitgleich wie
+        // die rein gerufene 440; halb gerast steht sie noch daneben.
+        let rezept = |freq: f32, stimmton: f32| SfxRezept {
+            name: "t".into(),
+            welle: "saegezahn".into(),
+            freq,
+            freq_ziel: freq,
+            dauer: 0.25,
+            stimmton,
+            stimmung: "chromatisch".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            rezept(437.0, 1.0).kern().backen(7, 48_000),
+            rezept(440.0, 0.0).kern().backen(7, 48_000),
+            "437 rastet auf die 440"
+        );
+        assert_ne!(
+            rezept(437.0, 0.5).kern().backen(7, 48_000),
+            rezept(440.0, 0.0).kern().backen(7, 48_000),
+            "ein halber Stimmton steht noch schief"
+        );
+        // Altbau ohne die beiden Felder bleibt frei und chromatisch.
+        let alt: SfxRezept = serde_json::from_value(json!({
+            "name": "alt", "welle": "saegezahn", "ton": 1.0, "freq": 437.0,
+            "freq_ziel": 437.0, "dauer": 0.25, "angriff": 0.0, "klang": 0.0,
+            "wanken": 0.0, "wanken_hz": 0.0
+        }))
+        .unwrap();
+        assert_eq!(alt.stimmton, 0.0);
+        assert_eq!(alt.stimmung, "chromatisch");
+    }
+
+    #[test]
+    fn ein_ereignis_findet_den_raum() {
+        // Ein kurzer Schlag plus ein stummer Atmer, der die Zelle offen
+        // haelt: ohne Hall-Weg bleibt nach dem Schlag Stille, mit vollem
+        // Weg klingt der Raum bis zum Ende nach.
+        let zelle = |hall: f32| -> AudioDoc {
+            let schlag = patch_zu_event(
+                "schlag",
+                &json!({ "art": "saegezahn", "freq": 220.0, "dauer": 0.25, "hall": hall }),
+                1,
+            )
+            .unwrap();
+            let atmer = patch_zu_event(
+                "atmer",
+                &json!({ "art": "sinus", "freq": 110.0, "dauer": 2.0, "gain": 0.0 }),
+                2,
+            )
+            .unwrap();
+            AudioDoc {
+                buses: Vec::new(),
+                events: vec![schlag, atmer],
+                tempo: Tempo::default(),
+                rezepte: Vec::new(),
+            }
+        };
+        let rate = 22_050;
+        let (stats_trocken, trocken) = mischen(&zelle(0.0), rate).unwrap();
+        let (stats_nass, nass) = mischen(&zelle(0.9), rate).unwrap();
+        assert_eq!(trocken.len(), nass.len());
+        assert!(nass.iter().all(|v| v.abs() <= 1.0), "der Master klemmt");
+        // Der Puffer liegt verschachtelt (Frame fuer Frame) da — das
+        // Fenster wird rahmenweise geschnitten, nicht nach Abstoessen.
+        let kanal = nass.len() / stats_nass.rahmen;
+        let schwanz = |w: &[f32]| -> f32 {
+            let a = (0.4 * rate as f32) as usize * kanal;
+            w[a..].iter().map(|v| v * v).sum::<f32>()
+        };
+        assert_eq!(schwanz(&trocken), 0.0, "ohne Hall bleibt der Schwanz still");
+        assert!(schwanz(&nass) > 0.0, "der Raum klingt nach");
+        assert!(stats_trocken.peak > 0.0);
+        // Altbau ohne hall-Feld mischt bitgleich trocken — die Alterung
+        // bleibt, wie sie gerufen war.
+        let mut papier = serde_json::to_value(zelle(0.0)).unwrap();
+        for e in papier["events"].as_array_mut().unwrap() {
+            e.as_object_mut().unwrap().remove("hall");
+        }
+        let alt: AudioDoc = serde_json::from_value(papier).unwrap();
+        assert_eq!(alt.events[0].hall, 0.0);
+        let (_, wie_neu) = mischen(&alt, rate).unwrap();
+        assert_eq!(
+            wie_neu.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            trocken.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            "ein Dokument ohne hall-Feld mischt bitgleich"
+        );
+    }
+
+    #[test]
+    fn die_schiene_duckt_den_ton() {
+        // Ein lauter Schlag auf Master, dahinter ein Ton auf eigener
+        // Schiene: mit Sidechain sinkt der Ton, ohne Schluessel steht er.
+        let zelle = |schluessel: Option<&str>| -> AudioDoc {
+            let schlag = patch_zu_event(
+                "schlag",
+                &json!({ "art": "saegezahn", "freq": 90.0, "dauer": 0.3 }),
+                1,
+            )
+            .unwrap();
+            let mut ton = patch_zu_event(
+                "ton",
+                &json!({ "art": "sinus", "freq": 300.0, "dauer": 2.0 }),
+                2,
+            )
+            .unwrap();
+            ton.bus = "mus".into();
+            ton.gain = 0.5;
+            AudioDoc {
+                buses: vec![AudioBus {
+                    name: "mus".into(),
+                    gain: 1.0,
+                    key: schluessel.map(str::to_string),
+                    threshold: 0.1,
+                    ratio: 8.0,
+                    attack_ms: 5.0,
+                    release_ms: 1_000.0,
+                }],
+                events: vec![schlag, ton],
+                tempo: Tempo::default(),
+                rezepte: Vec::new(),
+            }
+        };
+        let rate = 22_050;
+        let (stats_frei, frei) = mischen(&zelle(None), rate).unwrap();
+        let (_, geduckt) = mischen(&zelle(Some("master")), rate).unwrap();
+        let kanal = frei.len() / stats_frei.rahmen;
+        let menge = |w: &[f32]| -> f32 {
+            let a = (0.5 * rate as f32) as usize * kanal;
+            let b = ((1_9 * rate / 10) as usize) * kanal;
+            w[a..b].iter().map(|v| v * v).sum::<f32>()
+        };
+        assert!(menge(&frei) > 0.0, "der Ton laeuft");
+        assert!(
+            menge(&geduckt) < menge(&frei),
+            "der Schluessel hebt den Ton nicht"
+        );
+    }
+
+    #[test]
+    fn die_duck_tuer_spiegelt_auf_die_schiene() {
+        let ctx = ctx();
+        ctx.call("audio.bus.add", json!({ "name": "mus" })).unwrap();
+        let aus = ctx
+            .call(
+                "audio.bus.duck.set",
+                json!({ "name": "mus", "key": "master", "threshold": 0.2,
+                        "ratio": 8.0, "attack_ms": 5.0, "release_ms": 500.0 }),
+            )
+            .unwrap();
+        assert_eq!(aus["key"], json!("master"));
+        assert_eq!(aus["ratio"].as_f64().unwrap(), 8.0);
+        assert_eq!(aus["live"], json!(true), "die Live-Schiene ist mitgegangen");
+        // audio.get meldet das Ducking bei der Schiene.
+        let bus_von = |ctx: &EditorContext| -> Value {
+            let get = ctx.call("audio.get", json!({})).unwrap();
+            get["busse"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|b| b["name"] == json!("mus"))
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(bus_von(&ctx)["ducking"]["key"], json!("master"));
+        // Zwei Absagen: niemand ist sein eigener Schluessel, und ein
+        // erfundener Name wird genannt.
+        assert!(ctx
+            .call("audio.bus.duck.set", json!({ "name": "mus", "key": "mus" }))
+            .is_err());
+        assert!(ctx
+            .call(
+                "audio.bus.duck.set",
+                json!({ "name": "mus", "key": "keller" })
+            )
+            .is_err());
+        // Muell klemmt: Ratio 0 wird 1 (aus), Attack 0 wird 1 ms.
+        let aus = ctx
+            .call(
+                "audio.bus.duck.set",
+                json!({ "name": "mus", "ratio": 0.0, "attack_ms": 0.0,
+                        "release_ms": 0.0, "threshold": 9.0 }),
+            )
+            .unwrap();
+        assert_eq!(aus["ratio"].as_f64().unwrap(), 1.0);
+        assert_eq!(aus["attack_ms"].as_f64().unwrap(), 1.0);
+        assert_eq!(aus["release_ms"].as_f64().unwrap(), 10.0);
+        assert_eq!(aus["threshold"].as_f64().unwrap(), 1.0);
+        // Ein leerer Key macht die Schiene still.
+        let aus = ctx
+            .call("audio.bus.duck.set", json!({ "name": "mus", "key": "" }))
+            .unwrap();
+        assert_eq!(aus["key"], Value::Null);
+        assert_eq!(bus_von(&ctx)["ducking"], Value::Null);
+        // Undo tritt die Historie Schritt fuer Schritt zurueck: erst das
+        // Leeren, dann das Klemmen, dann der erste Tritt — danach ist die
+        // Schiene wieder ohne Schluessel. Die Live-Schiene behaelt jeden
+        // Stand ehrlich, wie bei 'audio.bus.add' (Kiste 5).
+        ctx.call("editor.undo", json!({})).unwrap();
+        assert_eq!(bus_von(&ctx)["ducking"]["key"], json!("master"));
+        ctx.call("editor.undo", json!({})).unwrap();
+        ctx.call("editor.undo", json!({})).unwrap();
+        assert_eq!(bus_von(&ctx)["ducking"], Value::Null);
+        // Altbau ohne die Ducking-Felder duckt nicht.
+        let alt: AudioBus = serde_json::from_value(json!({ "name": "alt", "gain": 0.5 })).unwrap();
+        assert_eq!(alt.key, None);
+        assert_eq!(alt.ratio, 1.0);
+        assert_eq!(alt.threshold, 0.5);
+        assert_eq!(alt.attack_ms, 20.0);
     }
 }

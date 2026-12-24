@@ -55,6 +55,14 @@ pub struct Rezept {
     pub wanken: f32,
     /// Schwankfrequenz in Hz (0..=40).
     pub wanken_hz: f32,
+    /// Stimmton 0..=1 (Autotune-lite, Kiste 7): wie hart die beiden
+    /// Frequenzen auf die nächste Stufe der Stimmung gerast werden;
+    /// 0 = frei, wie das Rezept sie nennt.
+    pub stimmton: f32,
+    /// Die Stimmung als Stufen-Tafel (Kiste 7): None = chromatisch
+    /// (jede Halbtontufe), Some = eine der Skalen aus
+    /// [`crate::noten::skala`]. Wirkt nur mit Stimmton über Null.
+    pub stimmung: Option<&'static [i32]>,
 }
 
 impl Default for Rezept {
@@ -71,6 +79,8 @@ impl Default for Rezept {
             klang: 0.0,
             wanken: 0.0,
             wanken_hz: 0.0,
+            stimmton: 0.0,
+            stimmung: None,
         }
     }
 }
@@ -87,7 +97,37 @@ impl Rezept {
         self.klang = endlich(self.klang, 0.0).clamp(0.0, 1.0);
         self.wanken = endlich(self.wanken, 0.0).clamp(0.0, 1.0);
         self.wanken_hz = endlich(self.wanken_hz, 0.0).clamp(0.0, 40.0);
+        self.stimmton = endlich(self.stimmton, 0.0).clamp(0.0, 1.0);
         self
+    }
+
+    /// Setzt die Stimmung (Kiste 7): Stimmton-Anteil und Stufen-Tafel;
+    /// Muell beim Anteil fällt auf frei, eine leere Tafel ist chromatisch.
+    #[must_use]
+    pub fn gestimmt(mut self, anteil: f32, stufen: Option<&'static [i32]>) -> Self {
+        self.stimmton = endlich(anteil, 0.0).clamp(0.0, 1.0);
+        self.stimmung = stufen.filter(|s| !s.is_empty());
+        self
+    }
+
+    /// Eine Frequenz in die Stimmung rasten (Kiste 7): der nächste
+    /// Stufen-Ton, zu `anteil` überstimmt — der Grundpfad bleibt Stück-
+    /// linear, die Suchtafel in [`crate::noten`] braucht kein Transzen-
+    /// dentes. Ohne Stimmton oder ohne Zahn bleibt die Frequenz, wie
+    /// sie war.
+    fn gerast(&self, freq: f32) -> f32 {
+        if self.stimmton <= 0.0 {
+            return freq;
+        }
+        let chromatisch = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+        let stufen = self.stimmung.unwrap_or(&chromatisch);
+        match crate::noten::naechster_halbton(freq) {
+            Some(zahn) => {
+                let ziel = crate::noten::note_hz(crate::noten::schnappe(zahn, stufen));
+                freq + (ziel - freq) * self.stimmton
+            }
+            None => freq,
+        }
     }
 
     /// Baut das Rezept aus rohen Zahlen — die Sprache der Tueren:
@@ -106,6 +146,8 @@ impl Rezept {
             klang,
             wanken,
             wanken_hz,
+            stimmton: 0.0,
+            stimmung: None,
         }
         .genormt()
     }
@@ -116,6 +158,9 @@ impl Rezept {
     /// Stets in -1..=1 — das Spiel darf sich nicht die Ohren brechen.
     pub fn backen(&self, seed: u64, rate: u32) -> Vec<f32> {
         let r = self.genormt();
+        // Die Stimmung (Kiste 7): beide Enden der Gleitbahn rasten
+        // ein; bei Stimmton 0 bleibt die Bahn, wie sie gerufen war.
+        let (start, ziel) = (r.gerast(r.freq), r.gerast(r.freq_ziel));
         let rate = rate.max(1_000) as usize;
         let ramen = ((r.dauer * rate as f32) as usize).max(1);
         let angriff_ram = ((r.angriff * rate as f32) as usize).min(ramen - 1);
@@ -125,7 +170,7 @@ impl Rezept {
         for i in 0..ramen {
             // Der Ton: Frequenz linear geglitten, Phase stücklinear.
             let anteil = i as f32 / ramen as f32;
-            let f = r.freq + (r.freq_ziel - r.freq) * anteil;
+            let f = start + (ziel - start) * anteil;
             ph += f * schritt;
             ph -= ph.floor();
             let saege = r.welle.puls(ph);
@@ -427,6 +472,8 @@ mod tests {
             klang: 4.0,
             wanken: f32::NEG_INFINITY,
             wanken_hz: -7.0,
+            stimmton: 4.0,
+            stimmung: None,
         };
         let heil = mull.genormt();
         assert_eq!(heil.ton, 1.0, "NAN-Ton wird voller Ton");
@@ -523,5 +570,67 @@ mod tests {
         assert!(nass[nass.len() - 1].abs() < 0.01);
         // Determinismus: gleicher Ruf, gleiche Bitfolge
         assert_eq!(nass, echo(puls, 0.001, 0.5, 48_000));
+    }
+
+    // ── Kiste 7: die Stimmung ──────────────────────────────────────
+
+    #[test]
+    fn die_stimmung_rastet_die_freien_frequenzen() {
+        // 432 Hz rastet bei vollem Stimmton auf Kammerton A (440 Hz):
+        // der Weg ist exakt der einer frei gestimmten 440.
+        // 437 Hz ist der naechste Fall: mit vollem Stimmton klingt es
+        // wie die rein gerufene 440, ohne Stimmton bleibt es 437.
+        let frei = Rezept::baue(
+            Welle::Saegezahn,
+            [1.0, 437.0, 437.0, 0.25, 0.0, 0.0, 0.0, 0.0],
+        );
+        let rein = Rezept::baue(
+            Welle::Saegezahn,
+            [1.0, 440.0, 440.0, 0.25, 0.0, 0.0, 0.0, 0.0],
+        );
+        assert_eq!(
+            frei.to_owned().gestimmt(1.0, None).backen(7, 48_000),
+            rein.backen(7, 48_000),
+            "437 rastet auf 440"
+        );
+        // Halber Stimmton: ein Rast, das hoerbar naeher liegt, aber
+        // nicht am Ziel steht.
+        assert_ne!(
+            frei.to_owned().gestimmt(0.5, None).backen(7, 48_000),
+            rein.backen(7, 48_000)
+        );
+        // Stimmton 0 laesst jedes Rezept bitgleich zurueck — die alte
+        // Bahn bleibt, wie sie gerufen war.
+        let urwuermig = Rezept::baue(Welle::Dreieck, [1.0, 437.0, 511.0, 0.2, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(
+            urwuermig.to_owned().gestimmt(0.0, None).backen(3, 48_000),
+            urwuermig.backen(3, 48_000)
+        );
+    }
+
+    #[test]
+    fn die_skala_hoelt_zwischen_den_stufen_aus() {
+        // Dur laesst die halben Tone nicht zu: 461 Hz (nahe B, aber
+        // einen Halbton unter A) rastet in der Dur-Tafel auf A.
+        let dur = crate::noten::skala("dur").unwrap();
+        let r = Rezept::baue(
+            Welle::Saegezahn,
+            [1.0, 466.0, 466.0, 0.25, 0.0, 0.0, 0.0, 0.0],
+        )
+        .gestimmt(1.0, Some(dur));
+        let klang = r.backen(11, 48_000);
+        // 466 Hz ist ein Bb — in Dur kein Stufen-Ton, also rastet es
+        // auf den naechsten Dur-Ton (A = 440), nicht auf B.
+        let gerade = Rezept::baue(
+            Welle::Saegezahn,
+            [1.0, 440.0, 440.0, 0.25, 0.0, 0.0, 0.0, 0.0],
+        )
+        .backen(11, 48_000);
+        assert_eq!(klang, gerade, "Dur nimmt die Saehne");
+        // Muell ist neutral: NaN-Stimmton rastet nicht, leere Tafel
+        // ist chromatisch.
+        let muell = Rezept::default().gestimmt(f32::NAN, Some(&[]));
+        assert_eq!(muell.stimmton, 0.0);
+        assert!(muell.stimmung.is_none());
     }
 }

@@ -61,7 +61,16 @@ engine), `bus` (a target bus on the live rail) and as an offset
 rail. The arts ride the same
 frames: `audio.sfx.play` takes `ruckwaerts`, `echo` (with
 `echo_zeit` and `echo_ruck`), `sat` (saturation) and `pass`
-(`tief` or `hoch`) with `pass_hz`.
+(`tief` or `hoch`) with `pass_hz`. Tuning rides the
+workbench as data: `audio.sfx.set` takes `stimmton` (0..=1, how far
+the grid reaches) and `stimmung` (a name from the scale, `chromatisch`
+being the free one); the grid acts on the recipe as it bakes. Every
+event may carry `hall` (0..=1) — through `audio.event.add`, `_set`
+and the AI patch — and the offline mix `audio.mix` only raises the
+reverb zone when an event truly wants the room. The buses duck on
+call: `audio.bus.duck.set` sets a key (another bus's name), threshold,
+ratio and envelope on a bus and mirrors them onto the live rail;
+`audio.get` reports the ducking on every bus.
 
 ## World tools
 

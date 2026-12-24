@@ -2758,8 +2758,8 @@ der Tour (M28).*
       liegt Stille-Rahmen vor, der Mischer lernt keinen neuen
       Zustand. Zwei Editor-Tore wachen über Reglerreihe und
       Taktstock. Ehrlicher Rest: Die Werkbank im Panel kennt die
-      Regler noch nicht, der Offline-Mix baut keinen Hall-Bus, und
-      Ereignisse klingen weiter trocken.)
+      Regler noch nicht; dass der Offline-Mix keinen Hall-Bus baute
+      und Ereignisse trocken klangen, holt Kiste 7 nach.)
 - [ ] Neue Künste für Effekte: Rückwärts, Echo, Sättigung und Filter
       *(Nutzerbestellung 2026-12-24, gelandet ebenda als zweiter Schlag:
       der Kern braut in `effekte.rs` fünf Künste auf fertige Rahmen —
@@ -2776,8 +2776,40 @@ der Tour (M28).*
       Umkehrung, vor dem Startversatz; ein Editor-Tor prüft, daß
       neutrale Künste Rahmen und Peak bitgenau lassen. Ehrlicher Rest:
       Die Rezepte tragen die Künste noch nicht (neun Zahlen bleiben
-      es), das Panel zeigt sie nicht, und der Offline-Mix kennt
-      weder Hall noch Künste.)**
+      es), und das Panel zeigt sie nicht — dass der Offline-Mix
+      weder Hall noch Künste kannte, holt Kiste 7 für den Hall
+      nach.)**
+- [ ] Stimmung und Sidechain: Autotune als Raster in den Rezepten,
+      Hall auf Ereignisse im Dokument, Sidechain-Ducking auf Schienen
+      *(Nutzerbestellung 2026-12-24, gelandet ebenda als dritter
+      Schlag: der Kern gibt dem Rezept mit `stimmton` (0..=1,
+      geklemmt) und `stimmung` (eine Stufe aus `noten::SKALEN`, None
+      bleibt chromatisch) eine Rast, die `backen` vor dem Backen
+      überfällt — `schnappe` klettert die Stufen in Ganzzahlen, kein
+      Transzendente; zwei Kern-Tore prüfen, dass 437 Hz bei vollem
+      Stimmton bitgleich wie die rein gerufene 440 backt, ein halber
+      Stimmton noch schief steht, und die Dur-Tafel 466 Hz auf die
+      440 zieht. Das Rezept im Editor trägt die Stimmung als Daten:
+      `stimmton` und `stimmung` (Name, Tafel, Hausmaß chromatisch),
+      `audio.sfx.set` nimmt beides und weist erfundene Namen beim
+      Namen ab, Altpapier ohne die Felder bleibt frei und chromatisch.
+      Zweiter Streich: jedes Ereignis bekommt `hall` (0..=1) durch
+      `audio.event.add`, `_set` und den KI-Patch (dreizehn Felder),
+      und der Offline-Mix stellt die Hall-Zelle nur auf, wenn wirklich
+      ein Ereignis den Raum will — trockene Altdokumente mischen
+      bitgleich. Dritter Streich: die Schiene trägt den Sidechain
+      (`key`, `threshold`, `ratio`, `attack_ms`, `release_ms`), die
+      neue Tür `audio.bus.duck.set` spiegelt ihn auf die Live-Schiene
+      (der Rückmeldeweg meldet `live`), `audio.get` zeigt das Ducking
+      bei der Bus, und niemand ist sein eigener Schlüssel. Nebenbei
+      reicht jede neue Schiene ihr Eigen an den Master durch — ohne
+      Zapfen verpuffte der Klang bisher in ihr. Vier Editor-Tore und
+      zwei Kern-Tore wachen; re-audio zählt 108, re-editor 566.
+      Ehrlicher Rest: Die Stimmung wirkt in den eigenen Rezepten,
+      nicht auf dem Live-Wurf (`audio.sfx.play` hat keinen
+      Stimmton-Regler), das Panel zeigt Raster und Ducking nicht, und
+      die Live-Spiegelung der Duck-Tür rollt — wie bei `audio.bus.add`
+      (Kiste 5) — per Undo nicht zurück.)**
 
 ## M28 — Finale: die Demo-Tour — ein Tag im Hafen ⬜
 

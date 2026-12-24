@@ -64,7 +64,17 @@ oder `schlag` in Taktschlägen; `audio.bus.add` und
 `audio.bus.gain.set` spiegeln Busse auf die Live-Schiene. Die Künste reiten auf denselben
 Rahmen: `audio.sfx.play` nimmt `ruckwaerts`, `echo` (mit `echo_zeit`
 und `echo_ruck`), `sat` (Sättigung) und `pass` (`tief` oder `hoch`)
-mit `pass_hz`.
+mit `pass_hz`. Die Stimmung rastet als Daten
+durch die Werkbank: `audio.sfx.set` nimmt `stimmton` (0..=1, wie
+weit die Rast greift) und `stimmung` (ein Name aus der Skala,
+`chromatisch` ist die freie); die Rast wirkt im Rezept, wenn es
+backt. Jedes Ereignis kann `hall` (0..=1) tragen — durch
+`audio.event.add`, `_set` und den KI-Patch — und der Offline-Mix
+`audio.mix` stellt die Hall-Zelle nur auf, wenn ein Ereignis den
+Raum wirklich will. Die Schienen ducken auf Zuruf: `audio.bus.duck.set`
+setzt Schlüssel (`key`, ein anderer Busname), Schwelle, Ratio und
+Hüllkurven auf einer Bus und spiegelt sie auf die Live-Schiene;
+`audio.get` meldet das Ducking bei jeder Bus.
 
 ## Welt-Werkzeuge
 
