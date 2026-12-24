@@ -157,3 +157,38 @@ Begrüßungstanz, Bewegungs-Deltas, Ping/Pong, MTU-Aufteilung eines
 großen Schnappschusses und die Lücken-Heilung über `fullreq`. Die
 `netd`-Tore brauchen `NETD_BIN` (der CI-Job baut ihn vorher); ohne
 diese Variable skippen sie sauber — skippen ist nie fälschen.
+
+## 8. Rückspulen (M29 Kiste 1)
+
+Die Latenz versteckt sich vor dem Spieler, die Deterministik bleibt
+hinter ihm — das ist die Doktrin von `re_net::rollback`. Das Modul
+trägt einen Takt-Raster-Schritt über einen fremden Schritt-Mechanismus
+`FnMut(Takt, &[Eingabe], &Z) -> Z`: re-net bleibt crate-frei und
+erfindet kein Spiel (ADR-0006). Die Kunde läuft mit
+`advance` voraus — je bekanntem Spieler steht dessen letzte bekannte
+Eingabe als Schätzung ein, und jeder geschätzte Takt wird gezählt —
+und rollt späten Eingaben hinterher: `note` schreitet ab dem Takt der
+Eingabe bis zur Spitze nach, mit demselben Mechanismus, also zwingend
+derselben Bahn. `confirm` ist der Blick auf den Gastgeber: ein Takt,
+dessen Stand nicht stimmt, bekommt den echten und wird aufwärts
+nachgespielt; ein Takt jenseits der Spitze versiegelt den Lauf nach
+vorn und wirft die alte Geschichte. Das Fenster ist ehrlich:
+Korrekturen, die älter sind als `window` Takte, zählen `stale` und
+warten auf ein neues Siegel — ein Lauf panikt nie über einer
+verjährten Korrektur. Die Wahrheitstafel ist ein `BTreeMap` nach
+`(Takt, Spieler)`: sortierte Ordnung statt Hash-Glück, also backt ein
+Nachfahren bitgleich (die Determinismus-Doktrin, unangetastet).
+
+Der Eingabe-Strom selbst reitet dieselben Primitive wie §1: ein
+Varint-Zähler, dann je Eingabe `Spieler, Takt, Länge, Bits`, vor dem
+Kodieren kanonisch nach `(Spieler, Takt)` sortiert — gleiche Mengen
+schreiben gleiche Bytes. Die Decoder sind so streng wie der Rest des
+Crates: Abschnitt, Reste und Allokationsbomben sind Fehler, nie
+Winke.
+
+`tests/rollback.rs` fährt als Beweis-Stoff einen zweidimensionalen
+Kugel-Verkehr: ein Gastgeber-Zwilling, der den ganzen Strom ohne
+eine Schätzung schreitet, und ein Kunden-Zwilling, der vorausläuft
+und zurückspult, müssen an der Spitze bytegleich enden; derselbe
+Fahrplan, zweimal gefahren, hinterlässt bitgleiche Stand-Spuren;
+verjährte Korrekturen und die Vorwärts-Siegelung haben eigene Tore.

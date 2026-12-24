@@ -147,3 +147,35 @@ deltas, ping/pong, MTU splitting of a large snapshot, and the gap →
 snapshot recovery of `fullreq`. The `netd` gates need `NETD_BIN`
 (the CI job builds it first); without it they skip cleanly —
 skipping is never faking.
+
+## 8. Rollback (M29, box 1)
+
+Latency hides itself in front of the player, determinism stays
+behind it — that is the doctrine of `re_net::rollback`. The module
+carries a tick-grid step mechanism over a foreign step function
+`FnMut(Tick, &[Input], &Z) -> Z`: re-net stays crate-free and
+invents no game (ADR-0006). The client runs ahead with
+[`advance`](crates/re-net/src/rollback.rs) — per known player the
+last known input stands in as an estimate, and every estimated tick
+is counted — and rolls after late inputs: `note` re-steps from the
+input's tick to the tip with the *same* mechanism, so the track is
+forced to be the same track. `confirm` is the host's gaze: a tick
+whose state differs gets the real one and re-steps upward; a tick
+past the tip re-seals the run forward and drops the old history.
+The window is honest: corrections older than `window` ticks count
+`stale` and wait for a new seal — a run never panics over a
+time-barred correction. The truth table is a `BTreeMap` keyed by
+`(tick, player)`: sorted order, not hash luck, so a re-run bakes
+bit-identical (the determinism doctrine, unchanged).
+
+The input stream itself rides the same primitives as §1: a varint
+count, then `player, tick, len, bits` per input, canonically sorted
+by `(player, tick)` before encoding — equal sets write equal bytes.
+Decoders are as strict as the rest of the crate: truncation,
+trailing bytes and allocation bombs are errors, never hints.
+
+`tests/rollback.rs` drives a two-ball traffic as proof material: a
+host twin that steps the full stream without guessing and a client
+twin that runs ahead and rewind must end byte-identical at the tip;
+the same script run twice leaves bit-identical state tracks; stale
+corrections and the forward seal have their own gates.

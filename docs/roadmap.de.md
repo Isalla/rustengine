@@ -2890,6 +2890,21 @@ deterministische Zwillinge, Registry-Türen.*
 - [ ] Vorhersage und Rückspulung des Clients: Latenz verstecken,
       ohne die Deterministik anzufassen — Zwillingsläufe spielen
       dieselbe Partie auf beiden Enden zeichengleich nach
+      *(erster Schlag gelandet 2026-12-24: `re_net::rollback` trägt
+      den Mechanismus — ein Takt-Raster-Schritt über einen fremden
+      Schritt-Mechanismus, Vorauslaufen mit letztbekannten Eingaben
+      als gezählte Schätzungen, Rückspulung später Eingaben vom
+      ihren Takt bis zur Spitze mit demselben Mechanismus, `confirm`
+      heilt einen falschen Takt und versiegelt jenseits der Spitze
+      nach vorn, ein ehrliches `window`, dessen stale-Zähler dafür
+      sorgt, dass ein Lauf nie über einer verjährten Korrektur
+      panikt; Wahrheitstabellen stehen `BTreeMap`-sortiert, also
+      backt ein Nachfahren bitgleich (`tests/rollback.rs`:
+      Gastgeber-Zwilling und rückspulender Kunden-Zwilling enden
+      zeichengleich an der Spitze; docs/netcode.md §8). Ehrlicher
+      Rest: das ist der Mechanismus-Beweis — der Eingabe-Strom
+      reitet noch keine echten `frame`-Pakete durch eine laufende
+      Sitzung, und kein Spiel fährt ihn noch)*
 - [ ] Paarung und Wartezimmer: Sitzungs-Suche, Beitritt und
       Abschied, verschlüsselte Sitzungen
 - [ ] Nachspiele: den Eingabe-Strom aufzeichnen und zeichengleich

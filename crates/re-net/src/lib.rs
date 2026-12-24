@@ -31,6 +31,9 @@
 //! * [`interest`] — das Brute-Force-Referenzgesetz (docs/netcode.md §4).
 //! * [`view`] — die Kunden-Seite: wendet Schnappschüsse und Deltas auf
 //!   eine sortierte Lokal-Ansicht an (reine Zustands-Maschine).
+//! * [`rollback`] — Vorhersage und Rückspulen (M29 Kiste 1): die
+//!   Kunde läuft voraus und rollt spätes nach; Zwilling-Läufe enden
+//!   bytegleich.
 //! * [`host`] — die Gastgeber-Seite (Spiegel des Go-Hubs): Sitzungen,
 //!   Interest-Fächer, Delta-Sendungen; socketfrei gebaut, damit Tore
 //!   sie ohne Kernel fahren können. `re-dedicated` hängt nur einen
@@ -43,6 +46,7 @@ pub mod frame;
 pub mod host;
 pub mod interest;
 pub mod json;
+pub mod rollback;
 pub mod varint;
 pub mod view;
 

@@ -2700,7 +2700,20 @@ doors.*
 
 - [ ] Client prediction and rollback: hide latency without touching
       determinism — twin runs replay one match byte-identical on
-      both ends
+      both ends *(first strike landed 2026-12-24: `re_net::rollback`
+      carries the mechanism — a tick-grid step over a foreign step
+      function, ahead-predicting with last-known inputs counted as
+      guesses, rewind-on-late-input re-stepping from the input's
+      tick to the tip with the same mechanism, `confirm` healing a
+      wrong tick and re-sealing forward past the tip, an honest
+      `window` whose stale counter means a run never panics over a
+      time-barred correction; truth tables are `BTreeMap`-sorted,
+      so a re-run bakes bit-identical (`tests/rollback.rs`: host
+      twin and rewind-carrying client twin end byte-identical at
+      the tip; docs/netcode.md §8). Honest leftover: this is the
+      mechanism proof — the input stream does not yet ride real
+      `frame` packets in and out of a live session, and no game
+      drives it yet)*
 - [ ] Matchmaking and lobbies: session discovery, join and leave,
       encrypted sessions
 - [ ] Gameplay replays: record the input stream, replay it
