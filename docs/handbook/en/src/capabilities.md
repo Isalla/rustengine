@@ -340,6 +340,14 @@ name, the console reaches all of them anyway):
   into swallowed and passed, repair lowers the stage (for glass: swap
   the pane). The `bericht` reads ASCII; no `schaden.*` door taps it
   yet.
+- **Deterministic fracturing**: `re_physics::zerbruch` chunks a box
+  by seed — fragments as intersections of half-spaces that never
+  overlap and fill the object exactly; same blow, same seed ⇒
+  bit-identical the same ruin. `wurf` throws pieces away from the
+  impact (speed falling rationally with distance), `als_brocken`
+  hands mass-weighted cuboids with material identity to the solver
+  seam. Honestly: debris-LOD and shape fidelity (a hull body)
+  follow, and no door calls the fracture yet.
 - **Materials**: `material.export {material, pfad}` writes one
   library material as engine JSON, `material.import {pfad}` adds a
   JSON back to the library with file-stamp dedup like `asset.lade` —

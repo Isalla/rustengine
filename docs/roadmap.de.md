@@ -2329,6 +2329,32 @@ Hinter M25 eingeplant, solange der Autor nicht anders entscheidet.*
       Brocken sind konvexe Physik-Körper mit eigener Material-Identität
       und werden über ein Trümmer-LOD ausgedünnt, damit alte Ruinen
       weniger kosten
+      *(erster Schlag gelandet 2026-12-24: der Kern `re_physics::zerbruch`
+      — Bruchstücke als Schnittmenge von Halbräumen: der Quader kommt
+      mit seinen sechs Randebenen, jeder Bruch wirft genau eine Ebene
+      dazu (drüben mit `−n`), darum überlappen die Stücke per Bau nie
+      und füllen das Objekt exakt. Welcher Schnitt als nächster fällt,
+      wo er sitzt und wie er liegt, entscheidet allein der Same —
+      dieselbe Schlagfolge, bitgleich dieselbe Ruine. Die Ebene sitzt
+      am Stück-Mittelpunkt mit Same-Versatz, auf 0,45 der kürzeren
+      Seite begrenzt, damit beide Seiten atmen; gewählt wird das
+      schlag-nächste Stück (ohne Schlag: das größte Volumen). Volumen
+      und Ecken rekonstruiert: Ebennentripel als Ecken, 2D-Hülle pro
+      Ebene, Divergenzsatz — alles Hausarithmetik, von Lauf zu Lauf
+      bitgleich. `wurf` gibt Schwung vom Schlagpunkt weg, rational
+      fallend mit der Entfernung; `als_brocken` übergibt an die
+      Löser-Naht: massegleiche Quader mit Material aus `schaden`,
+      damit jedes Trümmerstück seine eigenen Schwellen trägt (ehrlich:
+      der Löser kennt noch keine convex hulls — Formtreue folgt mit
+      seinem Convex-Hull-Körper). Tore: derselbe Schlag mit demselben
+      Same stempelt bitgleich, ein anderer Same bricht anders; die
+      Volumensumme hält bei 1, 2, 5, 13 und 33 Stücken (kein Hauch
+      fehlt, keines ist hauchdünn); kein Eck entkommt der Kiste; das
+      Tempo fällt mit der Ferne und fliegt nie zum Schlag zurück;
+      Müll (NaN, negativ) wirft und zerfällt nicht. Der Zerbruchs-Walk
+      stempelt von Lauf zu Lauf bitgleich (`7e4b84400ee11c01`).
+      Ehrlich: das Trümmer-LOD (altes Geröll ausdünnen) wohnt noch
+      nicht hier, und keine Tür ruft den Zerbruch auf)*
 - [ ] Bäume: ein Säge-Schnitt setzt Kerbe und Fallrichtung; der Stamm
       fällt, bricht an der Kerbe, die Wurzeln reißen aus dem Grund;
       Sprengung fällt den Baum nicht — sie zerlegt ihn (Stamm zu

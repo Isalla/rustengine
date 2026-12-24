@@ -64,6 +64,7 @@ mod stepper;
 mod stoff;
 mod vehicle;
 mod world;
+mod zerbruch;
 
 pub use contact::Contact;
 pub use joint::{Joint, JointKind};
@@ -74,3 +75,4 @@ pub use stepper::{Stepper, StepperCfg, StepperReport};
 pub use stoff::{DruckCfg, DruckKoerper, Ort, Stoff, StoffCfg};
 pub use vehicle::Kart;
 pub use world::{World, WorldCfg};
+pub use zerbruch::{als_brocken, wurf, zerlege, Brokken, Ebne, Flug, Pkt, Stueck};

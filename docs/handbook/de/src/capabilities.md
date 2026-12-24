@@ -364,6 +364,15 @@ Konsole erreicht sie ohnehin alle):
   nichts; die Energie teilt sich in Schlucken und Durchgang, Reparatur
   senkt die Stufe (bei Glas: Scheiben-Tausch). Der `bericht` liest
   ASCII; eine `schaden.*`-Tür zapft ihn noch nicht an.
+- **Deterministischer Zerbruch**: `re_physics::zerbruch` stückelt
+  einen Quader nach Same — Bruchstücke als Schnittmengen von
+  Halbräumen, die einander nie überlappen und das Objekt exakt
+  füllen; gleicher Schlag, gleicher Same ⇒ bitgleich dieselbe Ruine.
+  `wurf` gibt Schwung vom Schlagpunkt weg (rational fallend mit der
+  Entfernung), `als_brocken` übergibt massegleiche Quader mit
+  Material-Identität an die Löser-Naht. Ehrlich: Trümmer-LOD und
+  Formtreue (Convex-Hull-Körper) folgen, keine Tür ruft den Zerbruch
+  auf.
 - **Materialien**: `material.export {material, pfad}` schreibt ein
   Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
   ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie

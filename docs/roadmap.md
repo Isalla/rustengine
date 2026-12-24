@@ -2144,10 +2144,52 @@ otherwise.*
       tears, glass shatters; damage accumulates visibly (the dent
       comes before the wreck) and is readable and repairable through
       doors
+      *(first strike landed 2026-12-24: the core `re_physics::schaden`
+      — damage as a sum, stage from thresholds: wood splinters at 0.25
+      and breaks at 1.0, stone carries more (0.35/0.75/1.2), metal is
+      tough (effect 0.45, break only at 1.4), glass is brittle: a blow
+      under the threshold leaves bit-exactly nothing, one over it
+      breaks at once; the dent comes before the wreck — the stage
+      follows the sum and skips nothing under small blows. Energy
+      splits into swallowed and passed (the rest keeps the body moving
+      — M22's seam); repair lowers sum and stage, and for glass it
+      honestly means swapping the pane; junk (NaN, negative) stirs
+      nothing. Gates: the same blow answers differently per material;
+      the wood stage chain 0,1,1,2,2,2,3...; chaining and stage walk;
+      the decision walk stamps bit-identical from run to run
+      (`cae311f1f008bd24`). Honestly: the `schaden.*` door is still
+      missing — readability is prepared via `bericht`/`stufe_wort`
+      (ASCII), seeded chunking lives in box 2)*
 - [ ] Deterministic fracturing: chunked, seeded break — same object,
       same blow, same seed ⇒ same pieces; chunks are convex physics
       bodies carrying their material identity, culled through a
       debris-LOD so ruins cost less the longer they lie
+      *(first strike landed 2026-12-24: the core `re_physics::zerbruch`
+      — fragments as intersections of half-spaces: the box arrives with
+      its six border planes, each break throws in exactly one more (the
+      far side gets `−n`), so by construction the pieces never overlap
+      and fill the object exactly. Which cut falls next, where it sits
+      and how it lies is decided by the seed alone — the same blow
+      sequence, bit-identical the same ruin. The cut plane anchors at
+      the piece's center with a seeded offset capped at 0.45 of the
+      shorter side so both halves breathe; the piece to cut is the one
+      nearest the blow (without a blow: the largest volume). Corners
+      and volume are reconstructed — plane triples as corners, a 2D
+      hull per plane, the divergence theorem — all house arithmetic,
+      bit-identical from run to run. `wurf` throws each piece away
+      from the impact, speed falling rationally with distance;
+      `als_brocken` hands over to the solver seam: mass-weighted
+      cuboids carrying their `schaden` material, so every shard owns
+      its own thresholds (honestly: the solver has no convex hulls yet
+      — shape fidelity follows with its hull body). Gates: the same
+      blow at the same seed stamps bit-identical, a different seed
+      breaks differently; the volume sum holds at 1, 2, 5, 13 and 33
+      pieces (nothing missing, none hair-thin); no corner escapes the
+      box; speed falls with distance and never flies back at the blow;
+      junk (NaN, negative) neither throws nor fractures. The fracture
+      walk stamps bit-identical from run to run (`7e4b84400ee11c01`).
+      Honestly: the debris-LOD (thinning old ruins) does not live here
+      yet, and no door calls the fracture)*
 - [ ] Trees: one saw cut sets hinge and felling direction; the trunk
       falls, cracks at the hinge, tears its roots out of the ground;
       explosives don't fell a tree — they shred it (trunk to
@@ -2327,23 +2369,6 @@ while the game is played.*
       next cell needs (materials, doors, weather); prediction is
       fed by streaming; opt-in, mouse and agent through the same
       door
-      *(first strike landed 2026-12-24: the core `re_physics::schaden`
-      — damage as a sum, stage from thresholds: wood splinters at 0.25
-      and breaks at 1.0, stone carries more (0.35/0.75/1.2), metal is
-      tough (effect 0.45, break only at 1.4), glass is brittle: a blow
-      under the threshold leaves bit-exactly nothing, one over it
-      breaks at once; the dent comes before the wreck — the stage
-      follows the sum and skips nothing under small blows. Energy
-      splits into swallowed and passed (the rest keeps the body moving
-      — M22's seam); repair lowers sum and stage, and for glass it
-      honestly means swapping the pane; junk (NaN, negative) stirs
-      nothing. Gates: the same blow answers differently per material;
-      the wood stage chain 0,1,1,2,2,2,3...; chaining and stage walk;
-      the decision walk stamps bit-identical from run to run
-      (`cae311f1f008bd24`). Honestly: the `schaden.*` door is still
-      missing — readability is prepared via `bericht`/`stufe_wort`
-      (ASCII), seeded chunking lives in box 2)*
-
 
 ## Giants and parked thoughts — not scheduled ⬜
 
