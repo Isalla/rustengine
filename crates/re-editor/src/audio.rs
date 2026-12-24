@@ -25,7 +25,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use re_agent::capability::ToolSpec;
 use re_audio::{
-    Handle, Mixer, MixerCfg, OwnedEngine, Rezept, Sample, VoiceCmd, VoiceFeed, Welle, MASTER,
+    echo, hochpass, ruckwaerts, saettige, tiefpass, Handle, Mixer, MixerCfg, OwnedEngine, Rezept,
+    Sample, VoiceCmd, VoiceFeed, Welle, MASTER,
 };
 use re_plugin::{
     EnginePlugin, PanelSpec, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
@@ -1778,7 +1779,7 @@ pub fn register_audio_tools(
         seam.register(
             ToolSpec::new(
                 "audio.sfx.play",
-                "Soundeffekt live anwerfen: 'name' (eigenes Rezept aus 'audio.sfx.set' oder Vorrat: klick, schritt, schlag, explosion, surren, piep, platscher, wischen), optional 'seed', 'gain' (0-4), 'pan' (-1..=1) und die Mischpult-Regler (Kiste 5): 'speed' (0.25-4, Tonhoehe und Tempo zugleich), 'hall' (0-1 Hall-Weg), 'bus' (Zielbus-Name, 'audio.get' zeigt die lebendigen), 'verzoegerung' (0-10 s Startversatz) oder 'schlag' (Versatz in Schlaegen gemuenzt vom Takt-Dokument, ueberstimmt 'verzoegerung') — ohne Geraet stumm, Zahlen wahr; derselbe Same backt bitgleich",
+                "Soundeffekt live anwerfen: 'name' (eigenes Rezept aus 'audio.sfx.set' oder Vorrat: klick, schritt, schlag, explosion, surren, piep, platscher, wischen), optional 'seed', 'gain' (0-4), 'pan' (-1..=1), die Mischpult-Regler (Kiste 5): 'speed' (0.25-4, Tonhoehe und Tempo zugleich), 'hall' (0-1 Hall-Weg), 'bus' (Zielbus-Name, 'audio.get' zeigt die lebendigen), 'verzoegerung' (0-10 s Startversatz) oder 'schlag' (Versatz in Schlaegen gemuenzt vom Takt-Dokument, ueberstimmt 'verzoegerung'), sowie die Kuenste (Kiste 6): 'ruckwaerts' (Schalt), 'echo' (Schalt, mit 'echo_zeit' in Sekunden und 'echo_ruck' 0-1), 'sat' (0-1 Saettigung), 'pass' ('tief' oder 'hoch') mit 'pass_hz' — ohne Geraet stumm, Zahlen wahr; derselbe Same backt bitgleich",
                 json!({ "typ": "object", "felder": {
                     "name": { "typ": "string" },
                     "seed": { "typ": "integer" },
@@ -1788,7 +1789,14 @@ pub fn register_audio_tools(
                     "hall": { "typ": "number" },
                     "bus": { "typ": "string" },
                     "verzoegerung": { "typ": "number" },
-                    "schlag": { "typ": "number" }
+                    "schlag": { "typ": "number" },
+                    "ruckwaerts": { "typ": "boolean" },
+                    "echo": { "typ": "boolean" },
+                    "echo_zeit": { "typ": "number" },
+                    "echo_ruck": { "typ": "number" },
+                    "sat": { "typ": "number" },
+                    "pass": { "typ": "string" },
+                    "pass_hz": { "typ": "number" }
                 } }),
             ),
             move |args| {
@@ -1854,7 +1862,43 @@ pub fn register_audio_tools(
                 .min(10.0);
                 let rate = lock_engine(&e)?.rate();
                 let anfang = (versatz_s * rate as f64).round() as usize;
-                let wellen = kern.backen(seed, rate);
+                // Die Kuenste (Kiste 6) reiten auf den gebackenen
+                // Rahmen, ehe der Versatz vorlegt: Saettigung, Pass,
+                // Echo, Umkehrung — jede bei neutraler Zahl ein
+                // Durchlaeufer, also bleibt jederaeltere Ruf bitgleich.
+                let sat = zahl("sat", 0.0).clamp(0.0, 1.0) as f32;
+                let pass = args
+                    .get("pass")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_lowercase();
+                let pass_hz = zahl("pass_hz", 1_200.0).clamp(20.0, 20_000.0) as f32;
+                let echo_an = args
+                    .get("echo")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let echo_zeit = zahl("echo_zeit", 0.18).clamp(0.001, 2.0) as f32;
+                let echo_ruck = zahl("echo_ruck", 0.4).clamp(0.0, 0.95) as f32;
+                let ruckwaerts_an = args
+                    .get("ruckwaerts")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let wellen = {
+                    let mut w = kern.backen(seed, rate);
+                    w = saettige(w, sat);
+                    match pass.as_str() {
+                        "tief" => w = tiefpass(w, pass_hz, rate),
+                        "hoch" => w = hochpass(w, pass_hz, rate),
+                        _ => {}
+                    }
+                    if echo_an {
+                        w = echo(w, echo_zeit, echo_ruck, rate);
+                    }
+                    if ruckwaerts_an {
+                        w = ruckwaerts(w);
+                    }
+                    w
+                };
                 let (griff, peak, rahmen) = lock_engine(&e)?.werfen(
                     &name,
                     &wellen,
@@ -1871,7 +1915,8 @@ pub fn register_audio_tools(
                     "gestartet": name, "quelle": quelle, "stimme": griff,
                     "peak": peak, "rahmen": rahmen, "seed": seed,
                     "speed": speed, "hall": hall, "bus": bus_name,
-                    "anfang": anfang,
+                    "anfang": anfang, "sat": sat, "pass": pass,
+                    "echo": echo_an, "ruckwaerts": ruckwaerts_an,
                 }))
             },
         );
@@ -3378,5 +3423,63 @@ mod tests {
             .unwrap();
         assert_eq!(zweier["anfang"], json!(12000));
         assert!(zweier["rahmen"].as_u64().unwrap() > 12000);
+    }
+
+    #[test]
+    fn die_kuenste_gehen_durch_die_tuer_und_sind_neutral_wahr_los() {
+        let ctx = ctx();
+        let trocken = ctx
+            .call("audio.sfx.play", json!({ "name": "piep", "seed": 3 }))
+            .unwrap();
+        // Alle Kuenste in neutraler Stellung: Rahmenlaenge und Peak
+        // muessen bitgenau dieselben bleiben wie ohne Ruf.
+        let neutral = ctx
+            .call(
+                "audio.sfx.play",
+                json!({ "name": "piep", "seed": 3, "sat": 0.0, "pass": "",
+                        "echo": false, "ruckwaerts": false }),
+            )
+            .unwrap();
+        assert_eq!(neutral["rahmen"], trocken["rahmen"]);
+        assert_eq!(neutral["peak"], trocken["peak"]);
+        assert_eq!(neutral["echo"], json!(false));
+        assert_eq!(neutral["pass"], json!(""));
+        // Echo: der Schwanz traegt Raeume dazu, der Peak bleibt heil.
+        let nass = ctx
+            .call(
+                "audio.sfx.play",
+                json!({ "name": "piep", "seed": 3, "echo": true,
+                        "echo_zeit": 0.05, "echo_ruck": 0.6 }),
+            )
+            .unwrap();
+        assert!(nass["rahmen"].as_u64().unwrap() > trocken["rahmen"].as_u64().unwrap());
+        assert!(nass["peak"].as_f64().unwrap() <= 1.0);
+        // Pass und Saettigung melden ihre Zahlen zurueck und klemmen.
+        let dunkel = ctx
+            .call(
+                "audio.sfx.play",
+                json!({ "name": "schlag", "sat": 9.0, "pass": "tief", "pass_hz": 4000.0 }),
+            )
+            .unwrap();
+        assert_eq!(dunkel["sat"], json!(1.0));
+        assert_eq!(dunkel["pass"], json!("tief"));
+        // Umgekehrter Klang: die Tuer meldet die umgekehrte Huelse —
+        // der Peak bleibt derselbe (Umkehrung aendert keine Menge),
+        // aber die Rahmenzahl bleibt gleich und der Weg hoert sich
+        // anders an; das Kern-Tor in effekte.rs prueft die Ordnung.
+        let verkehrt = ctx
+            .call(
+                "audio.sfx.play",
+                json!({ "name": "schlag", "seed": 5, "ruckwaerts": true }),
+            )
+            .unwrap();
+        let gerade = ctx
+            .call("audio.sfx.play", json!({ "name": "schlag", "seed": 5 }))
+            .unwrap();
+        assert_eq!(verkehrt["rahmen"], gerade["rahmen"]);
+        assert_eq!(
+            verkehrt["peak"], gerade["peak"],
+            "die Umkehrung staucht nicht"
+        );
     }
 }

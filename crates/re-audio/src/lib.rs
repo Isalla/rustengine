@@ -64,11 +64,11 @@ pub mod wellen;
 
 pub use backend::Silent;
 pub use bus::{Bus, Send, MASTER};
+pub use effekte::{echo, hochpass, rezept, ruckwaerts, saettige, tiefpass, vorrat, Rezept};
 pub use immersive::{
     decode_reof, encode_reof, open_rt60, route_reverb, EaxPreset, ObjectBlock, ObjectTap,
     ObjectTrack, ReofError, ReofStream, ReverbRoute, SinkCaps, REOF_MAGIC, REOF_VERSION,
 };
-pub use effekte::{rezept, vorrat, Rezept};
 pub use mixer::{Handle, Mixer, MixerCfg, VoiceCmd};
 pub use noten::{
     naechster_halbton, note_hz, raster_zeit, schlag_zeit, schlag_zu_zeit, schnappe, skala,

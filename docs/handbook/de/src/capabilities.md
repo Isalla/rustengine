@@ -61,7 +61,10 @@ durch dieselbe Tür: `audio.sfx.play` nimmt `speed` (Tonhöhe und
 Tempo), `hall` (Hall-Weg zum startenden Hall-Bus), `bus` (Zielbus
 der lebendigen Schiene) und als Versatz `verzoegerung` in Sekunden
 oder `schlag` in Taktschlägen; `audio.bus.add` und
-`audio.bus.gain.set` spiegeln Busse auf die Live-Schiene.
+`audio.bus.gain.set` spiegeln Busse auf die Live-Schiene. Die Künste reiten auf denselben
+Rahmen: `audio.sfx.play` nimmt `ruckwaerts`, `echo` (mit `echo_zeit`
+und `echo_ruck`), `sat` (Sättigung) und `pass` (`tief` oder `hoch`)
+mit `pass_hz`.
 
 ## Welt-Werkzeuge
 

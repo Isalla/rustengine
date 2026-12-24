@@ -2575,6 +2575,25 @@ the exact slot picks itself before the tour (M28).*
       knob row and the baton. Honest leftovers: the panel's
       workbench does not know the knobs yet, the offline mix builds
       no reverb bus, and events still ring dry.)*
+- [ ] New arts for effects: reverse, echo, saturation and filters
+      *(user's order 2026-12-24, landed the same day as the second
+      strike: the core brews five arts over finished frames in
+      `effekte.rs` — `ruckwaerts` (reversal), `echo` (a tail with its
+      own delay, its length counted by an integer loop instead of a
+      logarithm and capped at eight seconds), `saettige` (a
+      piecewise soft-clipper with a knee), `tiefpass` and `hochpass`
+      (a one-pole follower whose corner is `x/(1+x)`, no exponent).
+      Every art leaves the frames untouched at its neutral number;
+      three core gates watch the reversal, the darkening paths, the
+      echo tail and garbage falling back to neutral. The door
+      `audio.sfx.play` hands the arts through: `ruckwaerts`, `echo`
+      (with `echo_zeit` and `echo_ruck`), `sat`, `pass`
+      (`tief`/`hoch`) with `pass_hz` — in the order saturation,
+      filter, echo, reverse, before the start offset; one editor gate
+      checks that neutral arts leave the frame count and the peak
+      bit-identical. Honest leftovers: the recipes do not carry the
+      arts yet (nine numbers they remain), the panel does not show
+      them, and the offline mix knows neither reverb nor arts.)*
 
 ## M28 — Final: the demo tour — a day in the port ⬜
 

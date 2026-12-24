@@ -58,7 +58,10 @@ tempo), `hall` (a reverb send to the bus that boots with the
 engine), `bus` (a target bus on the live rail) and as an offset
 `verzoegerung` in seconds or `schlag` in tempo beats;
 `audio.bus.add` and `audio.bus.gain.set` mirror buses onto the live
-rail.
+rail. The arts ride the same
+frames: `audio.sfx.play` takes `ruckwaerts`, `echo` (with
+`echo_zeit` and `echo_ruck`), `sat` (saturation) and `pass`
+(`tief` or `hoch`) with `pass_hz`.
 
 ## World tools
 

@@ -2759,7 +2759,25 @@ der Tour (M28).*
       Zustand. Zwei Editor-Tore wachen über Reglerreihe und
       Taktstock. Ehrlicher Rest: Die Werkbank im Panel kennt die
       Regler noch nicht, der Offline-Mix baut keinen Hall-Bus, und
-      Ereignisse klingen weiter trocken.)*
+      Ereignisse klingen weiter trocken.)
+- [ ] Neue Künste für Effekte: Rückwärts, Echo, Sättigung und Filter
+      *(Nutzerbestellung 2026-12-24, gelandet ebenda als zweiter Schlag:
+      der Kern braut in `effekte.rs` fünf Künste auf fertige Rahmen —
+      `ruckwaerts` (Umkehrung), `echo` (Nachklang mit eigener Zeit,
+      Schwanzlänge durch Integer-Schleife statt Logarithmus, auf acht
+      Sekunden gedeckelt), `saettige` (stücklinearer Weichklipper mit
+      Knee), `tiefpass` und `hochpass` (Einpol-Folge mit Ecke
+      `x/(1+x)`, ohne Exponenten). Jede Kunst läßt bei neutraler Zahl
+      die Rahmen unberührt, drei Kern-Tore wachen über Umkehrung,
+      Dunkelpfade, Echo-Schwanz und Müll als Neutralität. Die Tür
+      `audio.sfx.play` reicht die Künste durch: `ruckwaerts`, `echo`
+      (mit `echo_zeit` und `echo_ruck`), `sat`, `pass` (`tief`/`hoch`)
+      mit `pass_hz` — in der Reihenfolge Sättigung, Paß, Echo,
+      Umkehrung, vor dem Startversatz; ein Editor-Tor prüft, daß
+      neutrale Künste Rahmen und Peak bitgenau lassen. Ehrlicher Rest:
+      Die Rezepte tragen die Künste noch nicht (neun Zahlen bleiben
+      es), das Panel zeigt sie nicht, und der Offline-Mix kennt
+      weder Hall noch Künste.)**
 
 ## M28 — Finale: die Demo-Tour — ein Tag im Hafen ⬜
 

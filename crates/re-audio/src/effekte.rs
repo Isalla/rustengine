@@ -215,6 +215,134 @@ pub fn rezept(name: &str) -> Option<Rezept> {
     Some(r)
 }
 
+// ── Ton-Kit Kiste 6: neue Künste ───────────────────────────────────
+//
+// Fünf Klünste auf fertigen Rahmen — dieselbe Doktrin wie das Backen:
+// nur stücklineare Rechnung, kein Transzendentes, kein System-Zufall.
+// Jede Kunst gibt bei neutraler Zahl genau die Rahmen zurück, die sie
+// fand, so daß jeder ältere Weg bitgleich weiterläuft.
+
+/// Ein voller Kreis — die exakte Konstante, kein Transzendentes im Pfad.
+const KREIS: f32 = core::f32::consts::TAU;
+
+/// Kehrt die Rahmen um — der Klang läuft rückwärts.
+pub fn ruckwaerts(mut wellen: Vec<f32>) -> Vec<f32> {
+    wellen.reverse();
+    wellen
+}
+
+/// Sättigung: hebt leise Töne sanft an und bricht laute weich ab
+/// (Stücklinear-KnicksSoftclip mit Knee bei 0,7). `anteil` 0..=1
+/// mischt zwischen rein und gesättigt; 0 läßt jede Rahme ungetreten.
+pub fn saettige(mut wellen: Vec<f32>, anteil: f32) -> Vec<f32> {
+    let a = if anteil.is_finite() {
+        anteil.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if a <= 0.0 {
+        return wellen;
+    }
+    for w in wellen.iter_mut() {
+        if !w.is_finite() {
+            *w = 0.0;
+            continue;
+        }
+        let x = w.abs();
+        // weicher Begrenzer: unter dem Knee linear, darüber fallend
+        let geknickt = if x <= 0.7 {
+            x * (1.0 + a * 0.4)
+        } else {
+            let ueber = x - 0.7;
+            0.7 * (1.0 + a * 0.4) + ueber / (1.0 + ueber * (1.0 + a * 3.0))
+        };
+        let ziel = geknickt.min(1.0);
+        *w = if *w < 0.0 { -ziel } else { ziel };
+    }
+    wellen
+}
+
+/// Einpaß-Ecke: alpha für eine Einpol-Folge bei `hz` Rahmen pro
+/// Sekunde — ohne Exponenten, nur Kehrwert (`x / (1 + x)`).
+fn alpha(hz: f32, rate: u32) -> f32 {
+    let x = KREIS * hz.max(0.0) / rate.max(1) as f32;
+    if x.is_finite() {
+        x / (1.0 + x)
+    } else {
+        0.0
+    }
+}
+
+/// Tiefpaß: nimmt die Höhen (0 = Durchlaß, 1 = harte Dämpfung).
+/// `hz` ist die Ecke; Müll und 0 lassen die Rahmen unberührt.
+pub fn tiefpass(mut wellen: Vec<f32>, hz: f32, rate: u32) -> Vec<f32> {
+    let a = alpha(hz, rate);
+    if a <= 0.0 {
+        return wellen;
+    }
+    let mut tief = 0.0f32;
+    for w in wellen.iter_mut() {
+        let s = if w.is_finite() { *w } else { 0.0 };
+        tief += a * (s - tief);
+        *w = tief;
+    }
+    wellen
+}
+
+/// Hochpaß: das Gegenstück — der Rest nach dem Abzug. Bei 0 Hz bleibt
+/// alles stehen, was reinkam.
+pub fn hochpass(wellen: Vec<f32>, hz: f32, rate: u32) -> Vec<f32> {
+    if alpha(hz, rate) <= 0.0 {
+        return wellen;
+    }
+    let vor = wellen.clone();
+    let tief = tiefpass(wellen, hz, rate);
+    vor.iter()
+        .zip(tief.iter())
+        .map(|(x, t)| (x - t).clamp(-1.0, 1.0))
+        .collect()
+}
+
+/// Echo: Wiederhall mit eigener Nachklang-Zeit — `zeit` Sekunden bis
+/// zum ersten Wurf, `ruck` 0..=1 alshall der Echos, bis einer unter
+/// den hörbaren Rand fällt (hart gekappt, damit niemand endlos hallt).
+/// Deterministisch und ohne Transzendentes.
+pub fn echo(wellen: Vec<f32>, zeit: f32, ruck: f32, rate: u32) -> Vec<f32> {
+    let rate = rate.max(1_000) as usize;
+    let verz = if zeit.is_finite() {
+        (zeit.max(0.0) * rate as f32) as usize
+    } else {
+        0
+    };
+    let g = if ruck.is_finite() {
+        ruck.clamp(0.0, 0.999)
+    } else {
+        0.0
+    };
+    if verz == 0 || g <= 0.0 || wellen.is_empty() {
+        return wellen;
+    }
+    // Der Nachhall: so viele Würfe, bis einer unter den hörbaren Rand
+    // fällt — ohne ln, nur wiederholt multipliziert, und der Schwanz
+    // ist auf acht Sekunden gedeckelt, damit niemand das RAM zerlegt.
+    let mut pegel = 1.0f32;
+    let mut wuerfe = 0usize;
+    while pegel > 0.01 && wuerfe < 64 {
+        pegel *= g;
+        wuerfe += 1;
+    }
+    let schwanz = (verz * wuerfe.max(1)).min(8 * rate);
+    let n = wellen.len() + schwanz;
+    let mut out = vec![0.0f32; n];
+    for (i, w) in wellen.iter().enumerate() {
+        out[i] = if w.is_finite() { *w } else { 0.0 };
+    }
+    for i in verz..n {
+        out[i] = (out[i] + ruck * out[i - verz]).clamp(-1.0, 1.0);
+    }
+    out
+}
+
 // ── Unit-Tore ──────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -344,5 +472,56 @@ mod tests {
             k_dumpf < k_hell * 0.5,
             "der Dämpfer dunkelt nicht ab: {k_dumpf} gegen {k_hell}"
         );
+    }
+
+    // ── Kiste 6: neue Künste ───────────────────────────────────────
+
+    #[test]
+    fn die_kuenste_kennen_ihre_umkehrzahlen() {
+        let wellen = vec![0.1, -0.2, 0.3, -0.4];
+        assert_eq!(ruckwaerts(wellen.clone()), vec![-0.4, 0.3, -0.2, 0.1]);
+        // neutral laesst jede Kunst die Rahmen, wie sie waren
+        assert_eq!(saettige(wellen.clone(), 0.0), wellen);
+        assert_eq!(tiefpass(wellen.clone(), 0.0, 48_000), wellen);
+        assert_eq!(echo(wellen.clone(), 0.0, 0.5, 48_000), wellen);
+        // Muell ist neutral, nie lauter
+        assert_eq!(saettige(wellen.clone(), f32::NAN), wellen);
+        assert_eq!(echo(wellen.clone(), f32::NAN, f32::NAN, 48_000), wellen);
+    }
+
+    #[test]
+    fn der_tiefpass_dunkelt_und_der_hochpass_laesst_durch() {
+        // Ein Zacken: hell, wenn der Pass zu ist, dumpf, wenn er macht
+        let hell: Vec<f32> = (0..64)
+            .map(|i| if i % 2 == 0 { 0.8 } else { -0.8 })
+            .collect();
+        let dunkel = tiefpass(hell.clone(), 800.0, 48_000);
+        assert!(
+            dunkel.windows(2).all(|f| (f[1] - f[0]).abs() < 0.5),
+            "sprunglos"
+        );
+        // Hochpass: der Gleichanteil bleibt nicht stehen
+        let gleich = vec![0.5; 64];
+        let hell_out = hochpass(gleich.clone(), 2_000.0, 48_000);
+        assert!(
+            hell_out[40].abs() < 0.05,
+            "Gleichanteil bleibt: {:?}",
+            hell_out[40]
+        );
+        assert_eq!(hochpass(gleich.clone(), 0.0, 48_000), gleich);
+    }
+
+    #[test]
+    fn das_echo_wirft_wieder_und_verstummt() {
+        let puls = vec![0.8; 8];
+        let nass = echo(puls.clone(), 0.001, 0.5, 48_000);
+        assert!(nass.len() > puls.len(), "der Schwanz fehlt");
+        // zweiter Wurf: halb so laut wie der erste
+        let zweiter = nass[48];
+        assert!(zweiter > 0.1 && zweiter < 0.5, "Wurf: {zweiter}");
+        // Der Schwanz verklingt — die letzte Rahme ist hoerbar klein
+        assert!(nass[nass.len() - 1].abs() < 0.01);
+        // Determinismus: gleicher Ruf, gleiche Bitfolge
+        assert_eq!(nass, echo(puls, 0.001, 0.5, 48_000));
     }
 }
