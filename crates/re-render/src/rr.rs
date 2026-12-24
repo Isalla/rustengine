@@ -262,6 +262,7 @@ mod tests {
         let sc = PtScene {
             sdf: &sdf,
             albedo: &albedo,
+            ior: &[],
             cfg: PtCfg::default(),
         };
         let cam = PtCam::look_at([0.0, 0.0, 2.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], 8.0, 1.2);
@@ -400,6 +401,7 @@ mod tests {
         let sc = PtScene {
             sdf: &sdf,
             albedo: &albedo,
+            ior: &[],
             cfg: PtCfg {
                 max_depth: 3,
                 tmax: 40.0,

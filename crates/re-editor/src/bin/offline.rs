@@ -133,6 +133,7 @@ fn still(args: &[String]) -> Result<()> {
     let sc = PtScene {
         sdf: &sdf,
         albedo: &albedo,
+        ior: &[],
         cfg: bake::tracer_cfg(),
     };
     let cam = kamera(w);
@@ -181,6 +182,7 @@ fn bake_cmd(args: &[String]) -> Result<()> {
     let sc = PtScene {
         sdf: &sdf,
         albedo: &albedo,
+        ior: &[],
         cfg: bake::tracer_cfg(),
     };
     // Der Backofen läuft auf dem Referenzkern — die Ausgabe soll auf

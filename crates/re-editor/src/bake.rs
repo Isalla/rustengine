@@ -270,6 +270,7 @@ pub fn frames_mit(
     let sc = PtScene {
         sdf: &sdf,
         albedo: &albedo,
+        ior: &[],
         cfg: tracer_cfg(),
     };
     let kam_name = kam.name.as_str();

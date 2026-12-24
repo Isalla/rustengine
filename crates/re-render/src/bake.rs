@@ -121,6 +121,7 @@ mod tests {
         let sc = PtScene {
             sdf: &sdf,
             albedo: &albedo,
+            ior: &[],
             cfg: PtCfg {
                 sky: [0.3, 0.4, 0.5],
                 ..Default::default()
@@ -147,6 +148,7 @@ mod tests {
         let sc = PtScene {
             sdf: &sdf,
             albedo: &albedo,
+            ior: &[],
             cfg: PtCfg {
                 sky,
                 ..Default::default()
@@ -179,6 +181,7 @@ mod tests {
         let sc = PtScene {
             sdf: &sdf,
             albedo: &albedo,
+            ior: &[],
             cfg: PtCfg {
                 sky: [0.9, 0.9, 0.9],
                 ..Default::default()
@@ -206,6 +209,7 @@ mod tests {
         let sc = PtScene {
             sdf: &sdf,
             albedo: &albedo,
+            ior: &[],
             cfg: PtCfg {
                 sky: black,
                 ..Default::default()

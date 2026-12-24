@@ -72,6 +72,7 @@ fn pathtracer_sammelt_strahlung_zug_fuer_zug() {
     let sc = PtScene {
         sdf: &sdf,
         albedo: &albedo,
+        ior: &[],
         cfg: cfg(),
     };
     let cam = kamera();

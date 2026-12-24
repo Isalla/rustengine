@@ -78,6 +78,7 @@ mod tests {
         let sc = PtScene {
             sdf: &sdf,
             albedo: &albedo,
+            ior: &[],
             cfg: PtCfg {
                 max_depth: 2,
                 tmax: 40.0,
@@ -100,6 +101,7 @@ mod tests {
         let sc = PtScene {
             sdf: &sdf,
             albedo: &albedo,
+            ior: &[],
             cfg: PtCfg {
                 max_depth: 2,
                 tmax: 40.0,

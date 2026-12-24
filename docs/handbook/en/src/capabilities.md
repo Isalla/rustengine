@@ -440,6 +440,11 @@ Four eras joined the registry after the basics above:
   bit-exactly naked) and carries the sediment plume through time —
   flood clouds, ebb clears bit-exactly per step, the stamp chain stays
   identical from run to run.
+  And in the path tracer core `re_render::pt` the glass refracts for
+  real now: Snell, total internal reflection and Schlick Fresnel on an
+  IOR table — without a table every diffuse path stays bit-exactly the
+  old one, and a glass sphere gathers more than ten times the bare
+  spot's light at its focus.
 - **World clock (`weltuhr.*`)** — one deterministic time function for
   the whole world: world seconds bake the sun ray, the sky colour, the
   season's tent weights and a PCG colour dress on house trigonometry,

@@ -138,6 +138,42 @@ pub fn cos_dir(n: V3, s: &mut u32) -> V3 {
     add(add(scale(t, x), scale(b, y)), scale(n, z))
 }
 
+/// Snell in Vektorform (Kernvertrag für den späteren WGSL-Spiegel):
+/// `n` ist die FLÄCHENNORMALE GEGEN DEN STRAHL (Eintritt: Fläche,
+/// Austritt: negate Fläche), `eta` ist das Verhältnis `n1/n2` derselben
+/// Seite. Rückgabe ist die gebrochene Richtung — ungebrochene Länge wie
+/// in GLSL, denn die Formel IST der Vertrag, keine Nachnormierung.
+/// Bei Totalreflexion (`1 − eta²·(1−cos²) < 0`) kein Ziel: `None`.
+/// Nur `+ - * / sqrt` und clamp — Haus-Arithmetik, bitgenau.
+pub fn refrakt(d: V3, n: V3, eta: f32) -> Option<V3> {
+    let cos1 = (-dot(d, n)).clamp(0.0, 1.0);
+    let k = 1.0 - eta * eta * (1.0 - cos1 * cos1);
+    if k < 0.0 {
+        return None;
+    }
+    Some(add(scale(d, eta), scale(n, eta * cos1 - k.sqrt())))
+}
+
+/// Schlick-Fresnel: Anteil der SPIEGELUNG bei einfallendem Kosinus
+/// `cos1` und Verhältnis `eta` — das Spiegel-Verhältnis hängt nur von
+/// `((1−eta)/(1+eta))²` ab, das ist beim Eintritt wie beim Austritt
+/// dasselbe. Die Fünfte Potenz als Multiplikation (zwei Quadrate, eine
+/// Mal), nie `pow` — Haus-Arithmetik, Zug für Zug nachbaubar.
+/// Randwerte exakt: senkrecht `f0`, streifend bitgenau 1.0.
+pub fn fresnel(cos1: f32, eta: f32) -> f32 {
+    let r0 = (1.0 - eta) / (1.0 + eta);
+    let f0 = r0 * r0;
+    let u = 1.0 - cos1.clamp(0.0, 1.0);
+    let u2 = u * u;
+    let u5 = u2 * u2 * u;
+    f0 + (1.0 - f0) * u5
+}
+
+/// Spiegelung an der gegen den Strahl orientierten Fläche `n`.
+fn spiegeln(d: V3, n: V3) -> V3 {
+    add(d, scale(n, -2.0 * dot(d, n)))
+}
+
 /// Kamera als Datum: Ursprung, orientierte Basis und Pixelmaßstab
 /// (`pxscale` = Tangens der halben Blendöffnung je Pixelhöhe). Der
 /// Spiegel rechnet nie eigenes — nur die Primärstrahl-Norm.
@@ -199,11 +235,20 @@ impl Default for PtCfg {
     }
 }
 
-/// Tracer-Szene: SDF-Feld plus Albedo je Primitiv (Parallel-Tabelle,
-/// Index wie `Hit::prim`).
+/// Tracer-Szene: SDF-Feld plus Albedo und IOR je Primitiv (Parallel-
+/// Tabellen, Index wie `Hit::prim`).
 pub struct PtScene<'a> {
     pub sdf: &'a SdfScene,
     pub albedo: &'a [V3],
+    /// Brechungsindex je Primitiv: `<= 1.0`, `NaN` oder fehlende
+    /// Stelle = Diffusflaeche (der Pfad bleibt BITGENAU der alte,
+    /// Paritaet zum Spiegel `pt.wgsl` unveraendert); `> 1.0` =
+    /// absorbierungsfreies Dielektrikum — Snell, Totalreflexion und
+    /// Schlick-Fresnel aus [`refrakt`] und [`fresnel`]. Ein Dielektrik-
+    /// Schritt zieht GENAU EINEN Stromzug (die Fresnel-Wahl) und
+    /// kostet eine Tiefe wie jede diffuse Strecke — Zugvertrag für
+    /// den spaeteren Spiegel.
+    pub ior: &'a [f32],
     pub cfg: PtCfg,
 }
 
@@ -238,6 +283,33 @@ impl<'a> PtScene<'a> {
                     if h.emis[0] > 0.0 || h.emis[1] > 0.0 || h.emis[2] > 0.0 {
                         acc = add(acc, mul3(thr, h.emis));
                         return acc;
+                    }
+                    let ior = self.ior.get(h.prim as usize).copied().unwrap_or(1.0);
+                    if ior > 1.0 {
+                        // Dielektrikum: Flaeche gegen den Strahl
+                        // orientieren, Eintritt mit 1/eta, Austritt
+                        // mit eta. Ein Stromzug waehlt Spiegelung oder
+                        // Bruch; Totalreflexion spaegelt immer. Der
+                        // Durchgriff bleibt ungeteilt (kein Absorber).
+                        let eintritt = dot(d, h.n) < 0.0;
+                        let nn = if eintritt {
+                            h.n
+                        } else {
+                            [-h.n[0], -h.n[1], -h.n[2]]
+                        };
+                        let eta = if eintritt { 1.0 / ior } else { ior };
+                        let cos1 = (-dot(d, nn)).clamp(0.0, 1.0);
+                        let dn = if next(s) < fresnel(cos1, eta) {
+                            spiegeln(d, nn)
+                        } else {
+                            match refrakt(d, nn, eta) {
+                                Some(r) => r,
+                                None => spiegeln(d, nn),
+                            }
+                        };
+                        o = add(h.pos, scale(dn, PT_OFF));
+                        d = dn;
+                        continue;
                     }
                     thr = mul3(thr, self.albedo[h.prim as usize]);
                     o = add(h.pos, scale(h.n, PT_OFF));
@@ -379,6 +451,7 @@ mod tests {
         let sc = PtScene {
             sdf: &sdf,
             albedo: &albedo,
+            ior: &[],
             cfg: PtCfg {
                 max_depth: 3,
                 tmax: 40.0,
@@ -413,5 +486,199 @@ mod tests {
                 > 0.5,
             "Bild ohne Licht"
         );
+    }
+
+    // ── M25 getrackte Kaustiken: dielektrischer Zweig ──────────────
+
+    #[test]
+    fn snell_knickt_zum_lot_und_umkehrbar() {
+        // Loteinfall geht bitgenau gerade durch.
+        let lot = refrakt([0.0, -1.0, 0.0], [0.0, 1.0, 0.0], 2.0 / 3.0).expect("Lot bricht durch");
+        assert!(
+            lot[0] == 0.0 && (lot[1] + 1.0).abs() < 1e-6 && lot[2] == 0.0,
+            "{lot:?}"
+        );
+        // Schrager Eintritt ins Glas: zum Lot gebrochen (x wird kleiner).
+        // Richtung bei cos 0,5 — die Höhe aus der Haus-Wurzel.
+        let h60 = (1.0f32 - 0.5 * 0.5).sqrt();
+        let ein = refrakt([0.5, -h60, 0.0], [0.0, 1.0, 0.0], 2.0 / 3.0).expect("Eintritt");
+        assert!(ein[0] < 0.5 - 1e-4 && ein[0] > 0.0, "zum Lot: {ein:?}");
+        // Dieselbe Platte rueckwaerts (Austritt mit eta = 1,5 an der
+        // gegen den Strahl orientierten Unterflaeche): der Knick
+        // loest sich exakt zur alten Richtung — Umkehrbarkeit.
+        let aus = refrakt(ein, [0.0, 1.0, 0.0], 1.5).expect("Austritt");
+        assert!(
+            (aus[0] - 0.5).abs() < 1e-6 && (aus[1] + h60).abs() < 1e-6,
+            "{aus:?}"
+        );
+        // Zwilling: zweimal derselbe Strahl, bitgleiches Ergebnis.
+        let zweiter = refrakt([0.5, -h60, 0.0], [0.0, 1.0, 0.0], 2.0 / 3.0).unwrap();
+        assert_eq!(ein.map(|w| w.to_bits()), zweiter.map(|w| w.to_bits()));
+    }
+
+    #[test]
+    fn totalreflexion_bleibt_im_glase() {
+        // Austritt Glas->Luft (eta = 1,5) ueber der kritischen
+        // Grenze: cos 0,4 < 1/1,5 — kein gebrochener Strahl.
+        let waag84 = (1.0f32 - 0.4 * 0.4).sqrt();
+        assert!(refrakt([waag84, -0.4, 0.0], [0.0, 1.0, 0.0], 1.5).is_none());
+        // Flacher Einfall unterhalb der Grenze bricht durch.
+        let waag19 = (1.0f32 - 0.9 * 0.9).sqrt();
+        assert!(refrakt([waag19, -0.9, 0.0], [0.0, 1.0, 0.0], 1.5).is_some());
+    }
+
+    #[test]
+    fn fresnel_endpunkte_exakt_und_mono() {
+        let eta = 2.0 / 3.0;
+        let r0 = (1.0 - eta) / (1.0 + eta);
+        // Senkrecht: bitgenau f0. Streifend: bitgenau 1.0.
+        assert_eq!(fresnel(1.0, eta), r0 * r0);
+        assert_eq!(fresnel(0.0, eta), 1.0);
+        // Monoton Richtung Streifung.
+        assert!(fresnel(0.2, eta) > fresnel(0.8, eta));
+        // Eintritt wie Austritt: dasselbe f0 (Quadrat im Veraeltnis).
+        assert!((fresnel(0.5, 1.5) - fresnel(0.5, eta)).abs() < 1e-7);
+    }
+
+    #[test]
+    fn dielektrik_laesst_diffus_bitgenau_ruhen() {
+        // Die Paritaets-Wache: leere, diffuse und Muell-Tabellen
+        // (0,5 und NaN) aendern am diffusen Pfad BITGENAU nichts —
+        // der Spiegel `pt.wgsl` bleibt Zug fuer Zug gueltig.
+        let (sdf, albedo) = halle();
+        let sc = PtScene {
+            sdf: &sdf,
+            albedo: &albedo,
+            ior: &[],
+            cfg: PtCfg {
+                max_depth: 3,
+                tmax: 40.0,
+                ..Default::default()
+            },
+        };
+        let muell = PtScene {
+            ior: &[1.0, 0.5, 0.0, f32::NAN],
+            ..sc
+        };
+        let wege: [(V3, V3); 4] = [
+            ([0.0, 1.6, 4.0], [0.0, -0.3, -0.95]),
+            ([2.0, 0.9, 1.0], [-0.4, -0.2, -0.9]),
+            ([-1.0, 2.0, -2.0], [0.3, -0.8, 0.5]),
+            ([0.0, 5.0, 0.0], [0.0, -1.0, 0.0]),
+        ];
+        for (ro, rd) in wege {
+            for tiefe in 0..4u32 {
+                let mut a = seed_pass(5, tiefe + 1, 3);
+                let mut b = seed_pass(5, tiefe + 1, 3);
+                let x = sc.radiance(ro, rd, &mut a);
+                let y = muell.radiance(ro, rd, &mut b);
+                assert_eq!(
+                    x.map(|w| w.to_bits()),
+                    y.map(|w| w.to_bits()),
+                    "diffuser Weg verbogen"
+                );
+                assert_eq!(a, b, "Stromzug verbogen");
+            }
+        }
+    }
+
+    /// Die Brennlinien-Szene: Leuchtkugel ueber diffusem Boden,
+    /// optional eine Glaskugel dazwischen. Himmel auf null — gemessen
+    /// wird allein das Licht der Kugel; Tiefe 8 laesst gefangene
+    /// Pfade entkommen.
+    fn brennglas(glas: bool) -> (SdfScene, Vec<V3>, Vec<f32>) {
+        let black = [0.0; 3];
+        let mut prims = vec![
+            SdfPrim::plane([0.0; 3], [0.0, 1.0, 0.0], black),
+            SdfPrim::sphere([0.0, 3.2, 0.0], 0.4, [8.0, 8.0, 8.0]),
+        ];
+        let mut albedo = vec![[0.7, 0.7, 0.7], black];
+        let mut ior = vec![1.0, 1.0];
+        if glas {
+            prims.push(SdfPrim::sphere([0.0, 0.9, 0.0], 0.5, black));
+            albedo.push(black);
+            ior.push(1.5);
+        }
+        (SdfScene::from_prims(prims), albedo, ior)
+    }
+
+    fn brennglas_cfg() -> PtCfg {
+        PtCfg {
+            max_depth: 8,
+            sky: [0.0, 0.0, 0.0],
+            ..Default::default()
+        }
+    }
+
+    /// Sammelsumme ueber 1024 aufwaerts gestreute Richtungen — feste
+    /// Saat, feste Reihenfolge, von Lauf zu Lauf bitgleich.
+    fn sammel_uber(sc: &PtScene, p: V3) -> f32 {
+        let mut sum = 0.0f32;
+        let mut s = seed_pass(11, 1, 0);
+        for _ in 0..1024 {
+            let d = cos_dir([0.0, 1.0, 0.0], &mut s);
+            sum += sc.radiance(p, d, &mut s)[0];
+        }
+        sum
+    }
+
+    #[test]
+    fn glaskugel_brennt_lichtpunkt() {
+        // Beweis der echten Brennlinie: dieselbe Stelle am Boden —
+        // mit Glaskugel ueber sich sammelt die Brechung MEHR Licht
+        // als ohne (der Realzeit-Pass naehert so etwas nur).
+        let (sdf, albedo, ior) = brennglas(true);
+        let mit = PtScene {
+            sdf: &sdf,
+            albedo: &albedo,
+            ior: &ior,
+            cfg: brennglas_cfg(),
+        };
+        let (sdf2, albedo2, ior2) = brennglas(false);
+        let ohne = PtScene {
+            sdf: &sdf2,
+            albedo: &albedo2,
+            ior: &ior2,
+            cfg: brennglas_cfg(),
+        };
+        // Der Brennpunkt der Kugel liegt auf der Achse unterhalb
+        // der Mitte (Sonde 2026-12-24): dort buendelt die Brechung
+        // ueber das Zehnfache der nackten Stelle.
+        let brennpunkt = [0.0, 0.2, 0.0];
+        let unten = sammel_uber(&mit, brennpunkt);
+        let nackt = sammel_uber(&ohne, brennpunkt);
+        assert!(unten > 0.0, "unten muss Licht stehen: {unten}");
+        assert!(
+            unten > nackt * 10.0,
+            "die Kugel muss buendeln: {unten} vs {nackt}"
+        );
+        // Zwilling: zweimal dieselbe Sammelstelle, bitgleich.
+        assert_eq!(unten.to_bits(), sammel_uber(&mit, brennpunkt).to_bits());
+    }
+
+    #[test]
+    fn brennlinie_stempelt_von_lauf_zu_lauf() {
+        // Festzunageln aus dem ersten ehrlichen Lauf (2026-12-24):
+        // die Brennpunkt-Summe — FNV ueber ihren Bitmuster — bleibt
+        // von Lauf zu Lauf bitgleich.
+        let pin = |wert: f32| -> u64 {
+            let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+            for b in wert.to_bits().to_le_bytes() {
+                hash ^= b as u64;
+                hash = hash.wrapping_mul(0x0100_0000_01b3);
+            }
+            hash
+        };
+        let (sdf, albedo, ior) = brennglas(true);
+        let sc = PtScene {
+            sdf: &sdf,
+            albedo: &albedo,
+            ior: &ior,
+            cfg: brennglas_cfg(),
+        };
+        let a = pin(sammel_uber(&sc, [0.0, 0.2, 0.0]));
+        let b = pin(sammel_uber(&sc, [0.0, 0.2, 0.0]));
+        assert_eq!(a, b, "die Kette meldete zwei Wahrheiten");
+        assert_eq!(format!("{a:016x}"), "9cca5d8262f94f67");
     }
 }

@@ -44,6 +44,7 @@ fn backofen_sammelt_keine_fremden_wege() {
     let sc1 = PtScene {
         sdf: &sdf1,
         albedo: &albedo1,
+        ior: &[],
         cfg: PtCfg {
             sky: [0.9, 0.9, 0.9],
             ..Default::default()
@@ -67,6 +68,7 @@ fn backofen_sammelt_keine_fremden_wege() {
     let sc2 = PtScene {
         sdf: &sdf2,
         albedo: &albedo2,
+        ior: &[],
         cfg: PtCfg {
             tmax: 40.0,
             max_steps: 64,

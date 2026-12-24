@@ -37,6 +37,7 @@ fn offline_still_sammelt_keine_fremden_wege() {
     let sc = PtScene {
         sdf: &sdf,
         albedo: &albedo,
+        ior: &[],
         cfg: PtCfg {
             max_depth: 3,
             tmax: 40.0,

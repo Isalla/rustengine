@@ -467,6 +467,11 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   durch das Wasser schwimmen (ruhige Fläche zeigt ihn bitgenau nackt)
   und führt die Sediment-Fahne durch die Zeit — Flut trübt, Ebbe klärt
   bitgenau je Schritt, die Stempel-Kette bleibt von Lauf zu Lauf gleich.
+  Und im Pfadtracer-Kern `re_render::pt` bricht das Glas jetzt selbst:
+  Snell, Totalreflexion und Schlick-Fresnel an einer IOR-Tabelle — ohne
+  Tabelle bleibt jeder diffuse Pfad bitgenau der alte, und eine
+  Glaskugel bündelt an ihrem Brennpunkt über das Zehnfache der nackten
+  Stelle.
 - **Weltuhr (`weltuhr.*`)** — eine deterministische Zeitfunktion für
   die ganze Welt: aus Weltsekunden backt sie Sonnenstrahl,
   Himmelsfarbe, die Zeltgewichte der Jahreszeiten und ein PCG-Farbkleid

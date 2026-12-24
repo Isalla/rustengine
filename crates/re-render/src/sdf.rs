@@ -301,12 +301,23 @@ impl SdfScene {
 /// Treffer wird die Laufweite um den Restabstand korrigiert (`t - d`),
 /// damit die Trefferposition auf der Oberfläche liegt. Ende identisch zu
 /// `cs_sdf_trace` in `sdf.wgsl`.
+///
+/// Sonderfall Dielektrikum (M25, Zugvertrag mit dem spaeteren Spiegel):
+/// startet der Strahl INSALB eines Korpers (Feldwert unter `-eps_hit`,
+/// z.B. eben in Glas gebrochen), darf er den Korper erst verlassen —
+/// tief im Innern wird kein Treffer gemeldet, und der Schritt springt
+/// auf die Wand (`-d` statt Kriechen bei `eps_step`). Startet der Strahl
+/// ausserhalb (jeder bisherige Rufpfad), ist die Rechnung BITGENAU die
+/// alte: ausserhalb ist `d >= 0`, `innen` ist falsch, die Paritaet zu
+/// `sdf.wgsl` bleibt Tap fuer Tap.
 pub fn trace(scene: &SdfScene, ray: &SdfRay, cfg: &TraceCfg) -> Option<Hit> {
     let mut t = ray.tmin;
+    let start = add(ray.ro, scale(ray.rd, ray.tmin));
+    let innen = scene.dist(start).0 < -cfg.eps_hit;
     for _ in 0..cfg.max_steps {
         let p = add(ray.ro, scale(ray.rd, t));
         let (d, idx) = scene.dist(p);
-        if d < cfg.eps_hit {
+        if d < cfg.eps_hit && !(innen && d < -cfg.eps_hit) {
             let t2 = t - d;
             let pos = add(ray.ro, scale(ray.rd, t2));
             return Some(Hit {
@@ -317,7 +328,7 @@ pub fn trace(scene: &SdfScene, ray: &SdfRay, cfg: &TraceCfg) -> Option<Hit> {
                 emis: scene.prims[idx.saturating_sub(1) as usize].emis,
             });
         }
-        t += d.max(cfg.eps_step);
+        t += if innen && d < 0.0 { -d } else { d }.max(cfg.eps_step);
         if t > cfg.tmax {
             break;
         }

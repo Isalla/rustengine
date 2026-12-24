@@ -2221,6 +2221,23 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       Totalreflexion, Fresnel; der Bake zeigt dann die echten Brenn-
       linien, die der Echtzeit-Durchgang nur nähert, Parität Zug um
       Zug wie immer
+      *(erster Schlag gelandet 2026-12-24: der dielektrische Zweig im
+      Kern `re_render::pt` — `refrakt` (Snell in Vektorform,
+      Totalreflexion als `None`) und `fresnel` (Schlick, Fünfte Potenz
+      als Multiplikation, Randwerte bitgenau), eine IOR-Tabelle an der
+      Szene: fehlender, `<= 1.0` oder `NaN`-Wert = Diffusfläche, der
+      diffuse Pfad bleibt BITGENAU der alte (Paritätswache); ein
+      Dielektrik-Schritt zieht genau einen Stromzug. Der
+      `sdf::trace`-Kern lässt Strahlen, die im Innern eines Körpers
+      starten, erst entkommen — aussen ist die Rechnung Zug für Zug
+      die alte, der Spiegel-Test `sdf` bleibt grün. Die Brennlinien-
+      Tore: eine Glaskugel bündelt an ihrem Brennpunkt über das
+      Zehnfache der nackten Stelle, die Brennpunkt-Summe stempelt von
+      Lauf zu Lauf bitgleich (`9cca5d8262f94f67`); ehrlich: der
+      WGSL-Spiegel `pt.wgsl` zieht noch nicht nach — ohne IOR-Tabelle
+      ist sein Pfad unverändert gültig, die Zug-um-Zug-Parität für
+      Dielektrika kehrt mit dem Spiegel zurück; keine Editor-Tür, die
+      M7-Spur ist Kernarbeit)*
 - [ ] Beweis-Szenen: der **Topf-Test** — Topf, schwallendes Wasser
       (M14s Löser), gestreifter Boden — in der die Oberflächen-
       bewegung das Bodenbild sichtbar durch das Wasser schwimmen muss,

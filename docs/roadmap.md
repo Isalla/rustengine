@@ -2060,6 +2060,23 @@ behind the security phase unless the author decides otherwise.*
       internal reflection, Fresnel; the bake then shows the true burn
       lines the real-time pass only approximates, parity tap for tap
       as always
+      *(first strike landed 2026-12-24: the dielectric branch in the
+      core `re_render::pt` — `refrakt` (Snell in vector form, total
+      internal reflection as `None`) and `fresnel` (Schlick, fifth
+      power by multiplication, end points bit-exact), an IOR table on
+      the scene: a missing, `<= 1.0` or `NaN` entry = diffuse
+      surface, the diffuse path stays BIT-EXACTLY the old one
+      (parity guard); one dielectric step draws exactly one stream
+      draw. The `sdf::trace` core now lets rays that start inside a
+      body escape first — outside, the arithmetic is tap for tap the
+      old one, the `sdf` mirror test stays green. Burn-line gates: a
+      glass sphere gathers more than ten times the bare spot's light
+      at its focus, and the focus sum stamps bit-identical from run
+      to run (`9cca5d8262f94f67`); honestly: the WGSL mirror
+      `pt.wgsl` does not follow yet — without an IOR table its path
+      remains valid unchanged, tap-for-tap parity for dielectrics
+      returns with the mirror; no editor door, the M7 track is core
+      work)*
 - [ ] Proof scenes: the **pot test** — pot, sloshing water (M14's
       solver), striped floor — where the surface movement must visibly
       swim the floor picture through the water, headless-comparable

@@ -63,6 +63,7 @@ fn rekonstruktion_sammelt_keine_fremden_wege() {
     let sc = PtScene {
         sdf: &sdf,
         albedo: &albedo,
+        ior: &[],
         cfg: tracer_cfg(),
     };
     let cam = kamera();
@@ -100,6 +101,7 @@ fn rekonstruktion_sammelt_keine_fremden_wege() {
     let sc2 = PtScene {
         sdf: &sdf2,
         albedo: &albedo2,
+        ior: &[],
         cfg: tracer_cfg(),
     };
     let cam2 = PtCam::look_at([0.0, 1.0, 2.2], [0.0, 0.4, 0.0], [0.0, 1.0, 0.0], 16.0, 1.2);
