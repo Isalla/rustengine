@@ -431,6 +431,17 @@ Konsole erreicht sie ohnehin alle):
   Welt: Wasser > Farbe > Honig. Die Tafel ist die Quelle
   (`Film::aus_substanz`). Ehrlich: Boden nur — Wand, Tür und
   Materialetönung folgen mit den Tropfen.
+- **Tropfen kriechen an der Wand**: `re_physics::tropfen` schiebt eine
+  Kolonne Reihen abwärts — mit der Kubik der Dicke durch die Zähigkeit,
+  höchstens die Hälfte pro Schritt. Die Bahn haftet: ein Zehntel des
+  höchsten Standes, mal dem Anhaften der Tafel, bleibt für immer
+  stehen. Die Ecke sammelt und übergibt an den Bodenfilm
+  (`in_film`, wie bei M25); Ruhe schreibt Häute — was trocken ist,
+  fließt nicht mehr und hält still, was man anfasst, bis frischer
+  Guss es aufweicht. Gemessen: Wasser 35 s durch 2,4 m Wand, Öl
+  1618 s, Honig Stunden, Farbe bleibt stehen. Ehrlich: einspurige
+  Kolonne ohne Grundriss; Spritzer und Materialetönung folgen mit
+  der Tür in die Szene.
 - **Materialien**: `material.export {material, pfad}` schreibt ein
   Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
   ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie

@@ -403,6 +403,17 @@ name, the console reaches all of them anyway):
   water > paint > honey. The substance table is the source
   (`Film::aus_substanz`). Honestly: floor only — wall, door and
   material tinting follow with the drops.
+- **Drops creep down the wall**: `re_physics::tropfen` pushes a
+  column of rows downward — by the cube of the thickness over
+  viscosity, at most half per step. Trails stick: a tenth of the
+  highest level ever carried, scaled by the table's stickiness,
+  stays forever. The corner gathers and hands off to the floor film
+  (`in_film`, like M25); rest writes skins — what is dry stops
+  flowing and holds still what you touch until fresh supply softens
+  it. Measured: water 35 s across 2.4 m of wall, oil 1618 s, honey
+  hours, paint stalls on the way. Honestly: a single-lane column
+  without a floor plan; splashes and material tinting follow with
+  the door into the scene.
 - **Materials**: `material.export {material, pfad}` writes one
   library material as engine JSON, `material.import {pfad}` adds a
   JSON back to the library with file-stamp dedup like `asset.lade` —

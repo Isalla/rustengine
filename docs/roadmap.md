@@ -2387,6 +2387,24 @@ decides otherwise.*
       gather in corners; splashes tint materials (M16), the skin
       dries over time and falls silent — what is dry stops flowing
       and holds what you touch
+       *(first strike landed 2026-12-24: `re_physics::tropfen`
+       carries the wall — a column of rows, each pushing at most half
+       its flowing content one step down, speed growing with the cube
+       of the thickness and falling with viscosity. Trails stick
+       where liquid passed: a tenth of the highest level it ever
+       carried, scaled by the table's stickiness, never washes away;
+       paint draws a legible route, water almost none. The bottom
+       corner gathers, and `in_film` hands off to the floor like M25.
+       Rest brings skin: what went untouched for 120 s stops flowing
+       and holds still what stands in it — fresh supply softens it
+       again. Six gates: creep and amount fidelity, trail ordering,
+       skins, corner gathering with floor hand-off, junk refusal,
+       bit-identical twins. Measured, not invented: water crosses
+       2.4 m of wall in 35 s, oil in 1618 s, honey in about ten
+       hours — paint stalls on the way, because the cube of the
+       thinning film brakes it out. Honest gaps: a single-lane
+       column, no floor plan; splashes and tinting M16 materials
+       follow with the door into the scene.)*
 - [ ] The honest two-regime border: the lake makes waves (M14's
       solver), the film does not (this one); a bucket into the lake
       is an impact with a wave (M14's box 5c), a bucket onto the

@@ -2560,6 +2560,25 @@ M26 eingeplant, solange der Autor nicht anders entscheidet.*
       ziehen Bahnen, sammeln sich in Ecken; Spritzer färben Material
       (M16), die Haut trocknet mit der Zeit und wird still — was
       trocken ist, fließt nicht mehr und hält, was man anfasst
+       *(erster Schlag gelandet 2026-12-24: `re_physics::tropfen`
+       trägt die Wand — eine Kolonne Reihen, jede schiebt höchstens
+       die Hälfte ihres fließenden Gehalts eine Stufe tiefer, die
+       Geschwindigkeit wächst mit der Kubik der Dicke und fällt mit
+       der Zähigkeit. Die Bahn haftet, wo es herging: ein Zehntel des
+       höchsten Standes, mal dem Anhaften aus der Tafel, sinkt nie
+       mehr weg; Farbe malt so eine lesbare Route, Wasser fast keine.
+       Die Ecke unten sammelt, `in_film` übergibt an den Boden wie
+       bei M25. Die Haut kommt mit der Ruhe: wer 120 s nicht
+       angefasst ward, fließt nicht mehr und hält still, was in ihm
+       steht — frischer Nachschub weicht sie auf. Sechs Tore:
+       Kriechen und Mengentreue, Bahn-Ordnung, Häute, Eckensammlung
+       mit Bodenübergabe, Muell-Absage, Zwillinge bitgleich.
+       Gemessen, nicht erfunden: Wasser braucht 35 s durch 2,4 m
+       Wand, Öl 1618 s, Honig rund zehn Stunden — Farbe bleibt
+       unterwegs stehen, denn die Kubik der dünn werdenden Schicht
+       bremst sie aus. Honest gaps: einspurige Kolonne, kein
+       Grundriss; Spritzer und das Abfärben an M16-Materialien
+       folgen mit der Tür in die Szene.)*
 - [ ] Ehrliche Zwei-Regime-Grenze: der See macht Wellen (M14s Löser),
       die Schicht nicht (dieser Löser); ein Eimer in den See ist ein
       Aufschlag mit Welle (M14s 5c), ein Eimer auf den Boden ist ein
