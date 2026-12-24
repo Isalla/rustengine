@@ -386,6 +386,14 @@ name, the console reaches all of them anyway):
   and rolls outward from the impact. Six gates, twin runs bit-equal,
   stamps pinned. Honestly: the windowed picture scene follows the
   picture step; the strike is a volume crater, not a splash of foam.
+- **The substance table is a source**: `re_physics::substanz` keeps
+  water, oil, paint, honey and sludge — each with viscosity, density,
+  surface tension, stickiness, drying time and colour. In the editor
+  the table lives as one cell behind two doors: `substanz.lesen`
+  reports the whole set with a stamp, `substanz.setzen` corrects one
+  field — junk, unknown substances and unknown fields refuse and
+  leave the table untouched. Honestly: everyday approximations, no
+  panel, and the shader drinks once the thin film arrives.
 - **Materials**: `material.export {material, pfad}` writes one
   library material as engine JSON, `material.import {pfad}` adds a
   JSON back to the library with file-stamp dedup like `asset.lade` —

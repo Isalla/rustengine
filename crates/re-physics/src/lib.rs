@@ -66,6 +66,7 @@ mod solver;
 mod sprengung;
 mod stepper;
 mod stoff;
+mod substanz;
 mod truemmer;
 mod vehicle;
 mod world;
@@ -85,6 +86,7 @@ pub use sprengung::{
 };
 pub use stepper::{Stepper, StepperCfg, StepperReport};
 pub use stoff::{DruckCfg, DruckKoerper, Ort, Stoff, StoffCfg};
+pub use substanz::{namen, standard, Substanz, Tafel as SubstanzTafel, FELDER as SUBSTANZ_FELDER};
 pub use truemmer::{rotzeit, Haufen, Haufenstueck, SETZFARKTOR, SETZZEIT};
 pub use vehicle::Kart;
 pub use world::{World, WorldCfg};

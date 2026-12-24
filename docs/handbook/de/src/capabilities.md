@@ -414,6 +414,14 @@ Konsole erreicht sie ohnehin alle):
   festgenagelt. Ehrlich: die Bild-Szene im Fenster folgt dem
   Bild-Schritt; der Schlag ist eine Volumen-Mulde, kein Splash mit
   Schaum.
+- **Die Substanz-Tafel ist eine Quelle**: `re_physics::substanz` führt
+  Wasser, Öl, Farbe, Honig und Schlamm — je Viskosität, Dichte,
+  Oberflächen­spannung, Anhaften, Trocknungszeit und Farbe. Im Editor
+  wohnt die Tafel als eine Zelle hinter zwei Türen: `substanz.lesen`
+  meldet das ganze Set samt Stempel, `substanz.setzen` korrigiert ein
+  Feld — Muell, unbekannte Stoffe und Felder sagen ab und lassen die
+  Tafel unangetastet. Ehrlich: Näherungswerte aus dem Alltag, kein
+  Panel, der Shader trinkt erst mit dem Dünnfilm.
 - **Materialien**: `material.export {material, pfad}` schreibt ein
   Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
   ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie

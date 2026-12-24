@@ -2352,6 +2352,17 @@ decides otherwise.*
       each with viscosity, density, surface tension, stickiness,
       drying time, colour; one door reads the set, one door applies
       it — mouse, agent and shader drink from the same source
+       *(first strike landed 2026-12-24: `re_physics::substanz` carries
+       the table — five substances with viscosity, density, surface
+       tension, stickiness, drying time (null = never dries) and
+       colour; every row is checked against its range and every
+       refusal leaves the table untouched. In the editor it lives as
+       one cell behind two doors: `substanz.lesen` reports the whole
+       set with stamp `9d760f653e956f64`, `substanz.setzen` corrects
+       one field (a negative `trocknet` declares it undrying). Eight
+       gates. Honest gaps: the numbers are everyday approximations,
+       not measurements; there is no panel yet, and the shader drinks
+       once the thin-film solver follows.)*
 - [ ] Thin-film solver (creep flow): layer depth as a field over wall
       and floor, spreading by h³ / viscosity — paint runs even and
       slow, honey noticeably slower, water sheers off at once;

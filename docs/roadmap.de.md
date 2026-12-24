@@ -2524,6 +2524,17 @@ M26 eingeplant, solange der Autor nicht anders entscheidet.*
       je Viskosität, Dichte, Oberflächenspannung, Anhaften,
       Trocknungszeit, Farbe; eine Tür liest das Set, eine Tür setzt es
       — Maus, Agentin und Shader trinken aus derselben Quelle
+       *(erster Schlag gelandet 2026-12-24: `re_physics::substanz` trägt
+       die Tafel — fünf Stoffe mit Viskosität, Dichte,
+       Oberflächenspannung, Anhaften, Trocknungszeit (null = trocknet
+       nie) und Farbe, jede Zeile prüft gegen ihren Bereich, jede
+       Absage lässt die Tafel unangetastet. Im Editor wohnt sie als
+       eine Zelle hinter zwei Türen: `substanz.lesen` meldet das ganze
+       Set samt Stempel `9d760f653e956f64`, `substanz.setzen`
+       korrigiert ein Feld (negatives `trocknet` meldet trocknungslos).
+       Acht Tore. Honest gaps: die Zahlen sind Näherungswerte aus dem
+       Alltag, keine Messdaten; ein Panel gibt es noch nicht, und der
+       Shader trinkt erst, sobald der Dünnfilm-Löser folgt.)*
 - [ ] Dünnfilm-Löser (Kriechstrom): Schichtdicke als Feld auf Wand
       und Boden, Ausbreitung mit h³ / Viskosität — Farbe läuft langsam
       und gleichmäßig, Honig spürbar langsamer, Wasser rinnt sofort

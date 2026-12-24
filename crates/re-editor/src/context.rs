@@ -93,6 +93,10 @@ pub struct EditorContext {
     pub prof: crate::profile::SharedProfiler,
     /// Materialgraph-Dokument (Knoten und Kanalausgaenge).
     pub material: crate::material::SharedMaterialDoc,
+    /// M27 Kiste 1: die Substanz-Tafel — eine Zelle fuer alles:
+    /// Tueren, spaeter Panel und Shader; `substanz.lesen` und
+    /// `substanz.setzen` teilen denselben Stand.
+    pub substanz: crate::substanz::SharedSubstanzTafel,
     /// Die zentrale Provider-Einstellung (Box AG): eine Zelle fuer
     /// alles — Panel, Fenster, Agentin; `agent.run` verweigert ohne
     /// sie ehrlich.
@@ -860,6 +864,12 @@ impl EditorContext {
         );
         crate::vorlage::register_vorlage_tools(&mut capabilities, project.clone());
         crate::szene::register_szene_tools(&mut capabilities, project.clone(), workspace.clone());
+        // M27 Kiste 1: die Substanz-Tafel als eine Zelle — die beiden
+        // Tueren `substanz.lesen` und `substanz.setzen` teilen sie mit
+        // spaeterem Panel und Shader.
+        let substanz: crate::substanz::SharedSubstanzTafel =
+            Arc::new(Mutex::new(re_physics::SubstanzTafel::quelle()));
+        crate::substanz::register_substanz_tools(&mut capabilities, substanz.clone());
         register_import_tools(&mut capabilities, project.clone(), workspace.clone());
         register_outliner_tools(&mut capabilities, world.clone(), registry.clone());
         // Stufen-1-Plugins (ADR-0007): VFX, Animation und der neue
@@ -1093,6 +1103,7 @@ impl EditorContext {
             terrain: terrain_doc,
             prof,
             material: material_doc,
+            substanz,
             agent_cfg,
             stimm_konfig,
             engine_cfg,
