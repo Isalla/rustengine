@@ -5,6 +5,8 @@
 //! Wert dahinter; verschachtelte Glechnamen sind im Vertrag nicht
 //! vorgesehen und werden nicht unterstützt.
 
+use std::borrow::Cow;
+
 /// Zahl hinter `"key":` — akzeptiert Ganzzahl-, Komma- und
 /// Exponent-Schreibweise (Go schreibt Fließkommas mit `e`).
 pub fn number(body: &[u8], key: &str) -> Option<f64> {
@@ -146,6 +148,46 @@ pub fn uint(body: &[u8], key: &str) -> Option<u64> {
     number(body, key).map(|v| v.max(0.0) as u64)
 }
 
+/// Der Text hinter `"key":"…"` als Byte-Schnitt, mit gelösten
+/// Grund-Escape-Sequenzen (`\"`, `\\`, `\/`, `\n`, `\t`, `\r`).
+/// Fremde Escapes und abgebrochene Strings sind `None` — der Leser
+/// rät nie, er bricht ab.
+pub fn string<'a>(body: &'a [u8], key: &str) -> Option<Cow<'a, [u8]>> {
+    let at = value_start(body, key)?;
+    if body[at] != b'"' {
+        return None;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut plain_start = at + 1;
+    let mut i = at + 1;
+    while i < body.len() {
+        match body[i] {
+            b'"' => {
+                out.extend_from_slice(&body[plain_start..i]);
+                return Some(Cow::Owned(out));
+            }
+            b'\\' => {
+                out.extend_from_slice(&body[plain_start..i]);
+                let next = *body.get(i + 1)?;
+                let decoded = match next {
+                    b'"' => b'"',
+                    b'\\' => b'\\',
+                    b'/' => b'/',
+                    b'n' => b'\n',
+                    b't' => b'\t',
+                    b'r' => b'\r',
+                    _ => return None,
+                };
+                out.push(decoded);
+                i += 2;
+                plain_start = i;
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
 /// Das Teil-Objekt hinter `"key":{…}` — inklusive schließender Klammer
 /// nicht verschachtelt gezählt, String-Rümpfe ignoriert. So bleiben
 /// `observer`- und `entity`-Felder sauber getrennt, auch wenn beide ein
@@ -262,5 +304,23 @@ mod tests {
         assert_eq!(number(b, "a"), Some(100.0));
         assert_eq!(number(b, "b"), Some(-0.5));
         assert_eq!(number(b, "c"), Some(0.0));
+    }
+
+    #[test]
+    fn text_felder_escapes_und_aborne() {
+        let b = br#"{"op":"lobby_join","player":"ada \"die\" x","secret":"a\\b\n"}"#;
+        assert_eq!(string(b, "op").as_deref(), Some(&b"lobby_join"[..]));
+        assert_eq!(
+            string(b, "player").as_deref(),
+            Some(&b"ada \"die\" x"[..]),
+            "Anfuehrungszeichen bleiben Text"
+        );
+        assert_eq!(string(b, "secret").as_deref(), Some(&b"a\\b\n"[..]));
+        assert_eq!(string(b, "feHLT"), None);
+        // Fremder Escape und abgebrochener String: abbrechen, nicht raten.
+        assert_eq!(string(br#"{"a":"x\qy"}"#, "a"), None);
+        assert_eq!(string(br#"{"a":"brucht"#, "a"), None);
+        // Ein Value, der kein String ist: auch abbrechen.
+        assert_eq!(string(br#"{"a":7}"#, "a"), None);
     }
 }

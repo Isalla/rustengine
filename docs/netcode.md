@@ -206,3 +206,36 @@ bit-identical re-bakes, a flip-every-byte and cut-everywhere
 corruption battery that must always end in an error, and the
 proof that the recorded stream replays the live match's full
 state track — tick by tick, not just at the tip.
+
+## 10. Lobbies (M29 box 2)
+
+`re_net::lobby` is the waiting-room mechanism: `create` opens a
+session (the creator is owner and first member), `join` and `leave`
+move players, `search` lays the open sessions out — canonically
+sorted by `(name, id)`, so the same command script bakes
+bit-identical answers (the determinism doctrine, unchanged). A
+journal numbers every state change with a monotonic `seq`; rejected
+attempts never dirty it. When the owner leaves, the session closes —
+a waiting room without a doorkeeper is none.
+
+Sessions may carry a `secret`; a join must match it, compared in
+constant time over the content. This is a doorstep, not encryption:
+secrets ride the wire in the clear. Real session encryption needs
+crypto, and this crate neither hand-rolls crypto nor takes a
+dependency (ADR-0006) — it stays an honest leftover of the box. The
+listing never carries the secret, only a `privat` flag.
+
+The JSONL skin (same style as §5, one object per line) parses
+`lobby_create`, `lobby_join`, `lobby_leave` and `lobby_list` (with
+`prefix`, `region`, `public_only`, `limit`), and `Lobby::anwenden`
+answers one line with keys sorted as `json.Marshal` would write them
+— errors answer `{"ereignis":"error","seq":…,"why":…}` and the
+stream continues. Limits are hard: names ≤ 64 bytes, region ≤ 32,
+players ≤ 256, secrets ≤ 64; lying fields are errors, never hints.
+
+`tests/lobby.rs` (8 gates) walks the happy path with its journal
+track, pins the rejection battery (unknown, full, duplicate, wrong
+secret, name and size limits), the canonical `(name, id)` listing,
+the filter and cap behaviour, golden JSONL answers, the no-secret-
+on-the-wire rule and a re-run that bakes byte-identical answers and
+journal.

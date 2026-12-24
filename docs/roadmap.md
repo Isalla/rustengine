@@ -2716,6 +2716,17 @@ doors.*
       drives it yet)*
 - [ ] Matchmaking and lobbies: session discovery, join and leave,
       encrypted sessions
+      *(first strike landed 2026-12-24: `re_net::lobby` carries the
+      mechanism — sessions in a `BTreeMap`, listings canonically
+      sorted by (name, id) so a re-run bakes bit-identical answers,
+      a monotonic-`seq` journal that rejected attempts never dirty,
+      owner-departure closing the room, secrets compared in constant
+      time but honest about what they are: a doorstep, not
+      encryption (`tests/lobby.rs`: 8 gates; docs/netcode.md §10).
+      Honest leftover: real session encryption is deliberately not
+      hand-rolled here — it needs a crypto decision this crate
+      cannot take under ADR-0006 — and the JSONL skin is not yet
+      wired into `host.rs`/`netd` as a live command surface)*
 - [ ] Gameplay replays: record the input stream, replay it
       byte-identical — M21's statistics seams feed the scoreboard
       *(first strike landed 2026-12-24: `re_net::replay` carries the

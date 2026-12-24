@@ -222,3 +222,39 @@ Abschnitt-überall-Beschädigungs-Prüfung, die stets im Fehler
 enden muss, und den Beweis, dass der aufgezeichnete Strom die
 volle Stand-Spur der Live-Partie nachspielt — Takt für Takt,
 nicht erst am Ende.
+
+## 10. Wartezimmer (M29 Kiste 2)
+
+`re_net::lobby` ist die Wartezimmer-Mechanik: `erzeugen` öffnet eine
+Sitzung (der Erzeuger ist Besitzer und erstes Mitglied), `beitreten`
+und `verlassen` bewegen die Spieler, `suchen` legt die offenen
+Sitzungen aus — kanonisch sortiert nach `(name, id)`, also backt
+derselbe Befehls-Fahrplan bitgleiche Antworten (die
+Determinismus-Doktrin, unangetastet). Ein Protokoll nummeriert jede
+Stand-Änderung mit monotonem `seq`; abgewiesene Versuche machen es
+nicht dreckig. Geht der Besitzer, schließt die Sitzung — eine
+Warteschlange ohne Türsteher ist keine.
+
+Sitzungen dürfen einen Schlüssel (`secret`) tragen; ein Beitritt muss
+ihn treffen, verglichen in Konstantzeit über den Inhalt. Das ist
+eine Türschwelle, keine Verschlüsselung: auf der Leitung steht der
+Schlüssel im Klartext. Echte Sitzung-Verschlüsselung braucht Krypto,
+und dieses Crate macht Krypto nicht handgemacht und nimmt kein Crate
+(ADR-0006) — sie bleibt ehrlicher Rest der Kiste. Die Auslage trägt
+nie den Schlüssel, nur ein `privat`-Feld.
+
+Die JSONL-Haut (derselbe Stil wie §5, ein Objekt pro Zeile) zerlegt
+`lobby_create`, `lobby_join`, `lobby_leave` und `lobby_list` (mit
+`prefix`, `region`, `public_only`, `limit`), und `Lobby::anwenden`
+antwortet eine Zeile mit sortierten Schlüsseln, wie `json.Marshal`
+sie schreiben würde — Fehler antworten
+`{"ereignis":"error","seq":…,"why":…}`, der Strom läuft weiter. Die
+Grenzen sind hart: Namen ≤ 64 Bytes, Region ≤ 32, Spieler ≤ 256,
+Schlüssel ≤ 64; lügende Felder sind Fehler, nie Winke.
+
+`tests/lobby.rs` (8 Tore) geht den Glücklichweg mit seiner
+Protokoll-Spur, nagelt die Abweisungs-Batterie (unbekannt, voll,
+doppelt, falscher Schlüssel, Namens- und Mengen-Grenzen), die
+kanonische `(name, id)`-Auslage, das Filter- und Cap-Verhalten,
+Gold-Antworten als JSONL, die Regel „kein Schlüssel auf die Leitung“
+und ein Nachfahren, das bitgleiche Antworten und Protokolle backt.

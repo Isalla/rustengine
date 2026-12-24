@@ -2907,6 +2907,18 @@ deterministische Zwillinge, Registry-Türen.*
       Sitzung, und kein Spiel fährt ihn noch)*
 - [ ] Paarung und Wartezimmer: Sitzungs-Suche, Beitritt und
       Abschied, verschlüsselte Sitzungen
+      *(erster Schlag gelandet 2026-12-24: `re_net::lobby` trägt die
+      Mechanik — Sitzungen im `BTreeMap`, Auslage kanonisch nach
+      (name, id) sortiert, also backt ein Nachfahren bitgleiche
+      Antworten; ein Protokoll mit monotonem `seq`, das abgewiesene
+      Versuche nicht dreckig machen; Besitzers Abschied schließt die
+      Runde; Schlüssel verglichen in Konstantzeit, aber ehrlich
+      benannt: eine Türschwelle, keine Verschlüsselung
+      (`tests/lobby.rs`: 8 Tore; docs/netcode.md §10). Ehrlicher
+      Rest: echte Sitzung-Verschlüsselung wird hier bewusst nicht
+      handgemacht — sie braucht eine Krypto-Entscheidung, die dieses
+      Crate unter ADR-0006 nicht treffen kann — und die JSONL-Haut
+      steckt noch nicht als live Befehls-Ebene in `host.rs`/`netd`)*
 - [ ] Nachspiele: den Eingabe-Strom aufzeichnen und zeichengleich
       wieder abspielen — die Statistik-Nähte aus M21 speisen die
       Tafel
