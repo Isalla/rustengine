@@ -68,7 +68,10 @@ pub use immersive::{
     ObjectTrack, ReofError, ReofStream, ReverbRoute, SinkCaps, REOF_MAGIC, REOF_VERSION,
 };
 pub use mixer::{Handle, Mixer, MixerCfg, VoiceCmd};
-pub use noten::{naechster_halbton, note_hz, raster_zeit, schnappe, skala, SKALEN_NAMEN};
+pub use noten::{
+    naechster_halbton, note_hz, raster_zeit, schlag_zeit, schlag_zu_zeit, schnappe, skala,
+    stufen_zeit, zeit_auf_stufe, SKALEN_NAMEN,
+};
 pub use out::{binaural_law, foa_decode_stereo, foa_encode, vbap_51, BinauralLaw, Layout};
 pub use raumklang::{
     deckung, lage, tauch_mix, zone_at, Bedeckung, Daempfer, KlangZone, Klanglage, TauchMix, Wand,

@@ -2692,7 +2692,27 @@ der Tour (M28).*
 - [ ] Ein Takt-Dokument: BPM und ein Schritt-/Takt-Raster als Daten
       — arrangierte Musik statt Ton-Bündel; des Sequenzers
       Audio-Tasten reiten das Raster, Zwillinglauf-Determinismus
-      wie überall
+      wie überall *(erster Schlag
+      gelandet 2026-12-24: der Takt-Kern in `re_audio::noten` atmet
+      ohne Transzendente — `schlag_zeit` teilt 60 durchs Tempo
+      (klemmt auf 20..=300, Müll fällt aufs Haus-Tempo 120),
+      `stufen_zeit` schneidet den Schlag in 1..=16 Teile,
+      `schlag_zu_zeit` reitet Schlagzahlen auf die Zeitachse und
+      `zeit_auf_stufe` hobelt Zeiten auf die nächste Rasterstufe;
+      zwei Kern-Tore wachen über Anker, Klemmung und den
+      Zwillingssatz. Das Audio-Dokument trägt das Takt-Feld `tempo`
+      (bpm, Schläge, Stufen; Default 120/4/4 — Altdokumente ohne
+      Feld atmen weiter wie das Haus), die Tür `audio.tempo.set`
+      setzt jedes Feld einzeln, klemmt und meldet die Sekunden
+      (Schlag, Stufe, Taktlänge) zurück, `audio.get` liest den Takt
+      mit, und `audio.ai.music` darf mit `takt_raster` die
+      Rasterstufe des Dokuments als Längen-Raster nehmen. Die
+      Sequenzer-Tür `seq.key.set` reitet mit: `schlag` (Schlagzahl)
+      überstimmt `t`, `rastern` hobelt die Zeit auf die Stufe —
+      drei Redaktions-Tore wachen über Atmung, Undo und Reiten.
+      Ehrlicher Rest: Das Panel zeigt den Takt noch nicht, die
+      Musik-Tür schreibt weiter Einzel-Ereignisse (Akkorde bleiben
+      Bündel), und ein Klick-Arrangement fehlt.)*
 
 ## M28 — Finale: die Demo-Tour — ein Tag im Hafen ⬜
 

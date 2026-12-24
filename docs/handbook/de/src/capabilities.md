@@ -43,7 +43,12 @@ KI-Zeile des Audio-Panels teilen die Tür, Sequenzer-Audiokeys setzen
 das Ergebnis auf die Timeline. Der Noten-Patch kennt zusätzlich das
 `note`-Feld (Halbton → Hz, 69 = A4 = 440); `audio.ai.music` rastet
 Töne optional in eine Skala ein (`skala`) und rundet Längen auf ein
-Takt-Raster (`raster`).
+Takt-Raster (`raster`). Das Takt-Dokument des Audio-Dokuments hält
+Tempo, Schläge pro Takt und Unterteilung als Daten
+(`audio.tempo.set`, `audio.get`); `audio.ai.music` kann deren
+Rasterstufe übernehmen (`takt_raster`), und `seq.key.set` reitet
+den Takt: `schlag` setzt Keys auf Schlagzahlen, `rastern` hobelt
+sie auf die Stufe.
 
 ## Welt-Werkzeuge
 

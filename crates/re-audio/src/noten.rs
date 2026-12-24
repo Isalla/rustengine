@@ -131,6 +131,49 @@ pub fn raster_zeit(t: f32, schritt: f32) -> f32 {
     }
 }
 
+// ── Das Takt-Dokument: Reiten auf dem Schlag-Raster ────────────────
+
+/// Das Haus-Tempo, wenn Muell fragt: 120 Schlaege pro Minute.
+pub const STANDARD_BPM: f32 = 120.0;
+/// Das Tempo klemmt zwischen 20 und 300 — weiter atmet kein Takt.
+const BPM_UNTEN: f32 = 20.0;
+const BPM_OBEN: f32 = 300.0;
+/// Stufen pro Schlag (Unterteilung) klemmen von 1 bis 16.
+const STUFEN_OBEN: u32 = 16;
+
+/// Sekunden pro Schlag: 60 geteilt durchs Tempo. Nicht-endliches Tempo
+/// faellt aufs Haus-Tempo, endliches klemmt auf 20..=300 — die Leiter
+/// hat Rander, keine Abgruende.
+pub fn schlag_zeit(bpm: f32) -> f32 {
+    if !bpm.is_finite() {
+        return 60.0 / STANDARD_BPM;
+    }
+    60.0 / bpm.clamp(BPM_UNTEN, BPM_OBEN)
+}
+
+/// Sekunden pro Rasterstufe: der Schlag, gleichmaessig in `stufen`
+/// Teile geschnitten (Unterteilung 1..=16, 0 gilt als 1).
+pub fn stufen_zeit(bpm: f32, stufen: u32) -> f32 {
+    let n = stufen.clamp(1, STUFEN_OBEN) as f32;
+    schlag_zeit(bpm) / n
+}
+
+/// Eine Schlagzahl in Sekunden: Position 0 ist der Anfang, 4 liegt
+/// nach vier Schlaegen. Negative und nicht-endliche Zahlen reiten
+/// nicht — sie sitzen beim Anfang fest.
+pub fn schlag_zu_zeit(schlag: f32, bpm: f32) -> f32 {
+    if !schlag.is_finite() || schlag <= 0.0 {
+        return 0.0;
+    }
+    schlag * schlag_zeit(bpm)
+}
+
+/// Eine Zeit aufs Takt-Raster hobeln: die naechste Rasterstufe des
+/// gegebenen Tempos und der Unterteilung (`raster_zeit` tut den Tritt).
+pub fn zeit_auf_stufe(t: f32, bpm: f32, stufen: u32) -> f32 {
+    raster_zeit(t, stufen_zeit(bpm, stufen))
+}
+
 // ── Unit-Tore ──────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -233,5 +276,61 @@ mod tests {
         };
         assert_eq!(leiter(), leiter(), "der Kamm meldete zwei Wahrheiten");
         assert_eq!(rastern(), rastern(), "das Raster meldete zwei Wahrheiten");
+    }
+
+    #[test]
+    fn der_takt_atmet_stufenweise() {
+        // Anker: 120 bpm sind halbe Sekunden pro Schlag, viertelt
+        // achtel-Achtel (0,125 s). Zweierpotenzen rechnen exakt.
+        assert_eq!(schlag_zeit(120.0), 0.5);
+        assert_eq!(stufen_zeit(120.0, 4), 0.125);
+        assert_eq!(schlag_zeit(60.0), 1.0);
+        // Klemmung und Muell: die Leiter hat Rander, keine Abgruende.
+        // Geteilt durchs Tempo kehr sich die Welt um: tiefe Klemme =
+        // langster Schlag, hohe Klemme = kurzesten.
+        assert_eq!(schlag_zeit(1.0), 60.0 / BPM_UNTEN);
+        assert_eq!(schlag_zeit(9999.0), 60.0 / BPM_OBEN);
+        assert_eq!(schlag_zeit(0.0), 60.0 / BPM_UNTEN);
+        assert_eq!(schlag_zeit(f32::NAN), 0.5, "Muell atmet Haus-Tempo");
+        assert_eq!(schlag_zeit(f32::INFINITY), 0.5);
+        assert_eq!(stufen_zeit(120.0, 0), 0.5, "null Stufen sind eine");
+        assert_eq!(stufen_zeit(120.0, 999), schlag_zeit(120.0) / 16.0);
+        // Reiten: Schlagzahlen werden Sekunden, Muell sitzt beim Anfang.
+        assert_eq!(schlag_zu_zeit(0.0, 120.0), 0.0);
+        assert_eq!(schlag_zu_zeit(4.0, 120.0), 2.0);
+        // Das Reiten folgt der Schlagzeit auf dem Fuss — identische Rechnung.
+        for b in [20.0f32, 60.0, 100.0, 120.0, 137.0, 300.0] {
+            assert_eq!(schlag_zu_zeit(4.0, b), 4.0 * schlag_zeit(b));
+        }
+        assert_eq!(schlag_zu_zeit(-1.0, 120.0), 0.0);
+        assert_eq!(schlag_zu_zeit(f32::NAN, 120.0), 0.0);
+        // Hobeln: die Zeit sucht die naechste Taktstufe.
+        assert_eq!(zeit_auf_stufe(0.6, 120.0, 4), 0.625);
+        assert_eq!(zeit_auf_stufe(0.6, 120.0, 2), 0.5);
+        assert_eq!(zeit_auf_stufe(f32::INFINITY, 120.0, 4), f32::INFINITY);
+    }
+
+    #[test]
+    fn der_takt_klingt_doppelt_gleich() {
+        let atmen = || {
+            [20.0f32, 60.0, 100.0, 120.0, 177.0, 300.0]
+                .iter()
+                .flat_map(|&b| (1..=16).map(move |s| (b, s)))
+                .map(|(b, s)| (schlag_zeit(b).to_bits(), stufen_zeit(b, s).to_bits()))
+                .collect::<Vec<(u32, u32)>>()
+        };
+        let reiten = || {
+            (0..64)
+                .map(|i| {
+                    let schlag = i as f32 * 0.35;
+                    (
+                        schlag_zu_zeit(schlag, 137.0).to_bits(),
+                        zeit_auf_stufe(schlag, 137.0, 4).to_bits(),
+                    )
+                })
+                .collect::<Vec<(u32, u32)>>()
+        };
+        assert_eq!(atmen(), atmen(), "der Takt meldete zwei Wahrheiten");
+        assert_eq!(reiten(), reiten(), "das Reiten meldete zwei Wahrheiten");
     }
 }

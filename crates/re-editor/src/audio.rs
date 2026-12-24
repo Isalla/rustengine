@@ -146,11 +146,75 @@ pub struct AudioBus {
     pub gain: f32,
 }
 
+/// Das Takt-Dokument (Ton-Kit Kiste 3): Tempo als Daten — Schlaege pro
+/// Minute, Schlaege pro Takt und die Unterteilung (Rasterstufen pro
+/// Schlag). Der Default atmet 120/4/4; die Rechenknechte liefert
+/// `re_audio::noten`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Tempo {
+    /// Schlaege pro Minute (klemmt auf 20..=300).
+    pub bpm: f32,
+    /// Schlaege pro Takt (klemmt auf 1..=16).
+    pub schlaege: u32,
+    /// Rasterstufen pro Schlag (klemmt auf 1..=16).
+    pub stufen: u32,
+}
+
+impl Default for Tempo {
+    fn default() -> Self {
+        Tempo {
+            bpm: re_audio::noten::STANDARD_BPM,
+            schlaege: 4,
+            stufen: 4,
+        }
+    }
+}
+
+impl Tempo {
+    /// Klemmt jede Zahl in ihren Bereich; nicht-endliches Tempo wird
+    /// Haus-Tempo (Kiste-1-Disziplin: Muell faellt aufs Neutrale).
+    pub fn geklemmt(&mut self) {
+        if !self.bpm.is_finite() {
+            self.bpm = re_audio::noten::STANDARD_BPM;
+        } else {
+            self.bpm = self.bpm.clamp(20.0, 300.0);
+        }
+        self.schlaege = self.schlaege.clamp(1, 16);
+        self.stufen = self.stufen.clamp(1, 16);
+    }
+
+    /// Sekunden pro Schlag.
+    pub fn schlag(&self) -> f32 {
+        re_audio::noten::schlag_zeit(self.bpm)
+    }
+
+    /// Sekunden pro Rasterstufe.
+    pub fn stufe(&self) -> f32 {
+        re_audio::noten::stufen_zeit(self.bpm, self.stufen)
+    }
+
+    /// Sekunden pro Takt (eine volle Runde).
+    pub fn laenge(&self) -> f32 {
+        self.schlag() * self.schlaege as f32
+    }
+
+    /// Die Takt-Angabe als JSON — dieselbe in `audio.get` und der Takt-Tuer.
+    pub fn json(&self) -> Value {
+        json!({
+            "bpm": self.bpm, "schlaege": self.schlaege, "stufen": self.stufen,
+            "schlag": self.schlag(), "stufe": self.stufe(), "laenge": self.laenge(),
+        })
+    }
+}
+
 /// Das Audio-Dokument: rein datenhaltig, klonbar fuer Undo.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AudioDoc {
     pub buses: Vec<AudioBus>,
     pub events: Vec<SoundEvent>,
+    /// Das Takt-Dokument: Altdokumente ohne dieses Feld atmen 120/4/4.
+    #[serde(default)]
+    pub tempo: Tempo,
 }
 
 impl AudioDoc {
@@ -1163,6 +1227,7 @@ fn demo_doc() -> AudioDoc {
             name: "sfx".into(),
             gain: 1.0,
         }],
+        tempo: Tempo::default(),
         events: vec![
             SoundEvent {
                 name: "tick".into(),
@@ -1267,6 +1332,7 @@ pub fn register_audio_tools(
                                       "sustain": ev.sustain, "release": ev.release },
                         })).collect::<Vec<_>>(),
                         "dauer": doc.dauer(),
+                        "tempo": doc.tempo.json(),
                     })
                 };
                 let eng = lock_engine(&e)?;
@@ -1274,6 +1340,7 @@ pub fn register_audio_tools(
                     "busse": summary["busse"],
                     "ereignisse": summary["ereignisse"],
                     "dauer": summary["dauer"],
+                    "tempo": summary["tempo"],
                     "stimmen": eng.aktive(),
                     "laufende": eng.aktive_namen(),
                     "takt": eng.takt(),
@@ -1353,6 +1420,52 @@ pub fn register_audio_tools(
                             .ok_or_else(|| format!("Bus '{name}' existiert nicht"))?;
                         b.gain = gain.clamp(0.0, 4.0);
                         Ok(json!({ "bus": name, "gain": b.gain }))
+                    },
+                )
+            },
+        );
+    }
+    {
+        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        seam.register(
+            ToolSpec::new(
+                "audio.tempo.set",
+                "Takt-Dokument setzen: 'bpm' (20-300), 'schlaege' (1-16 pro Takt), 'stufen' (1-16 Rasterstufen pro Schlag) — jedes Feld einzeln andernbar; gibt die Sekunden aus",
+                json!({ "typ": "object", "felder": {
+                    "bpm": { "typ": "number" },
+                    "schlaege": { "typ": "integer" },
+                    "stufen": { "typ": "integer" }
+                } }),
+            ),
+            move |args| {
+                if args
+                    .get("bpm")
+                    .or(args.get("schlaege"))
+                    .or(args.get("stufen"))
+                    .is_none()
+                {
+                    return Err("kein Takt-Feld gesetzt ('bpm', 'schlaege' oder 'stufen')".into());
+                }
+                let bpm = args.get("bpm").and_then(|v| v.as_f64()).map(|v| v as f32);
+                let schlaege = args.get("schlaege").and_then(|v| v.as_u64()).map(|v| v as u32);
+                let stufen = args.get("stufen").and_then(|v| v.as_u64()).map(|v| v as u32);
+                edit(
+                    &d,
+                    &st,
+                    &k,
+                    "Takt-Dokument geaendert",
+                    move |doc| {
+                        if let Some(v) = bpm {
+                            doc.tempo.bpm = v;
+                        }
+                        if let Some(v) = schlaege {
+                            doc.tempo.schlaege = v;
+                        }
+                        if let Some(v) = stufen {
+                            doc.tempo.stufen = v;
+                        }
+                        doc.tempo.geklemmt();
+                        Ok(doc.tempo.json())
                     },
                 )
             },
@@ -1788,13 +1901,14 @@ pub fn register_audio_tools(
         seam.register(
             ToolSpec::new(
                 "audio.ai.music",
-                "Aus einer Beschreibung ein Bund Klang-Ereignisse (Musik-Bausteine) erzeugen: die Agentin antwortet mit einem JSON-Feld von Patchen (1..=8) — einer undo-Schritt, benannt name-1..n; optional 'skala' (chromatisch|dur|moll|pentatonisch|blues) rastet Toene ein, 'raster' (Sekunden) rundet Laengen",
+                "Aus einer Beschreibung ein Bund Klang-Ereignisse (Musik-Bausteine) erzeugen: die Agentin antwortet mit einem JSON-Feld von Patchen (1..=8) — einer undo-Schritt, benannt name-1..n; optional 'skala' (chromatisch|dur|moll|pentatonisch|blues) rastet Toene ein, 'raster' (Sekunden) rundet Laengen, 'takt_raster' nimmt dafuer die Rasterstufe des Takt-Dokuments",
                 json!({ "typ": "object", "felder": {
                     "prompt": { "typ": "string" },
                     "name": { "typ": "string" },
                     "bus": { "typ": "string" },
                     "skala": { "typ": "string" },
-                    "raster": { "typ": "number" }
+                    "raster": { "typ": "number" },
+                    "takt_raster": { "typ": "boolean" }
                 } }),
             ),
             move |args| {
@@ -1827,6 +1941,20 @@ pub fn register_audio_tools(
                     .and_then(|v| v.as_f64())
                     .map(|v| v as f32)
                     .filter(|v| v.is_finite() && *v > 0.0);
+                // Takt-Reiten (Kiste 3): ohne eigenes 'raster' darf die
+                // Tuer die Rasterstufe des Dokument-Takts nehmen.
+                let raster = match raster {
+                    Some(r) => Some(r),
+                    None if args
+                        .get("takt_raster")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false) =>
+                    {
+                        let tempo = lock_doc(&d)?.tempo;
+                        Some(tempo.stufe())
+                    }
+                    None => None,
+                };
                 // Die Modellstimme erfaehrt, was die Tuer nachher rastet —
                 // surprise-freies Komponieren.
                 let mut zusatz = String::new();
@@ -2599,5 +2727,48 @@ mod tests {
         assert_eq!(b[1].note, None);
         assert_eq!(b[1].freq, 300.0);
         assert_eq!(b[0].bus, "sfx");
+    }
+
+    #[test]
+    fn das_takt_dokument_atmet_durch_die_tuer() {
+        let ctx = ctx();
+        // Frische Zelle: das Haus atmet 120/4/4 — halbe Schlaege,
+        // achtel-Achtel-Stufen, zwei Sekunden pro Takt.
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        let tempo = &get["tempo"];
+        assert_eq!(tempo["bpm"].as_f64().unwrap(), 120.0);
+        assert_eq!(tempo["schlaege"].as_u64().unwrap(), 4);
+        assert_eq!(tempo["stufen"].as_u64().unwrap(), 4);
+        assert_eq!(tempo["schlag"].as_f64().unwrap(), 0.5);
+        assert_eq!(tempo["stufe"].as_f64().unwrap(), 0.125);
+        assert_eq!(tempo["laenge"].as_f64().unwrap(), 2.0);
+        // Umbauen: 100 bpm und halbierte Stufen — 0,6 s pro Schlag,
+        // 0,3 s pro Stufe; das unberuehrte Feld bleibt stehen.
+        let out = ctx
+            .call("audio.tempo.set", json!({ "bpm": 100.0, "stufen": 2 }))
+            .unwrap();
+        assert_eq!(out["schlaege"].as_u64().unwrap(), 4);
+        assert!((out["schlag"].as_f64().unwrap() - 0.6).abs() < 1.0e-6);
+        assert!((out["stufe"].as_f64().unwrap() - 0.3).abs() < 1.0e-6);
+        // Klemmung: ueber die Welt_atmung hinaus gibt es nur Randwerte.
+        let out = ctx.call("audio.tempo.set", json!({ "bpm": 1e9 })).unwrap();
+        assert_eq!(out["bpm"].as_f64().unwrap(), 300.0);
+        let out = ctx
+            .call("audio.tempo.set", json!({ "schlaege": 0 }))
+            .unwrap();
+        assert_eq!(out["schlaege"].as_u64().unwrap(), 1);
+        // Ein leeres Buendel baut nichts um — es meldet nur.
+        assert!(ctx.call("audio.tempo.set", json!({})).is_err());
+        // Undo nimmt jeden Tritt zurueck — drei Tritte, drei zurueck.
+        for _ in 0..3 {
+            ctx.call("editor.undo", json!({})).unwrap();
+        }
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        assert_eq!(get["tempo"]["bpm"].as_f64().unwrap(), 120.0);
+        assert_eq!(get["tempo"]["schlaege"].as_u64().unwrap(), 4);
+        assert_eq!(get["tempo"]["stufen"].as_u64().unwrap(), 4);
+        // Altpapier ohne Takt-Fall faellt in die Hausatmung zurueck.
+        let alt: AudioDoc = serde_json::from_value(json!({ "buses": [], "events": [] })).unwrap();
+        assert_eq!(alt.tempo, Tempo::default());
     }
 }

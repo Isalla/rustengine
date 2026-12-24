@@ -802,14 +802,16 @@ pub fn register_seq_tools(
         );
     }
     {
-        let (d, st, k) = (doc.clone(), state.clone(), stack.clone());
+        let (d, st, k, ad) = (doc.clone(), state.clone(), stack.clone(), audio_doc.clone());
         seam.register(
             ToolSpec::new(
                 "seq.key.set",
-                "Key setzen oder ersetzen: 'spur', 't', 'wert' (Form je Spur-Art)",
+                "Key setzen oder ersetzen: 'spur', 't', 'wert' (Form je Spur-Art); statt 't' darf 'schlag' (Schlagzahl aufs Takt-Dokument) kommen, 'rastern' (true) hobelt die Zeit auf die Rasterstufe",
                 json!({ "typ": "object", "felder": {
                     "spur": { "typ": "string" },
                     "t": { "typ": "number" },
+                    "schlag": { "typ": "number" },
+                    "rastern": { "typ": "boolean" },
                     "wert": {}
                 } }),
             ),
@@ -819,11 +821,36 @@ pub fn register_seq_tools(
                     .and_then(|v| v.as_str())
                     .ok_or("Parameter 'spur' fehlt")?
                     .to_string();
-                let t = args
-                    .get("t")
-                    .and_then(|v| v.as_f64())
-                    .filter(|v| v.is_finite() && *v >= 0.0)
-                    .ok_or("'t' muss eine Zahl >= 0 sein")?;
+                // Zwei Wege auf die Zeitachse: Sekunden ('t') oder
+                // Schlagzahlen ('schlag') aufs Takt-Dokument. Der
+                // schlag ueberstimmt das t; ohne beides keine Zeit.
+                let tempo = {
+                    let adoc = ad
+                        .lock()
+                        .map_err(|_| "Audio-Sperre vergiftet".to_string())?;
+                    adoc.tempo
+                };
+                let gezaehlt = match args.get("schlag").and_then(|v| v.as_f64()) {
+                    Some(schlag) if schlag.is_finite() => {
+                        re_audio::noten::schlag_zu_zeit(schlag as f32, tempo.bpm) as f64
+                    }
+                    _ => args
+                        .get("t")
+                        .and_then(|v| v.as_f64())
+                        .filter(|v| v.is_finite() && *v >= 0.0)
+                        .ok_or("'t' (oder 'schlag') muss eine Zahl >= 0 sein")?,
+                };
+                // Hobeln auf die Rasterstufe, wenn das Raster verlangt wird.
+                let t = if args
+                    .get("rastern")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+                {
+                    re_audio::noten::zeit_auf_stufe(gezaehlt as f32, tempo.bpm, tempo.stufen)
+                        as f64
+                } else {
+                    gezaehlt
+                };
                 let wert = args
                     .get("wert")
                     .filter(|v| !v.is_null())
@@ -2590,6 +2617,57 @@ mod tests {
             )
             .unwrap();
         }
+    }
+
+    #[test]
+    fn keys_reiten_den_takt() {
+        let ctx = takt_welt("ritt");
+        // 128 bpm: 60/128 = 0,46875 s pro Schlag — exakt in binärer
+        // Arithmetik, die Stufen (vier pro Schlag) sind es auch.
+        ctx.call("audio.tempo.set", json!({ "bpm": 128.0 }))
+            .unwrap();
+        ctx.call("seq.track.add", json!({ "spur": "ritt", "art": "audio" }))
+            .unwrap();
+        // Reiten: Schlag 3 landet bei 3 * 0,46875 = 1,40625 Sekunden.
+        let out = ctx
+            .call(
+                "seq.key.set",
+                json!({ "spur": "ritt", "schlag": 3.0, "wert": { "event": "gong", "an": true } }),
+            )
+            .unwrap();
+        assert!((out["t"].as_f64().unwrap() - 1.40625).abs() < 1.0e-6);
+        // Der 'schlag' ueberstimmt ein mitgeschicktes 't'.
+        let out = ctx
+            .call(
+                "seq.key.set",
+                json!({ "spur": "ritt", "t": 99.0, "schlag": 2.0, "wert": { "event": "gong", "an": true } }),
+            )
+            .unwrap();
+        assert!((out["t"].as_f64().unwrap() - 0.9375).abs() < 1.0e-6);
+        // Hobeln: 0,6 s sucht die naechste Stufe (0,1171875 s) —
+        // 5 Stufen sind 0,5859375 s.
+        let out = ctx
+            .call(
+                "seq.key.set",
+                json!({ "spur": "ritt", "t": 0.6, "rastern": true, "wert": { "event": "gong", "an": true } }),
+            )
+            .unwrap();
+        assert!((out["t"].as_f64().unwrap() - 0.5859375).abs() < 1.0e-6);
+        // Ohne Hobeln bleibt die Zeit, wie sie kam; ohne jede Angabe
+        // meldet die Tuer.
+        let out = ctx
+            .call(
+                "seq.key.set",
+                json!({ "spur": "ritt", "t": 0.613, "wert": { "event": "gong", "an": true } }),
+            )
+            .unwrap();
+        assert!((out["t"].as_f64().unwrap() - 0.613).abs() < 1.0e-9);
+        assert!(ctx
+            .call(
+                "seq.key.set",
+                json!({ "spur": "ritt", "wert": { "event": "gong", "an": true } })
+            )
+            .is_err());
     }
 
     #[test]

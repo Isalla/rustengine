@@ -2508,7 +2508,27 @@ the exact slot picks itself before the tour (M28).*
       grid arrives with Kiste 3 (the tempo document).)*
 - [ ] A tempo document: BPM and a step/bar grid as data — arranged
       music instead of tone bundles; the sequencer's audio keys
-      ride the grid, twin-run determinism proofs as everywhere
+      ride the grid, twin-run determinism proofs as everywhere *(first strike
+      landed 2026-12-24: the tempo core in `re_audio::noten` breathes
+      without transcendentals — `schlag_zeit` divides 60 by the tempo
+      (clamped to 20..=300, garbage falls back to the house tempo 120),
+      `stufen_zeit` cuts the beat into 1..=16 parts,
+      `schlag_zu_zeit` rides beat numbers onto the time axis, and
+      `zeit_auf_stufe` planes times onto the next grid step; two core
+      gates watch the anchors, the clamping and the twin run. The
+      audio document carries the `tempo` field (bpm, beats, steps;
+      default 120/4/4 — legacy documents without the field keep
+      breathing like the house), the door `audio.tempo.set` sets each
+      field singly, clamps, and reports the seconds (beat, step, bar
+      length) back, `audio.get` reads the tempo along, and
+      `audio.ai.music` may take the document's grid step as its
+      length raster via `takt_raster`. The sequencer door
+      `seq.key.set` rides along: `schlag` (a beat number) overrules
+      `t`, and `rastern` planes the time onto the step — three
+      editor gates watch the breathing, the undo and the riding.
+      Honest leftovers: the panel does not show the tempo yet, the
+      music door still writes single events (chords remain bundles),
+      and a click-arranger is missing.)*
 
 ## M28 — Final: the demo tour — a day in the port ⬜
 

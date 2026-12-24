@@ -40,6 +40,11 @@ audio keys place the result on the timeline.
 The note patch also knows the `note` field (semitone → Hz,
 69 = A4 = 440 Hz); `audio.ai.music` optionally snaps tones into a
 scale (`skala`) and rounds lengths onto a step grid (`raster`).
+The audio document's tempo document keeps BPM, beats per bar and
+subdivision as data (`audio.tempo.set`, `audio.get`);
+`audio.ai.music` can borrow its grid step (`takt_raster`), and
+`seq.key.set` rides the tempo: `schlag` places keys by beat number,
+`rastern` snaps them onto the grid step.
 
 ## World tools
 
