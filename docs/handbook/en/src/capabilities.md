@@ -430,7 +430,11 @@ Four eras joined the registry after the basics above:
   same current field as `meer.stroemung` and reports the new state,
   velocity, sink rate and status — a leaf skims and drifts away, a
   grain sinks and settles, a calm field at density 1 does not stir,
-  bit-exactly.
+  bit-exactly. And whatever the surf kicks up over sand clouds the
+  very same water: `meer.sediment` reports bed load, resuspension and
+  deposition and from them the concentration — its clarity `1−konz`
+  is the very number `meer.truebung` takes, one truth rather than two
+  knobs; a flat sea and a rock floor stay bit-exactly clear.
 - **World clock (`weltuhr.*`)** — one deterministic time function for
   the whole world: world seconds bake the sun ray, the sky colour, the
   season's tent weights and a PCG colour dress on house trigonometry,

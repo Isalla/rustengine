@@ -2200,6 +2200,22 @@ Sicherheits-Phase, solange der Autor nicht anders entscheidet.*
       ehrlich als grobe Stufe gekennzeichnet); das Konzentrations-Feld
       IST die
       Trübung — eine Wahrheit, nicht zwei Regler
+      *(erster Schlag gelandet 2026-12-24: der Kern `re_render::sediment`
+      hält die Rechnung in Haus-Arithmetik — Brechen-Gewicht als
+      `rollend + stossend` aus demselben Walzen-Zelt (keine zweite
+      Scheide), Nachschub `0,35·sandig·b·H` (Fels wirbelt bitgenau
+      nichts), Absetzen `0,5·(1−min(1, Strom/0,25))`, stationäre
+      Lösung `resusp/(resusp+absetz+0,15)` als Konzentration immer
+      unter eins und bei glatter See bitgenau null, Grundlast
+      quadratisch im Schub mit vollem Deckel, Aufbau `absetz·konz`;
+      die Klarheit `1−konz` ist exakt komplementär und genau die Zahl,
+      die `meer.truebung` als 'klarheit' nimmt — eine Wahrheit, nicht
+      zwei Regler; die Tür `meer.sediment` meldet alles samt Kleidung
+      (klar bis sandbrei) und Wertstempel, Zwillinge melden bitgleich,
+      vier Goldstempel festzunagelt; ehrlich: grobe Stufe — keine über
+      die Zeit geführte Karte, keine Korn-Sortierung, Verbraucher
+      führen die Zeit; an der Szenen-Pipeline wurde nichts angefasst,
+      Idle-Bild und alle Goldstempel bleiben bitgleich)*
 - [ ] Physikalisch getrackte Kaustiken (die M7-Spur): dielektrisches
       Material im Pathtrader-Kern und seinem WGSL-Spiegel — Snell,
       Totalreflexion, Fresnel; der Bake zeigt dann die echten Brenn-

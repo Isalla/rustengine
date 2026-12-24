@@ -457,7 +457,12 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   Stromfeld wie `meer.stroemung` und meldet neuen Zustand,
   Geschwindigkeit, Sinkrate und Status — ein Blatt schwimmt und zieht
   ab, ein Körnchen sackt und liegt auf, ruhiges Feld bei Dichte 1
-  rührt sich bitgenau nicht.
+  rührt sich bitgenau nicht. Und was die Brandung über Sand aufwirbelt,
+  trübt dasselbe Wasser: `meer.sediment` meldet Grundlast, Resuspension
+  und Ablagerung und daraus die Konzentration — ihre Klarheit
+  `1−konz` ist genau die Zahl, die `meer.truebung` nimmt, eine
+  Wahrheit, nicht zwei Regler; glatte See und Felsboden bleiben
+  bitgenau klar.
 - **Weltuhr (`weltuhr.*`)** — eine deterministische Zeitfunktion für
   die ganze Welt: aus Weltsekunden backt sie Sonnenstrahl,
   Himmelsfarbe, die Zeltgewichte der Jahreszeiten und ein PCG-Farbkleid

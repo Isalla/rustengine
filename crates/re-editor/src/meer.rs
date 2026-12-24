@@ -2202,6 +2202,7 @@ pub fn register_meer_tools(seam: &mut Seam) {
     register_wand_tools(seam);
     register_walzen_tools(seam);
     register_treiber_tools(seam);
+    register_sediment_tools(seam);
 }
 
 /// Die Optik-Türen der M25-Kiste-5-Box (Trübung und Befeuchtung) —
@@ -2647,6 +2648,72 @@ pub fn register_treiber_tools(seam: &mut Seam) {
                     t.v[0] as f64,
                     t.v[1] as f64,
                     t.sink as f64,
+                ])),
+            }))
+        },
+    );
+}
+
+/// Die Sediment-Tuer der M25-Strand-Sediment-Kiste (Grundlast,
+/// Resuspension, Ablagerung) — an derselben Naht wie das Meer,
+/// Prefix `meer.`.
+pub fn register_sediment_tools(seam: &mut Seam) {
+    seam.register(
+        ToolSpec::new(
+            "meer.sediment",
+            "Das Sedimentbild an einem Punkt melden (M25 Strand-Sediment-Kiste, erster Schlag — ehrlich als grobe Stufe: stationaere Loesung statt gefuehrter Karte, keine Sortierung nach Korn): 'wellenhoehe' 0..=30 (Vorgabe 2.0), 'wassertiefe' 0.2..=100 Meter (Vorgabe 3.5), 'boden_sandig' 0..=1 (Vorgabe 1 — 0 = Fels, wirbelt bitgenau nichts auf), 'strom_betrag' 0..=10 m/s Grundschub (Vorgabe 0 — nimm denselben Wert, den `meer.stroemung` unter 'betrag' meldet: eine Wahrheit, nicht zwei Regler). Meldet 'brandung' (Brechen-Gewicht rollend+stossend aus demselben Walzen-Zelt), 'resuspension' (Nachschub der Fahne), 'absetzrate' (Verlust ins Ruhewasser — null ab Ruhe-Geschwindigkeit), 'konzentration' (0..1 — das ist DIE Truebung), 'klarheit' (1 − Konzentration, exakt komplementaer — genau die Zahl, die `meer.truebung` als 'klarheit' nimmt), 'grundlast' (quadratischer Schub, bei voller Last geclampt) und 'aufbau' (was absetzt, baut den Grund auf) sowie das 'kleid' (klar, dunstig, truebe, milchig, sandbrei) und einen Wertstempel; glatte See oder Felsboden wirbeln bitgenau nichts auf, die Klarheit bleibt bitgenau 1.0, zweimal gleiche Gaben geben bitgleich Meldung. Kern `re_render::sediment`; Verbraucher-Schritte fuehren die Zeit und spaeter das Feld — Viewport und Bild bleiben unbewegt",
+            json!({ "typ": "object", "felder": {
+                "wellenhoehe": { "typ": "number" },
+                "wassertiefe": { "typ": "number" },
+                "boden_sandig": { "typ": "number" },
+                "strom_betrag": { "typ": "number" }
+            } }),
+        ),
+        |args| {
+            let cfg = re_render::sediment::SedimentCfg {
+                wellenhoehe: zahl_aus(&args, "wellenhoehe")?
+                    .map(|w| w as f32)
+                    .unwrap_or(2.0),
+                wassertiefe: zahl_aus(&args, "wassertiefe")?
+                    .map(|w| w as f32)
+                    .unwrap_or(3.5),
+                boden_sandig: zahl_aus(&args, "boden_sandig")?
+                    .map(|w| w as f32)
+                    .unwrap_or(1.0),
+                strom_betrag: zahl_aus(&args, "strom_betrag")?
+                    .map(|w| w as f32)
+                    .unwrap_or(0.0),
+            };
+            let s = re_render::sediment::sediment(&cfg)
+                .map_err(|e| e.replace("sediment:", "meer.sediment"))?;
+            let k = s.konzentration as f64;
+            let kleid = if k < 0.02 {
+                "klar"
+            } else if k < 0.1 {
+                "dunstig"
+            } else if k < 0.3 {
+                "truebe"
+            } else if k < 0.6 {
+                "milchig"
+            } else {
+                "sandbrei"
+            };
+            Ok(json!({
+                "brandung": s.brandung as f64,
+                "resuspension": s.resuspension as f64,
+                "absetzrate": s.absetzrate as f64,
+                "konzentration": s.konzentration as f64,
+                "klarheit": s.klarheit as f64,
+                "grundlast": s.grundlast as f64,
+                "aufbau": s.aufbau as f64,
+                "kleid": kleid,
+                "wert_stempel": hex16(stempel(&[
+                    s.brandung as f64,
+                    s.resuspension as f64,
+                    s.absetzrate as f64,
+                    s.konzentration as f64,
+                    s.grundlast as f64,
+                    s.aufbau as f64,
                 ])),
             }))
         },
@@ -4923,6 +4990,105 @@ mod tests {
             let a = ctx.call("meer.treiber", gabe.clone()).unwrap();
             let b = ctx.call("meer.treiber", gabe).unwrap();
             assert_eq!(a, b, "meer.treiber meldete zwei Wahrheiten");
+        }
+    }
+
+    // ── M25 Strand-Sediment: `meer.sediment` ────────────────────────
+
+    #[test]
+    fn sediment_eine_wahrheit_der_truebung() {
+        let ctx = welt("sediment-wahrheit");
+        // Vorgabe (2 m See in 3,5 m Wasser ueber Sand, ruhiger
+        // Grund): die Walze wirbelt auf, die Fahne steht.
+        let v = ctx.call("meer.sediment", json!({})).unwrap();
+        assert_eq!(v["brandung"], json!(1.0));
+        let k = v["konzentration"].as_f64().unwrap();
+        let l = v["klarheit"].as_f64().unwrap();
+        assert!(k > 0.0 && k < 1.0, "{v}");
+        // Klarheit und Konzentration sind exakt komplementaer —
+        // dieselbe Wahrheit, nicht zwei Regler.
+        assert!((k + l - 1.0).abs() < 1e-7, "{v}");
+        // Glatte See und Felsboden wirbeln bitgenau nichts auf:
+        // Klarheit bleibt 1.0 — dieselbe Zahl, die `meer.truebung`
+        // als Vorgabe hat.
+        let glatt = ctx
+            .call("meer.sediment", json!({ "wellenhoehe": 0.0 }))
+            .unwrap();
+        assert_eq!(glatt["konzentration"], json!(0.0));
+        assert_eq!(glatt["klarheit"], json!(1.0));
+        assert_eq!(glatt["kleid"], json!("klar"));
+        let fels = ctx
+            .call("meer.sediment", json!({ "boden_sandig": 0.0 }))
+            .unwrap();
+        assert_eq!(fels["brandung"], json!(1.0), "die See bricht trotzdem");
+        assert_eq!(fels["konzentration"], json!(0.0));
+        assert_eq!(fels["klarheit"], json!(1.0));
+        assert_eq!(fels["grundlast"], json!(0.0));
+        // Wo das Wasser ruht, baut der Grund auf; ab der
+        // Ruhe-Geschwindigkeit rieselt nichts mehr — dafuer bleibt
+        // die Fahne in der Schwebe.
+        let ruh = &v;
+        assert!(ruh["aufbau"].as_f64().unwrap() > 0.0, "{ruh}");
+        let zieht = ctx
+            .call("meer.sediment", json!({ "strom_betrag": 0.25 }))
+            .unwrap();
+        assert_eq!(zieht["absetzrate"], json!(0.0));
+        assert_eq!(zieht["aufbau"], json!(0.0));
+        assert!(
+            zieht["konzentration"].as_f64().unwrap() > k,
+            "{zieht} vs {ruh}"
+        );
+    }
+
+    #[test]
+    fn sediment_goldstempel_sitzen() {
+        // Festzunageln aus dem ersten ehrlichen Lauf (2026-12-24).
+        let ctx = welt("sediment-gold");
+        let v = ctx.call("meer.sediment", json!({})).unwrap();
+        assert_eq!(v["wert_stempel"], json!("12c4636c58823212"));
+        let v = ctx
+            .call("meer.sediment", json!({ "wellenhoehe": 0.0 }))
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("7d2059a8b8203268"));
+        let v = ctx
+            .call("meer.sediment", json!({ "boden_sandig": 0.0 }))
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("e2302cf1dda5ad95"));
+        let v = ctx
+            .call(
+                "meer.sediment",
+                json!({ "wellenhoehe": 4.0, "wassertiefe": 7.0, "strom_betrag": 0.75 }),
+            )
+            .unwrap();
+        assert_eq!(v["wert_stempel"], json!("689074e9d6e7f4f3"));
+    }
+
+    #[test]
+    fn sediment_waechter_wachen() {
+        let ctx = welt("sediment-wachen");
+        for gabe in [
+            json!({ "wellenhoehe": 31.0 }),
+            json!({ "wellenhoehe": "schlick" }),
+            json!({ "wassertiefe": 0.1 }),
+            json!({ "wassertiefe": 101.0 }),
+            json!({ "boden_sandig": 1.5 }),
+            json!({ "boden_sandig": -0.5 }),
+            json!({ "strom_betrag": 11.0 }),
+            json!({ "strom_betrag": null }),
+        ] {
+            assert!(
+                ctx.call("meer.sediment", gabe.clone()).is_err(),
+                "abgelehnt? {gabe}"
+            );
+        }
+        // Zwillinge: zweimal gleiche Gaben, bitgleich Meldung.
+        for gabe in [
+            json!({ "wellenhoehe": 2.75, "wassertiefe": 4.25, "strom_betrag": 0.75 }),
+            json!({ "boden_sandig": 0.5, "wellenhoehe": 3.0, "wassertiefe": 3.6 }),
+        ] {
+            let a = ctx.call("meer.sediment", gabe.clone()).unwrap();
+            let b = ctx.call("meer.sediment", gabe).unwrap();
+            assert_eq!(a, b, "meer.sediment meldete zwei Wahrheiten");
         }
     }
 }

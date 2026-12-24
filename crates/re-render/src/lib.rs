@@ -70,6 +70,7 @@ pub mod pointshadow;
 pub mod pt;
 pub mod rr;
 pub mod sdf;
+pub mod sediment;
 pub mod shadow;
 pub mod sichtpuffer;
 pub mod sonde;

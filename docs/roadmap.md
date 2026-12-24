@@ -2039,6 +2039,22 @@ behind the security phase unless the author decides otherwise.*
       calms, building the floor back up (coarse deposition, honestly
       marked as a coarse stage); the concentration field *is* the
       turbidity — one truth, not two knobs
+      *(first strike landed 2026-12-24: the core `re_render::sediment`
+      holds the reckoning in house arithmetic — breaker weight as
+      `rollend + stossend` out of the very same tube tent (no second
+      divide), supply `0.35·sand·b·H` (rock stirs bit-exactly
+      nothing), settling `0.5·(1−min(1, current/0.25))`, the steady
+      solution `resusp/(resusp+settle+0.15)` as concentration always
+      below one and bit-exactly zero on a flat sea, bed load
+      quadratic in the push with a full-load cap, building-up
+      `settle·konz`; the clarity `1−konz` is exactly complementary and
+      the very number `meer.truebung` takes as 'klarheit' — one truth,
+      not two knobs; the door `meer.sediment` reports all of it with a
+      garment label (klar to sandbrei) and a value stamp, twin calls
+      report bit-identically, four gold stamps pinned; honestly: a
+      coarse stage — no card carried through time, no grain sorting,
+      consumers hold the clock; the scene pipeline is untouched, the
+      idle image and all gold stamps stay bit-identical)*
 - [ ] Physically traced caustics (the M7 track): a dielectric material
       in the path tracer core and its WGSL mirror — Snell, total
       internal reflection, Fresnel; the bake then shows the true burn
