@@ -2939,6 +2939,21 @@ deterministische Zwillinge, Registry-Türen.*
       Platte)*
 - [ ] Sprechen unter Spielern (VoIP): Stimme über die Sitzung; die
       Aufnahme lebt schon in `re-audio` (`mikro`)
+      *(erster Schlag gelandet 2026-12-24: `re_net::voice` trägt die
+      Mechanik — ein PCM16-`VoiceFrame`-Draht auf den crate-eigenen
+      Varinten (beide Enden streng) und ein pull-getriebener
+      `Empfang`: keine Uhr, kein Thread, also backt ein Nachfahren
+      bitgleich; Wiederhol-Heilung im `BTreeMap`-Fenster,
+      `spaet`/`doppel`/`rand`-Verwürfe gezählt, eine fehlende Karte
+      mit Auslauf-Blende verdeckt und die Rückkehr eingeblendet,
+      Doppel-Verdeckung stille, der Lauf startet bei der kleinsten
+      ankommenden `seq` (`tests/voice.rs`: 9 Tore; docs/netcode.md
+      §11). Ehrlicher Rest: bewusst kein Audio-Codec — einen
+      handzumachen verbietet ADR-0006; eine Codec-Wahl (oder ein
+      System-Dienst) muss anderswoher kommen; die Aufnahme aus
+      `re-audio`s `mikro` hängt noch nicht an der Sitzung, und
+      Echo-Unterdrückung wie Stille-Unterdrückung haben hier keinen
+      Schlag)*
 
 
 ## M30 — Hintergrundküche: Shader kochen, während das Spiel läuft ⬜

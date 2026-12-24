@@ -239,3 +239,31 @@ secret, name and size limits), the canonical `(name, id)` listing,
 the filter and cap behaviour, golden JSONL answers, the no-secret-
 on-the-wire rule and a re-run that bakes byte-identical answers and
 journal.
+
+## 11. Voice mechanism (M29 box 4)
+
+`re_net::voice` is the mechanism every voice service needs — and
+deliberately not a codec: hand-rolling audio codecs violates the
+crate's law (ADR-0006), so the wire carries plain PCM16 and swapping
+in a codec later means swapping samples, not mechanics. A
+`VoiceFrame` is a `seq` plus samples; `kodieren`/`dekodieren` ride
+the crate's varints with the usual strictness (truncation, trailing
+bytes and lying lengths are errors).
+
+The receiver `Empfang` is pull-driven: the consumer zips frames out
+one by one — no clock, no thread, so a run replays bit-identical (the
+determinism doctrine, untouched). `einlegen` sorts late, doubled and
+distant packets out at a `BTreeMap` window: too late counts `spaet`,
+a duplicate in the buffer counts `doppel`, a jump beyond the window
+counts `rand`. A missing frame waits `geduld` pulls, then gets
+concealed — a fade-out from the last real frame, and the first real
+frame back fades in, so gaps don't click; two conceals in a row are
+silence. The run starts at the lowest arriving `seq`, so a stream may
+begin anywhere, not only at zero. The counters (`gespielt`,
+`verdeckt`, `spaet`, `doppel`, `rand`) are exactly what a test pins.
+
+`tests/voice.rs` (9 gates) pins golden wire bytes, the strict decoder
+battery, in-order play without blending, reorder recovery inside the
+window with patience, the conceal-and-fade-in track with exact fade
+values, the discard counters, double-conceal silence, a high-`seq`
+start and a re-run baking an identical output track.

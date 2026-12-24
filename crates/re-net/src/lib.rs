@@ -40,6 +40,9 @@
 //! * [`lobby`] — Wartezimmer (M29 Kiste 2): Sitzungen finden,
 //!   beitreten, verlassen — sortiert, protokolliert, über JSONL
 //!   fahrbar; echte Verschlüsselung bleibt ehrlicher Rest.
+//! * [`voice`] — Stimm-Mechanik (M29 Kiste 4): `VoiceFrame`-Draht
+//!   und pull-getriebener Jitter-Empfänger mit Verdeckungs-Blenden;
+//!   Codec und Aufnahme bleiben ehrlicher Rest.
 //! * [`host`] — die Gastgeber-Seite (Spiegel des Go-Hubs): Sitzungen,
 //!   Interest-Fächer, Delta-Sendungen; socketfrei gebaut, damit Tore
 //!   sie ohne Kernel fahren können. `re-dedicated` hängt nur einen
@@ -57,6 +60,7 @@ pub mod replay;
 pub mod rollback;
 pub mod varint;
 pub mod view;
+pub mod voice;
 
 pub use codec::{decode_delta, decode_snapshot, encode_delta, encode_snapshot, Delta, Entity};
 pub use frame::{Assembler, Frame};

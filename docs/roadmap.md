@@ -2744,6 +2744,19 @@ doors.*
       stream to disk yet)*
 - [ ] VoIP: voice over the session; capture already lives in
       `re-audio` (`mikro`)
+      *(first strike landed 2026-12-24: `re_net::voice` carries the
+      mechanism — a PCM16 `VoiceFrame` wire on the crate's varints
+      (strict both ends) and a pull-driven `Empfang`: no clock, no
+      thread, so a run replays bit-identical; reorder recovery in a
+      `BTreeMap` window, `spaet`/`doppel`/`rand` discards counted, a
+      missing frame concealed with a fade-out and the return faded
+      in, double conceals silent, the run starting at the lowest
+      arriving `seq` (`tests/voice.rs`: 9 gates; docs/netcode.md §11).
+      Honest leftover: no audio codec by design — hand-rolling one
+      breaks ADR-0006, and a codec choice (or a system service) must
+      come from elsewhere; capture from `re-audio`'s `mikro` is not
+      wired to the session yet, and echo cancellation and
+      silence-suppression have no strike here)*
 
 
 ## M30 — Background kitchen: cooking shaders while the game plays ⬜

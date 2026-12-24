@@ -258,3 +258,34 @@ doppelt, falscher Schlüssel, Namens- und Mengen-Grenzen), die
 kanonische `(name, id)`-Auslage, das Filter- und Cap-Verhalten,
 Gold-Antworten als JSONL, die Regel „kein Schlüssel auf die Leitung“
 und ein Nachfahren, das bitgleiche Antworten und Protokolle backt.
+
+## 11. Stimm-Mechanik (M29 Kiste 4)
+
+`re_net::voice` ist die Mechanik, die jeder Stimmdienst braucht —
+und bewusst kein Codec: Audio-Codecs macht man hier nicht
+handgemacht (ADR-0006), also reitet nacktes PCM16 auf der Leitung,
+und wer später einen Codec einspielt, tauscht Samples, nicht
+Mechanik. Ein `VoiceFrame` ist eine `seq` plus Samples;
+`kodieren`/`dekodieren` reiten die crate-eigenen Varinte mit der
+üblichen Strenge (Abschnitt, Reste und lügende Längen sind Fehler).
+
+Der Empfänger `Empfang` ist pull-getrieben: der Verbraucher zupft
+Frame für Frame heraus — keine Uhr, kein Thread, also backt ein
+Nachfahren bitgleich (die Determinismus-Doktrin, unangetastet).
+`einlegen` sortiert Zuspäte, Doppelgänger und Fernschüsse an einem
+`BTreeMap`-Fenster aus: zu spät zählt `spaet`, ein Doppelgänger im
+Puffer zählt `doppel`, ein Sprung übers Fenster zählt `rand`. Eine
+fehlende Karte wartet `geduld` Zupfe, dann wird verdeckt — eine
+Auslauf-Blende aus dem letzten echten Ton, und der erste echte Ton
+danach steigt eingeblendet ein, damit es nicht knackt; zwei
+Verdeckungen hintereinander sind Stille. Der Lauf startet an der
+kleinsten ankommenden `seq`, ein Strom darf also überall beginnen,
+nicht nur bei null. Die Zähler (`gespielt`, `verdeckt`, `spaet`,
+`doppel`, `rand`) sind genau das, was ein Tor nagelt.
+
+`tests/voice.rs` (9 Tore) nagelt Gold-Bytes des Drahtes, die strenge
+Decoder-Batterie, unblendiges Abspielen in Ordnung,
+Wiederhol-Heilung im Fenster mit Geduld, die
+Verdeckungs-Einblend-Spur mit genauen Blenden-Werten, die
+Verwurf-Zähler, Doppel-Verdeckung als Stille, einen Start bei hoher
+`seq` und ein Nachfahren mit bitgleicher Ausgabe-Spur.
