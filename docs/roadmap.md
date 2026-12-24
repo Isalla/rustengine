@@ -1845,7 +1845,28 @@ delivery loop that moves only what truly changed.*
       to the previous stack when a check fails
 - [ ] Binary deltas for single huge files (bsdiff-style) — only
       scheduled once file-level granularity measurably hurts on
-      real data
+      real data *(measured and built 2026-12-24: it hurts — a 2 MB
+      mesh blob with one byte changed every 20,000 moves its full
+      2,097,152 bytes through the boxes 1–4 chain, where the new
+      RDIF1 delta needs 1,018 (0.05%); two edits in a 577 KB data
+      blob: 179 B; 100 KB of fresh data prepended to a 622 KB
+      blob: 102,561 B against the whole file (84% off).
+      `re_pack::delta` carries it: a suffix-array greedy matcher
+      (deterministic doubling with stable counting sorts) emits a
+      copy/literal control stream plus a diff data stream, both
+      zstd level 3, under a 96-byte header holding the SHA-256 of
+      base and target — a wrong base or a torn delta is an error,
+      never a half picture (`tests/delta.rs`, `tests/koernung.rs`,
+      every bit-identical repeat proven). The tool learned
+      `re-pack delta` and `re-pack falte`; the update run learned
+      `update::anwende_deltas` and `re-pack update apply -deltas`,
+      which try the side-by-side `<pfad>.rdif` offer and fall back
+      to the whole file — the plain `anwende` default is
+      untouched, and boxes 1–4 keep their bit-identical gates.
+      Open: the publishing side must place the `.rdif` offers
+      itself (`buildkit` and `assemble` generate none yet), and a
+      delta binds exactly one base — longer chains still walk
+      patch by patch)*
 
 ## M25 — Water world: everything beneath the surface ⬜
 

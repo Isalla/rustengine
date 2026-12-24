@@ -438,3 +438,161 @@ fn der_stapel_liest_den_sichtbaren_stand() {
     fs::remove_dir_all(aus).ok();
     fs::remove_file(arkiv).ok();
 }
+
+// ---------- Kiste 5: der Delta-Pfad des Laufes ----------
+
+/// Deterministisches Rauschen als Mesh-Ersatz (xorshift64*).
+fn rauschen(saat: u64, len: usize) -> Vec<u8> {
+    let mut x = saat | 1;
+    (0..len)
+        .map(|_| {
+            x ^= x >> 12;
+            x ^= x << 25;
+            x ^= x >> 27;
+            ((x.wrapping_mul(0x2545F4914F6CDD1D)) >> 40) as u8
+        })
+        .collect()
+}
+
+fn ziel_manifest(quel: &Path, daten: &[Record]) {
+    release::write_manifest(&quel.join(release::MANIFEST_NAME), daten).unwrap();
+}
+
+/// Der Normalfall: die Auslage hält die alte Datei, die Quelle bietet
+/// `<pfad>.rdif` side-by-side — der Lauf faltet das Delta statt die
+/// ganze Datei zu holen und zählt beides ehrlich.
+#[test]
+fn der_delta_pfad_faltet_statt_zu_holen() {
+    let alt = rauschen(1, 200_000);
+    let mut neu = alt.clone();
+    neu[1000] ^= 0x5A;
+    let quel = ablage("dquel");
+    fs::create_dir_all(&quel).unwrap();
+    fs::write(quel.join("kern.bin"), &neu).unwrap();
+    let rdif = re_pack::delta::delta(&alt, &neu).unwrap();
+    assert!(rdif.len() * 100 < alt.len(), "das Delta muss klein sein");
+    fs::write(
+        quel.join(format!("kern.bin{}", update::DELTA_ENDUNG)),
+        &rdif,
+    )
+    .unwrap();
+    ziel_manifest(&quel, &[satz("kern.bin", &neu)]);
+    let diener = Diener::aufsteig(&quel);
+
+    let auslage = ablage("dausl");
+    fs::create_dir_all(&auslage).unwrap();
+    fs::write(auslage.join("kern.bin"), &alt).unwrap();
+    release::write_manifest(
+        &auslage.join(release::MANIFEST_NAME),
+        &[satz("kern.bin", &alt)],
+    )
+    .unwrap();
+
+    let lauf = update::anwende_deltas(&auslage, &diener.basis, 1 << 20).unwrap();
+    assert_eq!(
+        lauf.plan.lade_bytes,
+        neu.len() as u64,
+        "Plan nennt die Datei-Körnung"
+    );
+    assert_eq!(lauf.delta_dateien, 1);
+    assert!(
+        lauf.gezogene_bytes < neu.len() as u64 / 10,
+        "gezogen {} gegen Datei {}",
+        lauf.gezogene_bytes,
+        neu.len()
+    );
+    assert_eq!(fs::read(auslage.join("kern.bin")).unwrap(), neu);
+    let soll = release::read_manifest(&auslage.join(release::MANIFEST_NAME)).unwrap();
+    assert!(update::pruefe_auslage(&auslage, &soll).unwrap().is_empty());
+    fs::remove_dir_all(&quel).ok();
+    fs::remove_dir_all(&auslage).ok();
+}
+
+/// Fehlt das Delta (404) oder passt die Basis nicht, holt der Lauf die
+/// ganze Datei — derselbe Ziel-Zustand, und der Zähler nennt die
+/// geflossenen Delta-Bytes trotzdem ehrlich.
+#[test]
+fn ohne_passendes_delta_holt_der_lauf_die_ganze_datei() {
+    let alt = rauschen(2, 60_000);
+    let mut neu = alt.clone();
+    neu[10] ^= 0xF0;
+    let quel = ablage("dquel2");
+    fs::create_dir_all(&quel).unwrap();
+    fs::write(quel.join("kern.bin"), &neu).unwrap();
+    // Dasangebotene Delta gehört zu einer FREMDEN Basis.
+    let fremd = rauschen(0x9E37, 60_000);
+    let rdif = re_pack::delta::delta(&fremd, &neu).unwrap();
+    fs::write(
+        quel.join(format!("kern.bin{}", update::DELTA_ENDUNG)),
+        &rdif,
+    )
+    .unwrap();
+    ziel_manifest(&quel, &[satz("kern.bin", &neu)]);
+    let diener = Diener::aufsteig(&quel);
+
+    let auslage = ablage("dausl2");
+    fs::create_dir_all(&auslage).unwrap();
+    fs::write(auslage.join("kern.bin"), &alt).unwrap();
+    release::write_manifest(
+        &auslage.join(release::MANIFEST_NAME),
+        &[satz("kern.bin", &alt)],
+    )
+    .unwrap();
+
+    let lauf = update::anwende_deltas(&auslage, &diener.basis, 1 << 20).unwrap();
+    assert_eq!(lauf.delta_dateien, 0, "fremde Basis darf nicht falten");
+    assert_eq!(fs::read(auslage.join("kern.bin")).unwrap(), neu);
+    // Gezählt sind Delta-Versuch plus ganze Datei.
+    assert!(lauf.gezogene_bytes >= rdif.len() as u64 + neu.len() as u64);
+
+    // Und ohne jedes Delta-Angebot: schlicht die ganze Datei.
+    fs::remove_file(quel.join(format!("kern.bin{}", update::DELTA_ENDUNG))).unwrap();
+    fs::write(auslage.join("kern.bin"), &alt).unwrap();
+    release::write_manifest(
+        &auslage.join(release::MANIFEST_NAME),
+        &[satz("kern.bin", &alt)],
+    )
+    .unwrap();
+    let lauf = update::anwende_deltas(&auslage, &diener.basis, 1 << 20).unwrap();
+    assert_eq!(lauf.delta_dateien, 0);
+    assert_eq!(lauf.gezogene_bytes, neu.len() as u64);
+    assert_eq!(fs::read(auslage.join("kern.bin")).unwrap(), neu);
+    fs::remove_dir_all(&quel).ok();
+    fs::remove_dir_all(&auslage).ok();
+}
+
+/// Der alte Lauf bleibt, wie er war: `anwende` kennt kein Delta und
+/// zieht immer die ganze Datei (Default-Verhalten bitgleich zu Kiste 1).
+#[test]
+fn der_normale_lauf_kennt_kein_delta() {
+    let alt = rauschen(4, 40_000);
+    let mut neu = alt.clone();
+    neu[5] ^= 0x0F;
+    let quel = ablage("dquel3");
+    fs::create_dir_all(&quel).unwrap();
+    fs::write(quel.join("kern.bin"), &neu).unwrap();
+    let rdif = re_pack::delta::delta(&alt, &neu).unwrap();
+    fs::write(
+        quel.join(format!("kern.bin{}", update::DELTA_ENDUNG)),
+        &rdif,
+    )
+    .unwrap();
+    ziel_manifest(&quel, &[satz("kern.bin", &neu)]);
+    let diener = Diener::aufsteig(&quel);
+
+    let auslage = ablage("dausl3");
+    fs::create_dir_all(&auslage).unwrap();
+    fs::write(auslage.join("kern.bin"), &alt).unwrap();
+    release::write_manifest(
+        &auslage.join(release::MANIFEST_NAME),
+        &[satz("kern.bin", &alt)],
+    )
+    .unwrap();
+
+    let (plan, loeschungen) = update::anwende(&auslage, &diener.basis, 1 << 20).unwrap();
+    assert!(loeschungen.is_empty());
+    assert_eq!(plan.lade_bytes, neu.len() as u64);
+    assert_eq!(fs::read(auslage.join("kern.bin")).unwrap(), neu);
+    fs::remove_dir_all(&quel).ok();
+    fs::remove_dir_all(&auslage).ok();
+}

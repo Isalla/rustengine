@@ -8,7 +8,7 @@ unpacking anything else. Patches are just more archives: a mount
 stacks them, the topmost wins.
 
 The crate ships the library and the `re-pack` tool
-(`create|list|extract|verify|patch`).
+(`create|list|extract|verify|patch|delta|falte`).
 
 ## File layout
 
@@ -169,9 +169,65 @@ The tool shows it:
 
 ```
 re-pack update plan  <staging> -from http://host/path   # show only
-re-pack update apply <staging> -from http://host/path   # fetch, verify, delete
+re-pack update apply <staging> -from http://host/path [-deltas]  # fetch, verify, delete
 re-pack update check <staging>                          # staging vs its manifest
 ```
+
+## Binary delta (RDIF1, M24)
+
+The update chain thinks in file grain: `changed` means fetching
+the whole new file. On a multi-megabyte mesh blob that turns one
+moved line of vertex data into a full download — measured, that
+is too coarse (see below). `re-pack::delta` is the finer path.
+Its container, **RDIF1**, is a fixed head plus two compressed
+streams:
+
+| Size | Field |
+|-----:|-------|
+| 8 | magic `RDEL1\0\0\0` |
+| 8 | new file length |
+| 8 | control stream length (compressed) |
+| 8 | data stream length (compressed) |
+| 32 | SHA-256 of the base file |
+| 32 | SHA-256 of the target file |
+
+- **Control stream.** LEB128 instructions, one opcode byte each:
+  `0 len` takes `len` literal bytes from the data stream;
+  `1 len off` copies `len` bytes from the old file at `off` —
+  and the data stream carries the *difference* to those base
+  bytes, so untouched runs become runs of zeroes.
+- **Both streams** ride zstd level 3, the same level the
+  archive blocks use.
+- **Matches** come from a suffix array over the base (prefix
+  doubling with stable counting sorts — ties resolve without
+  comparing data, so the table, and with it the delta, is
+  bit-identical on every re-bake). Greedy cover: longest match
+  at the current position, else one more literal.
+- **Both ends are checked.** `delta::anwende` refuses a base
+  whose SHA differs from the head, refuses a result whose SHA
+  differs, and survives torn or lying streams as errors — a
+  wrong delta never becomes a half picture.
+
+Delivery is a side-by-side offer: the delta lies at
+`<path>.rdif` next to the file. `update::anwende_deltas` (tool:
+`update apply … -deltas`) tries it per changed file against the
+locally held old file and falls back to the whole file whenever
+the offer is absent, built on another base, or fails to apply —
+`Lauf::gezogene_bytes` counts what truly crossed the wire.
+Plain `update::anwende` never asks for a delta: the defaults
+from boxes 1–4 stay bit-identical. A delta binds exactly one
+base; longer routes still walk the chain edge by edge.
+
+```
+re-pack delta <old> <new> -o <out.rdif>   # bake, deterministic
+re-pack falte <old> <in.rdif> -o <new>    # apply, both ends verified
+```
+
+The measurement that earns this section is gated too:
+`tests/koernung.rs` runs it on real bytes — a 2 MB blob with
+one byte changed every 20,000 moves 2,097,152 B through the
+chain and 1,018 B through the delta; two edits in a 577 KB
+blob: 179 B; 100 KB prepended to a 622 KB blob: 84% off.
 
 ## The version chain (M24)
 
@@ -223,5 +279,12 @@ plus swap detection, deterministic staging whose records and footer
 match the tree byte-for-byte, release.toml rejecting bad names, bad
 Semver and escaping targets, doctor finding path leaks, binary
 intruders and tampered manifests.
+
+`crates/re-pack/tests/delta.rs`: the RDIF1 round trip over the
+awkward cases (empty ends, disjoint data, moved runs), bit-identical
+re-bakes, wrong-base rejection, and a corruption battery that must
+always end in an error, never in a half picture;
+`tests/koernung.rs` pins the grain measurement itself on real
+bytes.
 
 Related: [ross-export](ross-export.md) · [buildfarm](buildfarm.md) · [console-porting](console-porting.md)

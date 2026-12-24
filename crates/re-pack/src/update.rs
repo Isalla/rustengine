@@ -151,6 +151,13 @@ pub fn plan(alt_manifest: &Path, neu_manifest: &Path) -> Result<Plan> {
     ))
 }
 
+/// Die Endung eines side-by-side liegenden Deltas (M24, Kiste 5): will
+/// die Auslage eine geänderte Datei als Delta haben, liegt es bei
+/// `<pfad>.rdif` direkt neben ihr. Fehlt es oder passt die Basis
+/// nicht, holt der Lauf die ganze Datei — das Delta ist ein Angebot,
+/// nie eine Bedingung.
+pub const DELTA_ENDUNG: &str = ".rdif";
+
 /// GET von einem von Menschenhand gesetzten `http://`-Endpunkt
 /// (ADR-0004: kein TLS, keine telemetrie-haften Standardziele, kein
 /// Chunked-Streaming — ehrliche Grenzen wie der Agent-Transport).
@@ -278,11 +285,11 @@ pub fn anwende(wurzel: &Path, quelle_basis: &str, max_bytes: u64) -> Result<(Pla
     let ziel = hole(&manifest_url, max_bytes)?;
     let ziel_text = String::from_utf8(ziel).with_context(|| "Manifest-Ziel ist kein UTF-8")?;
     let weg = wurzel.join(".ziel-manifest.jsonl");
-    let lauf = lade_aus(wurzel, quelle_basis, &weg, &ziel_text, max_bytes);
+    let lauf = lade_aus(wurzel, quelle_basis, &weg, &ziel_text, max_bytes, false);
     // Der Ziel-Zettel ist Arbeitspapier, kein Auslage-Stück: weg damit,
     // gleich ob der Lauf gelang oder scheiterte.
     fs::remove_file(&weg).ok();
-    let (plan, neu) = lauf?;
+    let (plan, neu, _, _) = lauf?;
     // Das Manifest entscheidet die Löschung: was aus ihm verschwand,
     // verschwindet jetzt aus der Auslage — erst nach dem erfolgreichen
     // Laden, damit ein abgebrochener Lauf nichts wegräumt.
@@ -299,16 +306,68 @@ pub fn anwende(wurzel: &Path, quelle_basis: &str, max_bytes: u64) -> Result<(Pla
     Ok((plan, loeschungen))
 }
 
+/// Die Buchhaltung eines Laufs mit Delta-Pfad (M24, Kiste 5): der Plan
+/// nennt wie je die Datei-Größen, [`Lauf::gezogene_bytes`] sagt, was
+/// wirklich über die Leitung ging, und [`Lauf::delta_dateien`] zählt die
+/// Dateien, die als Delta ankamen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lauf {
+    pub plan: Plan,
+    pub loeschungen: Vec<String>,
+    /// Bytes, die der Lauf wirklich holte (Delta-Leiber statt ganzer
+    /// Dateien bei den Geändert-Einträgen).
+    pub gezogene_bytes: u64,
+    /// Wieviele Dateien als Delta ankamen (Rest: ganze Dateien).
+    pub delta_dateien: usize,
+}
+
+/// Der Auslieferungs-Lauf mit Delta-Angebot: wie [`anwende`], aber bei
+/// geänderten Dateien wird erst das side-by-side-Delta `<pfad>.rdif`
+/// versucht (Basis = die lokale alte Datei, beide Enden per SHA-256
+/// geprüft). Fehlt das Delta, passt die Basis nicht, oder meldet die
+/// Quelle einen Fehler, holt der Lauf die ganze Datei — derselbe
+/// Ziel-Zustand, ehrlich gezählt.
+pub fn anwende_deltas(wurzel: &Path, quelle_basis: &str, max_bytes: u64) -> Result<Lauf> {
+    if quelle_basis.ends_with('/') {
+        bail!("Quellen-Basis darf nicht auf '/' enden (sie wird ohne Trenner angehängt)");
+    }
+    let manifest_url = format!("{quelle_basis}/{MANIFEST_NAME}");
+    let ziel = hole(&manifest_url, max_bytes)?;
+    let ziel_text = String::from_utf8(ziel).with_context(|| "Manifest-Ziel ist kein UTF-8")?;
+    let weg = wurzel.join(".ziel-manifest.jsonl");
+    let lauf = lade_aus(wurzel, quelle_basis, &weg, &ziel_text, max_bytes, true);
+    fs::remove_file(&weg).ok();
+    let (plan, neu, gezogene, deltas) = lauf?;
+    for pfad in plan.loeschungen() {
+        let weg = wurzel.join(pfad);
+        if weg.exists() {
+            fs::remove_file(&weg).with_context(|| format!("Löschen {weg:?}"))?;
+        }
+    }
+    write_manifest(&wurzel.join(MANIFEST_NAME), &neu)?;
+    let loeschungen = plan.loeschungen().map(str::to_string).collect();
+    Ok(Lauf {
+        gezogene_bytes: gezogene,
+        delta_dateien: deltas,
+        plan,
+        loeschungen,
+    })
+}
+
 /// Der eigentliche Lauf: Ziel-Manifest gegen die Fußzeile prüfen,
 /// diffen, jede Hinzu-/Geändert-Datei holen und erst nach gelungener
 /// SHA-256-Prüfung schreiben. Das alte Manifest bleibt unangetastet.
+/// Mit `deltas` (Kiste 5) versucht jede Geändert-Datei zuerst ihr
+/// side-by-side-Delta; der Rückfall auf die ganze Datei ist immer da.
+/// Gezählt wird, was über die Leitung ging.
 fn lade_aus(
     wurzel: &Path,
     quelle_basis: &str,
     weg: &Path,
     ziel_text: &str,
     max_bytes: u64,
-) -> Result<(Plan, Vec<crate::release::Record>)> {
+    deltas: bool,
+) -> Result<(Plan, Vec<crate::release::Record>, u64, usize)> {
     fs::write(weg, ziel_text).with_context(|| format!("Zielmanifest {weg:?}"))?;
     let neu = read_manifest(weg)?;
     let alte_datei = wurzel.join(MANIFEST_NAME);
@@ -319,18 +378,45 @@ fn lade_aus(
     };
     let plan = diff(&alt, &neu);
     // Holen und prüfen — jede Datei landet erst, wenn ihr Hash stimmt.
+    let mut gezogene = 0u64;
+    let mut delta_dateien = 0usize;
     for a in plan
         .anderungen
         .iter()
         .filter(|a| matches!(a.art, Art::Hinzugekommen | Art::Geaendert))
     {
-        let url = format!("{quelle_basis}/{}", a.path);
-        let daten = hole(&url, max_bytes)?;
-        let summe = hex(&sha_of(&daten));
         let soll = neu
             .iter()
             .find(|r| r.path == a.path)
             .ok_or_else(|| anyhow!("Plan ohne Ziel-Datensatz: {}", a.path))?;
+        let url = format!("{quelle_basis}/{}", a.path);
+        // Delta-Pfad (nur bei Geändert — ohne lokale alte Datei gibt es
+        // keine Basis): scheitern heißt zurückfallen, nie abbrechen.
+        let mut daten: Option<Vec<u8>> = None;
+        if deltas && a.art == Art::Geaendert {
+            if let Ok(alte) = fs::read(wurzel.join(&a.path)) {
+                // Fehlt das Delta (404, Verbindung), ist der Arm still —
+                // unten fällt der Lauf auf die ganze Datei zurück.
+                if let Ok(rdif) = hole(&format!("{url}{DELTA_ENDUNG}"), max_bytes) {
+                    // Die Bytes sind geflossen, auch wenn das
+                    // Falten scheitert — der Zähler bleibt ehrlich.
+                    gezogene += rdif.len() as u64;
+                    if let Ok(gefaltet) = crate::delta::anwende(&alte, &rdif) {
+                        daten = Some(gefaltet);
+                        delta_dateien += 1;
+                    }
+                }
+            }
+        }
+        let daten = match daten {
+            Some(d) => d,
+            None => {
+                let ganze = hole(&url, max_bytes)?;
+                gezogene += ganze.len() as u64;
+                ganze
+            }
+        };
+        let summe = hex(&sha_of(&daten));
         if summe != soll.sha256 {
             bail!(
                 "SHA-256-Fehler beim Laden von {}: geladen {summe}, Manifest will {}",
@@ -347,7 +433,7 @@ fn lade_aus(
         }
         fs::write(&pfad, &daten).with_context(|| format!("Schreiben {pfad:?}"))?;
     }
-    Ok((plan, neu))
+    Ok((plan, neu, gezogene, delta_dateien))
 }
 
 fn hex(bytes: &[u8; 32]) -> String {

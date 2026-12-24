@@ -20,6 +20,12 @@
 //! re-pack rex check <spiel.rex>... [-key-id <k>] [-publishers <datei>]
 //!                 # Form + Signaturstand
 //! re-pack update plan|apply|check <auslage> [-from <http://…>] [-max <bytes>]
+//!                 [-deltas]         # geänderte Dateien erst als Delta
+//!                 # (side-by-side <pfad>.rdif), Rückfall auf die ganze
+//! re-pack delta <alt> <neu> -o <delta.rdif>
+//!                 # RDIF1-Binär-Delta backen (M24 Kiste 5)
+//! re-pack falte <alt> <delta.rdif> -o <neu>
+//!                 # Delta auf die Basis legen, beide Enden geprüft
 //!                 # Update-Kette (M24): Manifest-Diff, Laden mit
 //!                 # SHA-256-Pflicht, Löschungen entscheidet das Manifest
 //! re-pack kette pruefe|weg|zeige <kette.jsonl> [-stand <hex>]
@@ -55,7 +61,9 @@ const USAGE: &str = "usage:
   re-pack ross-check <pkg.rpp>... [-key-id id] [-publishers file]
   re-pack rex sign <elf> -o <game.rex> [-key-id id]   # Ross .rex payload: ELF64 check + sig trailer
   re-pack rex check <game.rex>... [-key-id id] [-publishers file]  # form + signature standing
-  re-pack update plan|apply|check <staging-dir> [-from http://host/pfad] [-max bytes]  # M24 update chain
+  re-pack update plan|apply|check <staging-dir> [-from http://host/pfad] [-max bytes] [-deltas]  # M24 update chain
+  re-pack delta <old> <new> -o <out.rdif>               # M24 binary delta (RDIF1)
+  re-pack falte <old> <in.rdif> -o <new>                # apply a delta, both ends checked
   re-pack kette pruefe <kette.jsonl>                                  # M24 version chain
   re-pack kette weg <kette.jsonl> -stand <hex> (-nach <hex> | -version <x.y.z>)  # resolve the route
   re-pack kette zeige <kette.jsonl>                                   # the map as text
@@ -96,6 +104,8 @@ fn main() -> Result<()> {
         "assemble" => cmd_assemble(args),
         "doctor" => cmd_doctor(args),
         "update" => cmd_update(args),
+        "delta" => cmd_delta(args),
+        "falte" => cmd_falte(args),
         "kette" => cmd_kette(args),
         "ross" => cmd_ross(args),
         "ross-check" => cmd_ross_check(args),
@@ -506,6 +516,8 @@ fn cmd_update(args: &[String]) -> Result<()> {
     };
     let (rest, quelle) = take_flag(&args[1..], "-from");
     let (rest, max) = take_flag(&rest, "-max");
+    let deltas = rest.iter().any(|a| a == "-deltas");
+    let rest: Vec<String> = rest.into_iter().filter(|a| a != "-deltas").collect();
     let max_bytes: u64 = match max {
         Some(m) => m
             .parse()
@@ -538,13 +550,26 @@ fn cmd_update(args: &[String]) -> Result<()> {
         "apply" => {
             let quelle =
                 quelle.ok_or_else(|| anyhow::anyhow!("update apply braucht -from <http://…>"))?;
-            let (plan, loeschungen) = re_pack::update::anwende(&wurzel, &quelle, max_bytes)?;
-            println!(
-                "gelandet: {} geladen, {} gelöscht, {} bytes bewegt",
-                plan.ladungen().count(),
-                loeschungen.len(),
-                plan.lade_bytes
-            );
+            if deltas {
+                let lauf = re_pack::update::anwende_deltas(&wurzel, &quelle, max_bytes)?;
+                println!(
+                    "gelandet: {} geladen ({} als delta gefaltet), {} gelöscht, \
+                     {} bytes geplant, {} gezogen",
+                    lauf.plan.ladungen().count(),
+                    lauf.delta_dateien,
+                    lauf.loeschungen.len(),
+                    lauf.plan.lade_bytes,
+                    lauf.gezogene_bytes
+                );
+            } else {
+                let (plan, loeschungen) = re_pack::update::anwende(&wurzel, &quelle, max_bytes)?;
+                println!(
+                    "gelandet: {} geladen, {} gelöscht, {} bytes bewegt",
+                    plan.ladungen().count(),
+                    loeschungen.len(),
+                    plan.lade_bytes
+                );
+            }
         }
         "check" => {
             let weg = wurzel.join(re_pack::release::MANIFEST_NAME);
@@ -565,6 +590,44 @@ fn cmd_update(args: &[String]) -> Result<()> {
         }
         other => anyhow::bail!("update kennt plan|apply|check, nicht {other:?}"),
     }
+    Ok(())
+}
+
+/// RDIF1-Delta backen (M24, Kiste 5): `re-pack delta <alt> <neu>
+/// -o <delta.rdif>`. Deterministisch — derselbe Input backt bitgleich.
+fn cmd_delta(args: &[String]) -> Result<()> {
+    let (rest, aus) = take_flag(args, "-o");
+    let [alt, neu] = rest.as_slice() else {
+        anyhow::bail!("delta braucht <alt> <neu> -o <delta.rdif>");
+    };
+    let alte = std::fs::read(alt).with_context(|| format!("lesen {alt:?}"))?;
+    let neue = std::fs::read(neu).with_context(|| format!("lesen {neu:?}"))?;
+    let rdif = re_pack::delta::delta(&alte, &neue)?;
+    let weg = aus.ok_or_else(|| anyhow::anyhow!("delta braucht -o <delta.rdif>"))?;
+    std::fs::write(&weg, &rdif).with_context(|| format!("schreiben {weg:?}"))?;
+    println!(
+        "delta: {} -> {} bytes in {weg} ({} % der neuen Datei)",
+        neue.len(),
+        rdif.len(),
+        100 * rdif.len() / neue.len().max(1)
+    );
+    Ok(())
+}
+
+/// Delta auf die Basis legen: `re-pack falte <alt> <delta.rdif>
+/// -o <neu>`. Beide Enden werden geprüft — falsche Basis oder
+/// beschädigtes Delta sind Fehler, nie ein halbes Bild.
+fn cmd_falte(args: &[String]) -> Result<()> {
+    let (rest, aus) = take_flag(args, "-o");
+    let [alt, rdif] = rest.as_slice() else {
+        anyhow::bail!("falte braucht <alt> <delta.rdif> -o <neu>");
+    };
+    let alte = std::fs::read(alt).with_context(|| format!("lesen {alt:?}"))?;
+    let d = std::fs::read(rdif).with_context(|| format!("lesen {rdif:?}"))?;
+    let neue = re_pack::delta::anwende(&alte, &d)?;
+    let weg = aus.ok_or_else(|| anyhow::anyhow!("falte braucht -o <neu>"))?;
+    std::fs::write(&weg, &neue).with_context(|| format!("schreiben {weg:?}"))?;
+    println!("gefaltet: {} bytes -> {weg}", neue.len());
     Ok(())
 }
 

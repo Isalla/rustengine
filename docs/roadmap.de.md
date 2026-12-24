@@ -1994,7 +1994,31 @@ bewegt, was sich wirklich geändert hat.*
       Rückfall auf den alten Stapel, wenn eine Prüfung fehlt
 - [ ] Binär-Delta für große Einzeldateien (bsdiff-artig) — erst
       terminiert, wenn die Datei-Körnung auf echten Daten messend
-      zu grob ist
+      zu grob ist *(gemessen und gebaut 2026-12-24: sie ist zu
+      grob — ein 2-MB-Mesh-Blob mit je einem geänderten Byte alle
+      20.000 bewegt die Kette aus den Kisten 1–4 voll mit
+      2.097,152 Bytes, wo das neue RDIF1-Delta mit 1.018 auskommt
+      (0,05 %); zwei Änderungen in einem 577-KB-Daten-Blob: 179 B;
+      100 KB neuer Stoff vor einen 622-KB-Blob gesetzt: 102.561 B
+      gegen die ganze Datei (84 % weniger). Trägern ist
+      `re_pack::delta`: ein gieriger Sucher auf einer
+      Suffix-Tafel (deterministische Verdopplung mit stabilen
+      Zähl-Sortierungen) legt einen Kontroll-Strom aus
+      Kopier-/Literal-Anweisungen und einen Differenz-Daten-Strom,
+      beide durch zstd Stufe 3, unter einem 96-Byte-Kopf mit den
+      SHA-256 von Basis und Ziel — falsche Basis oder ein
+      angerissenes Delta sind ein Fehler, nie ein halbes Bild
+      (`tests/delta.rs`, `tests/koernung.rs`, bitgleiches
+      Nachbacken bewiesen). Das Werkzeug kennt `re-pack delta` und
+      `re-pack falte`; der Auslieferungs-Lauf kennt
+      `update::anwende_deltas` und `re-pack update apply -deltas`
+      und versucht das side-by-side-Angebot `<pfad>.rdif` mit
+      sauberem Rückfall auf die ganze Datei — der nackte
+      `anwende`-Pfad bleibt unangetastet, die Kisten 1–4 behalten
+      ihre bitgleichen Tore. Offen: die Verleger-Seite muss die
+      `.rdif`-Angebote selbst legen (`buildkit` und `assemble`
+      erzeugen noch keine), und ein Delta bindet genau eine Basis
+      — längere Ketten gehen weiter Schritt für Schritt*
 
 ## M25 — Wasserwelt: alles unter der Oberfläche ⬜
 

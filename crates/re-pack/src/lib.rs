@@ -25,6 +25,7 @@
 //! bis zur Krypto-Freigabe. Die Executable-Seite ([`rex`]) fertigt
 //! daraus die startbare `.rex` (ELF64 + Signatursatz, Ross §17).
 
+pub mod delta;
 pub mod kette;
 pub mod release;
 pub mod rex;

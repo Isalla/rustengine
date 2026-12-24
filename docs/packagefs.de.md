@@ -9,7 +9,7 @@ Patches sind einfach weitere Archive: ein Mount stapelt sie, das
 oberste gewinnt.
 
 Das Crate liefert die Bibliothek und das Werkzeug `re-pack`
-(`create|list|extract|verify|patch`).
+(`create|list|extract|verify|patch|delta|falte`).
 
 ## Dateiaufbau
 
@@ -180,9 +180,70 @@ Das Werkzeug zeigt es:
 
 ```
 re-pack update plan  <auslage> -from http://host/pfad   # nur anzeigen
-re-pack update apply <auslage> -from http://host/pfad   # laden, prüfen, löschen
+re-pack update apply <auslage> -from http://host/pfad [-deltas]  # laden, prüfen, löschen
 re-pack update check <auslage>                          # Auslage gegen ihr Manifest
 ```
+
+## Binär-Delta (RDIF1, M24)
+
+Die Update-Kette denkt in Datei-Körnung: `geändert` heißt die
+ganze neue Datei holen. Bei einem Mesh-Blob von mehreren
+Megabytes macht das eine einzige umgezogene Zeile Vertexdaten zu
+einem vollen Download — messend zu grob (siehe unten).
+`re_pack::delta` ist der feinere Weg. Sein Behälter **RDIF1**
+trägt einen festen Kopf und zwei komprimierte Ströme:
+
+| Größe | Feld |
+|------:|------|
+| 8 | Magie `RDEL1\0\0\0` |
+| 8 | Länge der neuen Datei |
+| 8 | Länge des Kontroll-Stroms (komprimiert) |
+| 8 | Länge des Daten-Stroms (komprimiert) |
+| 32 | SHA-256 der Basis-Datei |
+| 32 | SHA-256 der Ziel-Datei |
+
+- **Kontroll-Strom.** LEB128-Anweisungen, je ein
+  Operations-Byte voran: `0 laenge` holt `laenge` Literal-Bytes
+  aus dem Daten-Strom; `1 laenge off` kopiert `laenge` Bytes aus
+  der alten Datei ab `off` — und der Daten-Strom trägt dazu die
+  *Differenz* auf diese Basis-Bytes, unveränderte Läufe werden zu
+  lauter Nullen.
+- **Beide Ströme** laufen durch zstd Stufe 3, dieselbe Stufe wie
+  die Archiv-Blöcke.
+- **Die Treffer** sucht eine Suffix-Tafel über der Basis
+  (Präfix-Verdopplung mit stabilen Zähl-Sortierungen —
+  Gleichstände lösen ohne Datenvergleich, also ist die Tafel und
+  mit ihr das Delta bitgleich, so oft man nachbackt). Gierige
+  Deckung: längster Treffer an der jetzigen Stelle, sonst ein
+  Literal-Byte mehr.
+- **Beide Enden sind geprüft.** `delta::anwende` verwirft eine
+  Basis, deren SHA nicht zum Kopf passt, verwirft ein Ergebnis
+  dessen SHA nicht passt, und übersteht zerrissene oder lügende
+  Ströme als Fehler — ein falsches Delta wird nie ein halbes
+  Bild.
+
+Auslieferung als side-by-side-Angebot: Das Delta liegt bei
+`<pfad>.rdif` neben der Datei. `update::anwende_deltas` (Werkzeug:
+`update apply … -deltas`) versucht es je geänderter Datei gegen
+die lokal gehaltene alte Datei und fällt auf die ganze Datei
+zurück, sobald das Angebot fehlt, auf einer andern Basis backt
+oder beim Falten scheitert — `Lauf::gezogene_bytes` zählt, was
+wirklich über die Leitung ging. Das nackte `update::anwende`
+kennt kein Delta: die Default-Pfade der Kisten 1–4 bleiben
+bitgleich. Ein Delta bindet genau eine Basis; längere Wege gehen
+weiter die Kette Schritt für Schritt.
+
+```
+re-pack delta <alt> <neu> -o <out.rdif>   # backen, deterministisch
+re-pack falte <alt> <in.rdif> -o <neu>    # anwenden, beide Enden geprüft
+```
+
+Die Messung, die diesen Abschnitt verdient, steht selbst unter
+Toren: `tests/koernung.rs` mißt auf echten Bytes — ein 2-MB-Blob
+mit je einem geänderten Byte alle 20.000 bewegt über die Kette
+2.097.152 B, über das Delta 1.018 B; zwei Änderungen in einem
+577-KB-Blob: 179 B; 100 KB vor einen 622-KB-Blob gesetzt: 84 %
+weniger.
 
 ## Versions-Kette (M24)
 
@@ -237,5 +298,12 @@ Auslage deren Datensätze und Fußzeile die Byte-für-Byte-Bäume
 treffen, release.toml das falsche Namen, falsches Semver und
 aussteigende Ziele abwehrt, und der Arzt der Pfad-Lecks,
 Binär-Eindringlinge und manipulierte Manifeste findet.
+
+`crates/re-pack/tests/delta.rs`: der RDIF1-Rundgang durch die
+sperrigen Fälle (leere Enden, fremde Daten, umgezogene Läufe),
+bitgleiches Nachbacken, verworfene fremde Basis, und eine
+Beschädigungs-Prüfung, die immer im Fehler endet — nie in einem
+halben Bild; `tests/koernung.rs` nagelt die Körnungs-Messung
+selbst auf echten Bytes fest.
 
 Verwandt: [Ross-Export](ross-export.de.md) · [Buildfarm](buildfarm.de.md) · [Console-Portierung](console-porting.de.md)
