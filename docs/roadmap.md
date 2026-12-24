@@ -2547,9 +2547,14 @@ the exact slot picks itself before the tour (M28).*
       becomes house measure, undo takes every step back —, and
       `audio.sfx.play` rides the voice live (the same seed bakes
       bit-identical). `audio.get` reads the own recipes along.
-      Honest leftovers: the recipes live only as live doors — the
-      offline mix, the sequencer's audio keys and the AI patch track
-      do not know them yet, and the panel does not bake them yet.)*
+      A second strike landed the same day: the panel carries the
+      workbench — the name field and the bake button go through
+      `audio.sfx.set`, and clicking a recipe row rides it live
+      through `audio.sfx.play`; one clicking gate watches the
+      warning, the baking and the ringing. Honest leftovers: the
+      recipes live as live doors and the panel workbench — the
+      offline mix, the sequencer's audio keys and the AI patch
+      track do not know them yet.)*
 
 ## M28 — Final: the demo tour — a day in the port ⬜
 

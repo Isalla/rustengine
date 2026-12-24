@@ -79,6 +79,8 @@ pub struct PanelState {
     pub terrain_roh_pfad: String,
     /// Box 3: Pfad-Feld der Sample-Zeile im Audio-Panel.
     pub audio_sample_pfad: String,
+    /// Ton-Kit Kiste 4 (zweiter Schlag): Namensfeld der Werkbank-Zeile.
+    pub audio_werk_name: String,
     /// M15-1: Namensfeld der Bibliotheks-Zeile im Sequenzer.
     pub seq_lib_name: String,
     /// M15-6: Satz-Feld der Regie-Zeile im Sequenzer.
@@ -2119,9 +2121,11 @@ pub fn draw_nav(
     }
 }
 
-/// Audio-Panel (Box Q): Demo, Misch- und Stop-Knopf plus klickbare
-/// Ereignis-Zeilen — jede Tat geht durch eine `audio.*`-Capability,
-/// dieselbe Tür wie für die Agentin (ADR-0001, ADR-0007).
+/// Audio-Panel (Box Q): Demo, Misch- und Stop-Knopf, KI- und
+/// Sample-Zeile, dazu die Werkbank-Zeile und klickbare Ereignis- und
+/// Rezept-Zeilen (Kiste 4, zweiter Schlag) — jede Tat geht durch eine
+/// `audio.*`-Capability, dieselbe Tür wie für die Agentin
+/// (ADR-0001, ADR-0007).
 pub fn draw_audio(
     ui: &mut Ui,
     pl: &PanelPlacement,
@@ -2250,9 +2254,39 @@ pub fn draw_audio(
         }
     }
 
+    // Kiste 4, zweiter Schlag: die Werkbank-Zeile — Namensfeld und Backen-Knopf
+    // durch die Tür audio.sfx.set (das eigene Rezept entsteht im
+    // Hausmaß; Zahlen feiner stellt Agentin oder Tür pro Feld um).
+    let werk_y = sample_y + row + pad * 0.5;
+    {
+        let label = theme.label("audio.werkbank.backen").to_string();
+        let bw = atlas.measure(0, &label, 0.0)[0] + pad * 2.0;
+        let feld_w = (body.w - bw - pad * 3.0).max(60.0);
+        let feld = Rect::new(body.x + pad, werk_y, feld_w, row);
+        let mut puffer = st.audio_werk_name.clone();
+        ui.text_field("audio.werkbank.name", feld, &mut puffer);
+        st.audio_werk_name = puffer;
+        if ui.button(
+            "audio.action.werkbank",
+            Rect::new(body.x + pad + feld_w + pad, werk_y, bw, row),
+            &label,
+        ) {
+            let name = st.audio_werk_name.trim().to_string();
+            if name.is_empty() {
+                st.log("audio.sfx.set FEHLER: leerer Name".to_string());
+            } else {
+                match ctx.call("audio.sfx.set", json!({ "name": name })) {
+                    Ok(v) => st.log(format!("audio.sfx.set → {}", summarize(&v))),
+                    Err(e) => st.log(format!("audio.sfx.set FEHLER: {e}")),
+                }
+            }
+        }
+    }
+
     // Ereignis-Zeilen: ein Klick wirft das Ereignis live an
     // (audio.play — dieselbe Tür wie für die Agentin).
-    let liste_y = sample_y + row + pad * 0.5;
+    let liste_y = werk_y + row + pad * 0.5;
+    let mut zehen = 0usize;
     if ereignisse == 0 {
         ui.draw.text(
             atlas,
@@ -2263,39 +2297,78 @@ pub fn draw_audio(
             line_h,
             theme.colors.text_dim,
         );
-        return;
+        zehen = 1;
+    } else {
+        for (i, ev) in data["ereignisse"]
+            .as_array()
+            .map(|a| a.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .take(6)
+            .enumerate()
+        {
+            let y = liste_y + i as f32 * (row + 2.0);
+            if y + row > body.bottom() - pad {
+                break;
+            }
+            let name = ev["name"].as_str().unwrap_or("?");
+            let dauer = ev["dauer"].as_f64().unwrap_or(0.0);
+            let text = format!(
+                "{} · {}{} · {}",
+                name,
+                trim_real(dauer),
+                theme.label("audio.unit.s"),
+                ev["art"].as_str().unwrap_or("?")
+            );
+            let id = format!("audio.zeile/{name}");
+            if ui.selectable(
+                &id,
+                Rect::new(body.x + pad, y, body.w - pad * 2.0, row),
+                &text,
+                false,
+            ) {
+                match ctx.call("audio.play", json!({ "name": name })) {
+                    Ok(v) => st.log(format!("audio.play → {}", summarize(&v))),
+                    Err(e) => st.log(format!("audio.play FEHLER: {e}")),
+                }
+            }
+            zehen = i + 1;
+        }
     }
-    for (i, ev) in data["ereignisse"]
+
+    // Rezept-Zeilen (zweiter Schlag): ein Klick backt das eigene Rezept live
+    // an (audio.sfx.play — wieder dieselbe Tür wie für die Agentin).
+    let sfx_y = liste_y + zehen as f32 * (row + 2.0);
+    for (i, rz) in data["rezepte"]
         .as_array()
         .map(|a| a.as_slice())
         .unwrap_or_default()
         .iter()
-        .take(6)
+        .take(4)
         .enumerate()
     {
-        let y = liste_y + i as f32 * (row + 2.0);
+        let y = sfx_y + i as f32 * (row + 2.0);
         if y + row > body.bottom() - pad {
             break;
         }
-        let name = ev["name"].as_str().unwrap_or("?");
-        let dauer = ev["dauer"].as_f64().unwrap_or(0.0);
+        let name = rz["name"].as_str().unwrap_or("?");
         let text = format!(
             "{} · {}{} · {}",
             name,
-            trim_real(dauer),
+            trim_real(rz["dauer"].as_f64().unwrap_or(0.0)),
             theme.label("audio.unit.s"),
-            ev["art"].as_str().unwrap_or("?")
+            rz["welle"].as_str().unwrap_or("?")
         );
-        let id = format!("audio.zeile/{name}");
+        let id = format!("audio.werk.{name}");
         if ui.selectable(
             &id,
             Rect::new(body.x + pad, y, body.w - pad * 2.0, row),
             &text,
             false,
         ) {
-            match ctx.call("audio.play", json!({ "name": name })) {
-                Ok(v) => st.log(format!("audio.play → {}", summarize(&v))),
-                Err(e) => st.log(format!("audio.play FEHLER: {e}")),
+            match ctx.call("audio.sfx.play", json!({ "name": name })) {
+                Ok(v) => st.log(format!("audio.sfx.play → {}", summarize(&v))),
+                Err(e) => st.log(format!("audio.sfx.play FEHLER: {e}")),
             }
         }
     }
@@ -4435,5 +4508,104 @@ mod tests {
             puffer.meldung
         );
         let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    // ── Ton-Kit Kiste 4, zweiter Schlag: die Werkbank im Audio-Panel ──
+
+    #[test]
+    fn die_werkbank_backt_und_klingt_klickend() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let pl = PanelPlacement {
+            panel: "audio".into(),
+            rect: Rect::new(0.0, 0.0, 560.0, 480.0),
+            tabs: vec![],
+        };
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let inp = input();
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_panel(&mut ui, &pl, theme, &atlas, &inp, &ctx, &mut pst);
+            ui.end();
+            assert!(!ui.draw.cmds().is_empty(), "Draw-List ist leer");
+        }
+
+        // Geometrie wie in draw_audio: body unter dem Titelstreifen,
+        // dann Aktionen, Status, KI-, Sample- und Werkbank-Zeile.
+        let pad = theme.metrics.pad;
+        let row = theme.metrics.row_h;
+        let line_h = atlas.measure(0, "Ag", 0.0)[1];
+        let body = Rect::new(pl.rect.x, pl.rect.y + row, pl.rect.w, pl.rect.h - row);
+        let ay = body.y + pad;
+        let stats_y = ay + row + pad * 0.5;
+        let ki_y = stats_y + line_h + pad * 0.5;
+        let sample_y = ki_y + row + pad * 0.5;
+        let werk_y = sample_y + row + pad * 0.5;
+        let liste_y = werk_y + row + pad * 0.5;
+        let back_l = theme.label("audio.werkbank.backen").to_string();
+        let bw = atlas.measure(0, &back_l, 0.0)[0] + pad * 2.0;
+        let feld_w = (body.w - bw - pad * 3.0).max(60.0);
+        let knopf_x = body.x + pad + feld_w + pad;
+
+        let mut klicke = |x: f32, y: f32, pst: &mut PanelState| {
+            let mut klick = input();
+            klick.pressed = true;
+            klick.released = true;
+            klick.pointer = Some([x, y]);
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &klick);
+            draw_panel(&mut ui, &pl, theme, &atlas, &klick, &ctx, pst);
+            ui.end();
+        };
+
+        // Leeres Feld: die Werkbank mahnt, die Tür ruft sie nicht.
+        klicke(knopf_x + bw * 0.5, werk_y + row * 0.5, &mut pst);
+        assert!(
+            pst.log.iter().any(|l| l.contains("audio.sfx.set FEHLER")),
+            "{:?}",
+            pst.log
+        );
+        assert!(ctx.call("audio.get", json!({})).unwrap()["rezepte"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+
+        // Backen: Name ins Feld, Knopf-Knopf — die Tür audio.sfx.set
+        // legt das Hausrezept an, die Bank zeigt eine Zeile.
+        pst.audio_werk_name = "donner".into();
+        klicke(knopf_x + bw * 0.5, werk_y + row * 0.5, &mut pst);
+        assert!(
+            pst.log.iter().any(|l| l.contains("audio.sfx.set")),
+            "{:?}",
+            pst.log
+        );
+        assert_eq!(
+            ctx.call("audio.get", json!({})).unwrap()["rezepte"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        // Rezept-Zeile: der Klick wirft sie durch audio.sfx.play live an —
+        // die Stimme läuft und trägt ihren Namen.
+        let sfx_y = liste_y + (row + 2.0);
+        klicke(body.x + pad + 30.0, sfx_y + row * 0.5, &mut pst);
+        assert!(
+            pst.log.iter().any(|l| l.contains("audio.sfx.play")),
+            "{:?}",
+            pst.log
+        );
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        let laufende: Vec<&str> = get["laufende"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap_or_default())
+            .collect();
+        assert!(laufende.contains(&"donner"), "{laufende:?}");
     }
 }

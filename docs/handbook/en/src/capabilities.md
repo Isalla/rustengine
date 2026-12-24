@@ -50,7 +50,9 @@ hit, explosion, hum, beep, splash, sweep) and the document's own
 recipes, `audio.sfx.set` bakes a recipe from nine clamped numbers
 (tone and noise, gliding frequency, damping, wobble), and
 `audio.sfx.play` rides it live into the game — the same seed bakes
-bit-identical.
+bit-identical. The audio panel carries the
+workbench: the name field, the bake button and clicking a recipe row
+all go through the same doors.
 
 ## World tools
 

@@ -2731,10 +2731,14 @@ der Tour (M28).*
       Feld für Feld — Müll wird Hausmaß, Undo nimmt jeden Tritt
       zurück —, und `audio.sfx.play` wirft die Stimme live an
       (derselbe Same backt bitgleich). `audio.get` liest die eigenen
-      Rezepte mit. Ehrlicher Rest: Die Rezepte leben nur als
-      Live-Türen — Offline-Mix, Sequenzer-Audiokeys und die
-      KI-Patch-Schiene kennen sie noch nicht, und das Panel backt
-      sie noch nicht.)*
+      Rezepte mit. Zweiter Schlag gelandet ebenda: das Panel trägt
+      die Werkbank — Namensfeld und Backen-Knopf gehen durch
+      `audio.sfx.set`, ein Klick auf eine Rezept-Zeile wirft live
+      durch `audio.sfx.play` an; ein klickendes Tor wacht über
+      Mahnung, Backen und Klingeln. Ehrlicher Rest: Die Rezepte
+      leben als Live-Türen und Panel-Werkbank — Offline-Mix,
+      Sequenzer-Audiokeys und die KI-Patch-Schiene kennen sie noch
+      nicht.)*
 
 ## M28 — Finale: die Demo-Tour — ein Tag im Hafen ⬜
 

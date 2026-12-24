@@ -54,7 +54,9 @@ Schritt, Schlag, Explosion, Surren, Piep, Platscher, Wischen) und die
 eigenen Rezepte des Dokuments, `audio.sfx.set` backt ein Rezept aus
 neun klemmenden Zahlen (Ton und Rauschen, gleitende Frequenz,
 Dämpfung, Schwank), und `audio.sfx.play` wirft es live ins Spiel —
-derselbe Same backt bitgleich.
+derselbe Same backt bitgleich. Das Audio-Panel trägt die
+Werkbank: Namensfeld und Backen-Knopf ebenso wie der Klick auf eine
+Rezept-Zeile gehen durch dieselben Türen.
 
 ## Welt-Werkzeuge
 
