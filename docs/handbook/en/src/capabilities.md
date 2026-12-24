@@ -37,6 +37,9 @@ JSON synth patch, which the door validates against exactly the bounds
 `audio.event.add` enforces and applies as a single undo step — the
 assistant and the audio panel's KI row share the door, and sequencer
 audio keys place the result on the timeline.
+The note patch also knows the `note` field (semitone → Hz,
+69 = A4 = 440 Hz); `audio.ai.music` optionally snaps tones into a
+scale (`skala`) and rounds lengths onto a step grid (`raster`).
 
 ## World tools
 

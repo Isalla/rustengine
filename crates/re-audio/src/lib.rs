@@ -49,6 +49,7 @@ pub mod bwf;
 pub mod flac;
 pub mod immersive;
 pub mod mixer;
+pub mod noten;
 pub mod out;
 pub mod pow2;
 pub mod raumklang;
@@ -67,6 +68,7 @@ pub use immersive::{
     ObjectTrack, ReofError, ReofStream, ReverbRoute, SinkCaps, REOF_MAGIC, REOF_VERSION,
 };
 pub use mixer::{Handle, Mixer, MixerCfg, VoiceCmd};
+pub use noten::{naechster_halbton, note_hz, raster_zeit, schnappe, skala, SKALEN_NAMEN};
 pub use out::{binaural_law, foa_decode_stereo, foa_encode, vbap_51, BinauralLaw, Layout};
 pub use raumklang::{
     deckung, lage, tauch_mix, zone_at, Bedeckung, Daempfer, KlangZone, Klanglage, TauchMix, Wand,

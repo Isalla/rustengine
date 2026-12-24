@@ -2670,7 +2670,25 @@ der Tour (M28).*
 - [ ] Ein Noten-Lattice: ein `note`-Feld (Halbton → Hz) plus
       Skalen- und Quantisierungs-Helfer, damit `audio.ai.music`
       Melodien und Akkorde schreiben kann statt Bündel aus
-      Einzeltönen
+      Einzeltönen *(erster Schlag
+      gelandet 2026-12-24: der Kern `re_audio::noten` gibt die
+      Kammzähne 0..=127 als Hz — 69 = A4 = 440, die Oktaven sind
+      exakte Bitmuster-Potenzen von 2, die Zwölftel stehen als
+      gelernte Tafel da, log und pow werden nie gefragt; `schnappe`
+      rastet Halbtöne in eine Skala (chromatisch, dur, moll,
+      pentatonisch, blues; Gleichstand rastet abwärts),
+      `naechster_halbton` sucht den nächsten Zahn per Suchlauf, und
+      `raster_zeit` rundet Zeiten auf Stufen. Fünf Kern-Tore wachen
+      über Anker, Monotonie, Einrasten, Suchlauf und die
+      Zwillingssatz-Leiter, drei Tür-Tore die Verkabelung: Patch und
+      Türen (`audio.event.add`/`_set`, `audio.ai.*`) nehmen `note`
+      und lassen es `freq` überstimmen, `audio.get` liest den Zahn
+      zurück, und die Musik-Tür rastet das ganze Bündel optional in
+      eine `skala` ein und hobelt Längen auf ein `raster` — ohne
+      Zahnangabe findet der Suchlauf den passenden. Ehrlicher Rest:
+      Der Zahn wird getragen, nicht gezeichnet; Akkorde bleiben
+      Bündel aus Einzeltereignissen, und das Notenraster des
+      Sequenzers kommt mit Kiste 3 (dem Takt-Dokument).)*
 - [ ] Ein Takt-Dokument: BPM und ein Schritt-/Takt-Raster als Daten
       — arrangierte Musik statt Ton-Bündel; des Sequenzers
       Audio-Tasten reiten das Raster, Zwillinglauf-Determinismus

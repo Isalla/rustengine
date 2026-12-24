@@ -40,7 +40,10 @@ Klang: Der eine Provider antwortet mit einem strengen JSON-Synthese-
 Patch, den die Tür genau gegen die Schranken von `audio.event.add`
 prüft und als einen undo-sicheren Schritt anwendet — Agentin und
 KI-Zeile des Audio-Panels teilen die Tür, Sequenzer-Audiokeys setzen
-das Ergebnis auf die Timeline.
+das Ergebnis auf die Timeline. Der Noten-Patch kennt zusätzlich das
+`note`-Feld (Halbton → Hz, 69 = A4 = 440); `audio.ai.music` rastet
+Töne optional in eine Skala ein (`skala`) und rundet Längen auf ein
+Takt-Raster (`raster`).
 
 ## Welt-Werkzeuge
 

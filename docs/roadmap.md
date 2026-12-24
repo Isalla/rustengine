@@ -2489,7 +2489,23 @@ the exact slot picks itself before the tour (M28).*
       functions — and the panel does not draw the curve yet.)*
 - [ ] A note lattice: a `note` field (semitone → Hz) plus scale and
       quantization helpers, so `audio.ai.music` can write melodies
-      and chords instead of bundles of single tones
+      and chords instead of bundles of single tones *(first strike
+      landed 2026-12-24: the core `re_audio::noten` gives the comb
+      teeth 0..=127 as Hz — 69 = A4 = 440 Hz, octaves are exact
+      bit-pattern powers of two, twelfths sit in a learned table,
+      and log and pow are never asked; `schnappe` snaps semitones
+      into a scale (chromatic, major, minor, pentatonic, blues; ties
+      snap down), `naechster_halbton` searches the nearest tooth, and
+      `raster_zeit` rounds times onto steps. Five core gates watch
+      anchors, monotony, snapping, the search and the twin-run
+      ladder, three door gates the wiring: patch and doors
+      (`audio.event.add`/`_set`, `audio.ai.*`) take `note` and let it
+      overrule `freq`, `audio.get` reads the tooth back, and the
+      music door can snap its whole bundle into a `skala` and raster
+      lengths onto a `raster` — with no note given, the search finds
+      the tooth. Honest leftovers: the tooth is carried, not drawn;
+      chords stay bundles of single events, and the sequencer's note
+      grid arrives with Kiste 3 (the tempo document).)*
 - [ ] A tempo document: BPM and a step/bar grid as data — arranged
       music instead of tone bundles; the sequencer's audio keys
       ride the grid, twin-run determinism proofs as everywhere

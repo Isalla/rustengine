@@ -108,6 +108,10 @@ pub struct SoundEvent {
     pub pan: f32,
     /// Saat fur Rauschen (alle Formen tragen ihn, nur Rauschen nutzt ihn).
     pub seed: u64,
+    /// Noten-Lattice: Kammzahn 0..=127 (69 = A4 = 440 Hz); wenn gesetzt,
+    /// bestimmt er die Frequenz (`re_audio::noten`).
+    #[serde(default)]
+    pub note: Option<i32>,
     /// ADSR: Anstiegszeit in Sekunden (0..=10; 0 = sofort an).
     #[serde(default)]
     pub attack: f32,
@@ -938,7 +942,8 @@ fn edit(
 const PATCH_SYSTEM: &str = concat!(
     "Du bist Klang-Synthesizer einer Engine. Antworte NUR mit einem ",
     "JSON-Objekt ohne Text drumherum: {\"art\":\"sinus|sweep|rauschen|saegezahn|rechteck|dreieck\", ",
-    "\"freq\": Hz 20-20000, \"freq_ziel\": Hz, \"dauer\": Sekunden ",
+    "\"freq\": Hz 20-20000, \"note\": Halbton 0-127 (69 = A4 = 440 Hz, ",
+    "ueberstimmt freq), \"freq_ziel\": Hz, \"dauer\": Sekunden ",
     "0.05-60, \"gain\": 0-2, \"pan\": -1..1, \"seed\": ganze Zahl, ",
     "\"attack/decay/release\": Sekunden 0-10, \"sustain\": 0-1}. ",
     "Keine Erklaerung, kein Markdown."
@@ -992,7 +997,7 @@ fn json_aus_antwort(text: &str) -> Result<Value, String> {
 }
 
 /// Die erlaubten Patch-Felder — unbekanntes wird beim Namen genannt.
-const PATCH_FELDER: [&str; 11] = [
+const PATCH_FELDER: [&str; 12] = [
     "art",
     "freq",
     "freq_ziel",
@@ -1000,11 +1005,25 @@ const PATCH_FELDER: [&str; 11] = [
     "gain",
     "pan",
     "seed",
+    "note",
     "attack",
     "decay",
     "sustain",
     "release",
 ];
+
+/// Halbton-Angabe eines Argumentbündels: gerundet auf den Kammzahn
+/// 0..=127; fehlt das Feld (oder ist keine Zahl), gibt es keinen Zahn.
+fn halbton_aus(args: &Value) -> Option<i32> {
+    args.get("note")
+        .and_then(|v| v.as_f64())
+        .map(|h| (h.round() as i32).clamp(re_audio::noten::TIEFSTER, re_audio::noten::HOECHSTER))
+}
+
+/// Kammzahn -> Ereignis-Frequenz: der Zahn, in den Tür-Bereich geklemmt.
+fn kamm_freq(note: i32) -> f32 {
+    re_audio::note_hz(note).clamp(20.0, 20_000.0)
+}
 
 /// Patch -> Klang-Ereignis: dieselben Klemmbereiche wie bei
 /// `audio.event.add`; der Bus kommt spaeter von der Tür.
@@ -1024,7 +1043,13 @@ fn patch_zu_event(name: &str, patch: &Value, seed_basis: u64) -> Result<SoundEve
             .and_then(|v| v.as_str())
             .ok_or("Patch-Feld 'art' fehlt")?,
     )?;
-    let freq = geklemmt(patch, "freq", 440.0, 20.0, 20_000.0);
+    // Der Zahn ist die melodische Wahrheit: wenn er da ist, bestimmt er
+    // die Frequenz und ueberstimmt das geschriebene `freq`.
+    let note = halbton_aus(patch);
+    let freq = match note {
+        Some(n) => kamm_freq(n),
+        None => geklemmt(patch, "freq", 440.0, 20.0, 20_000.0),
+    };
     Ok(SoundEvent {
         name: name.to_string(),
         form,
@@ -1039,11 +1064,61 @@ fn patch_zu_event(name: &str, patch: &Value, seed_basis: u64) -> Result<SoundEve
             .get("seed")
             .and_then(|v| v.as_u64())
             .unwrap_or(seed_basis),
+        note,
         attack: geklemmt(patch, "attack", 0.0, 0.0, re_audio::wellen::SEK_KAPPE),
         decay: geklemmt(patch, "decay", 0.0, 0.0, re_audio::wellen::SEK_KAPPE),
         sustain: geklemmt(patch, "sustain", 1.0, 0.0, 1.0),
         release: geklemmt(patch, "release", 0.0, 0.0, re_audio::wellen::SEK_KAPPE),
     })
+}
+
+/// Musik-Patche zu Ereignissen buendeln: dieselben Schranken wie
+/// `patch_zu_event`, dazu optional das Einrasten in den Noten-Kamm
+/// (`skala`) und das Takt-Raster (`raster`) — die Musik-Tuer und ihr
+/// Tor zapfen dieselbe Wahrheit an.
+fn musik_buendel(
+    liste: &[Value],
+    basis: &str,
+    bus: &str,
+    skala: Option<&str>,
+    raster: Option<f32>,
+) -> Result<Vec<SoundEvent>, String> {
+    if liste.is_empty() || liste.len() > 8 {
+        return Err(format!(
+            "das Feld traegt {} Patches — 1..=8 erlaubt",
+            liste.len()
+        ));
+    }
+    let stufen = match skala {
+        Some(name) => Some(re_audio::noten::skala(name).ok_or_else(|| {
+            format!(
+                "unbekannte Skala '{name}' ({})",
+                re_audio::noten::SKALEN_NAMEN.join("|")
+            )
+        })?),
+        None => None,
+    };
+    let mut buendel = Vec::with_capacity(liste.len());
+    for (i, patch) in liste.iter().enumerate() {
+        let mut e = patch_zu_event(&format!("{basis}-{}", i + 1), patch, (i as u64) + 1)?;
+        if let Some(stufen) = stufen {
+            // Der Zahn rastet ein, die Frequenz folgt ihm — auch wer
+            // nur eine Frequenz schickte, findet seinen naechsten Zahn.
+            let grund = e
+                .note
+                .or_else(|| re_audio::noten::naechster_halbton(e.freq))
+                .unwrap_or(re_audio::noten::KAMMERTON);
+            let zahn = re_audio::noten::schnappe(grund, stufen);
+            e.note = Some(zahn);
+            e.freq = kamm_freq(zahn);
+        }
+        if let Some(schritt) = raster {
+            e.dauer = re_audio::noten::raster_zeit(e.dauer, schritt).clamp(0.05, 60.0);
+        }
+        e.bus = bus.to_string();
+        buendel.push(e);
+    }
+    Ok(buendel)
 }
 
 /// Die eine KI-Anfrage ohne Werkzeug-Schleife: Zelle kurz fassen,
@@ -1100,6 +1175,7 @@ fn demo_doc() -> AudioDoc {
                 bus: "master".into(),
                 pan: 0.0,
                 seed: 1,
+                note: None,
                 attack: 0.0,
                 decay: 0.0,
                 sustain: 1.0,
@@ -1116,6 +1192,7 @@ fn demo_doc() -> AudioDoc {
                 bus: "sfx".into(),
                 pan: 0.0,
                 seed: 2,
+                note: None,
                 attack: 0.0,
                 decay: 0.0,
                 sustain: 1.0,
@@ -1132,6 +1209,7 @@ fn demo_doc() -> AudioDoc {
                 bus: "sfx".into(),
                 pan: 0.0,
                 seed: 42,
+                note: None,
                 attack: 0.0,
                 decay: 0.0,
                 sustain: 1.0,
@@ -1184,6 +1262,7 @@ pub fn register_audio_tools(
                         "ereignisse": doc.events.iter().map(|ev| json!({
                             "name": ev.name, "art": ev.form.as_str(), "dauer": ev.dauer,
                             "gain": ev.gain, "bus": ev.bus, "looping": ev.looping,
+                            "freq": ev.freq, "note": ev.note,
                             "adsr": { "attack": ev.attack, "decay": ev.decay,
                                       "sustain": ev.sustain, "release": ev.release },
                         })).collect::<Vec<_>>(),
@@ -1284,7 +1363,7 @@ pub fn register_audio_tools(
         seam.register(
             ToolSpec::new(
                 "audio.event.add",
-                "Ereignis anlegen: 'name', 'art' (sinus|sweep|rauschen|saegezahn|rechteck|dreieck), 'freq', 'freq_ziel', 'dauer', 'gain', 'looping', 'bus', 'pan', 'seed', ADSR 'attack', 'decay', 'sustain', 'release'",
+                "Ereignis anlegen: 'name', 'art' (sinus|sweep|rauschen|saegezahn|rechteck|dreieck), 'freq', 'freq_ziel', 'dauer', 'gain', 'looping', 'bus', 'pan', 'seed', 'note' (Halbton 0-127, ueberstimmt 'freq'), ADSR 'attack', 'decay', 'sustain', 'release'",
                 json!({ "typ": "object", "felder": {
                     "name": { "typ": "string" },
                     "art": { "typ": "string" },
@@ -1296,6 +1375,7 @@ pub fn register_audio_tools(
                     "bus": { "typ": "string" },
                     "pan": { "typ": "number" },
                     "seed": { "typ": "integer" },
+                    "note": { "typ": "integer" },
                     "attack": { "typ": "number" },
                     "decay": { "typ": "number" },
                     "sustain": { "typ": "number" },
@@ -1317,6 +1397,12 @@ pub fn register_audio_tools(
                     .ok_or("Parameter 'art' fehlt")?;
                 let form = SoundForm::parse(art)?;
                 let freq = geklemmt(&args, "freq", 440.0, 20.0, 20_000.0);
+                // Der Zahn ueberstimmt das geschriebene 'freq'.
+                let note = halbton_aus(&args);
+                let freq = match note {
+                    Some(n) => kamm_freq(n),
+                    None => freq,
+                };
                 let freq_ziel = geklemmt(&args, "freq_ziel", freq, 20.0, 20_000.0);
                 let dauer = geklemmt(&args, "dauer", 0.5, 0.05, 60.0);
                 let gain = geklemmt(&args, "gain", 1.0, 0.0, 2.0);
@@ -1347,12 +1433,16 @@ pub fn register_audio_tools(
                         bus,
                         pan,
                         seed,
+                        note,
                         attack,
                         decay,
                         sustain,
                         release,
                     });
-                    Ok(json!({ "ereignis": name, "art": form.as_str(), "dauer": dauer }))
+                    Ok(json!({
+                        "ereignis": name, "art": form.as_str(), "dauer": dauer,
+                        "freq": freq, "note": note,
+                    }))
                 })
             },
         );
@@ -1362,7 +1452,7 @@ pub fn register_audio_tools(
         seam.register(
             ToolSpec::new(
                 "audio.event.set",
-                "Ereignis-Felder andern: 'name' plus beliebige von 'freq', 'freq_ziel', 'dauer', 'gain', 'looping', 'bus', 'pan', 'seed', 'attack', 'decay', 'sustain', 'release'",
+                "Ereignis-Felder andern: 'name' plus beliebige von 'freq', 'freq_ziel', 'dauer', 'gain', 'looping', 'bus', 'pan', 'seed', 'note' (Halbton 0-127, ueberstimmt 'freq'), 'attack', 'decay', 'sustain', 'release'",
                 json!({ "typ": "object", "felder": {
                     "name": { "typ": "string" },
                     "freq": { "typ": "number" },
@@ -1373,6 +1463,7 @@ pub fn register_audio_tools(
                     "bus": { "typ": "string" },
                     "pan": { "typ": "number" },
                     "seed": { "typ": "integer" },
+                    "note": { "typ": "integer" },
                     "attack": { "typ": "number" },
                     "decay": { "typ": "number" },
                     "sustain": { "typ": "number" },
@@ -1416,6 +1507,12 @@ pub fn register_audio_tools(
                     }
                     if let Some(v) = args.get("seed").and_then(|v| v.as_u64()) {
                         ev.seed = v;
+                    }
+                    // Der Zahn zuletzt: er ueberstimmt ein in derselben
+                    // Runde gesetztes 'freq' und bleibt als Zahn stehen.
+                    if let Some(n) = halbton_aus(&args) {
+                        ev.note = Some(n);
+                        ev.freq = kamm_freq(n);
                     }
                     if let Some(v) = args.get("attack").and_then(|v| v.as_f64()) {
                         ev.attack = (v as f32).clamp(0.0, re_audio::wellen::SEK_KAPPE);
@@ -1691,11 +1788,13 @@ pub fn register_audio_tools(
         seam.register(
             ToolSpec::new(
                 "audio.ai.music",
-                "Aus einer Beschreibung ein Bund Klang-Ereignisse (Musik-Bausteine) erzeugen: die Agentin antwortet mit einem JSON-Feld von Patchen (1..=8) — einer undo-Schritt, benannt name-1..n",
+                "Aus einer Beschreibung ein Bund Klang-Ereignisse (Musik-Bausteine) erzeugen: die Agentin antwortet mit einem JSON-Feld von Patchen (1..=8) — einer undo-Schritt, benannt name-1..n; optional 'skala' (chromatisch|dur|moll|pentatonisch|blues) rastet Toene ein, 'raster' (Sekunden) rundet Laengen",
                 json!({ "typ": "object", "felder": {
                     "prompt": { "typ": "string" },
                     "name": { "typ": "string" },
-                    "bus": { "typ": "string" }
+                    "bus": { "typ": "string" },
+                    "skala": { "typ": "string" },
+                    "raster": { "typ": "number" }
                 } }),
             ),
             move |args| {
@@ -1718,28 +1817,38 @@ pub fn register_audio_tools(
                     .and_then(|v| v.as_str())
                     .unwrap_or("master")
                     .to_string();
+                let skala = args
+                    .get("skala")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.trim().to_string());
+                let raster = args
+                    .get("raster")
+                    .and_then(|v| v.as_f64())
+                    .map(|v| v as f32)
+                    .filter(|v| v.is_finite() && *v > 0.0);
+                // Die Modellstimme erfaehrt, was die Tuer nachher rastet —
+                // surprise-freies Komponieren.
+                let mut zusatz = String::new();
+                if let Some(s) = &skala {
+                    zusatz.push_str(&format!(
+                        " Halptoene und Frequenzen werden in die Skala '{s}' eingerastet."
+                    ));
+                }
+                if raster.is_some() {
+                    zusatz.push_str(" Laengen werden auf das Takt-Raster gerundet.");
+                }
                 let antwort = ki_sprechen(
                     &pv,
                     &format!(
-                        "{PATCH_SYSTEM} Für Musik: antworte mit ein JSON-Feld [..] von 1 bis 8 solcher Objekte."
+                        "{PATCH_SYSTEM} Für Musik: antworte mit ein JSON-Feld [..] von 1 bis 8 solcher Objekte.{zusatz}"
                     ),
                     &prompt,
                 )?;
                 let liste = antwort
                     .as_array()
                     .ok_or("die Modell-Antwort ist kein JSON-Feld")?;
-                if liste.is_empty() || liste.len() > 8 {
-                    return Err(format!(
-                        "das Feld traegt {} Patches — 1..=8 erlaubt",
-                        liste.len()
-                    ));
-                }
-                let mut buendel = Vec::with_capacity(liste.len());
-                for (i, patch) in liste.iter().enumerate() {
-                    let mut e = patch_zu_event(&format!("{basis}-{}", i + 1), patch, (i as u64) + 1)?;
-                    e.bus = bus.clone();
-                    buendel.push(e);
-                }
+                let buendel = musik_buendel(liste, &basis, &bus, skala.as_deref(), raster)?;
                 let meldung = json!({
                     "ereignisse": buendel.iter().map(|e| e.name.clone()).collect::<Vec<_>>(),
                     "anzahl": buendel.len(),
@@ -2327,6 +2436,7 @@ mod tests {
             bus: "master".into(),
             pan: 0.0,
             seed: 3,
+            note: None,
             attack: 0.0,
             decay: 0.0,
             sustain: 1.0,
@@ -2357,6 +2467,7 @@ mod tests {
             bus: "master".into(),
             pan: 0.0,
             seed: 1,
+            note: None,
             attack: 0.05,
             decay: 0.1,
             sustain: 0.6,
@@ -2398,5 +2509,95 @@ mod tests {
                 .all(|(v, k)| (v * 4.0 - k).abs() <= 1.0e-7),
             "die Tür baut einen anderen Ton als der Kern"
         );
+    }
+
+    #[test]
+    fn der_patch_kennt_den_kamm() {
+        // Der Zahn ueberstimmt das geschriebene freq — melodiöse Wahrheit.
+        let e = patch_zu_event(
+            "ki",
+            &json!({ "art": "sinus", "note": 69, "freq": 100.0 }),
+            1,
+        )
+        .unwrap();
+        assert_eq!(e.note, Some(69));
+        assert_eq!(e.freq, 440.0);
+        // Float-Glueck wird gerundet, Ueberlauf klemmt auf den Randzahn.
+        let e = patch_zu_event("ki", &json!({ "art": "sinus", "note": 60.4 }), 1).unwrap();
+        assert_eq!(e.note, Some(60));
+        assert!((e.freq - 261.6256).abs() < 0.01, "middle C: {}", e.freq);
+        let e = patch_zu_event("ki", &json!({ "art": "sinus", "note": 9999 }), 1).unwrap();
+        assert_eq!(e.note, Some(127));
+        // Ohne Zahn: alles beim Alten, freq gilt wie bisher.
+        let alt = patch_zu_event("alt", &json!({ "art": "sinus", "freq": 300.0 }), 1).unwrap();
+        assert_eq!(alt.note, None);
+        assert_eq!(alt.freq, 300.0);
+    }
+
+    #[test]
+    fn die_tueren_setzen_den_zahn() {
+        let ctx = ctx();
+        ctx.call(
+            "audio.event.add",
+            json!({ "name": "kamm", "art": "sinus", "note": 69, "freq": 100.0 }),
+        )
+        .unwrap();
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        let kamm = ereignis(&get, "kamm");
+        assert_eq!(kamm["note"], json!(69));
+        assert_eq!(kamm["freq"].as_f64().unwrap(), 440.0);
+        // Nachsetzen: eine Oktave hoeher, der Zahn bleibt stehen.
+        ctx.call("audio.event.set", json!({ "name": "kamm", "note": 81 }))
+            .unwrap();
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        assert_eq!(ereignis(&get, "kamm")["freq"].as_f64().unwrap(), 880.0);
+        assert_eq!(ereignis(&get, "kamm")["note"], json!(81));
+        // Der Kammerton-Punkt ohne Zahn: null, nicht 69.
+        ctx.call(
+            "audio.event.add",
+            json!({ "name": "frei", "art": "sinus", "freq": 123.0 }),
+        )
+        .unwrap();
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        assert!(ereignis(&get, "frei")["note"].is_null());
+        assert_eq!(ereignis(&get, "frei")["freq"].as_f64().unwrap(), 123.0);
+        // Undo nimmt den Zahn wieder mit fort — drei Schritte, drei zurueck.
+        ctx.call("editor.undo", json!({})).unwrap();
+        ctx.call("editor.undo", json!({})).unwrap();
+        ctx.call("editor.undo", json!({})).unwrap();
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        assert!(get["ereignisse"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn das_musikbuendel_snapped_und_rastert() {
+        let liste = vec![
+            json!({ "art": "saegezahn", "note": 63, "dauer": 0.6 }),
+            json!({ "art": "sinus", "freq": 300.0, "dauer": 0.2 }),
+        ];
+        let b = musik_buendel(&liste, "lied", "master", Some("dur"), Some(0.25)).unwrap();
+        assert_eq!(b.len(), 2);
+        assert_eq!(b[0].name, "lied-1");
+        assert_eq!(
+            b[0].note,
+            Some(62),
+            "D# rastet zu C# (Gleichstand abwaerts)"
+        );
+        assert_eq!(b[1].note, Some(62), "300 Hz finden den naechsten Zahn");
+        assert!((b[0].freq - re_audio::note_hz(62)).abs() < 1.0e-6);
+        assert_eq!(b[0].dauer, 0.5, "das Raster hobelt auf Viertelstufen");
+        assert_eq!(b[1].dauer, 0.25);
+        assert_eq!(b[0].bus, "master");
+        // Unbekannte Skala wird beim Namen genannt; Muell-Zahlen bleiben weg.
+        let err = musik_buendel(&liste, "x", "master", Some("maulorgel"), None).unwrap_err();
+        assert!(err.contains("maulorgel"), "{err}");
+        assert!(musik_buendel(&[], "x", "master", None, None).is_err());
+        // Ohne Skala und Raster bleibt jeder Ton, wie er kam.
+        let b = musik_buendel(&liste, "x", "sfx", None, None).unwrap();
+        assert_eq!(b[0].note, Some(63));
+        assert_eq!(b[0].dauer, 0.6);
+        assert_eq!(b[1].note, None);
+        assert_eq!(b[1].freq, 300.0);
+        assert_eq!(b[0].bus, "sfx");
     }
 }
