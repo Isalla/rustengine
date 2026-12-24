@@ -359,6 +359,12 @@ name, the console reaches all of them anyway):
   on, bent axles halve the speed, the tank smokes, ignites and bursts
   on a linear countdown; its pressure is the chain's next explosion.
   Honestly: axles are not solver joints yet, doors do not fly off.
+- **Building load paths**: `re_physics::gebaeude` knows every part's
+  load — Jacobi rounds share it across the living bearers; `stuerze`
+  blasts one wall and drops only the span above it, removes the stand
+  and the progressive collapse walks floor over floor. Overload
+  topples even without a blast. Honestly: no door, and fallen
+  elements are state rather than rubble bodies.
 - **Materials**: `material.export {material, pfad}` writes one
   library material as engine JSON, `material.import {pfad}` adds a
   JSON back to the library with file-stamp dedup like `asset.lade` —

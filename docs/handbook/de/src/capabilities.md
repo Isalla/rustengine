@@ -386,6 +386,12 @@ Konsole erreicht sie ohnehin alle):
   der Tank raucht, zündet und berstet nach linearem Countdown; sein
   Druck ist der nächste Knall der Kette. Ehrlich: Achsen noch ohne
   echte Löser-Gelenke, Türen fliegen nicht ab.
+- **Gebäude-Lastpfade**: `re_physics::gebaeude` kennt die Last eines
+  jeden Bauteils — Jacobi-Runden teilen sie auf die lebenden Träger;
+  `stuerze` prengt eine Wand und lässt nur die Spanne darüber fallen,
+  die Stütze weg und der fortlaufende Einsturz geht Geschoss für
+  Geschoss. Überlast bricht auch ohne Sprengung. Ehrlich: keine Tür,
+  gefallene Elemente sind Zustand statt Trümmerkörper.
 - **Materialien**: `material.export {material, pfad}` schreibt ein
   Bibliotheksmaterial als Engine-JSON, `material.import {pfad}` legt
   ein JSON additiv in die Bibliothek — Dedup über den Dateistempel wie

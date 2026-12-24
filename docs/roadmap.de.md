@@ -2408,6 +2408,28 @@ Hinter M25 eingeplant, solange der Autor nicht anders entscheidet.*
       kennt seine Last; fliegt eine Wand raus, fällt nur das Fach über
       ihr; fällt eine Stütze, geht der fortlaufende Einsturz durchs
       ganze Haus, Geschoss für Geschoss, in einen Trümmerhaufen
+      *(erster Schlag gelandet 2026-12-24: der Kern `re_physics::gebaeude`
+      — Bauteile mit Eigengewicht, Tragkraft und Auflager-Liste;
+      `lasten` reicht die Last in festen Jacobi-Runden nach unten
+      (gleichmäßig geteilt auf die lebenden Träger, tote zählen nicht
+      mit) — bitfest von Lauf zu Lauf; `stuerze` prengt erst und zählt
+      dann Runde für Runde: wer alle Auflager verliert oder über seine
+      Tragkraft wächst, fällt, nach Id geordnet — eine Wand weg und
+      nur die Spanne darüber stürzt, die Stütze weg und der
+      fortlaufende Einsturz geht die Kette entlang, Geschoss für
+      Geschoss; `ueberlast` bringt auch ohne Sprengung zu Fall;
+      bruchfeste Grund-Elemente (Tragkraft Müll oder negativ) brechen
+      nie, Müll-Gewicht zählt 0, eine Auflager-Id ins Leere ist kein
+      Halt. Tore: jede Wand weiß, was sie trägt (105 auf w2 bei 60 —
+      Überlast zeigt sie); eine Wand weg und nur die Spanne fällt; die
+      Stütze weg und der Turm geht progressive [s1, s2, s3]; Überlast
+      ohne Sprengung wirft erst die Wand, dann die Spanne; Grund und
+      Müll brechen nicht; der Bericht ist ASCII und stabil
+      (`e1=gestuerzt`). Der Gebäude-Walk stempelt von Lauf zu Lauf
+      bitgleich (`81a8150c12749c4b`). Ehrlich: keine Tür ruft das
+      Gebäude auf; gefallene Elemente sind Zustand, keine abfliegenden
+      Körper — die Zerstückelung besorgt `zerbruch`, wenn die Tür
+      kommt; ein Biegemodell gibt es hier nicht)*
 - [ ] Sprengung ist eine Tür: Impuls mit Abfall, Schadensradien mit
       Material-Abfall, Kettenreaktion in benachbarte Tanks und
       Träger; der Krater gräbt sich durch dieselbe Schnitz-Tür ins

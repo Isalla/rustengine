@@ -58,6 +58,7 @@
 mod baum;
 mod contact;
 mod fahrzeug;
+mod gebaeude;
 mod joint;
 mod rigid;
 mod schaden;
@@ -71,6 +72,7 @@ mod zerbruch;
 pub use baum::{explosion, faellen, faellig, wurzeln, Entwurf, Ergebnis, Schicksal};
 pub use contact::Contact;
 pub use fahrzeug::{Fahrzeug, Teil};
+pub use gebaeude::Gebaeude;
 pub use joint::{Joint, JointKind};
 pub use rigid::{Aabb, Body, Shape};
 pub use schaden::{material_name, Antwort, Material, Schaden};

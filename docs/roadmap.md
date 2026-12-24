@@ -2242,6 +2242,27 @@ otherwise.*
       above falls, remove the stand and the progressive collapse
       walks the whole house down, floor over floor, into a rubble
       heap
+      *(first strike landed 2026-12-24: the core `re_physics::gebaeude`
+      — parts with own weight, load capacity and a support list;
+      `lasten` passes load down in fixed Jacobi rounds (shared evenly
+      across the living bearers, dead ones don't count) — bit-firm
+      from run to run; `stuerze` blasts first, then counts round by
+      round: whoever loses all supports or grows past its capacity
+      falls, ordered by id — one wall out and only the span above
+      falls, the stand removed and the progressive collapse walks the
+      chain, floor over floor; `ueberlast` topples things even without
+      a blast; ground-solid parts (junk or negative capacity) never
+      break, junk weight counts 0, a support id into the void is no
+      hold. Gates: every wall knows what it carries (105 on w2 at 60 —
+      the overload names it); one wall out and only the span falls;
+      the stand gone and the tower goes progressive [s1, s2, s3];
+      overload without a blast throws the wall first, then the span;
+      ground and junk don't break; the report is ASCII and stable
+      (`e1=gestuerzt`). The building walk stamps bit-identical from
+      run to run (`81a8150c12749c4b`). Honestly: no door calls the
+      building yet; fallen elements are state, not flying bodies —
+      `zerbruch` shreds them once the door arrives; there is no
+      bending model here)*
 - [ ] One explosion door: impulse with falloff, damage radii with
       material falloff, chain reaction into nearby tanks and
       stocks; the crater digs itself into M12's terrain through the
