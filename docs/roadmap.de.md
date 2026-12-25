@@ -1278,8 +1278,9 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
 - [ ] Erster spielbarer Rundflug: RTS-Vertikalschnitt durch alles
       ([rts](rts.de.md)) — *spielbarer Kern gelandet: die `rts.`-Türen
       halten eine CPU-Scheibe (Nav-Raster, Roster, Auswahl per Punkt/
-      Rechteck/Kennung, A*-Marschbefehle, ein deterministischer Takt)
-      und den Rundlauf selbst — `rts.tauche` gleitet die Kamera per
+      Rechteck/Kennung/Gruppe, A*-Marschbefehle mit Wegpunkt-Ketten,
+      Formation und Halt, ein deterministischer Takt) und den
+      Rundlauf selbst — `rts.tauche` gleitet die Kamera per
       `re-world::ego` an eine Einheit, `rts.ueberblick` gibt sie
       zurück, und dieselbe Welt marschiert darunter weiter
       (bytegleiche Nachläufe festgenagelt, keine Historie geschrieben).

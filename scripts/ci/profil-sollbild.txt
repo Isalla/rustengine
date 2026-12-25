@@ -1,7 +1,7 @@
 # Sollbild der Registry-Audits — je Profil: werkzeuge panels probleme
 #
 # Gemessen auf dem Build-Rechner (x86_64, rust 1.98.1), zuletzt
-# nachgezogen am 2026-12-25 mit der RTS-Vertikalen (acht neue Tueren),
+# nachgezogen am 2026-12-25 mit der RTS-Befehlstiefe (zwei neue Tueren),
 # mit dem Stand der Werkbank-Kiste. Der CI-Job `registry-audits` und
 # die lokale Kette vergleichen gegen diese Zeilen durch
 # scripts/ci/profil-vergleich.py.
@@ -13,11 +13,11 @@
 # ein Wasm-Gast keine (Sandkiste: rechnet, spricht nie).
 #
 # profil              werkzeuge panels probleme
-default               356       17     0
-sound                 356       17     0
-dynamic               358       17     0
-dynamic+hello         359       17     0
-wasm                  356       17     0
-wasm+gast             356       17     0
-dynamic+wasm          358       17     0
-dynamic+wasm+voll     359       17     0
+default               358       17     0
+sound                 358       17     0
+dynamic               360       17     0
+dynamic+hello         361       17     0
+wasm                  358       17     0
+wasm+gast             358       17     0
+dynamic+wasm          360       17     0
+dynamic+wasm+voll     361       17     0

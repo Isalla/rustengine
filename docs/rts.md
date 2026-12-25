@@ -14,8 +14,11 @@ roster of units, a selection set, and the handoff itself
 
 ```
 rts.aufbau    → lay the scene: grid, bars (blocked rects), roster
-rts.waehle    → select: ids, point+radius, or rectangle
-rts.befehl    → order: nav A* plans a path for every selected unit
+rts.waehle    → select: ids, point+radius, rectangle, or group slot
+rts.gruppe    → stash the selection in slot 1..=9 (the hotkeys)
+rts.befehl    → order: nav A* plans a path for everyone selected —
+                over a chain of waypoints, optionally holding formation
+rts.halt      → stop: selected units lay their paths down
 rts.takt      → step the world: paths walk off, arrivals are logged
 rts.tauche    → dive: the camera glides from overview to a unit
 rts.faden     → spin the transition on: emits `angesetzt`/`entlassen`
@@ -29,6 +32,13 @@ who owns input that frame (`kamera` or `einheit`) — exactly what
 `re_world::ego`'s `ControlMode` and `InputOwner` say. No scene
 rebuild happens anywhere: the same units keep marching while the
 camera dives and returns.
+
+Above the loop sits the command depth: selection groups on slots
+1..=9, waypoint chains (`folge`) that stitch several legs into one
+path, and `formation: true`, which keeps every unit its offset to the
+selection centroid — with an honest fall back to the bare waypoint
+where formation slots land in a wall. The roster plans, a BTreeMap
+stores: no coin flips anywhere in the chain of command.
 
 ## Determinism
 
@@ -55,9 +65,11 @@ history, and a test guards that too.
 | Door | Contract |
 |---|---|
 | `rts.aufbau` {raster, einheiten} | rebuild the slice (default: 64×64, 3 units) |
-| `rts.stand` {} | grid, roster, selection, view, last 32 events |
-| `rts.waehle` {ids \| punkt+radius \| rechteck} | replace the selection |
-| `rts.befehl` {ziel} | A* march order for everyone selected |
+| `rts.stand` {} | grid, roster, selection, groups, view, last 32 events |
+| `rts.waehle` {ids \| punkt+radius \| rechteck \| gruppe} | replace the selection |
+| `rts.gruppe` {nr} / {} | stash selection in slot 1..=9 / list slots |
+| `rts.befehl` {ziel, folge?, formation?} | A* march order for everyone selected |
+| `rts.halt` {} | selected units lay their paths down |
 | `rts.takt` {dt} | one step: paths walk, arrivals logged |
 | `rts.tauche` {id} | attach the ego camera to a unit (blend starts) |
 | `rts.faden` {dt} | advance the blend; reports `angesetzt`/`entlassen` |

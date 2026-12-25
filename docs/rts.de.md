@@ -15,8 +15,11 @@ Einheiten-Roster, eine Auswahl und die Übergabe selbst
 
 ```
 rts.aufbau    → die Scheibe legen: Raster, Riegel, Roster
-rts.waehle    → auswählen: Kennungen, Punkt+Radius oder Rechteck
-rts.befehl    → befehlen: der Nav-A* plant jedem Ausgewählten einen Pfad
+rts.waehle    → auswählen: Kennungen, Punkt+Radius, Rechteck oder Gruppe
+rts.gruppe    → die Auswahl in Platz 1..=9 legen (die Zifferntasten)
+rts.befehl    → befehlen: der Nav-A* plant jedem Ausgewählten einen Pfad —
+                über eine Kette von Wegpunkten, optional in Formation
+rts.halt      → halten: Ausgewählte legen ihre Pfade nieder
 rts.takt      → die Welt fortschreiten: Pfade laufen ab, Ankünfte melden
 rts.tauche    → eintauchen: die Kamera gleitet von der Übersicht zur Einheit
 rts.faden     → die Blende weiterspinnen: liefert `angesetzt`/`entlassen`
@@ -30,6 +33,14 @@ wem in diesem Takt die Eingaben gehören (`kamera` oder `einheit`) —
 genau das, was `ControlMode` und `InputOwner` aus `re_world::ego`
 sagen. Ein Neubau der Welt passiert nirgends: dieselben Einheiten
 marschieren weiter, während die Kamera eintaucht und zurückgleitet.
+
+Über der Schleife sitzt die Befehlstiefe: Auswahl-Gruppen auf Plätzen
+1..=9, Wegpunkt-Ketten (`folge`), die mehrere Beine zu einem Pfad
+nähen, und `formation: true`, das jeder Einheit ihren Abstand zum
+Schwerpunkt der Auswahl hält — mit ehrlichem Rückfall auf den
+nackten Wegpunkt, wenn ein Formations-Platz in einer Mauer landet.
+Der Roster plant, der BTreeMap merkt: nirgends ein Münzwurf in der
+Befehlskette.
 
 ## Determinismus
 
@@ -58,9 +69,11 @@ er schreibt niemals Historie, und ein Test hält das ebenfalls fest.
 | Tür | Vertrag |
 |---|---|
 | `rts.aufbau` {raster, einheiten} | die Scheibe neu legen (Standard: 64×64, 3 Einheiten) |
-| `rts.stand` {} | Raster, Roster, Auswahl, Ansicht, letzte 32 Ereignisse |
-| `rts.waehle` {ids \| punkt+radius \| rechteck} | die Auswahl ersetzen |
-| `rts.befehl` {ziel} | A*-Marschbefehl an alle Ausgewählten |
+| `rts.stand` {} | Raster, Roster, Auswahl, Gruppen, Ansicht, letzte 32 Ereignisse |
+| `rts.waehle` {ids \| punkt+radius \| rechteck \| gruppe} | die Auswahl ersetzen |
+| `rts.gruppe` {nr} / {} | die Auswahl in Platz 1..=9 legen / Plätze zeigen |
+| `rts.befehl` {ziel, folge?, formation?} | A*-Marschbefehl an alle Ausgewählten |
+| `rts.halt` {} | Ausgewählte legen ihre Pfade nieder |
 | `rts.takt` {dt} | ein Takt: Pfade laufen, Ankünfte melden |
 | `rts.tauche` {id} | die Ego-Kamera an eine Einheit hängen (Blende startet) |
 | `rts.faden` {dt} | die Blende fortsetzen; meldet `angesetzt`/`entlassen` |

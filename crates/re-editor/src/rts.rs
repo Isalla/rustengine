@@ -8,8 +8,9 @@
 //! reine CPU-Simulation hinter `rts.`-Türen:
 //!
 //! - ein Roster von Einheiten auf einem Navigations-Raster,
-//! - Auswahl (Punkt, Rechteck, Kennung),
-//! - Befehle: der Navigations-A* plant jedem Ausgewählten einen Pfad,
+//! - Auswahl (Punkt, Rechteck, Kennung, gespeicherte Gruppen 1..=9),
+//! - Befehle: der Navigations-A* plant jedem Ausgewählten einen Pfad —
+//!   über mehrere Wegpunkte und optional in gehaltener Formation,
 //! - ein Takt, der die Pfade abgeht (gleiche dt-Folge → gleicher Lauf),
 //! - und die Handoff-Übergabe selbst: `rts.tauche` hängt die Kamera an
 //!   eine Einheit (`re_world::ego`), `rts.ueberblick` gibt sie zurück.
@@ -19,7 +20,7 @@
 //! Viewport, spielbarer Demo-Modus) liegt bewusst noch außerhalb;
 //! docs/rts.md hält das ehrlich fest.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use re_agent::capability::ToolSpec;
@@ -65,6 +66,9 @@ pub struct Scheibe {
     ego: Option<EgoHandoff>,
     /// Die Einheit, der die Ego-Kamera folgt.
     ego_einheit: Option<u32>,
+    /// gespeicherte Auswahl-Gruppen (Kennung -> Roster) — wie in
+    /// klassichen RTS die Zifferntasten.
+    gruppen: BTreeMap<u32, BTreeSet<u32>>,
     ereignisse: VecDeque<String>,
 }
 
@@ -78,6 +82,7 @@ impl Default for Scheibe {
             takt: 0,
             ego: None,
             ego_einheit: None,
+            gruppen: BTreeMap::new(),
             ereignisse: VecDeque::new(),
         }
     }
@@ -244,6 +249,9 @@ fn stand_json(s: &Scheibe) -> Value {
             "pfad": e.pfad.len(),
         })).collect::<Vec<_>>(),
         "gewaehlt": s.waehl.iter().collect::<Vec<_>>(),
+        "gruppen": s.gruppen.iter().map(|(n, g)| json!({
+            "nr": n, "groesse": g.len(),
+        })).collect::<Vec<_>>(),
         "ansicht": {
             "ansicht": ansicht,
             "blend": blend,
@@ -379,11 +387,12 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
             ToolSpec::new(
                 "rts.waehle",
                 "Auswaehlen: 'ids' [..], 'punkt' [x,z] (mit 'radius', \
-                 default 2.0) oder 'rechteck' [x0,z0,x1,z1]",
+                 default 2.0), 'rechteck' [x0,z0,x1,z1] oder 'gruppe' (1..=9)",
                 json!({ "typ": "object", "felder": {
                     "ids": { "typ": "array" },
                     "punkt": { "typ": "array" },
                     "rechteck": { "typ": "array" },
+                    "gruppe": { "typ": "integer" },
                     "radius": { "typ": "number" }
                 } }),
             ),
@@ -432,8 +441,27 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
                             neu.insert(e.id);
                         }
                     }
+                } else if args.get("gruppe").is_some() {
+                    let nr = args
+                        .get("gruppe")
+                        .and_then(|v| v.as_u64())
+                        .and_then(|z| u32::try_from(z).ok())
+                        .filter(|n| (1..=9).contains(n))
+                        .ok_or_else(|| "'gruppe' muss 1..=9 sein".to_string())?;
+                    let gemerkt = sp
+                        .gruppen
+                        .get(&nr)
+                        .ok_or_else(|| format!("Platz {nr} ist frei — nichts gerufen"))?
+                        .clone();
+                    // Verwaiste Kennungen (nach einem rts.aufbau) werden
+                    // still aussortiert — der Platz bleibt trotzdem belegbar.
+                    for id in gemerkt {
+                        if sp.einheiten.iter().any(|e| e.id == id) {
+                            neu.insert(id);
+                        }
+                    }
                 } else {
-                    return Err("braucht 'ids', 'punkt' oder 'rechteck'".to_string());
+                    return Err("braucht 'ids', 'punkt', 'rechteck' oder 'gruppe'".to_string());
                 }
                 let anzahl = neu.len();
                 sp.waehl = neu;
@@ -446,39 +474,110 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
         seam.register(
             ToolSpec::new(
                 "rts.befehl",
-                "Marschbefehl an alle Ausgewaehlten: 'ziel' [x,z] — der \
-                 Navigations-A* plant jedem einen Pfad",
-                json!({ "typ": "object", "felder": { "ziel": { "typ": "array" } } }),
+                "Marschbefehl an alle Ausgewaehlten: 'ziel' [x,z], optional \
+                 'folge' [[x,z],..] als weitere Wegpunkte und 'formation' \
+                 (true = jedem seine Relativordnung zum Schwerpunkt halten) \
+                 — der Navigations-A* plant jedem einen Pfad",
+                json!({ "typ": "object", "felder": {
+                    "ziel": { "typ": "array" },
+                    "folge": { "typ": "array" },
+                    "formation": { "typ": "boolean" }
+                } }),
             ),
             move |args| {
                 let ziel = args
                     .get("ziel")
                     .and_then(wert_vec2)
                     .ok_or_else(|| "Parameter 'ziel' [x,z] fehlt".to_string())?;
+                let mut beine = vec![ziel];
+                if let Some(liste) = args.get("folge").and_then(|v| v.as_array()) {
+                    if liste.is_empty() {
+                        return Err("'folge' braucht mindestens einen Wegpunkt".to_string());
+                    }
+                    for roh in liste {
+                        beine.push(
+                            wert_vec2(roh)
+                                .ok_or_else(|| "'folge' braucht [x,z]-Paare".to_string())?,
+                        );
+                    }
+                }
+                let formation = args
+                    .get("formation")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 let mut sp = lock_scheibe(&s)?;
                 if sp.waehl.is_empty() {
                     return Err("niemand gewaehlt — erst rts.waehle".to_string());
                 }
                 // Erst planen (unveraenderlicher Blick), dann legen:
                 // der Roster laeuft in Kennungsreihenfolge, der Plan auch.
-                let plaene: Vec<(u32, Option<Vec<[f32; 2]>>)> = sp
+                let reihe: Vec<(u32, f64, f64)> = sp
                     .einheiten
                     .iter()
                     .filter(|e| sp.waehl.contains(&e.id))
-                    .map(|e| {
-                        let pfad = sp
-                            .raster
-                            .find_path([e.x as f32, e.z as f32], [ziel[0] as f32, ziel[1] as f32]);
-                        (e.id, pfad)
-                    })
+                    .map(|e| (e.id, e.x, e.z))
                     .collect();
+                // Der Schwerpunkt der Auswahl — Ursprung der Relativordnung.
+                let schwer = if formation && !reihe.is_empty() {
+                    let n = reihe.len() as f64;
+                    [
+                        reihe.iter().map(|(_, x, _)| x).sum::<f64>() / n,
+                        reihe.iter().map(|(_, _, z)| z).sum::<f64>() / n,
+                    ]
+                } else {
+                    [0.0, 0.0]
+                };
+                let mut plaene: Vec<(u32, Option<Vec<[f64; 2]>>)> = Vec::new();
+                for (id, x, z) in &reihe {
+                    let abstand = if formation {
+                        [x - schwer[0], z - schwer[1]]
+                    } else {
+                        [0.0, 0.0]
+                    };
+                    let mut pfad: Vec<[f64; 2]> = Vec::new();
+                    let mut start = [*x, *z];
+                    let mut gescheitert = false;
+                    for bein in &beine {
+                        // Erst der Formations-Platz, bei Mauer davor der
+                        // nackte Wegpunkt — beides feste Reihenfolge.
+                        let plaetze = [[bein[0] + abstand[0], bein[1] + abstand[1]], *bein];
+                        let mut geschaffte = None;
+                        for platz in &plaetze {
+                            if let Some(stueck) = sp.raster.find_path(
+                                [start[0] as f32, start[1] as f32],
+                                [platz[0] as f32, platz[1] as f32],
+                            ) {
+                                geschaffte = Some((stueck, *platz));
+                                break;
+                            }
+                        }
+                        match geschaffte {
+                            Some((stueck, platz)) => {
+                                for (i, q) in stueck.into_iter().enumerate() {
+                                    // Der Anschluss an das vorige Bein wird
+                                    // nicht doppelt gegangen.
+                                    if i == 0 && !pfad.is_empty() {
+                                        continue;
+                                    }
+                                    pfad.push([q[0] as f64, q[1] as f64]);
+                                }
+                                start = platz;
+                            }
+                            None => {
+                                gescheitert = true;
+                                break;
+                            }
+                        }
+                    }
+                    plaene.push((*id, (!gescheitert).then_some(pfad)));
+                }
                 let mut geplant = 0usize;
                 let mut unerreichtbar = Vec::new();
                 for (id, pfad) in plaene {
                     match pfad {
                         Some(pfad) => {
                             if let Some(e) = sp.einheiten.iter_mut().find(|e| e.id == id) {
-                                e.pfad = pfad.into_iter().map(|p| [p[0] as f64, p[1] as f64]).collect();
+                                e.pfad = pfad;
                             }
                             geplant += 1;
                         }
@@ -490,6 +589,64 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
                     unerreichtbar.len()
                 ));
                 Ok(json!({ "geplant": geplant, "unerreichbar": unerreichtbar }))
+            },
+        );
+    }
+    {
+        let s = scheibe.clone();
+        seam.register(
+            ToolSpec::new(
+                "rts.gruppe",
+                "Auswahl-Pluetze wie die Zifferntasten: 'nr' (1..=9) legt die \
+                 aktuelle Auswahl ab — ohne 'nr' die belegten Pluetze",
+                json!({ "typ": "object", "felder": { "nr": { "typ": "integer" } } }),
+            ),
+            move |args| {
+                let mut sp = lock_scheibe(&s)?;
+                match args.get("nr") {
+                    None => Ok(json!({
+                        "gruppen": sp.gruppen.iter().map(|(n, g)| json!({
+                            "nr": n, "groesse": g.len(),
+                        })).collect::<Vec<_>>(),
+                    })),
+                    Some(roh) => {
+                        let nr = roh
+                            .as_u64()
+                            .and_then(|z| u32::try_from(z).ok())
+                            .filter(|n| (1..=9).contains(n))
+                            .ok_or_else(|| "'nr' muss 1..=9 sein".to_string())?;
+                        if sp.waehl.is_empty() {
+                            return Err("niemand gewaehlt — nichts zu speichern".to_string());
+                        }
+                        let anzahl = sp.waehl.len();
+                        let gemerkt = sp.waehl.clone();
+                        sp.gruppen.insert(nr, gemerkt);
+                        sp.melde(&format!("gruppe {nr}: {anzahl} gemerkt"));
+                        Ok(json!({ "nr": nr, "groesse": anzahl }))
+                    }
+                }
+            },
+        );
+    }
+    {
+        let s = scheibe.clone();
+        seam.register(
+            ToolSpec::simple(
+                "rts.halt",
+                "Halt fuer alle Ausgewaehlten: die laufenden Pfade werden gelegt",
+            ),
+            move |_| {
+                let mut sp = lock_scheibe(&s)?;
+                let waehl = sp.waehl.clone();
+                let mut angehalten = 0usize;
+                for e in &mut sp.einheiten {
+                    if waehl.contains(&e.id) && !e.pfad.is_empty() {
+                        e.pfad.clear();
+                        angehalten += 1;
+                    }
+                }
+                sp.melde(&format!("halt: {angehalten} angehalten"));
+                Ok(json!({ "angehalten": angehalten }))
             },
         );
     }
@@ -663,6 +820,8 @@ mod tests {
             "rts.stand",
             "rts.waehle",
             "rts.befehl",
+            "rts.gruppe",
+            "rts.halt",
             "rts.takt",
             "rts.tauche",
             "rts.faden",
@@ -755,6 +914,141 @@ mod tests {
         assert_eq!(b["unerreichbar"][0], json!(0));
         let stand = ctx.call("rts.stand", json!({})).unwrap();
         assert!(stand["raster"]["verriegelt"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
+    fn gruppen_merken_und_rufen_wie_die_zifferntasten() {
+        let ctx = welt();
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        // Belegen und speichern.
+        ctx.call("rts.waehle", json!({ "ids": [0, 1] })).unwrap();
+        let g = ctx.call("rts.gruppe", json!({ "nr": 3 })).unwrap();
+        assert_eq!(g["groesse"], json!(2));
+        // Andere Auswahl, dann rufen: die alte Ordnung kommt zurück.
+        ctx.call("rts.waehle", json!({ "ids": [2] })).unwrap();
+        let r = ctx.call("rts.waehle", json!({ "gruppe": 3 })).unwrap();
+        assert_eq!(r["gewaehlt"], json!(2));
+        let stand = ctx.call("rts.stand", json!({})).unwrap();
+        assert_eq!(stand["gewaehlt"], json!([0, 1]));
+        assert_eq!(stand["gruppen"][0]["nr"], json!(3));
+        // Ein leerer Platz und Unsinn werden ehrlich abgewiesen.
+        assert!(ctx.call("rts.waehle", json!({ "gruppe": 7 })).is_err());
+        assert!(ctx.call("rts.gruppe", json!({ "nr": 0 })).is_err());
+        assert!(ctx.call("rts.gruppe", json!({ "nr": 10 })).is_err());
+        assert!(ctx
+            .call("rts.waehle", json!({ "ids": [0] }))
+            .and_then(|_| ctx.call("rts.gruppe", json!({})))
+            .is_ok());
+    }
+
+    #[test]
+    fn halt_legt_den_weg_nieder() {
+        let ctx = welt();
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        ctx.call("rts.waehle", json!({ "ids": [0] })).unwrap();
+        ctx.call("rts.befehl", json!({ "ziel": [48.0, 48.0] })).unwrap();
+        ctx.call("rts.takt", json!({ "dt": 0.1 })).unwrap();
+        let h = ctx.call("rts.halt", json!({})).unwrap();
+        assert_eq!(h["angehalten"], json!(1));
+        let stand = ctx.call("rts.stand", json!({})).unwrap();
+        assert_eq!(stand["einheiten"][0]["unterwegs"], json!(false));
+        // Der nächste Takt bewegt niemanden mehr.
+        let ort = (
+            stand["einheiten"][0]["x"].as_f64().unwrap(),
+            stand["einheiten"][0]["z"].as_f64().unwrap(),
+        );
+        ctx.call("rts.takt", json!({ "dt": 0.5 })).unwrap();
+        let stand = ctx.call("rts.stand", json!({})).unwrap();
+        assert_eq!(
+            (
+                stand["einheiten"][0]["x"].as_f64().unwrap(),
+                stand["einheiten"][0]["z"].as_f64().unwrap()
+            ),
+            ort
+        );
+    }
+
+    #[test]
+    fn formation_haelt_die_ordnung_auf_dem_marsch() {
+        let ctx = welt();
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        ctx.call("rts.waehle", json!({ "rechteck": [0.0, 0.0, 64.0, 64.0] }))
+            .unwrap();
+        let vorher: Vec<(f64, f64)> = ctx
+            .call("rts.stand", json!({}))
+            .unwrap()["einheiten"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| (e["x"].as_f64().unwrap(), e["z"].as_f64().unwrap()))
+            .collect();
+        let b = ctx
+            .call("rts.befehl", json!({ "ziel": [40.0, 40.0], "formation": true }))
+            .unwrap();
+        assert_eq!(b["geplant"], json!(3));
+        for _ in 0..600 {
+            ctx.call("rts.takt", json!({ "dt": 0.1 })).unwrap();
+        }
+        let jetzt: Vec<(f64, f64)> = ctx
+            .call("rts.stand", json!({}))
+            .unwrap()["einheiten"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| (e["x"].as_f64().unwrap(), e["z"].as_f64().unwrap()))
+            .collect();
+        // Dieselben Paare, derselbe Abstand (Zellkante als Toleranz):
+        // der Verband ist geordnet angekommen, nicht als Knuel.
+        for i in 0..jetzt.len() {
+            for k in i + 1..jetzt.len() {
+                let d_old = ((vorher[i].0 - vorher[k].0).powi(2)
+                    + (vorher[i].1 - vorher[k].1).powi(2))
+                .sqrt();
+                let d_new =
+                    ((jetzt[i].0 - jetzt[k].0).powi(2) + (jetzt[i].1 - jetzt[k].1).powi(2)).sqrt();
+                assert!((d_new - d_old).abs() < 2.0, "einheit {i}/{k}: {d_old} -> {d_new}");
+            }
+        }
+    }
+
+    #[test]
+    fn folge_geht_ueber_jeden_wegpunkt() {
+        let ctx = welt();
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        ctx.call("rts.waehle", json!({ "ids": [0] })).unwrap();
+        let b = ctx
+            .call(
+                "rts.befehl",
+                json!({ "ziel": [40.0, 8.0], "folge": [[40.0, 40.0]] }),
+            )
+            .unwrap();
+        assert_eq!(b["geplant"], json!(1));
+        let stand = ctx.call("rts.stand", json!({})).unwrap();
+        assert!(stand["einheiten"][0]["pfad"].as_u64().unwrap() > 2);
+        let mut passierte_ecke = false;
+        for _ in 0..600 {
+            ctx.call("rts.takt", json!({ "dt": 0.1 })).unwrap();
+            let stand = ctx.call("rts.stand", json!({})).unwrap();
+            let e = &stand["einheiten"][0];
+            let x = e["x"].as_f64().unwrap();
+            let z = e["z"].as_f64().unwrap();
+            if (x - 40.0).abs() <= 1.5 && z > 10.0 && z < 38.0 {
+                passierte_ecke = true;
+            }
+        }
+        assert!(passierte_ecke, "die Ecke (40,8) muss begangen sein");
+        let stand = ctx.call("rts.stand", json!({})).unwrap();
+        assert_eq!(stand["einheiten"][0]["unterwegs"], json!(false));
+        let x = stand["einheiten"][0]["x"].as_f64().unwrap();
+        let z = stand["einheiten"][0]["z"].as_f64().unwrap();
+        assert!((x - 40.0).abs() < 1.5 && (z - 40.0).abs() < 1.5, "zielnah: {x},{z}");
+        // Leere Ketten und Muell-Ketten sind ehrliche Absagen.
+        assert!(ctx
+            .call("rts.befehl", json!({ "ziel": [40.0, 40.0], "folge": [] }))
+            .is_err());
+        assert!(ctx
+            .call("rts.befehl", json!({ "ziel": [40.0, 40.0], "folge": [[1.0]] }))
+            .is_err());
     }
 
     #[test]
