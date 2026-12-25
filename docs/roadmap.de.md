@@ -1276,6 +1276,16 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
       Kurvengriffen und Key-Ziehen im Viewport — und die
       Blend-Zonen *zwischen* Folgen.*
 - [ ] Erster spielbarer Rundflug: RTS-Vertikalschnitt durch alles
+      ([rts](rts.de.md)) — *spielbarer Kern gelandet: die `rts.`-Türen
+      halten eine CPU-Scheibe (Nav-Raster, Roster, Auswahl per Punkt/
+      Rechteck/Kennung, A*-Marschbefehle, ein deterministischer Takt)
+      und den Rundlauf selbst — `rts.tauche` gleitet die Kamera per
+      `re-world::ego` an eine Einheit, `rts.ueberblick` gibt sie
+      zurück, und dieselbe Welt marschiert darunter weiter
+      (bytegleiche Nachläufe festgenagelt, keine Historie geschrieben).
+      Offen bleiben: Mausklick-Auswahl im Viewport, ein scripted
+      Schaukasten-Modus und was eine echte Spiel-Schicht obendrauf
+      will.*
 
 ## Sicherheits- und Bug-Phase — das Tor vor der Inhalts-Ära ✅
 

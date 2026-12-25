@@ -93,6 +93,8 @@ pub struct EditorContext {
     pub prof: crate::profile::SharedProfiler,
     /// Rollende Absturz-Spur (Krümel der Hauptschleife für den Bericht).
     pub spur: crate::absturz::SharedSpur,
+    /// RTS-Vertikale: die spielbare Scheibe (Auswahl, Befehle, Handoff).
+    pub scheibe: crate::rts::SharedScheibe,
     /// Materialgraph-Dokument (Knoten und Kanalausgaenge).
     pub material: crate::material::SharedMaterialDoc,
     /// M27 Kiste 1: die Substanz-Tafel — eine Zelle fuer alles:
@@ -900,6 +902,8 @@ impl EditorContext {
             Arc::new(Mutex::new(crate::profile::Profiler::default()));
         let spur: crate::absturz::SharedSpur =
             Arc::new(Mutex::new(crate::absturz::Spur::default()));
+        let scheibe: crate::rts::SharedScheibe =
+            Arc::new(Mutex::new(crate::rts::Scheibe::default()));
         let material_doc: crate::material::SharedMaterialDoc =
             Arc::new(Mutex::new(crate::material::MaterialDoc::default()));
         let mut panel_dock = EditorPanelDock::default();
@@ -1027,6 +1031,7 @@ impl EditorContext {
                 ))
                 .with_plugin(crate::profile::ProfilerPlugin::new(prof.clone()))
                 .with_plugin(crate::absturz::AbsturzPlugin::new(spur.clone()))
+                .with_plugin(crate::rts::RtsPlugin::new(scheibe.clone()))
                 .with_plugin(crate::material::MaterialPlugin::new(
                     material_doc.clone(),
                     workspace.clone(),
@@ -1116,6 +1121,7 @@ impl EditorContext {
             terrain: terrain_doc,
             prof,
             spur,
+            scheibe,
             material: material_doc,
             substanz,
             agent_cfg,

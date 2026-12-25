@@ -1178,6 +1178,15 @@ MMO. The RTS is the first test project; shooter and MMO follow.*
       GUI dopesheet with curve handles and drag-keying in the
       viewport — and blend zones *between* sequences.*
 - [ ] First playable: RTS vertical slice exercising the full round trip
+      ([rts](rts.md)) — *playable core landed: the `rts.` doors hold a
+      CPU slice (nav grid, roster, selection by point/rect/ids, A*
+      march orders, a deterministic tick) and the round trip itself —
+      `rts.tauche` glides the camera onto a unit via `re-world::ego`,
+      `rts.ueberblick` releases it back, and the same world keeps
+      marching underneath (byte-identical repeat runs pinned, zero
+      history writes). Left open: mouse picking in the viewport, a
+      scripted showcase mode, and whatever a real game layer wants
+      on top.*
 
 ## Security & stability phase — the gate before the content era ✅
 

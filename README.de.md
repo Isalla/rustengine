@@ -43,7 +43,7 @@ ebenfalls durch — der deterministische Task-Kern mit fester
 Join-Reihenfolge und seine ersten drei Abnehmer: die
 Bake-Farm, die Feldlöser und die KTX2-Streaming-Dekompression,
 jeder bytegleich zu seinem sequentiellen Weg. Als nächstes
-folgt M21, der Spiel-Kreislauf-Kasten. Die maschinelle Prüfung steht auf **348 Registry-Tools / 17 Panels /
+folgt M21, der Spiel-Kreislauf-Kasten. Die maschinelle Prüfung steht auf **356 Registry-Tools / 17 Panels /
 null Probleme** — derselbe Bericht, den die CI als Tor nimmt. Die
 vorige Ära schloss als **v0.3.0** (2026-12-13); ihre volle
 Geschichte — jeder Meilenstein, die Sicherheits-Phase, der
@@ -70,7 +70,7 @@ Push fährt dieselben Tore:
 - **Feindliches Tür-Fuzz** (`tueren_fuzz`): Tausende feindliche
   Aufrufe pro Lauf halten jede Registry-Tür im Antworten oder
   Ablehnen — nie im Paniken.
-- **Registry-Prüfung als CI-Tor** (`editor.registry.audit`): 348
+- **Registry-Prüfung als CI-Tor** (`editor.registry.audit`): 356
   Tools / 17 Panels / null Probleme — jedes lebende Panel hat eine
   aufrufbare Tür, jedes Preset bindet nur vorhandene Fähigkeiten.
 - **Absturz-Spur** (`absturz.*`): ein rollender Letzte-Rahmen-Kringel
@@ -87,6 +87,10 @@ Push fährt dieselben Tore:
   kalibriertes Verhältnis-Budget in jeden CI-Lauf, damit eine
   Verlangsamung ein Tor reißt statt mitzulaufen
   ([docs/perf.de.md](docs/perf.de.md)).
+- **RTS-Vertikale** (`rts.*`): der spielbare Kern der Signatur —
+  auswählen, befehligen, marschieren, in eine Einheit eintauchen und
+  zurück auf derselben Welt, bytegleiche Nachläufe
+  ([docs/rts.de.md](docs/rts.de.md)).
 - **Goldstempel:** vier Referenzbilder des Renderers und eine
   Konsolen-Matrix über neun Ziele müssen bei jeder bildfähigen
   Änderung bytegleich bleiben.

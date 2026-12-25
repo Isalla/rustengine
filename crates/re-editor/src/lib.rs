@@ -51,6 +51,7 @@ pub mod plugin;
 pub mod pollenflug;
 pub mod profile;
 pub mod project;
+pub mod rts;
 pub mod scene_view;
 pub mod schwimmen;
 pub mod script;
