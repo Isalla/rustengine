@@ -2853,8 +2853,15 @@ doors.*
       encryption (`tests/lobby.rs`: 8 gates; docs/netcode.md §10).
       Honest leftover: real session encryption is deliberately not
       hand-rolled here — it needs a crypto decision this crate
-      cannot take under ADR-0006 — and the JSONL skin is not yet
-      wired into `host.rs`/`netd` as a live command surface)*
+      cannot take under ADR-0006. Follow strike landed 2026-12-25:
+      the skin rides the live wire — the `Host` owns a `Lobby` and
+      serves `TYPE_LOBBY = 0x0A` frames from helloed clients, one
+      JSONL line in, one stamped with the journal's `folge` out, so
+      rejections never dirty the journal and a command sequence into
+      two fresh hosts answers bit-identical (`tests/live.rs`;
+      docs/netcode.md §12). Honest leftover: a Rust-host extension
+      only — the Go `netd` has no lobby commands on its stdin yet,
+      and a pre-hello anonymous matchmaking plane is not this box)*
 - [ ] Gameplay replays: record the input stream, replay it
       byte-identical — M21's statistics seams feed the scoreboard
       *(first strike landed 2026-12-24: `re_net::replay` carries the
@@ -2866,10 +2873,18 @@ doors.*
       a `Replica` punctual as a host, and the gates pin golden bytes,
       bit-identical re-bakes and the proof that the recording replays
       the live match's full state track, tick by tick
-      (`tests/replay.rs`; docs/netcode.md §9). Honest leftover: the
-      M21 scoreboard seams are not wired yet — a recording carries no
-      match results — and no in-game recorder captures the live
-      stream to disk yet)*
+      (`tests/replay.rs`; docs/netcode.md §9). Follow strike landed
+      2026-12-25: the recorder lives in the host — every accepted
+      avatar move is kept as `(session, tick)` → frame body at the
+      tick it drives, last move of a tick wins, `Host::aufnahme`
+      hands out the sorted stream and `Host::nachspiel` bakes it as
+      `RPL1`; replaying that recording through a `Replica` ends the
+      two avatars at the host's exact positions, and
+      `re-dedicated --record PFAD` writes the file at the run's end
+      (`tests/live.rs`, e2e gate in `tests/e2e_dedicated.rs`;
+      docs/netcode.md §12). Honest leftover: the M21 scoreboard
+      seams are not wired yet — a recording carries no match
+      results)*
 - [ ] VoIP: voice over the session; capture already lives in
       `re-audio` (`mikro`)
       *(first strike landed 2026-12-24: `re_net::voice` carries the

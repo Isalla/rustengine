@@ -24,6 +24,9 @@ pub const TYPE_PING: u8 = 0x06;
 pub const TYPE_PONG: u8 = 0x07;
 pub const TYPE_BYE: u8 = 0x08;
 pub const TYPE_FULLREQ: u8 = 0x09; // kunde verlangt neuen schnappschuss
+pub const TYPE_LOBBY: u8 = 0x0A; // kunde -> dienst: JSONL-Lobby-Befehl
+                                 // (M29 Live-Steuerflaeche, Rust-Gastgeber;
+                                 // der Go-Dienst ignoriert den Typ still)
 
 /// Flags-Bits.
 pub const FLAG_LAST: u8 = 1 << 0; // letztes teilstück

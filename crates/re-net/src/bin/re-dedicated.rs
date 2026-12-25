@@ -13,7 +13,8 @@
 // Benutzung:
 //
 //   re-dedicated [--listen 127.0.0.1:7777] [--tick-ms 50] \
-//                [--seconds 10] [--count 6] [--netd PFAD] [--verbose]
+//                [--seconds 10] [--count 6] [--netd PFAD] \
+//                [--record PFAD] [--verbose]
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, UdpSocket};
@@ -34,6 +35,7 @@ struct Args {
     seconds: f64,
     count: u64,
     netd: Option<String>,
+    record: Option<String>,
     verbose: bool,
 }
 
@@ -52,6 +54,7 @@ fn parse_args(iter: impl Iterator<Item = String>) -> Args {
         seconds: 10.0,
         count: 6,
         netd: None,
+        record: None,
         verbose: false,
     };
     let mut iter = iter.peekable();
@@ -80,6 +83,7 @@ fn parse_args(iter: impl Iterator<Item = String>) -> Args {
                     .unwrap_or_else(|_| die("--count braucht eine Zahl"))
             }
             "--netd" => a.netd = Some(val("netd")),
+            "--record" => a.record = Some(val("record")),
             "--verbose" => a.verbose = true,
             other => die(&format!("unbekannter schalter: {other}")),
         }
@@ -202,6 +206,30 @@ fn run_host(args: &Args) {
             host.clients()
         ),
     );
+    // Live-Aufnahme (M29 Kiste 3): der Gastgeber hat den Eingabe-Strom
+    // mitgeschrieben — --record backt ihn als RPL1 aufs Brett.
+    if let Some(pfad) = &args.record {
+        let back = (|| -> Result<usize, String> {
+            let bytes = host
+                .nachspiel("re-dedicated")
+                .map_err(|e| format!("{e:?}"))?;
+            std::fs::write(pfad, &bytes).map_err(|e| e.to_string())?;
+            Ok(bytes.len())
+        })();
+        match back {
+            Ok(len) => report(
+                "ded_record",
+                &format!(
+                    "{{\"pfad\":\"{pfad}\",\"bytes\":{len},\"eingaben\":{}}}",
+                    host.aufnahme().len()
+                ),
+            ),
+            Err(why) => report(
+                "ded_error",
+                &format!("{{\"why\":\"record {pfad}: {why}\"}}"),
+            ),
+        }
+    }
 }
 
 fn fanout(sock: &UdpSocket, pkts: Vec<re_net::host::Packet>, verbose: bool) {

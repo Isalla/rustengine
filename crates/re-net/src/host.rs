@@ -14,11 +14,14 @@ use std::collections::BTreeMap;
 
 use crate::codec::{self, Delta, Entity};
 use crate::frame::{
-    self, Frame, TYPE_BYE, TYPE_DELTA, TYPE_FULLREQ, TYPE_HELLO, TYPE_MOVE, TYPE_PING, TYPE_PONG,
-    TYPE_SNAPSHOT, TYPE_WELCOME,
+    self, Frame, TYPE_BYE, TYPE_DELTA, TYPE_FULLREQ, TYPE_HELLO, TYPE_LOBBY, TYPE_MOVE, TYPE_PING,
+    TYPE_PONG, TYPE_SNAPSHOT, TYPE_WELCOME,
 };
 use crate::interest::{self, Observer};
 use crate::json;
+use crate::lobby::Lobby;
+use crate::replay::{self, Kopf};
+use crate::rollback::{Input, Tick};
 
 /// Ein zu sendendes Datagramm an eine Absender-Adresse.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +83,15 @@ pub struct Host {
     entities: BTreeMap<u64, Entity>,
     observers: BTreeMap<u64, Observer>,
     clients: BTreeMap<String, Client>,
+    /// Der eigene Wartezimmer-Ordner (M29 Kiste 2 — Live-Steuerfläche
+    /// auf der Leitung, docs/netcode.md §12).
+    lobby: Lobby,
+    /// Die Live-Aufnahme des Eingabe-Stroms (M29 Kiste 3 — Recorder):
+    /// je `(spieler, takt)` die zuletzt angenommene Bewegung; die
+    /// Kappe des Nachspiel-Formats (ein Eingtrag je Paar) hält die
+    /// Tafel von selbst duplikatfrei — Überschreiben heißt: die letzte
+    /// Bewegung des Taktes zählt, genau wie in der Welt.
+    eingaben: BTreeMap<(u64, Tick), Vec<u8>>,
 }
 
 impl Host {
@@ -96,6 +108,8 @@ impl Host {
             entities: BTreeMap::new(),
             observers: BTreeMap::new(),
             clients: BTreeMap::new(),
+            lobby: Lobby::neu(),
+            eingaben: BTreeMap::new(),
         }
     }
 
@@ -112,6 +126,37 @@ impl Host {
     /// Anzahl aktiver Sitzungen (für Beweise und Status).
     pub fn clients(&self) -> usize {
         self.clients.len()
+    }
+
+    /// Der eigene Wartezimmer-Ordner (M29 Kiste 2): die Live-Steuerfläche
+    /// sitzt im Gastgeber — dieser Blick zeigt ihn, verändert nichts.
+    pub fn lobby(&self) -> &Lobby {
+        &self.lobby
+    }
+
+    /// Die Live-Aufnahme des Eingabe-Stroms (M29 Kiste 3), kanonisch
+    /// sortiert nach `(spieler, takt)` — dieselbe Ordnung, die das
+    /// Nachspiel-Format auf die Bytes schreibt.
+    pub fn aufnahme(&self) -> Vec<Input> {
+        self.eingaben
+            .iter()
+            .map(|((player, tick), bits)| Input {
+                player: *player,
+                tick: *tick,
+                bits: bits.clone(),
+            })
+            .collect()
+    }
+
+    /// Die Aufnahme als `RPL1`-Container backen — der Taktgeber des
+    /// Gastgebers schreibt sich als Takt rate in den Kopf. Leere
+    /// Aufnahme ist erlaubt (eine Partie ohne Zug ist eine Partie).
+    pub fn nachspiel(&self, spiel: &str) -> Result<Vec<u8>, replay::ReplayError> {
+        let kopf = Kopf {
+            spiel: spiel.to_string(),
+            tick_rate: (1000 / u64::from(self.tick_ms)).max(1) as u32,
+        };
+        replay::backen(&kopf, &self.aufnahme())
     }
 
     // ── Welt-Wahrheit (von der Simulation getrieben) ──────────────────
@@ -168,10 +213,36 @@ impl Host {
                 // Nur der eigene Avatar darf wandern — genau wie im Hub.
                 if c.own_entity {
                     if let Some(pos) = json::vec3(&f.body, "pos") {
-                        self.move_entity(c.session, pos);
+                        if self.move_entity(c.session, pos) {
+                            // Live-Aufnahme (M29 Kiste 3): die angenommene
+                            // Bewegung wird notiert — der Takt, den sie
+                            // treibt, ist der nächste (der nächste pump
+                            // fächert sie auf), also stets ≥ 1.
+                            self.eingaben
+                                .insert((c.session, self.tick + 1), f.body.clone());
+                        }
                     }
                 }
                 Vec::new()
+            }
+            TYPE_LOBBY => {
+                // Live-Steuerfläche (M29 Kiste 2): die JSONL-Haut der
+                // Lobby rides auf der Leitung — eine Zeile rein, eine
+                // Zeile raus, gestempelt mit der Lobby-eigenen Folge.
+                // Der Gast schreibt, der Gastgeber hört — wie beim Rest.
+                let seq = self.lobby.folge();
+                let antwort = self.lobby.anwenden(seq, &f.body);
+                send(
+                    from,
+                    &mut c,
+                    Frame {
+                        kind: TYPE_LOBBY,
+                        flags: 0,
+                        seq: 0,
+                        ack: 0,
+                        body: antwort,
+                    },
+                )
             }
             TYPE_PING => send(
                 from,

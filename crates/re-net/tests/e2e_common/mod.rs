@@ -77,20 +77,34 @@ impl Serv {
     /// Startet `re-dedicated`, wartet auf die `ded_ready`-Zeile und
     /// liest die tatsächlich gebundene Adresse aus dem Bericht.
     pub fn dedicated(tick_ms: u32, seconds: &str) -> Serv {
+        Serv::dedicated_inner(tick_ms, seconds, None)
+    }
+
+    /// Wie [`Serv::dedicated`], aber mit `--record PFAD`: der Bericht
+    /// `ded_record` am Laufende bleibt im Kanal lesbar.
+    pub fn dedicated_record(tick_ms: u32, seconds: &str, pfad: &str) -> Serv {
+        Serv::dedicated_inner(tick_ms, seconds, Some(pfad))
+    }
+
+    fn dedicated_inner(tick_ms: u32, seconds: &str, record: Option<&str>) -> Serv {
         // Cargo baut_bins für Integrationstore und nennt ihren Pfad.
         let bin = env!("CARGO_BIN_EXE_re-dedicated");
         let addr = free_port();
-        let mut child = Command::new(bin)
-            .args([
-                "--listen",
-                &addr,
-                "--tick-ms",
-                &tick_ms.to_string(),
-                "--seconds",
-                seconds,
-                "--count",
-                "6",
-            ])
+        let mut cmd = Command::new(bin);
+        cmd.args([
+            "--listen",
+            &addr,
+            "--tick-ms",
+            &tick_ms.to_string(),
+            "--seconds",
+            seconds,
+            "--count",
+            "6",
+        ]);
+        if let Some(pfad) = record {
+            cmd.args(["--record", pfad]);
+        }
+        let mut child = cmd
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -126,7 +140,24 @@ impl Serv {
         Serv {
             child,
             addr: gebunden,
-            zeilen: None,
+            // Die Leser-Leitung bleibt offen: `ded_done`/`ded_record`
+            // am Laufende sind für Tore interessant.
+            zeilen: Some(rx),
+        }
+    }
+
+    /// Eine Berichtzeile abwarten (z. B. `"ded_record"`), über die
+    /// Leser-Leitung; scheitert an der Frist.
+    pub fn warte_auf(&mut self, was: &str, frist: Duration) -> String {
+        let rx = self.zeilen.as_ref().expect("leser-leitung");
+        let start = Instant::now();
+        loop {
+            let rest = frist.saturating_sub(start.elapsed());
+            match rx.recv_timeout(rest.max(Duration::from_millis(1))) {
+                Ok(l) if l.contains(was) => return l,
+                Ok(_) => {}
+                Err(_) => panic!("bericht {was} blieb aus"),
+            }
         }
     }
 

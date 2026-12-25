@@ -3053,8 +3053,17 @@ deterministische Zwillinge, Registry-Türen.*
       (`tests/lobby.rs`: 8 Tore; docs/netcode.md §10). Ehrlicher
       Rest: echte Sitzung-Verschlüsselung wird hier bewusst nicht
       handgemacht — sie braucht eine Krypto-Entscheidung, die dieses
-      Crate unter ADR-0006 nicht treffen kann — und die JSONL-Haut
-      steckt noch nicht als live Befehls-Ebene in `host.rs`/`netd`)*
+      Crate unter ADR-0006 nicht treffen kann. Folgeschlag gelandet
+      2026-12-25: die Haut reitet die live Leitung — der `Host`
+      besitzt eine `Lobby` und bedient `TYPE_LOBBY = 0x0A`-Rahmen
+      begrüßter Kunden, eine JSONL-Zeile rein, eine mit der `folge`
+      des Protokolls gestempelt raus, also schmutzen Abweisungen das
+      Protokoll nie, und dieselbe Befehlsfolge in zwei frische
+      Gastgeber antwortet bitgleich (`tests/live.rs`;
+      docs/netcode.md §12). Ehrlicher Rest: nur eine
+      Rust-Gastgeber-Erweiterung — der Go-`netd` hat noch keine
+      Lobby-Befehle auf seinem stdin, und eine anonyme
+      Paarungs-Ebene vor hello ist nicht diese Kiste)*
 - [ ] Nachspiele: den Eingabe-Strom aufzeichnen und zeichengleich
       wieder abspielen — die Statistik-Nähte aus M21 speisen die
       Tafel
@@ -3069,10 +3078,18 @@ deterministische Zwillinge, Registry-Türen.*
       Tore nageln Gold-Bytes, bitgleiches Nachbacken und den Beweis
       fest, dass die Aufnahme die volle Stand-Spur der Live-Partie
       Takt für Takt nachspielt (`tests/replay.rs`; docs/netcode.md
-      §9). Ehrlicher Rest: die Statistik-Nähte aus M21 speisen die
-      Tafel noch nicht — eine Aufnahme trägt keine Partie-Ergebnisse —
-      und kein Spiel-Aufnehmer schreibt den Live-Strom noch auf
-      Platte)*
+      §9). Folgeschlag gelandet 2026-12-25: der Aufnehmer lebt im
+      Gastgeber — jede angenommene Avatar-Bewegung bleibt als
+      `(sitzung, takt)` → Rahmenkörper am Takt erhalten, den sie
+      treibt; die letzte Bewegung des Taktes gewinnt,
+      `Host::aufnahme` liefert den sortierten Strom,
+      `Host::nachspiel` backt ihn als `RPL1`, und wer die Aufnahme
+      durch einen `Replica` schickt, ended die zwei Avatare auf den
+      exakten Stellen des Gastgebers; `re-dedicated --record PFAD`
+      schreibt die Datei beim Laufende (`tests/live.rs`, e2e-Tor in
+      `tests/e2e_dedicated.rs`; docs/netcode.md §12). Ehrlicher
+      Rest: die Statistik-Nähte aus M21 speisen die Tafel noch
+      nicht — eine Aufnahme trägt keine Partie-Ergebnisse)*
 - [ ] Sprechen unter Spielern (VoIP): Stimme über die Sitzung; die
       Aufnahme lebt schon in `re-audio` (`mikro`)
       *(erster Schlag gelandet 2026-12-24: `re_net::voice` trägt die

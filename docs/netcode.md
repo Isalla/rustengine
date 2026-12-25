@@ -267,3 +267,39 @@ battery, in-order play without blending, reorder recovery inside the
 window with patience, the conceal-and-fade-in track with exact fade
 values, the discard counters, double-conceal silence, a high-`seq`
 start and a re-run baking an identical output track.
+
+## 12. Live surfaces: lobby on the wire, recorder in the host (M29 follow strikes)
+
+Both M29 reading doors grew a consumer that lives inside the running
+host — no new daemon, no second physics.
+
+**Lobby command plane (`TYPE_LOBBY = 0x0A`).** The Rust `Host` owns a
+`lobby::Lobby`; a client that has said hello may ride the box 2 JSONL
+skin over the frame plane: one command object per frame body, one
+answer line back on the same kind. The answer is stamped with the
+lobby's own monotonic `folge`, so rejected attempts never dirty the
+journal and the same command sequence into two fresh hosts bakes
+bit-identical answers (gates: `tests/live.rs`). This is a **Rust host
+extension**: `netd` never sends the kind and quietly ignores an
+incoming one (unknown kinds were always dropped), so the shared
+contract in §6 stands untouched and no Go parity bytes move. Lobby
+traffic before hello is not served — the old house rule stands:
+*ohne Begrüßung wird nichts bedient*.
+
+**Live recorder.** The host writes its input stream along: every
+accepted avatar move is kept as `(session, tick)` → frame body, where
+the tick is the one the move drives (the next pump fans it out), so
+entries always start at 1 and the last move of a tick wins — exactly
+what the authoritative world does. `Host::aufnahme` hands the
+canonically sorted stream out, `Host::nachspiel(spiel)` bakes it as
+an `RPL1` container (head, §8 input rows, FNV tail) — and feeding
+that recording through `rollback::Replica` reproduces the live match
+tick for tick (the gate replays two avatars to the host's exact end
+positions). `re-dedicated --record PFAD` writes the file when the run
+ends and reports `{"event":"ded_record",…}` with the byte count.
+
+Honest leftovers: real session encryption still awaits a crypto
+decision (ADR-0006, §10), the Go `netd` has no lobby commands on its
+stdin yet, the rollback input stream does not ride real `frame`
+packets in and out of a live session (§8), and a recording carries no
+match results — M21's scoreboard seams are not wired in.

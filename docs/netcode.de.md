@@ -289,3 +289,43 @@ Wiederhol-Heilung im Fenster mit Geduld, die
 Verdeckungs-Einblend-Spur mit genauen Blenden-Werten, die
 Verwurf-Zähler, Doppel-Verdeckung als Stille, einen Start bei hoher
 `seq` und ein Nachfahren mit bitgleicher Ausgabe-Spur.
+
+## 12. Live-Flächen: Lobby auf der Leitung, Recorder im Gastgeber (M29-Folgeschläge)
+
+Beide Lesetüren aus M29 haben einen Verbraucher bekommen, der im
+laufenden Gastgeber lebt — kein neuer Dienst, keine zweite Physik.
+
+**Lobby-Steuerfläche (`TYPE_LOBBY = 0x0A`).** Der Rust-`Host` besitzt
+eine `lobby::Lobby`; ein Kunde, der hello gesagt hat, darf die
+JSONL-Haut der Kiste 2 über die Rahmen-Ebene reiten: ein
+Befehlsobjekt je Rahmenkörper, eine Antwortzeile auf demselben Typ
+zurück. Die Antwort ist mit der monotonen `folge` der Lobby gestempelt,
+also schmutzen abgewiesene Versuche das Journal nie, und dieselbe
+Befehlsfolge in zwei frische Gastgeber backt bitgleiche Antworten
+(Tore: `tests/live.rs`). Das ist eine **Rust-Gastgeber-Erweiterung**:
+`netd` sendet den Typ nie und ignoriert einen eingehenden still
+(unbekannte Typen wurden immer verworfen) — der geteilte Vertrag aus §6
+steht unverändert, keine Go-Paritätsbytes bewegen sich.
+Lobby-Verkehr vor hello wird nicht bedient — die alte Hausordnung
+gilt: *ohne Begrüßung wird nichts bedient*.
+
+**Live-Recorder.** Der Gastgeber schreibt seinen Eingabe-Strom mit:
+jede angenommene Avatar-Bewegung bleibt als `(sitzung, takt)` →
+Rahmenkörper erhalten; der Takt ist der, den die Bewegung treibt (der
+nächste pump fächert sie auf), also beginnen Einträge stets bei 1,
+und die letzte Bewegung eines Taktes gewinnt — exakt was die
+autoritative Welt tut. `Host::aufnahme` liefert den kanonisch
+sortierten Strom, `Host::nachspiel(spiel)` backt ihn als
+`RPL1`-Container (Kopf, Eingabe-Zeilen aus §8, FNV-Schwanz) — und
+wer diese Aufnahme durch den `rollback::Replica` schickt, bekommt die
+Partie Takt für Takt zurück (das Tor spielt zwei Avatare auf die
+exakten Endstellen des Gastgebers nach). `re-dedicated --record PFAD`
+schreibt die Datei beim Laufende und meldet
+`{"event":"ded_record",…}` mit der Bytezahl.
+
+Ehrliche Reste: Die echte Sitzungs-Verschlüsselung wartet weiter auf
+eine Krypto-Entscheidung (ADR-0006, §10); der Go-`netd` hat noch
+keine Lobby-Befehle auf seinem stdin; der Rückspul-Eingabe-Strom
+reitet noch nicht echte `frame`-Pakete rein und raus aus einer
+lebenden Sitzung (§8); und eine Aufzeichnung trägt keine
+Partieergebnisse — die Melde-Nähte aus M21 sind nicht eingehängt.
