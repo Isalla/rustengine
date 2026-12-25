@@ -1289,8 +1289,11 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
       Vorhang fällt von selbst, und die Editor-Schleife pumpt ihn.
       Mit `rts.klick` ist die Maus gelandet: Viewport-Klicks und
       Zug-Kästen picken durch dieselbe Pixelstrahl-Tür, die auch die
-      Agentin ruft. Offen bleiben: das Binden der Türen an Tasten
-      und Panels.*
+      Agentin ruft; ein Rechtsklick (dasselbe Tor mit `modus`
+      `"befehl"`) befiehlt der Auswahl den Marsch, und die
+      Zifferntasten sind die Gruppenplätze — legen und rufen durch
+      `rts.gruppe`. Offen bleiben: das Gummiband-Overlay und ein
+      Spieler-Panel für die Schau.*
 
 ## Sicherheits- und Bug-Phase — das Tor vor der Inhalts-Ära ✅
 

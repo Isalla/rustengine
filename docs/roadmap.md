@@ -1189,8 +1189,11 @@ MMO. The RTS is the first test project; shooter and MMO follow.*
       timestamped door calls, fixed 1/60 world step, the curtain
       falls by itself, and the editor frame loop pumps it. `rts.klick`
       landed the mouse: viewport clicks and drag-boxes pick through
-      the same pixel-ray door the agent calls. Left open: binding
-      the doors to keys and panels.*
+      the same pixel-ray door the agent calls, a right click (or the
+      same door in `modus` `"befehl"`) marches the selection, and the
+      digit keys are the group slots — stash and recall through
+      `rts.gruppe`. Left open: the rubber-band overlay and a player
+      panel for the showcase.*
 
 ## Security & stability phase — the gate before the content era ✅
 

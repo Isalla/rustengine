@@ -57,10 +57,15 @@ The mouse reaches the slice through `rts.klick`: the door takes the
 editor camera and the viewport size, drops a pixel ray onto the
 ground with the very kernel the editor's click-picking uses, and
 selects the nearest unit within a radius — or, for a drag, everything
-inside the box's ground rectangle. The editor's frame loop routes a
-viewport click (and a drag-box, which then holds the camera look
-still) through this same door while a slice lives, so the mouse and
-the agent say exactly the same thing to the world.
+inside the box's ground rectangle. The same door with `modus:
+"befehl"` is the right-click: the selection marches to the point
+struck (or to the unit hit), holding formation. The editor's frame
+loop routes both buttons through this door while a slice lives — a
+left click or drag-box selects (the camera look holds still for the
+box's duration), a right click commands — and the digit keys are the
+group slots: with a selection they stash it via `rts.gruppe`, without
+one they recall the slot (`rufen`). Mouse and keys say exactly what
+the agent says to the world, through the same doors.
 
 ## Determinism
 
@@ -75,9 +80,10 @@ it never writes history, and a test guards that too.
 
 - **A rubber-band overlay** — the drag-box picks correctly, but the
   box itself is not drawn while you drag; that is GUI polish.
-- **An interactive player** — the showcase runs itself through the
-  doors (`rts.schau`); pausing it from a panel or binding keys to the
-  group slots is GUI work, not simulation work.
+- **A player panel** — the mouse (left select, right command) and the
+  digit keys (group slots) reach the slice, but there is no panel to
+  pause the showcase or show the event ring; the showcase still runs
+  itself through the doors (`rts.schau`).
 - **Combat, economy, fog** — the slice exercises the *round trip*,
   not genre balance. Speed is one shared constant.
 - **Ross games** — this spine lives in the editor crate; shipping it
@@ -90,8 +96,8 @@ it never writes history, and a test guards that too.
 | `rts.aufbau` {raster, einheiten} | rebuild the slice (default: 64×64, 3 units) |
 | `rts.stand` {} | grid, roster, selection, groups, view, last 32 events |
 | `rts.waehle` {ids \| punkt+radius \| rechteck \| gruppe} | replace the selection |
-| `rts.klick` {kamera, feld, pixel \| rechteck, radius?} | mouse pick on the ground: nearest unit or box select |
-| `rts.gruppe` {nr} / {} | stash selection in slot 1..=9 / list slots |
+| `rts.klick` {kamera, feld, pixel \| rechteck, radius?, modus?} | mouse pick on the ground: nearest unit or box select; `modus` `"befehl"` = right-click march order |
+| `rts.gruppe` {nr} / {nr, rufen} / {} | stash selection in slot 1..=9 / recall a slot / list slots |
 | `rts.befehl` {ziel, folge?, formation?} | A* march order for everyone selected |
 | `rts.halt` {} | selected units lay their paths down |
 | `rts.takt` {dt} | one step: paths walk, arrivals logged |

@@ -484,6 +484,7 @@ fn rts_klick(
     zeiger: [f32; 2],
     start: (f64, f64),
     gezogen: bool,
+    befehl: bool,
 ) {
     let (feld, tab_h) = ui.viewport_feld();
     let boden_hoehe = feld.h - tab_h.max(0.0);
@@ -498,6 +499,9 @@ fn rts_klick(
         "nick": kamera.pitch,
         "feld": [feld.w, boden_hoehe],
     });
+    if befehl {
+        stueck["modus"] = serde_json::json!("befehl");
+    }
     if gezogen {
         stueck["rechteck"] = serde_json::json!([druck[0], druck[1], zeiger[0], zeiger[1]]);
     } else {
@@ -505,11 +509,16 @@ fn rts_klick(
     }
     match ui.ctx.call("rts.klick", stueck) {
         Ok(v) => {
-            let waehl = v["gewaehlt"]
-                .as_array()
-                .map(|a| a.len())
-                .unwrap_or_default();
-            ui.log(format!("rts.klick → {waehl} gewaehlt"));
+            if befehl {
+                let geplant = v["befehl"]["geplant"].as_u64().unwrap_or_default();
+                ui.log(format!("rts.klick → befehl: {geplant} marschieren"));
+            } else {
+                let waehl = v["gewaehlt"]
+                    .as_array()
+                    .map(|a| a.len())
+                    .unwrap_or_default();
+                ui.log(format!("rts.klick → {waehl} gewaehlt"));
+            }
         }
         Err(e) => ui.log(format!("rts.klick FEHLER: {e}")),
     }
@@ -1065,6 +1074,9 @@ mod live {
         /// RTS-Scheibe: gehört der aktuelle Druck-Zug der Auswahl
         /// (KlickPick und Zug-Kasten statt Mausblick)?
         rts_faden: bool,
+        /// RTS-Scheibe: gehört der aktuelle Druck dem Rechtsklick-Befehl
+        /// (faden + rechte Taste — dasselbe Tor, Modus "befehl")?
+        rts_befehl: bool,
         /// Box Z: laufender Gizmo-Zug: (Achsenindex, von, nach) in
         /// Feld-Pixeln (von oben links).
         gizmo_zug: Option<(usize, [f32; 2], [f32; 2])>,
@@ -1213,6 +1225,7 @@ mod live {
                 drueck_bewegt: false,
                 druck_beschlagnahmt: false,
                 rts_faden: false,
+                rts_befehl: false,
                 gizmo_zug: None,
                 gizmo_modus: GizmoModus::Schieben,
                 gpu_gemeldet: false,
@@ -1244,6 +1257,50 @@ mod live {
                     s["einheiten"].as_array().is_some_and(|e| !e.is_empty())
                         || s["schau"].is_object()
                 })
+        }
+
+        /// RTS-Scheibe: bekommt dieser Druck die Auswahl-Hand? Ein
+        /// Viewport-Druck ohne Gizmo, ohne laufende Schnittsperre —
+        /// und nur, waehrend eine Scheibe lebt.
+        fn rts_druck(&self) -> bool {
+            self.dragging && self.gizmo_zug.is_none() && !self.ui.cutsperre && self.rts_lebt()
+        }
+
+        /// RTS-Scheibe: die Zifferntaste — mit Auswahl legt sie sie
+        /// in den Platz (`rts.gruppe`), ohne Auswahl ruft sie ihn.
+        /// Ohne Scheibe schweigt die Taste; Absagen melden ins Panel.
+        fn rts_gruppe(&mut self, nr: u8) {
+            if !self.rts_lebt() {
+                return;
+            }
+            let hat_wahl = self
+                .ui
+                .ctx
+                .call("rts.stand", serde_json::json!({}))
+                .is_ok_and(|s| s["gewaehlt"].as_array().is_some_and(|w| !w.is_empty()));
+            let argen = if hat_wahl {
+                serde_json::json!({ "nr": nr })
+            } else {
+                serde_json::json!({ "nr": nr, "rufen": true })
+            };
+            match self.ui.ctx.call("rts.gruppe", argen) {
+                Ok(v) => {
+                    if hat_wahl {
+                        let n = v["einheiten"]
+                            .as_array()
+                            .map(|a| a.len())
+                            .unwrap_or_default();
+                        self.ui.log(format!("gruppe {nr}: {n} gelegt"));
+                    } else {
+                        let n = v["gewaehlt"]
+                            .as_array()
+                            .map(|a| a.len())
+                            .unwrap_or_default();
+                        self.ui.log(format!("gruppe {nr}: {n} gerufen"));
+                    }
+                }
+                Err(e) => self.ui.log(format!("rts.gruppe FEHLER: {e}")),
+            }
         }
 
         /// M18 Kiste 1: das Kleid der Weltuhr jetzt — `None` ohne
@@ -1467,6 +1524,26 @@ mod live {
                                         "gizmo-modus: {} (G)",
                                         self.gizmo_modus.name()
                                     ));
+                                } else if !self.ui.hat_fokus() {
+                                    // RTS-Scheibe: die Zifferntasten sind
+                                    // die Gruppenplaetze — legen ohne,
+                                    // rufen mit Auswahl; ohne Scheibe
+                                    // schweigen sie wie zuvor.
+                                    let gruppe = match key {
+                                        Key::Digit1 | Key::Numpad1 => Some(1),
+                                        Key::Digit2 | Key::Numpad2 => Some(2),
+                                        Key::Digit3 | Key::Numpad3 => Some(3),
+                                        Key::Digit4 | Key::Numpad4 => Some(4),
+                                        Key::Digit5 | Key::Numpad5 => Some(5),
+                                        Key::Digit6 | Key::Numpad6 => Some(6),
+                                        Key::Digit7 | Key::Numpad7 => Some(7),
+                                        Key::Digit8 | Key::Numpad8 => Some(8),
+                                        Key::Digit9 | Key::Numpad9 => Some(9),
+                                        _ => None,
+                                    };
+                                    if let Some(nr) = gruppe {
+                                        self.rts_gruppe(nr);
+                                    }
                                 }
                                 if key == Key::Enter {
                                     self.ui_enter = true;
@@ -1538,11 +1615,29 @@ mod live {
                                 self.dragging = self.gizmo_zug.is_none() && self.over_viewport();
                                 // RTS-Scheibe: ein Druck im Viewport ohne
                                 // Gizmo gehoert der Auswahl (Klick oder Zug).
-                                self.rts_faden = self.dragging
-                                    && self.gizmo_zug.is_none()
-                                    && !self.ui.cutsperre
-                                    && self.rts_lebt();
+                                self.rts_faden = self.rts_druck();
+                                self.rts_befehl = false;
                             } else {
+                                self.ui_released = true;
+                            }
+                        }
+                        InputEvent::MouseButton {
+                            button: MouseButton::Right,
+                            pressed,
+                        } => {
+                            // Rechts ist der Befehl: ein Druck waehrend
+                            // eine Scheibe lebt hoert dem Mausblick auf
+                            // und ruehrt die Auswahl — dieselbe Tuer wie
+                            // fuer die Agentin, Modus "befehl".
+                            if pressed {
+                                self.rts_faden = self.rts_druck();
+                                self.rts_befehl = self.rts_faden;
+                                if self.rts_faden {
+                                    self.drueck_punkt =
+                                        self.ui_pointer.map(|p| (p[0] as f64, p[1] as f64));
+                                    self.drueck_bewegt = false;
+                                }
+                            } else if self.rts_befehl {
                                 self.ui_released = true;
                             }
                         }
@@ -2031,14 +2126,18 @@ mod live {
                                 {
                                     if let Some(zeiger) = self.ui_pointer {
                                         let start = start.unwrap_or((0.0, 0.0));
+                                        let befehl = self.rts_befehl;
                                         rts_klick(
                                             &mut self.ui,
                                             &self.camera,
                                             zeiger,
                                             start,
                                             bewegt,
+                                            befehl,
                                         );
                                     }
+                                    self.rts_faden = false;
+                                    self.rts_befehl = false;
                                 } else if !beschlag
                                     && !bewegt
                                     && feld.w > 0.0

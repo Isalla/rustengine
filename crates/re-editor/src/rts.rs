@@ -20,7 +20,8 @@
 //! den Rundlauf als Skript aus Tür-Aufrufen mit Zeitstempeln und pumpt
 //! ihn mit festem 1/60-Takt. Die Maus findet über `rts.klick` zur Scheibe:
 //! derselbe Pixelstrahl-Kern wie das Durchklick-Picking des Editors, vom
-//! Viewport-Rahmen bei Klick und Zug gerufen; docs/rts.md hält das fest.
+//! Viewport-Rahmen bei Links-Klick und Zug gerufen und bei Rechtsklick
+//! als Befehl; die Zifferntasten rufen die Gruppen. docs/rts.md hält das fest.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -315,10 +316,10 @@ fn stand_json(s: &Scheibe) -> Value {
 }
 
 /// Das Stück, das ohne Wort vorgegeben wird: Auswahl, Formation,
-/// Eintauchen, Zurückgabe, zweiter Marsch, Halt — der ganze Rundlauf
-/// in einer Choreographie.
+/// Eintauchen, Zurückgabe, zweiter Marsch, Rechtsklick-Befehl, Halt —
+/// der ganze Rundlauf in einer Choreographie.
 fn muster_skript() -> Vec<Schritt> {
-    let roh: [(f64, &str, Value); 8] = [
+    let roh: [(f64, &str, Value); 9] = [
         (0.2, "rts.waehle", json!({ "rechteck": [0.0, 0.0, 64.0, 64.0] })),
         (0.6, "rts.gruppe", json!({ "nr": 1 })),
         (1.0, "rts.befehl", json!({ "ziel": [40.0, 40.0], "formation": true })),
@@ -329,6 +330,18 @@ fn muster_skript() -> Vec<Schritt> {
             10.4,
             "rts.befehl",
             json!({ "ziel": [40.0, 8.0], "folge": [[8.0, 40.0]] }),
+        ),
+        (
+            12.0,
+            "rts.klick",
+            json!({
+                "modus": "befehl",
+                "kamera": [8.0, 20.0, -12.0],
+                "gier": 0.0,
+                "nick": -1.0,
+                "feld": [800.0, 600.0],
+                "pixel": [799.0, 599.0],
+            }),
         ),
         (20.0, "rts.halt", json!({})),
     ];
@@ -434,6 +447,23 @@ fn gruppe_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
                 .and_then(|z| u32::try_from(z).ok())
                 .filter(|n| (1..=9).contains(n))
                 .ok_or_else(|| "'nr' muss 1..=9 sein".to_string())?;
+            if args.get("rufen").and_then(|v| v.as_bool()) == Some(true) {
+                // Der Rufer (die Zifferntaste ohne Auswahl): der
+                // belegte Platz wird zur Auswahl — ohne Belegung ist
+                // der Ruf ehrlich leer.
+                let beleg = sp
+                    .gruppen
+                    .get(&nr)
+                    .ok_or_else(|| format!("gruppe {nr} ist leer"))?
+                    .clone();
+                let anzahl = beleg.len();
+                sp.waehl = beleg;
+                sp.melde(&format!("gruppe {nr}: {anzahl} gerufen"));
+                return Ok(json!({
+                    "nr": nr,
+                    "gewaehlt": sp.waehl.iter().copied().collect::<Vec<_>>(),
+                }));
+            }
             if sp.waehl.is_empty() {
                 return Err("niemand gewaehlt — nichts zu speichern".to_string());
             }
@@ -458,9 +488,7 @@ fn befehl_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
             return Err("'folge' braucht mindestens einen Wegpunkt".to_string());
         }
         for roh in liste {
-            beine.push(
-                wert_vec2(roh).ok_or_else(|| "'folge' braucht [x,z]-Paare".to_string())?,
-            );
+            beine.push(wert_vec2(roh).ok_or_else(|| "'folge' braucht [x,z]-Paare".to_string())?);
         }
     }
     let formation = args
@@ -470,6 +498,20 @@ fn befehl_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
     if sp.waehl.is_empty() {
         return Err("niemand gewaehlt — erst rts.waehle".to_string());
     }
+    marschiere(sp, &beine, formation, "befehl")
+}
+
+/// Der gemeinsame Marsch-Kern: jedem Ausgewaehlten ueber die Beine
+/// einen A*-Pfad planen (erst Formations-Platz, bei Mauer davor der
+/// nackte Wegpunkt) und legen. Meldet in Kennungsreihenfolge — die
+/// Tuer `rts.befehl` ruft ihn, und der Rechtsklick-Befehl
+/// (`rts.klick` mit `modus` "befehl") ruft denselben.
+fn marschiere(
+    sp: &mut Scheibe,
+    beine: &[[f64; 2]],
+    formation: bool,
+    meldung: &str,
+) -> Result<Value, String> {
     // Erst planen (unveraenderlicher Blick), dann legen:
     // der Roster laeuft in Kennungsreihenfolge, der Plan auch.
     let reihe: Vec<(u32, f64, f64)> = sp
@@ -498,7 +540,7 @@ fn befehl_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
         let mut pfad: Vec<[f64; 2]> = Vec::new();
         let mut start = [*x, *z];
         let mut gescheitert = false;
-        for bein in &beine {
+        for bein in beine {
             // Erst der Formations-Platz, bei Mauer davor der
             // nackte Wegpunkt — beides feste Reihenfolge.
             let plaetze = [[bein[0] + abstand[0], bein[1] + abstand[1]], *bein];
@@ -546,7 +588,7 @@ fn befehl_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
         }
     }
     sp.melde(&format!(
-        "befehl: {geplant} geplant, {} unerreichbar",
+        "{meldung}: {geplant} geplant, {} unerreichbar",
         unerreichtbar.len()
     ));
     Ok(json!({ "geplant": geplant, "unerreichbar": unerreichtbar }))
@@ -638,6 +680,17 @@ fn klick_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
     if sp.einheiten.is_empty() {
         return Err("keine Scheibe — erst rts.aufbau rufen".to_string());
     }
+    // Modus "befehl" ist der Rechtsklick: derselbe Strahl, aber die
+    // Auswahl marschiert — der Rest bleibt die Auswahl-Hand.
+    let befehl = match args.get("modus").and_then(|v| v.as_str()) {
+        None | Some("waehle") => false,
+        Some("befehl") => true,
+        Some(anderer) => {
+            return Err(format!(
+                "unbekannter 'modus' {anderer:?} — 'waehle' oder 'befehl'"
+            ))
+        }
+    };
     if let Some(eckig) = args
         .get("rechteck")
         .and_then(|v| v.as_array())
@@ -655,6 +708,14 @@ fn klick_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
             .ok_or("die erste Ecke trifft den Boden nicht")?;
         let b = pixel_auf_boden(&cam, breite, hoehe, [zahlen[2], zahlen[3]])
             .ok_or("die zweite Ecke trifft den Boden nicht")?;
+        if befehl {
+            // Ein gezogener Rechtskasten befiehlt zum Zielwinkel.
+            if sp.waehl.is_empty() {
+                return Err("niemand gewaehlt — erst links waehlen".to_string());
+            }
+            let out = marschiere(sp, &[b], true, "rechtsklick")?;
+            return Ok(json!({ "befehl": out, "boden": [b] }));
+        }
         let neu = einheiten_im_rechteck(&sp.einheiten, [a[0], a[1], b[0], b[1]]);
         let anzahl = neu.len();
         sp.waehl = neu;
@@ -697,6 +758,20 @@ fn klick_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
             })
             .map(|e| e.id)
     });
+    if befehl {
+        if sp.waehl.is_empty() {
+            return Err("niemand gewaehlt — erst links waehlen".to_string());
+        }
+        // Getroffene Einheit fuehrt: die Auswahl marschiert zu ihr;
+        // sonst gilt der nackte Bodenpunkt.
+        let ziel = id
+            .and_then(|id| sp.einheiten.iter().find(|e| e.id == id))
+            .map(|e| [e.x, e.z])
+            .or(boden)
+            .ok_or("der Strahl trifft den Boden nicht")?;
+        let out = marschiere(sp, &[ziel], true, "rechtsklick")?;
+        return Ok(json!({ "befehl": out, "boden": boden, "id": id }));
+    }
     match id {
         Some(id) => {
             sp.waehl = [id].into_iter().collect();
@@ -1177,7 +1252,9 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
                  [breite,hoehe]; 'pixel' [x,y] waehlt die naechste Einheit \
                  (default 'radius' 1.5) oder legt leer, 'rechteck' \
                  [px0,py0,px1,py1] waehlt im Zug-Kasten — derselbe \
-                 Pixelstrahl-Kern wie das Editor-Picking",
+                 Pixelstrahl-Kern wie das Editor-Picking. 'modus' \
+                 \"befehl\" ist der Rechtsklick: die Auswahl marschiert \
+                 zum getroffenen Punkt (Formation)",
                 json!({ "typ": "object", "felder": {
                     "kamera": { "typ": "array" },
                     "gier": { "typ": "number" },
@@ -1186,7 +1263,8 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
                     "feld": { "typ": "array" },
                     "pixel": { "typ": "array" },
                     "rechteck": { "typ": "array" },
-                    "radius": { "typ": "number" }
+                    "radius": { "typ": "number" },
+                    "modus": { "typ": "string" }
                 } }),
             ),
             move |args| {
@@ -1201,8 +1279,12 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
             ToolSpec::new(
                 "rts.gruppe",
                 "Auswahl-Pluetze wie die Zifferntasten: 'nr' (1..=9) legt die \
-                 aktuelle Auswahl ab — ohne 'nr' die belegten Pluetze",
-                json!({ "typ": "object", "felder": { "nr": { "typ": "integer" } } }),
+                 aktuelle Auswahl ab — ohne 'nr' die belegten Pluetze; mit \
+                 'rufen' true ruft sie die belegte Gruppe als Auswahl zurueck",
+                json!({ "typ": "object", "felder": {
+                    "nr": { "typ": "integer" },
+                    "rufen": { "typ": "boolean" }
+                } }),
             ),
             move |args| {
                 let mut sp = lock_scheibe(&s)?;
@@ -1612,7 +1694,7 @@ mod tests {
         let ctx = welt();
         ctx.call("rts.aufbau", json!({})).unwrap();
         let start = ctx.call("rts.schau", json!({ "start": true })).unwrap();
-        assert_eq!(start["schritte"], json!(8));
+        assert_eq!(start["schritte"], json!(9));
         let mut fertig = false;
         for _ in 0..3000 {
             let p = ctx.call("rts.schau", json!({ "rahmen": 0.1 })).unwrap();
@@ -1633,6 +1715,7 @@ mod tests {
             .collect();
         assert!(texts.iter().any(|t| t.starts_with("getaucht")));
         assert!(texts.iter().any(|t| t.contains("zurueck zum ueberblick")));
+        assert!(texts.iter().any(|t| t.starts_with("rechtsklick:")));
         assert!(texts.iter().any(|t| t.starts_with("halt:")));
     }
 
@@ -1890,6 +1973,121 @@ mod tests {
         argen["rechteck"] = json!([x0, y0, x1, y1]);
         let v = ctx.call("rts.klick", argen).unwrap();
         assert_eq!(v["gewaehlt"], json!([0, 1, 2]));
+    }
+
+    #[test]
+    fn gruppenruf_liest_den_belegten_platz() {
+        let ctx = welt();
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        // Belegen: drei waehlen, in Platz 3 legen.
+        ctx.call("rts.waehle", json!({ "ids": [0, 1, 2] })).unwrap();
+        let gelegt = ctx.call("rts.gruppe", json!({ "nr": 3 })).unwrap();
+        assert_eq!(gelegt["groesse"], json!(3));
+        // Leer geklickt — die Auswahl ist fort, der Platz bleibt.
+        ctx.call("rts.waehle", json!({ "ids": [] })).unwrap();
+        // Ohne Auswahl legt der nackte 'nr'-Ruf weiterhin nichts (alte
+        // Regel), und ein leerer Platz wird ehrlich abgesagt.
+        assert!(ctx.call("rts.gruppe", json!({ "nr": 4 })).is_err());
+        assert!(ctx
+            .call("rts.gruppe", json!({ "nr": 7, "rufen": true }))
+            .is_err());
+        // Der Ruf holt sie zurueck, in Kennungsordnung.
+        let gerufen = ctx
+            .call("rts.gruppe", json!({ "nr": 3, "rufen": true }))
+            .unwrap();
+        assert_eq!(gerufen["gewaehlt"], json!([0, 1, 2]));
+        assert_eq!(
+            ctx.call("rts.stand", json!({})).unwrap()["gewaehlt"],
+            json!([0, 1, 2])
+        );
+        // Der Rufer ueberschreibt die Auswahl — auch eine fremde.
+        ctx.call("rts.waehle", json!({ "ids": [1] })).unwrap();
+        let fremd = ctx
+            .call("rts.gruppe", json!({ "nr": 3, "rufen": true }))
+            .unwrap();
+        assert_eq!(fremd["gewaehlt"], json!([0, 1, 2]));
+    }
+
+    #[test]
+    fn rechtsklick_befiehlt_der_auswahl_den_marsch() {
+        let ctx = welt();
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        // Erste links waehlen, dann rechts auf den Spaeher klicken:
+        // die Auswahl marschiert zu ihm — die Auswahl selbst bleibt.
+        ctx.call("rts.waehle", json!({ "ids": [1, 2] })).unwrap();
+        let mut argen = blick_argen();
+        argen["pixel"] = json!([400.0, 300.0]);
+        argen["modus"] = json!("befehl");
+        let v = ctx.call("rts.klick", argen.clone()).unwrap();
+        assert_eq!(v["befehl"]["geplant"], json!(2));
+        assert_eq!(v["id"], json!(0));
+        let stand = ctx.call("rts.stand", json!({})).unwrap();
+        assert_eq!(stand["gewaehlt"], json!([1, 2]));
+        assert!(stand["einheiten"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["id"] == json!(1) || e["id"] == json!(2))
+            .all(|e| e["unterwegs"] == json!(true)));
+        // Zweimal derselbe Rechtsklick: bytegleiche Antwort (der Kern
+        // plant fest; der Takt laeuft dazu, nicht der Klick).
+        let zweiter = ctx.call("rts.klick", argen).unwrap();
+        assert_eq!(
+            serde_json::to_vec(&v).unwrap(),
+            serde_json::to_vec(&zweiter).unwrap()
+        );
+        // Ein paar Takte: die Marschierten kommen dem Ziel naeher.
+        let vorher: Vec<f64> = ctx.call("rts.stand", json!({})).unwrap()["einheiten"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["id"] != json!(0))
+            .map(|e| {
+                let dx = e["x"].as_f64().unwrap() - 8.0;
+                let dz = e["z"].as_f64().unwrap() - 8.0;
+                (dx * dx + dz * dz).sqrt()
+            })
+            .collect();
+        for _ in 0..20 {
+            ctx.call("rts.takt", json!({ "dt": 0.25 })).unwrap();
+        }
+        let nachher: Vec<f64> = ctx.call("rts.stand", json!({})).unwrap()["einheiten"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["id"] != json!(0))
+            .map(|e| {
+                let dx = e["x"].as_f64().unwrap() - 8.0;
+                let dz = e["z"].as_f64().unwrap() - 8.0;
+                (dx * dx + dz * dz).sqrt()
+            })
+            .collect();
+        assert!(nachher.iter().zip(&vorher).all(|(n, v)| n < v));
+    }
+
+    #[test]
+    fn rechtsklick_absagen_sind_ehrlich() {
+        let ctx = welt();
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        let mut argen = blick_argen();
+        argen["pixel"] = json!([400.0, 300.0]);
+        argen["modus"] = json!("befehl");
+        // Ohne Auswahl hat der Rechtsklick niemandem etwas zu sagen.
+        assert!(ctx.call("rts.klick", argen.clone()).is_err());
+        // Ein unbekannter Modus ist eine Absage, kein Schweigen.
+        let mut fremd = argen.clone();
+        fremd["modus"] = json!("zaubern");
+        assert!(ctx.call("rts.klick", fremd).is_err());
+        // Der Rechtsklick ins Leere: kein Treffer im Radius, aber der
+        // Bodenpunkt gilt — die Auswahl marschiert dahin.
+        ctx.call("rts.waehle", json!({ "ids": [0] })).unwrap();
+        let ziel =
+            crate::scene_view::pixel_aus_welt(&blick_kamera(), 800.0, 600.0, [40.0, 0.0, 40.0])
+                .expect("sichtbar");
+        argen["pixel"] = json!([ziel[0], ziel[1]]);
+        let v = ctx.call("rts.klick", argen).unwrap();
+        assert_eq!(v["befehl"]["geplant"], json!(1));
+        assert!(v["id"].is_null());
     }
 
     #[test]

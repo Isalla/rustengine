@@ -60,10 +60,15 @@ Die Maus erreicht die Scheibe durch `rts.klick`: die Tür nimmt die
 Editor-Kamera und das Viewport-Maß, wirft einen Pixelstrahl mit
 demselben Kern auf den Boden, den das Durchklick-Picking des Editors
 benutzt, und wählt die nächste Einheit im Umkreis — oder, bei einem
-Zug, alles im Boden-Rechteck des Kastens. Die Editor-Schleife leitet
-einen Viewport-Klick (und einen Zug-Kasten, der dann den Mausblick
-ruhig hält) durch genau diese Tür, solange eine Scheibe lebt: Die Maus
-sagt der Welt haargenau dasselbe wie die Agentin.
+Zug, alles im Boden-Rechteck des Kastens. Dasselbe Tor mit `modus:
+"befehl"` ist der Rechtsklick: die Auswahl marschiert zum getroffenen
+Punkt (oder zur getroffenen Einheit) und hält dabei die Formation.
+Die Editor-Schleife leitet beide Tasten durch diese Tür, solange eine
+Scheibe lebt — Links-Klick und Zug-Kasten wählen (der Mausblick hält
+ruhig), Rechts-Klick befiehlt — und die Zifferntasten sind die
+Gruppenplätze: mit Auswahl legen sie sie per `rts.gruppe` ab, ohne
+Auswahl rufen sie den Platz (`rufen`). Maus und Tasten sagen der Welt
+haargenau dasselbe wie die Agentin — durch dieselben Türen.
 
 ## Determinismus
 
@@ -79,9 +84,10 @@ ebenfalls fest.
 
 - **Ein Gummiband-Overlay** — der Zug-Kasten pickt richtig, aber er
   wird beim Ziehen noch nicht gezeichnet; das ist GUI-Politur.
-- **Ein interaktiver Spieler** — die Schau läuft sich selbst durch
-  die Türen (`rts.schau`); sie per Panel zu pausieren oder Tasten an
-  die Gruppenplätze zu binden ist GUI-Arbeit, nicht Simulationsarbeit.
+- **Ein Spieler-Panel** — Maus (links wählen, rechts befehlen) und
+  Zifferntasten (Gruppenplätze) erreichen die Scheibe, aber es gibt
+  kein Panel, das die Schau pausiert oder den Ereignisring zeigt;
+  die Schau läuft sich weiter selbst durch die Türen (`rts.schau`).
 - **Kampf, Wirtschaft, Nebel** — die Vertikale übt den *Rundlauf*,
   nicht die Genres-Balance. Die Geschwindigkeit ist eine gemeinsame
   Konstante.
@@ -95,8 +101,8 @@ ebenfalls fest.
 | `rts.aufbau` {raster, einheiten} | die Scheibe neu legen (Standard: 64×64, 3 Einheiten) |
 | `rts.stand` {} | Raster, Roster, Auswahl, Gruppen, Ansicht, letzte 32 Ereignisse |
 | `rts.waehle` {ids \| punkt+radius \| rechteck \| gruppe} | die Auswahl ersetzen |
-| `rts.klick` {kamera, feld, pixel \| rechteck, radius?} | Maus-Picking auf dem Boden: nächste Einheit oder Kasten-Auswahl |
-| `rts.gruppe` {nr} / {} | die Auswahl in Platz 1..=9 legen / Plätze zeigen |
+| `rts.klick` {kamera, feld, pixel \| rechteck, radius?, modus?} | Maus-Picking auf dem Boden: nächste Einheit oder Kasten-Auswahl; `modus` `"befehl"` = Rechtsklick-Marsch |
+| `rts.gruppe` {nr} / {nr, rufen} / {} | die Auswahl in Platz 1..=9 legen / einen Platz rufen / Plätze zeigen |
 | `rts.befehl` {ziel, folge?, formation?} | A*-Marschbefehl an alle Ausgewählten |
 | `rts.halt` {} | Ausgewählte legen ihre Pfade nieder |
 | `rts.takt` {dt} | ein Takt: Pfade laufen, Ankünfte melden |
