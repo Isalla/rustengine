@@ -232,6 +232,14 @@ wirklich über die Leitung ging. Das nackte `update::anwende`
 kennt kein Delta: die Default-Pfade der Kisten 1–4 bleiben
 bitgleich. Ein Delta bindet genau eine Basis; längere Wege gehen
 weiter die Kette Schritt für Schritt.
+Die Publikationsseite legt die Angebote selbst: `assemble … -vorher
+<alte-auslage>` (Bibliothek: `release::lege_delta_angebote`) backt
+ein `<pfad>.rdif` neben jede Datei, die es in der vorherigen
+Auslage schon gab und die sich geändert hat — neue, unveränderte
+und Meta-Dateien bekommen keins, und das Manifest nennt Angebote
+bewusst nicht. Der `doctor` prüft am Angebot, was eine Auslage
+beweisen kann: Magie, Kopf und die versprochene Ziel-Summe gegen
+die Nachbar-Datei.
 
 ```
 re-pack delta <alt> <neu> -o <out.rdif>   # backen, deterministisch

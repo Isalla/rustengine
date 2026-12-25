@@ -596,3 +596,148 @@ fn der_normale_lauf_kennt_kein_delta() {
     fs::remove_dir_all(&quel).ok();
     fs::remove_dir_all(&auslage).ok();
 }
+
+/// Ziffern-Text als Blob-Inhalt: der Arzt lässt nur `.rpak` binär,
+/// also weben wir die große Datei aus lauter Ziffern (deterministisch,
+/// UTF-8, und nach der Byte-Blende immer noch Ziffern).
+fn ziffern(len: usize, saat: usize) -> Vec<u8> {
+    (0..len).map(|i| b'0' + ((i + saat) % 10) as u8).collect()
+}
+
+/// Die Publikationsseite (M24, Kiste 5): von zwei echten Auslagen
+/// gelegte Angebote — aus `assemble` und `lege_delta_angebote`, nicht
+/// aus handgeschriebenen Bytes — und der Update-Lauf faltet sie.
+#[test]
+fn die_veroeffentlichung_legt_eigene_angebote() {
+    let quelle = ablage("pubquel");
+    fs::create_dir_all(&quelle).unwrap();
+    let alt = ziffern(150_000, 0);
+    fs::write(quelle.join("kern.dat"), &alt).unwrap();
+    fs::write(quelle.join("rand.txt"), b"erster stand\n").unwrap();
+    fs::write(
+        quelle.join("eins.toml"),
+        "name = \"spiel\"\nversion = \"1.0.0\"\n\
+         file = kern.dat -> kern.dat\nfile = rand.txt -> rand.txt\n",
+    )
+    .unwrap();
+    let eins = release::load_release(&quelle.join("eins.toml")).unwrap();
+    let aus1 = quelle.join("auslage-1");
+    release::assemble(&eins, &quelle, &aus1).unwrap();
+
+    // Die neue Version: im Blob bewegt sich ein Byte alle 15.000, die
+    // Randdatei bleibt, eine neue Datei kommt dazu.
+    let mut neu = ziffern(150_000, 0);
+    for i in (0..neu.len()).step_by(15_000) {
+        neu[i] ^= 1;
+    }
+    assert_ne!(neu, alt);
+    fs::write(quelle.join("kern.dat"), &neu).unwrap();
+    fs::write(quelle.join("neu.dat"), b"frisch\n").unwrap();
+    fs::write(
+        quelle.join("zwei.toml"),
+        "name = \"spiel\"\nversion = \"1.1.0\"\n\
+         file = kern.dat -> kern.dat\nfile = rand.txt -> rand.txt\nfile = neu.dat -> neu.dat\n",
+    )
+    .unwrap();
+    let zwei = release::load_release(&quelle.join("zwei.toml")).unwrap();
+    let aus2 = quelle.join("auslage-2");
+    release::assemble(&zwei, &quelle, &aus2).unwrap();
+
+    // Ohne vorherige Auslage: ehrliche Absage.
+    assert!(release::lege_delta_angebote(&aus2, &quelle.join("nirgends")).is_err());
+    let angebote = release::lege_delta_angebote(&aus2, &aus1).unwrap();
+    assert_eq!(angebote.len(), 1, "nur der geänderte Blob: {angebote:?}");
+    assert_eq!(angebote[0].pfad, "kern.dat");
+    assert!(
+        angebote[0].delta_bytes * 50 < angebote[0].ganze_bytes,
+        "{angebote:?}"
+    );
+    // Die Angebote liegen nebeneinander — nur in der neuen Auslage.
+    let weg = aus2.join(format!("kern.dat{}", update::DELTA_ENDUNG));
+    assert!(weg.exists());
+    assert!(!aus1
+        .join(format!("kern.dat{}", update::DELTA_ENDUNG))
+        .exists());
+    // Der Arzt lässt sie passieren (Ziel-Summe stimmt mit der Nachbarin).
+    let befunde = release::doctor(&aus2).unwrap();
+    assert!(befunde.is_empty(), "{befunde:?}");
+    // Deterministisch: zweites Legen backt dieselben Bytes.
+    let erster = fs::read(&weg).unwrap();
+    fs::remove_file(&weg).unwrap();
+    assert_eq!(
+        release::lege_delta_angebote(&aus2, &aus1).unwrap(),
+        angebote
+    );
+    assert_eq!(fs::read(&weg).unwrap(), erster);
+
+    // End-zu-End: ein Stand auf der alten Version, der Diener liefert
+    // die neue Auslage — der Lauf faltet den Blob statt ihn zu schleppen.
+    let stand = ablage("pubstand");
+    fs::create_dir_all(&stand).unwrap();
+    for (rel, quel_weg) in re_pack::collect_tree(&aus1).unwrap() {
+        fs::copy(&quel_weg, stand.join(rel)).unwrap();
+    }
+    let diener = Diener::aufsteig(&aus2);
+    let lauf = update::anwende_deltas(&stand, &diener.basis, 1 << 22).unwrap();
+    assert_eq!(lauf.delta_dateien, 1, "{lauf:?}");
+    assert!(
+        lauf.gezogene_bytes < lauf.plan.lade_bytes,
+        "gezogen {} gegen Plan {}",
+        lauf.gezogene_bytes,
+        lauf.plan.lade_bytes
+    );
+    assert_eq!(fs::read(stand.join("kern.dat")).unwrap(), neu);
+    assert_eq!(fs::read(stand.join("neu.dat")).unwrap(), b"frisch\n");
+    let soll = release::read_manifest(&stand.join(release::MANIFEST_NAME)).unwrap();
+    assert!(update::pruefe_auslage(&stand, &soll).unwrap().is_empty());
+    fs::remove_dir_all(&quelle).ok();
+    fs::remove_dir_all(&stand).ok();
+}
+
+/// Der Arzt prüft ein Delta-Angebot, was er kann: Magie, Kopf und die
+/// versprochene Ziel-Summe gegen die Nachbar-Datei — die Basis liegt
+/// in der vorherigen Auslage und ist ihm nicht zugänglich.
+#[test]
+fn der_arzt_prueft_delta_angebote() {
+    let dir = ablage("pubdoc");
+    fs::create_dir_all(&dir).unwrap();
+    let daten = b"echte nachbar-bytes".to_vec();
+    fs::write(dir.join("kern.dat"), &daten).unwrap();
+    // Lügende Nachbarschaft: ein echtes RDIF1 — aber es verspricht
+    // fremde Ziel-Bytes.
+    let fremd = re_pack::delta::delta(&rauschen(42, 4096), &rauschen(43, 4096)).unwrap();
+    fs::write(dir.join("kern.dat.rdif"), &fremd).unwrap();
+    let befunde = release::doctor(&dir).unwrap();
+    assert!(
+        befunde
+            .iter()
+            .any(|b| b.pfad == "kern.dat.rdif" && b.grund.contains("nachbar-datei")),
+        "{befunde:?}"
+    );
+    // Angebot ohne Nachbar-Datei.
+    fs::remove_file(dir.join("kern.dat.rdif")).unwrap();
+    fs::write(dir.join("geist.rdif"), &fremd).unwrap();
+    let befunde = release::doctor(&dir).unwrap();
+    assert!(
+        befunde
+            .iter()
+            .any(|b| b.pfad == "geist.rdif" && b.grund.contains("ohne nachbar-datei")),
+        "{befunde:?}"
+    );
+    // Kein RDIF1 (Magie fehlt): auch ein Befund, kein UTF-8-Ruf.
+    fs::remove_file(dir.join("geist.rdif")).unwrap();
+    fs::write(dir.join("kern.dat.rdif"), b"Quatsch mit sieben").unwrap();
+    let befunde = release::doctor(&dir).unwrap();
+    assert!(
+        befunde
+            .iter()
+            .any(|b| b.pfad == "kern.dat.rdif" && b.grund.contains("RDIF1")),
+        "{befunde:?}"
+    );
+    // Sauber: das Angebot verspricht die Wahrheit der Nachbarin.
+    fs::remove_file(dir.join("kern.dat.rdif")).unwrap();
+    let ehrlich = re_pack::delta::delta(&rauschen(9, 2048), &daten).unwrap();
+    fs::write(dir.join("kern.dat.rdif"), &ehrlich).unwrap();
+    assert!(release::doctor(&dir).unwrap().is_empty());
+    fs::remove_dir_all(&dir).ok();
+}

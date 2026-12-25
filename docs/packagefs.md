@@ -217,6 +217,13 @@ the offer is absent, built on another base, or fails to apply —
 Plain `update::anwende` never asks for a delta: the defaults
 from boxes 1–4 stay bit-identical. A delta binds exactly one
 base; longer routes still walk the chain edge by edge.
+The publishing side lays the offers itself: `assemble … -vorher
+<old-shelf>` (library: `release::lege_delta_angebote`) bakes a
+`<path>.rdif` beside every file that also stood in the previous
+shelf and changed — new, unchanged and meta files get none, and
+the manifest deliberately does not list offers. `doctor` verifies
+what a shelf can prove about an offer: magic, header, and the
+promised target SHA against the neighbouring file.
 
 ```
 re-pack delta <old> <new> -o <out.rdif>   # bake, deterministic

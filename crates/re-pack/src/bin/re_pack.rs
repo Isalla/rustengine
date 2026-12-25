@@ -9,6 +9,7 @@
 //! re-pack seal    <archiv.rpak>...                # Seitenwagen-Manifest
 //! re-pack check   <archiv.rpak>...                # Seitenwagen nachprüfen
 //! re-pack assemble <release.toml> -o <auslage>    # Release-Baum bauen
+//!                 [-vorher <alte-auslage>]  # .rdif-Angebote für Geändert-Dateien legen
 //! re-pack doctor  <auslage> [-strict]             # Abnahme-Hygiene
 //! re-pack ross    <baum> -name <id> -version <x.y.z>
 //!                 [-o <paket.rpp>] [-class optional] [-cap <c>]...
@@ -56,6 +57,7 @@ const USAGE: &str = "usage:
   re-pack seal    <archive.rpak>...                  # sidecar manifest
   re-pack check   <archive.rpak>...                  # recheck sidecars
   re-pack assemble <release.toml> -o <staging-dir>   # release staging
+  re-pack assemble … -vorher <old-staging-dir>       # lay .rdif delta offers for changed files
   re-pack doctor  <staging-dir> [-strict]            # cert hygiene audit
   re-pack ross    <tree> -name <rev.dotted> -version <x.y.z> [-o <pkg.rpp>] [-class optional] [-cap c]... [-key-id id]
   re-pack ross-check <pkg.rpp>... [-key-id id] [-publishers file]
@@ -260,18 +262,33 @@ fn cmd_check(args: &[String]) -> Result<()> {
 
 fn cmd_assemble(args: &[String]) -> Result<()> {
     let (rest, out) = take_flag(args, "-o");
+    let (rest, vorher) = take_flag(&rest, "-vorher");
     let [toml] = rest.as_slice() else {
-        anyhow::bail!("assemble braucht <release.toml> -o <auslage>");
+        anyhow::bail!("assemble braucht <release.toml> -o <auslage> [-vorher <alte-auslage>]");
     };
     let out = out.ok_or_else(|| anyhow::anyhow!("assemble braucht -o <auslage>"))?;
     let toml_path = PathBuf::from(toml);
     let release = re_pack::release::load_release(&toml_path)?;
     let root = toml_path.parent().unwrap_or(Path::new("."));
-    let n = re_pack::release::assemble(&release, root, &PathBuf::from(&out))?;
+    let auslage = PathBuf::from(&out);
+    let n = re_pack::release::assemble(&release, root, &auslage)?;
     println!(
         "{}: {} dateien als {} in {} (launcher.manifest.jsonl geschrieben)",
         release.name, n, release.version, out
     );
+    // Die Publikationsseite des Delta-Pfads (M24 Kiste 5): mit einer
+    // vorherigen Auslage legt assemble die <pfad>.rdif-Angebote selbst.
+    if let Some(alt) = vorher {
+        let angebote = re_pack::release::lege_delta_angebote(&auslage, &PathBuf::from(&alt))?;
+        let delta: u64 = angebote.iter().map(|a| a.delta_bytes).sum();
+        let ganze: u64 = angebote.iter().map(|a| a.ganze_bytes).sum();
+        println!(
+            "{} delta-angebote gelegt: {} bytes statt {} (rdif neben der datei)",
+            angebote.len(),
+            delta,
+            ganze
+        );
+    }
     Ok(())
 }
 

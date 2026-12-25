@@ -541,6 +541,71 @@ pub fn assemble(release: &Release, root: &Path, out: &Path) -> Result<usize> {
     Ok(release.files.len())
 }
 
+/// Ein Delta-Angebot, das die Publikationsseite gelegt hat (M24, Kiste 5):
+/// der Pfad in der Auslage, die Bytegröße des Deltas und was die ganze
+/// Datei kostet. Das Delta bindet die *vorherige* Auslage als Basis —
+/// wer weiter zurücksteht, fällt auf die ganze Datei zurück.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Angebot {
+    pub pfad: String,
+    pub delta_bytes: u64,
+    pub ganze_bytes: u64,
+}
+
+/// Der Meta-Stoff einer Auslage, der nie als Delta angeboten wird:
+/// das Manifest und die winzige Meta-Datei aus [`assemble`].
+fn ist_meta(rel: &str) -> bool {
+    rel == MANIFEST_NAME || rel == "release.info"
+}
+
+/// Die Publikationsseite des Delta-Pfads (M24, Kiste 5): legt neben
+/// jede Datei in `auslage`, die es in `vorher` schon gab *und die sich
+/// geändert hat*, das Angebot `<pfad>.rdif` — die Basis ist die vorige
+/// Version. Unveränderte Dateien, neue Dateien, Manifest und
+/// release.info bekommen keins; ebenso keine Datei, deren Basis die
+/// u32-Grenze des RDIF1-Kopfs übersteigt. Deterministisch: dieselben
+/// zwei Auslagen legen bitgleiche Angebote. Der Update-Lauf
+/// (`update::anwende_deltas`) findet sie als side-by-side-Angebot und
+/// fällt fehlend oder auf falscher Basis ehrlich auf die ganze Datei.
+pub fn lege_delta_angebote(auslage: &Path, vorher: &Path) -> Result<Vec<Angebot>> {
+    if !vorher.is_dir() {
+        bail!("vorherige Auslage nicht gefunden: {vorher:?}");
+    }
+    if !auslage.is_dir() {
+        bail!("Auslage nicht gefunden: {auslage:?}");
+    }
+    let alt: std::collections::HashMap<String, PathBuf> = collect_tree(vorher)?
+        .into_iter()
+        .filter(|(rel, _)| !ist_meta(rel) && !rel.ends_with(crate::update::DELTA_ENDUNG))
+        .collect();
+    let mut angebote = Vec::new();
+    for (rel, abs) in collect_tree(auslage)? {
+        if ist_meta(&rel) || rel.ends_with(crate::update::DELTA_ENDUNG) {
+            continue;
+        }
+        let Some(alter_weg) = alt.get(&rel) else {
+            continue; // neu in der Auslage — keine Basis, kein Angebot
+        };
+        let alte = fs::read(alter_weg).with_context(|| format!("lesen {alter_weg:?}"))?;
+        let neue = fs::read(&abs).with_context(|| format!("lesen {abs:?}"))?;
+        if crate::sha_of(&alte) == crate::sha_of(&neue) {
+            continue; // unverändert — es wandert nichts, auch kein Delta
+        }
+        if alte.len() >= u32::MAX as usize {
+            continue; // die Basis sprengt den RDIF1-Kopf — ganze Datei
+        }
+        let rdif = crate::delta::delta(&alte, &neue).with_context(|| format!("delta {rel}"))?;
+        let weg = auslage.join(format!("{rel}{}", crate::update::DELTA_ENDUNG));
+        fs::write(&weg, &rdif).with_context(|| format!("schreiben {weg:?}"))?;
+        angebote.push(Angebot {
+            pfad: rel,
+            delta_bytes: rdif.len() as u64,
+            ganze_bytes: neue.len() as u64,
+        });
+    }
+    Ok(angebote)
+}
+
 /// Ein Arztbefund.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Befund {
@@ -581,6 +646,38 @@ pub fn doctor(dir: &Path) -> Result<Vec<Befund>> {
                 Err(e) => befunde.push(Befund {
                     pfad: rel.clone(),
                     grund: e.to_string(),
+                }),
+            }
+            continue;
+        }
+        if rel.ends_with(crate::update::DELTA_ENDUNG) {
+            // Delta-Angebot (Kiste 5): binär, darf hier stehen. Der Kopf
+            // trägt beide Enden — der Arzt prüft, was die Auslage beweisen
+            // kann: Magie, Kopflänge und die versprochene Ziel-Summe gegen
+            // die Nachbar-Datei. Die Basis liegt in der *vorherigen*
+            // Auslage; ein Delta auf fremder Basis erkennt erst der Lauf.
+            if bytes.len() < crate::delta::HEAD_LEN || &bytes[..8] != crate::delta::MAGIC {
+                befunde.push(Befund {
+                    pfad: rel.clone(),
+                    grund: "kein RDIF1-Delta (Magie fehlt)".to_string(),
+                });
+                continue;
+            }
+            let nachbar = dir.join(rel.trim_end_matches(crate::update::DELTA_ENDUNG));
+            match fs::read(&nachbar) {
+                Ok(daten) => {
+                    let soll = &bytes[64..crate::delta::HEAD_LEN];
+                    if crate::sha_of(&daten)[..] != *soll {
+                        befunde.push(Befund {
+                            pfad: rel.clone(),
+                            grund: "delta verspricht eine andere summe als die nachbar-datei"
+                                .to_string(),
+                        });
+                    }
+                }
+                Err(_) => befunde.push(Befund {
+                    pfad: rel.clone(),
+                    grund: "delta-angebot ohne nachbar-datei".to_string(),
                 }),
             }
             continue;

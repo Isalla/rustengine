@@ -1863,8 +1863,16 @@ delivery loop that moves only what truly changed.*
       which try the side-by-side `<pfad>.rdif` offer and fall back
       to the whole file — the plain `anwende` default is
       untouched, and boxes 1–4 keep their bit-identical gates.
-      Open: the publishing side must place the `.rdif` offers
-      itself (`buildkit` and `assemble` generate none yet), and a
+      Since 2026-12-25 the publishing side lays the offers itself:
+      `assemble … -vorher <old-shelf>` (library:
+      `release::lege_delta_angebote`) bakes a `<pfad>.rdif` beside
+      every file that changed since the previous shelf — new,
+      unchanged and meta files stay offer-free, the manifest
+      deliberately never lists offers, and `doctor` checks magic,
+      header and the promised target SHA against the neighbouring
+      file; an end-to-end gate folds a served blob through the
+      update run (re-pack: 12 update gates). Open: `buildkit`
+      still publishes without this previous-shelf link, and a
       delta binds exactly one base — longer chains still walk
       patch by patch)*
 

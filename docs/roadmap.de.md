@@ -2015,9 +2015,17 @@ bewegt, was sich wirklich geändert hat.*
       und versucht das side-by-side-Angebot `<pfad>.rdif` mit
       sauberem Rückfall auf die ganze Datei — der nackte
       `anwende`-Pfad bleibt unangetastet, die Kisten 1–4 behalten
-      ihre bitgleichen Tore. Offen: die Verleger-Seite muss die
-      `.rdif`-Angebote selbst legen (`buildkit` und `assemble`
-      erzeugen noch keine), und ein Delta bindet genau eine Basis
+      ihre bitgleichen Tore. Die Verleger-Seite legt die Angebote
+      seit 2026-12-25 selbst: `assemble … -vorher <alte-auslage>`
+      (Bibliothek: `release::lege_delta_angebote`) backt ein
+      `<pfad>.rdif` neben jede geänderte Datei der vorigen
+      Auslage — neue, unveränderte und Meta-Dateien bleiben
+      offerfrei, das Manifest nennt Angebote bewusst nicht, und
+      der `doctor` prüft Magie, Kopf und Ziel-Summe gegen die
+      Nachbar-Datei; ein End-zu-End-Tor zeigt den gefalteten
+      Blob-Lauf über den Diener (re-pack: 12 Update-Tore). Offen:
+      `buildkit` backt seine Veröffentlichung noch ohne dieses
+      Vorher-Koppel, und ein Delta bindet genau eine Basis
       — längere Ketten gehen weiter Schritt für Schritt*
 
 ## M25 — Wasserwelt: alles unter der Oberfläche ⬜
