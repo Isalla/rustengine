@@ -3174,6 +3174,173 @@ mod tests {
     }
 
     #[test]
+    fn die_leute_patrouillieren_und_horn_erweckt_die_wache() {
+        // M28 Kiste 3: die Leute der Tour. Eine Wache schlaeft am Rand
+        // eines Nav-Rasters mit Mauer und Gasse; ein Verhaltensgraph
+        // wartet auf dem Blackboard. Ein Audio-Key der Eroeffnung
+        // ertont in der lebenden Engine, Gameplay liest ihn und
+        // zündet die Wecke — von da an patrouilliert die Wache um die
+        // Mauer, und zwei Maschinen laufen bitgleich dieselbe Runde.
+        fn choreografie() -> (Vec<u32>, Vec<String>) {
+            let ctx = EditorContext::new(glam::Vec3::ZERO);
+            let wache = {
+                let mut w = ctx.world.lock().unwrap();
+                let e = w.spawn();
+                w.insert(
+                    e,
+                    Transform {
+                        translation: [1.5, 0.0, 1.5],
+                        rotation: [0.0, 0.0, 0.0, 1.0],
+                        scale: [1.0, 1.0, 1.0],
+                    },
+                );
+                e.index()
+            };
+            ctx.call("audio.demo", json!({})).unwrap();
+            ctx.call("nav.new", json!({ "columns": 12, "rows": 12, "cell": 1.0 }))
+                .unwrap();
+            ctx.call("nav.block.rect", json!({ "min": [4, 0], "max": [6, 10] }))
+                .unwrap();
+            ctx.call(
+                "behavior.state.add",
+                json!({ "name": "Schlaf", "anfang": true }),
+            )
+            .unwrap();
+            ctx.call("behavior.state.add", json!({ "name": "Patrouille" }))
+                .unwrap();
+            ctx.call(
+                "behavior.transition.add",
+                json!({ "von": "Schlaf", "nach": "Patrouille",
+                        "variable": "geweckt", "op": "ge", "wert": 1.0 }),
+            )
+            .unwrap();
+            ctx.call(
+                "behavior.var.set",
+                json!({ "name": "geweckt", "wert": 0.0 }),
+            )
+            .unwrap();
+            // Das Ziel ist deklariert und steht anfangs auf des Waechters
+            // eigenen Fussen — schlafend plant er einen Nichts-Pfad.
+            ctx.call(
+                "behavior.var.set",
+                json!({ "name": "ziel_x", "wert": 1.5 }),
+            )
+            .unwrap();
+            ctx.call(
+                "behavior.var.set",
+                json!({ "name": "ziel_z", "wert": 1.5 }),
+            )
+            .unwrap();
+            ctx.call(
+                "behavior.action.add",
+                json!({ "zustand": "Patrouille", "aktion": "set",
+                        "variable": "ziel_x", "wert": 10.5 }),
+            )
+            .unwrap();
+            ctx.call(
+                "behavior.action.add",
+                json!({ "zustand": "Patrouille", "aktion": "set",
+                        "variable": "ziel_z", "wert": 1.5 }),
+            )
+            .unwrap();
+            ctx.call(
+                "behavior.action.add",
+                json!({ "zustand": "Patrouille", "aktion": "emit",
+                        "token": "horn_hoert" }),
+            )
+            .unwrap();
+            assert_eq!(
+                ctx.call("behavior.validate", json!({})).unwrap()["ok"],
+                json!(true)
+            );
+            // Die Simulation auf den Dokumentanfang stellen, dann den
+            // Koerper heften: schlafend ruehrt sich die Wache nicht.
+            ctx.call("behavior.reset", json!({})).unwrap();
+            ctx.call(
+                "behavior.bind",
+                json!({ "entity": wache, "geschwindigkeit": 2.0 }),
+            )
+            .unwrap();
+            let schlaf = ctx.call("behavior.tick", json!({ "dt": 0.5 })).unwrap();
+            assert_eq!(schlaf["aktuell"], json!("Schlaf"), "{schlaf}");
+            assert_eq!(schlaf["position"], json!([1.5, 1.5]), "{schlaf}");
+            assert_eq!(schlaf["pfad_punkte"], json!(0), "{schlaf}");
+            // Die Eroeffnung laeutet genau einen Audio-Key an.
+            ctx.call(
+                "seq.track.add",
+                json!({ "spur": "hornspur", "art": "audio" }),
+            )
+            .unwrap();
+            ctx.call(
+                "seq.key.set",
+                json!({ "spur": "hornspur", "t": 0.5,
+                        "wert": { "event": "tick", "an": true } }),
+            )
+            .unwrap();
+            ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+            let takt = ctx.call("cutscene.tick", json!({ "dt": 0.6 })).unwrap();
+            assert_eq!(takt["cues"], json!(1), "{takt}");
+            // Gameplay hoert die lebende Engine: das Horn-Ereignis klingt.
+            let laufende = ctx.call("audio.get", json!({})).unwrap()["laufende"]
+                .as_array()
+                .unwrap()
+                .clone();
+            assert!(
+                laufende.iter().any(|e| e.as_str() == Some("tick")),
+                "der Anschlag ist zu hoeren: {laufende:?}"
+            );
+            // Die Wecke brennt aufs Blackboard — Gameplay entscheidet,
+            // der Graph reagiert nur auf den Wert.
+            ctx.behavior_sim
+                .lock()
+                .unwrap()
+                .werte
+                .insert("geweckt".to_string(), 1.0);
+            let wach = ctx.call("behavior.tick", json!({ "dt": 0.5 })).unwrap();
+            assert_eq!(wach["aktuell"], json!("Patrouille"), "{wach}");
+            assert!(
+                wach["pfad_punkte"].as_u64().unwrap() > 0,
+                "der Pfad um die Mauer steht: {wach}"
+            );
+            let mut proben: Vec<[f32; 2]> = Vec::new();
+            let mut erreichte = false;
+            for _ in 0..400 {
+                let t = ctx.call("behavior.tick", json!({ "dt": 0.5 })).unwrap();
+                let pos = t["position"].as_array().unwrap().clone();
+                let (x, z) = (pos[0].as_f64().unwrap(), pos[1].as_f64().unwrap());
+                proben.push([x as f32, z as f32]);
+                // Der A* kennt die Mauer nicht als Durchgang: keine
+                // Probe darf auf einer blockierten Zelle stehen.
+                let (cx, cz) = (x.floor() as i64, z.floor() as i64);
+                assert!(
+                    !(4..=6).contains(&cx) || !(0..=10).contains(&cz),
+                    "Probe ({x},{z}) steht in der Mauer"
+                );
+                if x == 10.5 && z == 1.5 {
+                    erreichte = true;
+                    break;
+                }
+            }
+            assert!(erreichte, "die Patrouille erreicht den Kai-Punkt");
+            let spur = ctx.behavior_sim.lock().unwrap().spur.clone();
+            let buch = proben
+                .iter()
+                .flat_map(|p| [p[0].to_bits(), p[1].to_bits()])
+                .collect();
+            (buch, spur)
+        }
+        let (buch_a, spur_a) = choreografie();
+        let (buch_b, spur_b) = choreografie();
+        assert_eq!(buch_a, buch_b, "zwei Maschinen, bitgleich dieselbe Runde");
+        assert_eq!(spur_a, spur_b, "und bitgleich dieselbe Spur");
+        assert!(
+            spur_a.iter().any(|s| s == "Schlaf -> Patrouille"),
+            "{spur_a:?}"
+        );
+        assert!(spur_a.iter().any(|s| s == "emit horn_hoert"), "{spur_a:?}");
+    }
+
+    #[test]
     fn regie_unlesbare_rezeptur_laesst_dokument_heil() {
         // 'pos 1 2' fehlt die dritte Zahl: der Parser nennt es, bevor
         // das Dokument angefasst wird — keine halben Folgen.

@@ -2880,6 +2880,19 @@ muss ein Agent Tür für Tür nachbauen können.*
       Welt, Leute und Look in den folgenden Kisten)*
 - [ ] Die Leute: Nav-Patrouillen und Verhaltensgraphen; Audio-Cues
       der Cutscene wecken die Wache
+      *(erster Schlag gelandet 2026-12-25: ein Tor kettet die Leute
+      end-to-end über die echten Türen — eine Wache schläft neben
+      einem Nav-Raster, dessen Mauer der A* nicht durchschlägt, der
+      Audio-Key der Eröffnung feuert durch cutscene.tick in die
+      lebende Engine, Gameplay hört sie in `audio.get` und zündet
+      das Blackboard, und von dem Takt an geht der Verhaltensgraph
+      die Patrouille um die Mauer zum Kai-Punkt; jeder probierte
+      Tritt bleibt von blockierten Zellen fern, und zwei Maschinen
+      spielen die Runde bitgleich nach, Spur inklusive
+      (re-editor-Bibliothek: 574 Tore). Ehrlicher Rest: eine Wache,
+      ein Bein, ein Cue — Patrouillen, die Wegepunkte abwechseln,
+      und ein Hören, das mit der Entfernung verblasst, warten auf
+      die Tour-Szene selbst)*
 - [ ] Der Look: VFX-Graph (Funken, Nebel) und Material-Knotengraph
       (lackter Rumpf) live in den Panels nacheditiert, Kamera läuft
 - [ ] Die Übergabe: Cutscene mitten in der Szene, Esc überspringt,

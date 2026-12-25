@@ -2692,6 +2692,18 @@ agent can rebuild door by door.*
       assembles world, locals and look in the following boxes)*
 - [ ] The locals: nav patrols and behavior graphs; audio cues from
       the cutscene wake the watch
+      *(first strike landed 2026-12-25: one gate chains the locals
+      end to end on the real doors — a guard sleeps beside a nav grid
+      whose wall the A* refuses to punch through, the opening's audio
+      key fires through cutscene.tick into the live engine, gameplay
+      hears it in `audio.get` and lights the blackboard, and from
+      that tick on the behavior graph walks the patrol around the
+      wall to the quay point; every sampled step keeps off blocked
+      cells and two machines replay the round bit-identically, track
+      included (re-editor lib: 574 gates). Honest leftover: one
+      guard, one leg, one cue — patrol loops that alternate
+      waypoints and hearing that decays with distance await the
+      tour's own scene)*
 - [ ] The look: VFX graph (sparks, fog) and the material node graph
       (varnished hull) edited live in the panels, on camera
 - [ ] The handoff: a mid-scene cutscene, Esc skips, gameplay resumes
