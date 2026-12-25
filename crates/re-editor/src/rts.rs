@@ -16,9 +16,11 @@
 //!   eine Einheit (`re_world::ego`), `rts.ueberblick` gibt sie zurück.
 //!
 //! Alles ist Laufzeit — wie bei `behavior.*` und `prof.*` schreibt
-//! dieser Kern niemals Historie. Die interaktive Hälfte (Mauszeiger im
-//! Viewport, spielbarer Demo-Modus) liegt bewusst noch außerhalb;
-//! docs/rts.md hält das ehrlich fest.
+//! dieser Kern niemals Historie. Die Schau (`rts.schau`) choreographiert
+//! den Rundlauf als Skript aus Tür-Aufrufen mit Zeitstempeln und pumpt
+//! ihn mit festem 1/60-Takt. Die interaktive Hälfte (Mauszeiger im
+//! Viewport) liegt bewusst noch außerhalb; docs/rts.md hält das ehrlich
+//! fest.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -36,6 +38,48 @@ pub const SCHNITT: f64 = 2.0;
 
 /// Groesse des Ereignis-Rings in der Scheibe.
 const EREIGNIS_KAP: usize = 32;
+
+/// Der feste Takt der Schau (Sekunden): die Welt läuft unter dem
+/// Vorhang in gleicher Schrittweite wie im Test — Bildrate egal.
+const SCHA_TAKT: f64 = 1.0 / 60.0;
+
+/// Wie viel Wanderezeit ein Rahmen höchstens nachholen darf (Pause,
+/// Ruckler): das hält die Uhr nah an der Wirklichkeit, ohne Sprengung.
+const SCHA_RAHMEN_KAPPE: f64 = 0.25;
+
+/// Hoechstzahl Schritte einer Choreographie.
+const SCHA_SCHRITTE_KAP: usize = 64;
+
+/// Welche Türen ein Schau-Schritt treten darf — `rts.schau` selbst
+/// nicht (kein Vorhang hinter dem Vorhang), `rts.aufbau` nicht
+/// (die Scheibe wechselt man nicht mitten im Stück).
+const SCHA_TUEREN: [&str; 8] = [
+    "rts.waehle",
+    "rts.gruppe",
+    "rts.befehl",
+    "rts.halt",
+    "rts.takt",
+    "rts.tauche",
+    "rts.faden",
+    "rts.ueberblick",
+];
+
+/// Ein Schritt der Choreographie: zur Zeit `zeit` die Tür `tuer`
+/// mit `argumente` treten.
+struct Schritt {
+    zeit: f64,
+    tuer: String,
+    argumente: Value,
+}
+
+/// Eine laufende Schau: Skript (nach Zeit sortiert), Uhr, Zeiger auf
+/// den nächsten Schritt und der Rest des festen Takts.
+pub struct Schauspiel {
+    skript: Vec<Schritt>,
+    naechster: usize,
+    uhr: f64,
+    rest: f64,
+}
 
 /// Eine Einheit der Scheibe.
 #[derive(Clone, Debug)]
@@ -69,6 +113,8 @@ pub struct Scheibe {
     /// gespeicherte Auswahl-Gruppen (Kennung -> Roster) — wie in
     /// klassichen RTS die Zifferntasten.
     gruppen: BTreeMap<u32, BTreeSet<u32>>,
+    /// die laufende Schau (Vorhang), `None` = Handbetrieb
+    schau: Option<Schauspiel>,
     ereignisse: VecDeque<String>,
 }
 
@@ -83,6 +129,7 @@ impl Default for Scheibe {
             ego: None,
             ego_einheit: None,
             gruppen: BTreeMap::new(),
+            schau: None,
             ereignisse: VecDeque::new(),
         }
     }
@@ -252,6 +299,9 @@ fn stand_json(s: &Scheibe) -> Value {
         "gruppen": s.gruppen.iter().map(|(n, g)| json!({
             "nr": n, "groesse": g.len(),
         })).collect::<Vec<_>>(),
+        "schau": s.schau.as_ref().map(|c| json!({
+            "uhr": c.uhr, "schritt": c.naechster, "schritte": c.skript.len(),
+        })),
         "ansicht": {
             "ansicht": ansicht,
             "blend": blend,
@@ -259,6 +309,540 @@ fn stand_json(s: &Scheibe) -> Value {
         },
         "ereignisse": s.ereignisse.iter().collect::<Vec<_>>(),
     })
+}
+
+/// Das Stück, das ohne Wort vorgegeben wird: Auswahl, Formation,
+/// Eintauchen, Zurückgabe, zweiter Marsch, Halt — der ganze Rundlauf
+/// in einer Choreographie.
+fn muster_skript() -> Vec<Schritt> {
+    let roh: [(f64, &str, Value); 8] = [
+        (0.2, "rts.waehle", json!({ "rechteck": [0.0, 0.0, 64.0, 64.0] })),
+        (0.6, "rts.gruppe", json!({ "nr": 1 })),
+        (1.0, "rts.befehl", json!({ "ziel": [40.0, 40.0], "formation": true })),
+        (6.0, "rts.tauche", json!({ "id": 0 })),
+        (9.0, "rts.ueberblick", json!({})),
+        (10.0, "rts.waehle", json!({ "gruppe": 1 })),
+        (
+            10.4,
+            "rts.befehl",
+            json!({ "ziel": [40.0, 8.0], "folge": [[8.0, 40.0]] }),
+        ),
+        (20.0, "rts.halt", json!({})),
+    ];
+    roh.into_iter()
+        .map(|(zeit, tuer, argumente)| Schritt {
+            zeit,
+            tuer: tuer.to_string(),
+            argumente,
+        })
+        .collect()
+}
+
+/// Takt-Zahl aus einem Argument-Objekt (0..=2 Sekunden).
+fn gelt_dt(args: &Value) -> Result<f64, String> {
+    args.get("dt")
+        .and_then(|v| v.as_f64())
+        .filter(|d| *d >= 0.0 && *d <= 2.0)
+        .ok_or_else(|| "Parameter 'dt' (0..=2) fehlt".to_string())
+}
+
+/// Kennung aus einem Argument-Objekt.
+fn gelt_id(args: &Value) -> Result<u32, String> {
+    args.get("id")
+        .and_then(|v| v.as_u64())
+        .and_then(|z| u32::try_from(z).ok())
+        .ok_or_else(|| "Parameter 'id' fehlt".to_string())
+}
+
+/// Auswahlwerk — die Tür `rts.waehle`.
+fn waehle_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
+    let mut neu = BTreeSet::new();
+    if let Some(ids) = args.get("ids").and_then(|v| v.as_array()) {
+        for roh in ids {
+            let id = roh
+                .as_u64()
+                .and_then(|z| u32::try_from(z).ok())
+                .ok_or_else(|| "'ids' verlangt ganze Kennungen".to_string())?;
+            if !sp.einheiten.iter().any(|e| e.id == id) {
+                return Err(format!("Einheit {id} existiert nicht"));
+            }
+            neu.insert(id);
+        }
+    } else if let Some(punkt) = args.get("punkt").and_then(wert_vec2) {
+        let radius = args.get("radius").and_then(|v| v.as_f64()).unwrap_or(2.0);
+        if !(radius.is_finite() && radius > 0.0 && radius <= 64.0) {
+            return Err("'radius' muss in (0..=64] liegen".to_string());
+        }
+        for e in &sp.einheiten {
+            let dx = e.x - punkt[0];
+            let dz = e.z - punkt[1];
+            if (dx * dx + dz * dz).sqrt() <= radius {
+                neu.insert(e.id);
+            }
+        }
+    } else if let Some(eckig) = args
+        .get("rechteck")
+        .and_then(|v| v.as_array())
+        .filter(|a| a.len() == 4)
+    {
+        let zahlen: Vec<f64> = eckig.iter().filter_map(|z| z.as_f64()).collect();
+        if zahlen.len() != 4 || !zahlen.iter().all(|z| z.is_finite()) {
+            return Err("'rechteck' braucht [x0,z0,x1,z1]".to_string());
+        }
+        let (x0, x1) = (zahlen[0].min(zahlen[2]), zahlen[0].max(zahlen[2]));
+        let (z0, z1) = (zahlen[1].min(zahlen[3]), zahlen[1].max(zahlen[3]));
+        for e in &sp.einheiten {
+            if e.x >= x0 && e.x <= x1 && e.z >= z0 && e.z <= z1 {
+                neu.insert(e.id);
+            }
+        }
+    } else if args.get("gruppe").is_some() {
+        let nr = args
+            .get("gruppe")
+            .and_then(|v| v.as_u64())
+            .and_then(|z| u32::try_from(z).ok())
+            .filter(|n| (1..=9).contains(n))
+            .ok_or_else(|| "'gruppe' muss 1..=9 sein".to_string())?;
+        let gemerkt = sp
+            .gruppen
+            .get(&nr)
+            .ok_or_else(|| format!("Platz {nr} ist frei — nichts gerufen"))?
+            .clone();
+        // Verwaiste Kennungen (nach einem rts.aufbau) werden
+        // still aussortiert — der Platz bleibt trotzdem belegbar.
+        for id in gemerkt {
+            if sp.einheiten.iter().any(|e| e.id == id) {
+                neu.insert(id);
+            }
+        }
+    } else {
+        return Err("braucht 'ids', 'punkt', 'rechteck' oder 'gruppe'".to_string());
+    }
+    let anzahl = neu.len();
+    sp.waehl = neu;
+    Ok(json!({ "gewaehlt": anzahl }))
+}
+
+/// Gruppenwerk — die Tür `rts.gruppe`.
+fn gruppe_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
+    match args.get("nr") {
+        None => Ok(json!({
+            "gruppen": sp.gruppen.iter().map(|(n, g)| json!({
+                "nr": n, "groesse": g.len(),
+            })).collect::<Vec<_>>(),
+        })),
+        Some(roh) => {
+            let nr = roh
+                .as_u64()
+                .and_then(|z| u32::try_from(z).ok())
+                .filter(|n| (1..=9).contains(n))
+                .ok_or_else(|| "'nr' muss 1..=9 sein".to_string())?;
+            if sp.waehl.is_empty() {
+                return Err("niemand gewaehlt — nichts zu speichern".to_string());
+            }
+            let anzahl = sp.waehl.len();
+            let gemerkt = sp.waehl.clone();
+            sp.gruppen.insert(nr, gemerkt);
+            sp.melde(&format!("gruppe {nr}: {anzahl} gemerkt"));
+            Ok(json!({ "nr": nr, "groesse": anzahl }))
+        }
+    }
+}
+
+/// Befehlswerk — die Tür `rts.befehl`.
+fn befehl_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
+    let ziel = args
+        .get("ziel")
+        .and_then(wert_vec2)
+        .ok_or_else(|| "Parameter 'ziel' [x,z] fehlt".to_string())?;
+    let mut beine = vec![ziel];
+    if let Some(liste) = args.get("folge").and_then(|v| v.as_array()) {
+        if liste.is_empty() {
+            return Err("'folge' braucht mindestens einen Wegpunkt".to_string());
+        }
+        for roh in liste {
+            beine.push(
+                wert_vec2(roh).ok_or_else(|| "'folge' braucht [x,z]-Paare".to_string())?,
+            );
+        }
+    }
+    let formation = args
+        .get("formation")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    if sp.waehl.is_empty() {
+        return Err("niemand gewaehlt — erst rts.waehle".to_string());
+    }
+    // Erst planen (unveraenderlicher Blick), dann legen:
+    // der Roster laeuft in Kennungsreihenfolge, der Plan auch.
+    let reihe: Vec<(u32, f64, f64)> = sp
+        .einheiten
+        .iter()
+        .filter(|e| sp.waehl.contains(&e.id))
+        .map(|e| (e.id, e.x, e.z))
+        .collect();
+    // Der Schwerpunkt der Auswahl — Ursprung der Relativordnung.
+    let schwer = if formation {
+        let n = reihe.len() as f64;
+        [
+            reihe.iter().map(|(_, x, _)| x).sum::<f64>() / n,
+            reihe.iter().map(|(_, _, z)| z).sum::<f64>() / n,
+        ]
+    } else {
+        [0.0, 0.0]
+    };
+    let mut plaene: Vec<(u32, Option<Vec<[f64; 2]>>)> = Vec::new();
+    for (id, x, z) in &reihe {
+        let abstand = if formation {
+            [x - schwer[0], z - schwer[1]]
+        } else {
+            [0.0, 0.0]
+        };
+        let mut pfad: Vec<[f64; 2]> = Vec::new();
+        let mut start = [*x, *z];
+        let mut gescheitert = false;
+        for bein in &beine {
+            // Erst der Formations-Platz, bei Mauer davor der
+            // nackte Wegpunkt — beides feste Reihenfolge.
+            let plaetze = [[bein[0] + abstand[0], bein[1] + abstand[1]], *bein];
+            let mut geschaffte = None;
+            for platz in &plaetze {
+                if let Some(stueck) = sp.raster.find_path(
+                    [start[0] as f32, start[1] as f32],
+                    [platz[0] as f32, platz[1] as f32],
+                ) {
+                    geschaffte = Some((stueck, *platz));
+                    break;
+                }
+            }
+            match geschaffte {
+                Some((stueck, platz)) => {
+                    for (i, q) in stueck.into_iter().enumerate() {
+                        // Der Anschluss an das vorige Bein wird
+                        // nicht doppelt gegangen.
+                        if i == 0 && !pfad.is_empty() {
+                            continue;
+                        }
+                        pfad.push([q[0] as f64, q[1] as f64]);
+                    }
+                    start = platz;
+                }
+                None => {
+                    gescheitert = true;
+                    break;
+                }
+            }
+        }
+        plaene.push((*id, (!gescheitert).then_some(pfad)));
+    }
+    let mut geplant = 0usize;
+    let mut unerreichtbar = Vec::new();
+    for (id, pfad) in plaene {
+        match pfad {
+            Some(pfad) => {
+                if let Some(e) = sp.einheiten.iter_mut().find(|e| e.id == id) {
+                    e.pfad = pfad;
+                }
+                geplant += 1;
+            }
+            None => unerreichtbar.push(id),
+        }
+    }
+    sp.melde(&format!(
+        "befehl: {geplant} geplant, {} unerreichbar",
+        unerreichtbar.len()
+    ));
+    Ok(json!({ "geplant": geplant, "unerreichbar": unerreichtbar }))
+}
+
+/// Haltwerk — die Tür `rts.halt`.
+fn halt_werk(sp: &mut Scheibe) -> Result<Value, String> {
+    let waehl = sp.waehl.clone();
+    let mut angehalten = 0usize;
+    for e in &mut sp.einheiten {
+        if waehl.contains(&e.id) && !e.pfad.is_empty() {
+            e.pfad.clear();
+            angehalten += 1;
+        }
+    }
+    sp.melde(&format!("halt: {angehalten} angehalten"));
+    Ok(json!({ "angehalten": angehalten }))
+}
+
+/// Taktwerk — die Tür `rts.takt`.
+fn takt_werk(sp: &mut Scheibe, dt: f64) -> Result<Value, String> {
+    let ankuenfte = sp.gehe(dt);
+    for id in &ankuenfte {
+        let name = sp
+            .einheiten
+            .iter()
+            .find(|e| e.id == *id)
+            .map(|e| e.name.clone())
+            .unwrap_or_default();
+        sp.melde(&format!("{name} ist angekommen"));
+    }
+    // In Ego-Sicht folgt die Uebergabe ihrer Einheit nach.
+    let ziel = match sp.ego_einheit {
+        Some(id) => sp.einheiten.iter().find(|e| e.id == id).map(|e| [e.x, e.z]),
+        None => None,
+    };
+    if let Some(ort) = ziel {
+        if let Some(ego) = sp.ego.as_mut() {
+            if ego.mode() == ControlMode::Ego {
+                ego.set_unit_position(glam::Vec2::new(ort[0] as f32, ort[1] as f32));
+            }
+        }
+    }
+    Ok(json!({ "takt": sp.takt, "angekommen": ankuenfte }))
+}
+
+/// Tauchwerk — die Tür `rts.tauche`.
+fn tauche_werk(sp: &mut Scheibe, id: u32) -> Result<Value, String> {
+    let (ort, name) = match sp.einheiten.iter().find(|e| e.id == id) {
+        Some(e) => ([e.x, e.z], e.name.clone()),
+        None => return Err(format!("Einheit {id} existiert nicht")),
+    };
+    let anker = glam::Vec2::new(
+        sp.raster.columns as f32 * sp.raster.cell / 2.0,
+        sp.raster.rows as f32 * sp.raster.cell / 2.0,
+    );
+    let ego = sp
+        .ego
+        .get_or_insert(EgoHandoff::new(EgoConfig { duration: 1.2 }, anker));
+    ego.set_unit_position(glam::Vec2::new(ort[0] as f32, ort[1] as f32));
+    let blende = ego.attach();
+    sp.ego_einheit = Some(id);
+    sp.melde(&format!("getaucht: {name}"));
+    let (ansicht, blend, _) = sp.ansicht();
+    Ok(json!({
+        "getaucht": id,
+        "ueberblendung": blende,
+        "ansicht": ansicht,
+        "blend": blend,
+    }))
+}
+
+/// Fadenwerk — die Tür `rts.faden`.
+fn faden_werk(sp: &mut Scheibe, dt: f64) -> Result<Value, String> {
+    let ego = sp
+        .ego
+        .as_mut()
+        .ok_or_else(|| "keine Uebergabe — erst rts.tauche".to_string())?;
+    let mut ereignis = Value::Null;
+    if let Some(ev) = ego.update(dt) {
+        let wort = match ev {
+            HandoffEvent::Attached => "angesetzt",
+            HandoffEvent::Released => "entlassen",
+        };
+        ereignis = json!(wort);
+    }
+    let (ansicht, blend, eigner) = sp.ansicht();
+    if ereignis.is_string() {
+        sp.melde(ereignis.as_str().unwrap_or_default());
+    }
+    Ok(json!({
+        "ereignis": ereignis,
+        "ansicht": ansicht,
+        "blend": blend,
+        "eingaben": eigner,
+    }))
+}
+
+/// Ueberblickswerk — die Tür `rts.ueberblick`.
+fn ueberblick_werk(sp: &mut Scheibe) -> Result<Value, String> {
+    let blende = match sp.ego.as_mut() {
+        Some(ego) => ego.release(),
+        None => return Err("keine Uebergabe — nichts abzugeben".to_string()),
+    };
+    sp.ego_einheit = None;
+    sp.melde("zurueck zum ueberblick");
+    let (ansicht, blend, eigner) = sp.ansicht();
+    Ok(json!({
+        "ueberblendung": blende,
+        "ansicht": ansicht,
+        "blend": blend,
+        "eingaben": eigner,
+    }))
+}
+
+/// Eine Schau-Tür im Innern treten (dieselbe Regel wie durch die Naht).
+fn tuer_werk(sp: &mut Scheibe, tuer: &str, args: &Value) -> Result<Value, String> {
+    match tuer {
+        "rts.waehle" => waehle_werk(sp, args),
+        "rts.gruppe" => gruppe_werk(sp, args),
+        "rts.befehl" => befehl_werk(sp, args),
+        "rts.halt" => halt_werk(sp),
+        "rts.takt" => takt_werk(sp, gelt_dt(args)?),
+        "rts.tauche" => tauche_werk(sp, gelt_id(args)?),
+        "rts.faden" => faden_werk(sp, gelt_dt(args)?),
+        "rts.ueberblick" => ueberblick_werk(sp),
+        other => Err(format!("'{other}' ist keine Scha-Tuer")),
+    }
+}
+
+/// Vorhang auf: das Skript lesen, prüfen und in Zeitordnung bringen.
+fn schauspiel_bauen(args: &Value) -> Result<Schauspiel, String> {
+    let liste: &Vec<Value> = match args {
+        Value::Bool(true) => return Ok(Schauspiel {
+            skript: muster_skript(),
+            naechster: 0,
+            uhr: 0.0,
+            rest: 0.0,
+        }),
+        Value::Array(liste) => liste,
+        _ => return Err("'start' braucht true (Musterstueck) oder eine Schritteliste".to_string()),
+    };
+    if liste.is_empty() || liste.len() > SCHA_SCHRITTE_KAP {
+        return Err(format!(
+            "ein Scha-Stueck braucht 1..={SCHA_SCHRITTE_KAP} Schritte"
+        ));
+    }
+    let mut skript = Vec::with_capacity(liste.len());
+    for roh in liste {
+        let zeit = roh
+            .get("zeit")
+            .and_then(|v| v.as_f64())
+            .filter(|z| z.is_finite() && *z >= 0.0)
+            .ok_or("jeder Schritt braucht 'zeit' (>= 0)")?;
+        let tuer = roh
+            .get("tuer")
+            .and_then(|v| v.as_str())
+            .filter(|t| SCHA_TUEREN.contains(t))
+            .ok_or_else(|| {
+                format!("'tuer' muss eine Scha-Tuer sein: {}", SCHA_TUEREN.join(", "))
+            })?
+            .to_string();
+        let argumente = roh
+            .get("argumente")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        if !argumente.is_object() {
+            return Err("'argumente' muss ein Objekt sein".to_string());
+        }
+        skript.push(Schritt {
+            zeit,
+            tuer,
+            argumente,
+        });
+    }
+    // Feste Reihenfolge: Gleichstand hält die Eingabereihenfolge
+    // (sort_by_key ist stabil — kein Münzwurf im Ablaufplan).
+    skript.sort_by(|a, b| a.zeit.total_cmp(&b.zeit));
+    Ok(Schauspiel {
+        skript,
+        naechster: 0,
+        uhr: 0.0,
+        rest: 0.0,
+    })
+}
+
+/// Ein Rahmen der Schau: Uhr und Welt fortschreiten (fester Takt),
+/// reife Schritte treten, und am Ende still den Vorhang fallen lassen.
+fn schaupumpe(sp: &mut Scheibe, dt: f64) -> Result<Value, String> {
+    let mut schau = sp
+        .schau
+        .take()
+        .ok_or_else(|| "keine Schau — erst rts.schau {start}".to_string())?;
+    schau.uhr += dt;
+    schau.rest += dt;
+    let tret = if schau.rest >= SCHA_TAKT {
+        let n = (schau.rest / SCHA_TAKT).floor() as usize;
+        schau.rest -= n as f64 * SCHA_TAKT;
+        n
+    } else {
+        0
+    };
+    for _ in 0..tret {
+        takt_werk(sp, SCHA_TAKT)?;
+        // Der Faden spinnt nur, wenn eine Blendung läuft — sonst still.
+        if sp.ego.is_some() {
+            faden_werk(sp, SCHA_TAKT)?;
+        }
+    }
+    let mut getreten = 0usize;
+    loop {
+        if schau.naechster >= schau.skript.len() {
+            break;
+        }
+        if schau.skript[schau.naechster].zeit > schau.uhr {
+            break;
+        }
+        let tuer = schau.skript[schau.naechster].tuer.clone();
+        let argumente = schau.skript[schau.naechster].argumente.clone();
+        schau.naechster += 1;
+        // Ein Schritt, der fehlschlägt, meldet ehrlich und lässt
+        // das Stück weiterspielen — die Choreographie ist Daten.
+        match tuer_werk(sp, &tuer, &argumente) {
+            Ok(_) => getreten += 1,
+            Err(e) => sp.melde(&format!("schau {tuer}: {e}")),
+        }
+    }
+    // Zu Ende ist das Stück, wenn jeder Schritt getreten ist und die
+    // Welt zur Ruhe kommt: kein Pfad mehr offen, keine Blende mehr offen.
+    let ruhig = sp.einheiten.iter().all(|e| e.pfad.is_empty())
+        && sp.ego.as_ref().is_none_or(|ego| !ego.is_transitioning());
+    let fertig = schau.naechster >= schau.skript.len() && ruhig;
+    let (uhr, schritt, schritte) = (schau.uhr, schau.naechster, schau.skript.len());
+    if fertig {
+        sp.melde(&format!("schau: vorhang zu, {schritt} schritte"));
+    } else {
+        sp.schau = Some(schau);
+    }
+    Ok(json!({
+        "lauft": !fertig,
+        "uhr": uhr,
+        "schritt": schritt,
+        "schritte": schritte,
+        "getreten": getreten,
+    }))
+}
+
+/// Das Schaustück selbst — die Tür `rts.schau`: Vorhang auf (`start`),
+/// zu (`stop`), ein Rahmen weiterspinnen (`rahmen`) oder Stand ablesen.
+fn schau_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
+    if let Some(dt) = args.get("rahmen") {
+        let dt = dt
+            .as_f64()
+            .filter(|d| d.is_finite() && *d >= 0.0 && *d <= 2.0)
+            .ok_or_else(|| "'rahmen' braucht eine Zahl 0..=2".to_string())?;
+        if sp.schau.is_none() {
+            return Ok(json!({ "lauft": false }));
+        }
+        return schaupumpe(sp, dt.min(SCHA_RAHMEN_KAPPE));
+    }
+    if args.get("stop").and_then(|v| v.as_bool()) == Some(true) {
+        let schau = sp
+            .schau
+            .take()
+            .ok_or_else(|| "keine Schau — der Vorhang haengt schon".to_string())?;
+        sp.melde(&format!(
+            "schau: vorhang zu bei {:.1}s, {} von {} schritten",
+            schau.uhr,
+            schau.naechster,
+            schau.skript.len()
+        ));
+        return Ok(json!({ "lauft": false, "uhr": schau.uhr }));
+    }
+    if args.get("start").is_some() {
+        if sp.schau.is_some() {
+            return Err("die schau laeuft schon — erst rts.schau {stop}".to_string());
+        }
+        let start = args.get("start").unwrap_or(&Value::Null);
+        let stueck = schauspiel_bauen(start)?;
+        let schritte = stueck.skript.len();
+        sp.schau = Some(stueck);
+        sp.melde(&format!("schau: vorhang auf, {schritte} schritte"));
+        return Ok(json!({ "lauft": true, "schritte": schritte }));
+    }
+    match &sp.schau {
+        Some(schau) => Ok(json!({
+            "lauft": true,
+            "uhr": schau.uhr,
+            "schritt": schau.naechster,
+            "schritte": schau.skript.len(),
+        })),
+        None => Ok(json!({ "lauft": false })),
+    }
 }
 
 /// Haengt die RTS-Werkzeuge an die Naht.
@@ -398,74 +982,7 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
             ),
             move |args| {
                 let mut sp = lock_scheibe(&s)?;
-                let mut neu = BTreeSet::new();
-                if let Some(ids) = args.get("ids").and_then(|v| v.as_array()) {
-                    for roh in ids {
-                        let id = roh
-                            .as_u64()
-                            .and_then(|z| u32::try_from(z).ok())
-                            .ok_or_else(|| "'ids' verlangt ganze Kennungen".to_string())?;
-                        if !sp.einheiten.iter().any(|e| e.id == id) {
-                            return Err(format!("Einheit {id} existiert nicht"));
-                        }
-                        neu.insert(id);
-                    }
-                } else if let Some(punkt) = args.get("punkt").and_then(wert_vec2) {
-                    let radius = args
-                        .get("radius")
-                        .and_then(|v| v.as_f64())
-                        .unwrap_or(2.0);
-                    if !(radius.is_finite() && radius > 0.0 && radius <= 64.0) {
-                        return Err("'radius' muss in (0..=64] liegen".to_string());
-                    }
-                    for e in &sp.einheiten {
-                        let dx = e.x - punkt[0];
-                        let dz = e.z - punkt[1];
-                        if (dx * dx + dz * dz).sqrt() <= radius {
-                            neu.insert(e.id);
-                        }
-                    }
-                } else if let Some(eckig) = args
-                    .get("rechteck")
-                    .and_then(|v| v.as_array())
-                    .filter(|a| a.len() == 4)
-                {
-                    let zahlen: Vec<f64> = eckig.iter().filter_map(|z| z.as_f64()).collect();
-                    if zahlen.len() != 4 || !zahlen.iter().all(|z| z.is_finite()) {
-                        return Err("'rechteck' braucht [x0,z0,x1,z1]".to_string());
-                    }
-                    let (x0, x1) = (zahlen[0].min(zahlen[2]), zahlen[0].max(zahlen[2]));
-                    let (z0, z1) = (zahlen[1].min(zahlen[3]), zahlen[1].max(zahlen[3]));
-                    for e in &sp.einheiten {
-                        if e.x >= x0 && e.x <= x1 && e.z >= z0 && e.z <= z1 {
-                            neu.insert(e.id);
-                        }
-                    }
-                } else if args.get("gruppe").is_some() {
-                    let nr = args
-                        .get("gruppe")
-                        .and_then(|v| v.as_u64())
-                        .and_then(|z| u32::try_from(z).ok())
-                        .filter(|n| (1..=9).contains(n))
-                        .ok_or_else(|| "'gruppe' muss 1..=9 sein".to_string())?;
-                    let gemerkt = sp
-                        .gruppen
-                        .get(&nr)
-                        .ok_or_else(|| format!("Platz {nr} ist frei — nichts gerufen"))?
-                        .clone();
-                    // Verwaiste Kennungen (nach einem rts.aufbau) werden
-                    // still aussortiert — der Platz bleibt trotzdem belegbar.
-                    for id in gemerkt {
-                        if sp.einheiten.iter().any(|e| e.id == id) {
-                            neu.insert(id);
-                        }
-                    }
-                } else {
-                    return Err("braucht 'ids', 'punkt', 'rechteck' oder 'gruppe'".to_string());
-                }
-                let anzahl = neu.len();
-                sp.waehl = neu;
-                Ok(json!({ "gewaehlt": anzahl }))
+                waehle_werk(&mut sp, &args)
             },
         );
     }
@@ -485,110 +1002,8 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
                 } }),
             ),
             move |args| {
-                let ziel = args
-                    .get("ziel")
-                    .and_then(wert_vec2)
-                    .ok_or_else(|| "Parameter 'ziel' [x,z] fehlt".to_string())?;
-                let mut beine = vec![ziel];
-                if let Some(liste) = args.get("folge").and_then(|v| v.as_array()) {
-                    if liste.is_empty() {
-                        return Err("'folge' braucht mindestens einen Wegpunkt".to_string());
-                    }
-                    for roh in liste {
-                        beine.push(
-                            wert_vec2(roh)
-                                .ok_or_else(|| "'folge' braucht [x,z]-Paare".to_string())?,
-                        );
-                    }
-                }
-                let formation = args
-                    .get("formation")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
                 let mut sp = lock_scheibe(&s)?;
-                if sp.waehl.is_empty() {
-                    return Err("niemand gewaehlt — erst rts.waehle".to_string());
-                }
-                // Erst planen (unveraenderlicher Blick), dann legen:
-                // der Roster laeuft in Kennungsreihenfolge, der Plan auch.
-                let reihe: Vec<(u32, f64, f64)> = sp
-                    .einheiten
-                    .iter()
-                    .filter(|e| sp.waehl.contains(&e.id))
-                    .map(|e| (e.id, e.x, e.z))
-                    .collect();
-                // Der Schwerpunkt der Auswahl — Ursprung der Relativordnung.
-                let schwer = if formation && !reihe.is_empty() {
-                    let n = reihe.len() as f64;
-                    [
-                        reihe.iter().map(|(_, x, _)| x).sum::<f64>() / n,
-                        reihe.iter().map(|(_, _, z)| z).sum::<f64>() / n,
-                    ]
-                } else {
-                    [0.0, 0.0]
-                };
-                let mut plaene: Vec<(u32, Option<Vec<[f64; 2]>>)> = Vec::new();
-                for (id, x, z) in &reihe {
-                    let abstand = if formation {
-                        [x - schwer[0], z - schwer[1]]
-                    } else {
-                        [0.0, 0.0]
-                    };
-                    let mut pfad: Vec<[f64; 2]> = Vec::new();
-                    let mut start = [*x, *z];
-                    let mut gescheitert = false;
-                    for bein in &beine {
-                        // Erst der Formations-Platz, bei Mauer davor der
-                        // nackte Wegpunkt — beides feste Reihenfolge.
-                        let plaetze = [[bein[0] + abstand[0], bein[1] + abstand[1]], *bein];
-                        let mut geschaffte = None;
-                        for platz in &plaetze {
-                            if let Some(stueck) = sp.raster.find_path(
-                                [start[0] as f32, start[1] as f32],
-                                [platz[0] as f32, platz[1] as f32],
-                            ) {
-                                geschaffte = Some((stueck, *platz));
-                                break;
-                            }
-                        }
-                        match geschaffte {
-                            Some((stueck, platz)) => {
-                                for (i, q) in stueck.into_iter().enumerate() {
-                                    // Der Anschluss an das vorige Bein wird
-                                    // nicht doppelt gegangen.
-                                    if i == 0 && !pfad.is_empty() {
-                                        continue;
-                                    }
-                                    pfad.push([q[0] as f64, q[1] as f64]);
-                                }
-                                start = platz;
-                            }
-                            None => {
-                                gescheitert = true;
-                                break;
-                            }
-                        }
-                    }
-                    plaene.push((*id, (!gescheitert).then_some(pfad)));
-                }
-                let mut geplant = 0usize;
-                let mut unerreichtbar = Vec::new();
-                for (id, pfad) in plaene {
-                    match pfad {
-                        Some(pfad) => {
-                            if let Some(e) = sp.einheiten.iter_mut().find(|e| e.id == id) {
-                                e.pfad = pfad;
-                            }
-                            geplant += 1;
-                        }
-                        None => unerreichtbar.push(id),
-                    }
-                }
-                sp.melde(&format!(
-                    "befehl: {geplant} geplant, {} unerreichbar",
-                    unerreichtbar.len()
-                ));
-                Ok(json!({ "geplant": geplant, "unerreichbar": unerreichtbar }))
+                befehl_werk(&mut sp, &args)
             },
         );
     }
@@ -603,28 +1018,7 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
             ),
             move |args| {
                 let mut sp = lock_scheibe(&s)?;
-                match args.get("nr") {
-                    None => Ok(json!({
-                        "gruppen": sp.gruppen.iter().map(|(n, g)| json!({
-                            "nr": n, "groesse": g.len(),
-                        })).collect::<Vec<_>>(),
-                    })),
-                    Some(roh) => {
-                        let nr = roh
-                            .as_u64()
-                            .and_then(|z| u32::try_from(z).ok())
-                            .filter(|n| (1..=9).contains(n))
-                            .ok_or_else(|| "'nr' muss 1..=9 sein".to_string())?;
-                        if sp.waehl.is_empty() {
-                            return Err("niemand gewaehlt — nichts zu speichern".to_string());
-                        }
-                        let anzahl = sp.waehl.len();
-                        let gemerkt = sp.waehl.clone();
-                        sp.gruppen.insert(nr, gemerkt);
-                        sp.melde(&format!("gruppe {nr}: {anzahl} gemerkt"));
-                        Ok(json!({ "nr": nr, "groesse": anzahl }))
-                    }
-                }
+                gruppe_werk(&mut sp, &args)
             },
         );
     }
@@ -637,16 +1031,7 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
             ),
             move |_| {
                 let mut sp = lock_scheibe(&s)?;
-                let waehl = sp.waehl.clone();
-                let mut angehalten = 0usize;
-                for e in &mut sp.einheiten {
-                    if waehl.contains(&e.id) && !e.pfad.is_empty() {
-                        e.pfad.clear();
-                        angehalten += 1;
-                    }
-                }
-                sp.melde(&format!("halt: {angehalten} angehalten"));
-                Ok(json!({ "angehalten": angehalten }))
+                halt_werk(&mut sp)
             },
         );
     }
@@ -660,35 +1045,9 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
                 json!({ "typ": "object", "felder": { "dt": { "typ": "number" } } }),
             ),
             move |args| {
-                let dt = args
-                    .get("dt")
-                    .and_then(|v| v.as_f64())
-                    .filter(|d| *d >= 0.0 && *d <= 2.0)
-                    .ok_or_else(|| "Parameter 'dt' (0..=2) fehlt".to_string())?;
+                let dt = gelt_dt(&args)?;
                 let mut sp = lock_scheibe(&s)?;
-                let ankuenfte = sp.gehe(dt);
-                for id in &ankuenfte {
-                    let name = sp
-                        .einheiten
-                        .iter()
-                        .find(|e| e.id == *id)
-                        .map(|e| e.name.clone())
-                        .unwrap_or_default();
-                    sp.melde(&format!("{name} ist angekommen"));
-                }
-                // In Ego-Sicht folgt die Uebergabe ihrer Einheit nach.
-                let ziel = match sp.ego_einheit {
-                    Some(id) => sp.einheiten.iter().find(|e| e.id == id).map(|e| [e.x, e.z]),
-                    None => None,
-                };
-                if let Some(ort) = ziel {
-                    if let Some(ego) = sp.ego.as_mut() {
-                        if ego.mode() == ControlMode::Ego {
-                            ego.set_unit_position(glam::Vec2::new(ort[0] as f32, ort[1] as f32));
-                        }
-                    }
-                }
-                Ok(json!({ "takt": sp.takt, "angekommen": ankuenfte }))
+                takt_werk(&mut sp, dt)
             },
         );
     }
@@ -702,34 +1061,9 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
                 json!({ "typ": "object", "felder": { "id": { "typ": "integer" } } }),
             ),
             move |args| {
-                let id = args
-                    .get("id")
-                    .and_then(|v| v.as_u64())
-                    .and_then(|z| u32::try_from(z).ok())
-                    .ok_or_else(|| "Parameter 'id' fehlt".to_string())?;
+                let id = gelt_id(&args)?;
                 let mut sp = lock_scheibe(&s)?;
-                let (ort, name) = match sp.einheiten.iter().find(|e| e.id == id) {
-                    Some(e) => ([e.x, e.z], e.name.clone()),
-                    None => return Err(format!("Einheit {id} existiert nicht")),
-                };
-                let anker = glam::Vec2::new(
-                    sp.raster.columns as f32 * sp.raster.cell / 2.0,
-                    sp.raster.rows as f32 * sp.raster.cell / 2.0,
-                );
-                let ego = sp
-                    .ego
-                    .get_or_insert_with(|| EgoHandoff::new(EgoConfig { duration: 1.2 }, anker));
-                ego.set_unit_position(glam::Vec2::new(ort[0] as f32, ort[1] as f32));
-                let blende = ego.attach();
-                sp.ego_einheit = Some(id);
-                sp.melde(&format!("getaucht: {name}"));
-                let (ansicht, blend, _) = sp.ansicht();
-                Ok(json!({
-                    "getaucht": id,
-                    "ueberblendung": blende,
-                    "ansicht": ansicht,
-                    "blend": blend,
-                }))
+                tauche_werk(&mut sp, id)
             },
         );
     }
@@ -743,34 +1077,9 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
                 json!({ "typ": "object", "felder": { "dt": { "typ": "number" } } }),
             ),
             move |args| {
-                let dt = args
-                    .get("dt")
-                    .and_then(|v| v.as_f64())
-                    .filter(|d| *d >= 0.0 && *d <= 2.0)
-                    .ok_or_else(|| "Parameter 'dt' (0..=2) fehlt".to_string())?;
+                let dt = gelt_dt(&args)?;
                 let mut sp = lock_scheibe(&s)?;
-                let ego = sp
-                    .ego
-                    .as_mut()
-                    .ok_or_else(|| "keine Uebergabe — erst rts.tauche".to_string())?;
-                let mut ereignis = Value::Null;
-                if let Some(ev) = ego.update(dt) {
-                    let wort = match ev {
-                        HandoffEvent::Attached => "angesetzt",
-                        HandoffEvent::Released => "entlassen",
-                    };
-                    ereignis = json!(wort);
-                }
-                let (ansicht, blend, eigner) = sp.ansicht();
-                if ereignis.is_string() {
-                    sp.melde(ereignis.as_str().unwrap_or_default());
-                }
-                Ok(json!({
-                    "ereignis": ereignis,
-                    "ansicht": ansicht,
-                    "blend": blend,
-                    "eingaben": eigner,
-                }))
+                faden_werk(&mut sp, dt)
             },
         );
     }
@@ -783,19 +1092,27 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
             ),
             move |_| {
                 let mut sp = lock_scheibe(&s)?;
-                let blende = match sp.ego.as_mut() {
-                    Some(ego) => ego.release(),
-                    None => return Err("keine Uebergabe — nichts abzugeben".to_string()),
-                };
-                sp.ego_einheit = None;
-                sp.melde("zurueck zum ueberblick");
-                let (ansicht, blend, eigner) = sp.ansicht();
-                Ok(json!({
-                    "ueberblendung": blende,
-                    "ansicht": ansicht,
-                    "blend": blend,
-                    "eingaben": eigner,
-                }))
+                ueberblick_werk(&mut sp)
+            },
+        );
+    }
+    {
+        let s = scheibe.clone();
+        seam.register(
+            ToolSpec::new(
+                "rts.schau",
+                "Das Schaustueck: 'start' true (Musterstueck) oder eine Liste \
+                 {zeit,tuer,argumente} — 'rahmen' dt spinnt den Vorhang weiter \
+                 (fester 1/60-Takt), 'stop' true schliesst ihn; ohne alles der Stand",
+                json!({ "typ": "object", "felder": {
+                    "start": { "typ": "boolean" },
+                    "rahmen": { "typ": "number" },
+                    "stop": { "typ": "boolean" }
+                } }),
+            ),
+            move |args| {
+                let mut sp = lock_scheibe(&s)?;
+                schau_werk(&mut sp, &args)
             },
         );
     }
@@ -826,6 +1143,7 @@ mod tests {
             "rts.tauche",
             "rts.faden",
             "rts.ueberblick",
+            "rts.schau",
         ] {
             assert!(ctx.has(tuer), "fehlt: {tuer}");
         }
@@ -1049,6 +1367,160 @@ mod tests {
         assert!(ctx
             .call("rts.befehl", json!({ "ziel": [40.0, 40.0], "folge": [[1.0]] }))
             .is_err());
+    }
+
+    #[test]
+    fn schau_tanzt_nach_der_vorgabe() {
+        let ctx = welt();
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        // Vor dem Start laeuft nichts; ein Rahmen ohne Stueck ist ein
+        // friedlicher Nichtstuer (der Editor pumpt ihn jeden Rahmen).
+        assert_eq!(
+            ctx.call("rts.schau", json!({})).unwrap()["lauft"],
+            json!(false)
+        );
+        assert_eq!(
+            ctx.call("rts.schau", json!({ "rahmen": 0.1 })).unwrap()["lauft"],
+            json!(false)
+        );
+        // Eigene Choreographie: auswaehlen, marschieren, halten — je zu Zeit.
+        let start = ctx
+            .call(
+                "rts.schau",
+                json!({ "start": [
+                    { "zeit": 0.1, "tuer": "rts.waehle", "argumente": { "ids": [0] } },
+                    { "zeit": 0.5, "tuer": "rts.befehl", "argumente": { "ziel": [40.0, 40.0] } },
+                    { "zeit": 3.0, "tuer": "rts.halt" },
+                ] }),
+            )
+            .unwrap();
+        assert_eq!(start["schritte"], json!(3));
+        let stand = ctx.call("rts.stand", json!({})).unwrap();
+        assert_eq!(stand["schau"]["schritte"], json!(3));
+        // Nach einer Sekunde: marschiert, niemand haelt.
+        for _ in 0..10 {
+            ctx.call("rts.schau", json!({ "rahmen": 0.1 })).unwrap();
+        }
+        let stand = ctx.call("rts.stand", json!({})).unwrap();
+        assert_eq!(stand["gewaehlt"], json!([0]));
+        assert_eq!(stand["einheiten"][0]["unterwegs"], json!(true));
+        // Nach vier Sekunden: der Halt ist getreten, der Vorhang gefallen.
+        for _ in 0..30 {
+            ctx.call("rts.schau", json!({ "rahmen": 0.1 })).unwrap();
+        }
+        let stand = ctx.call("rts.stand", json!({})).unwrap();
+        assert!(stand["schau"].is_null());
+        assert_eq!(stand["einheiten"][0]["unterwegs"], json!(false));
+        assert!(stand["ereignisse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e.as_str().unwrap_or_default().starts_with("schau: vorhang zu")));
+    }
+
+    #[test]
+    fn muster_schau_spielt_durch_und_faellt_selbst() {
+        let ctx = welt();
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        let start = ctx.call("rts.schau", json!({ "start": true })).unwrap();
+        assert_eq!(start["schritte"], json!(8));
+        let mut fertig = false;
+        for _ in 0..3000 {
+            let p = ctx.call("rts.schau", json!({ "rahmen": 0.1 })).unwrap();
+            if p["lauft"] == json!(false) {
+                fertig = true;
+                break;
+            }
+        }
+        assert!(fertig, "die Schau muss von selbst zu Ende gehen");
+        let stand = ctx.call("rts.stand", json!({})).unwrap();
+        assert!(stand["schau"].is_null());
+        assert_eq!(stand["ansicht"]["ansicht"], json!("ueberblick"));
+        let texts: Vec<&str> = stand["ereignisse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e.as_str().unwrap_or_default())
+            .collect();
+        assert!(texts.iter().any(|t| t.starts_with("getaucht")));
+        assert!(texts.iter().any(|t| t.contains("zurueck zum ueberblick")));
+        assert!(texts.iter().any(|t| t.starts_with("halt:")));
+    }
+
+    #[test]
+    fn zwei_schau_laeufe_sind_bytegleich() {
+        let vortrag = json!({ "start": [
+            { "zeit": 0.1, "tuer": "rts.waehle", "argumente": { "rechteck": [0.0, 0.0, 64.0, 64.0] } },
+            { "zeit": 0.5, "tuer": "rts.befehl", "argumente": { "ziel": [40.0, 40.0], "formation": true } },
+            { "zeit": 2.0, "tuer": "rts.tauche", "argumente": { "id": 1 } },
+            { "zeit": 5.0, "tuer": "rts.ueberblick" },
+        ] });
+        let lauf = || {
+            let ctx = welt();
+            ctx.call("rts.aufbau", json!({})).unwrap();
+            ctx.call("rts.schau", vortrag.clone()).unwrap();
+            for i in 0..200 {
+                // Unebene Rahmenfolge: die Uhr muss mit dem Rest umgehen.
+                let dt = if i % 3 == 0 { 0.05 } else { 0.1 };
+                ctx.call("rts.schau", json!({ "rahmen": dt })).unwrap();
+            }
+            serde_json::to_vec(&ctx.call("rts.stand", json!({})).unwrap()).unwrap()
+        };
+        assert_eq!(lauf(), lauf());
+    }
+
+    #[test]
+    fn schau_wehrt_unsinn_ab_und_hoert_auf() {
+        let ctx = welt();
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        // Fremde Tuer, Unzeit, Vorhang hinter dem Vorhang, leeres Stueck.
+        assert!(ctx
+            .call(
+                "rts.schau",
+                json!({ "start": [{ "zeit": 1.0, "tuer": "editor.ping" }] })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "rts.schau",
+                json!({ "start": [{ "zeit": -1.0, "tuer": "rts.halt" }] })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "rts.schau",
+                json!({ "start": [{ "zeit": 1.0, "tuer": "rts.schau" }] })
+            )
+            .is_err());
+        assert!(ctx.call("rts.schau", json!({ "start": [] })).is_err());
+        // Zweimal starten geht nicht; von Hand schliessen geht zweimal nicht.
+        ctx.call(
+            "rts.schau",
+            json!({ "start": [{ "zeit": 0.2, "tuer": "rts.waehle", "argumente": { "ids": [0] } }] }),
+        )
+        .unwrap();
+        assert!(ctx.call("rts.schau", json!({ "start": true })).is_err());
+        let s = ctx.call("rts.schau", json!({ "stop": true })).unwrap();
+        assert_eq!(s["lauft"], json!(false));
+        assert!(ctx.call("rts.schau", json!({ "stop": true })).is_err());
+        // Ein fehlgeschlagener Schritt meldet ehrlich und spinnt weiter:
+        // der Rueckgabe ohne Uebergabe folgt die Auswahl trotzdem.
+        ctx.call(
+            "rts.schau",
+            json!({ "start": [
+                { "zeit": 0.05, "tuer": "rts.ueberblick" },
+                { "zeit": 0.05, "tuer": "rts.waehle", "argumente": { "ids": [2] } },
+            ] }),
+        )
+        .unwrap();
+        ctx.call("rts.schau", json!({ "rahmen": 0.2 })).unwrap();
+        let stand = ctx.call("rts.stand", json!({})).unwrap();
+        assert_eq!(stand["gewaehlt"], json!([2]));
+        assert!(stand["ereignisse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e.as_str().unwrap_or_default().starts_with("schau rts.ueberblick")));
     }
 
     #[test]

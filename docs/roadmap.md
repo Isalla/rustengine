@@ -1185,9 +1185,11 @@ MMO. The RTS is the first test project; shooter and MMO follow.*
       glides the camera onto a unit via `re-world::ego`,
       `rts.ueberblick` releases it back, and the same world keeps
       marching underneath (byte-identical repeat runs pinned, zero
-      history writes). Left open: mouse picking in the viewport, a
-      scripted showcase mode, and whatever a real game layer wants
-      on top.*
+      history writes). `rts.schau` landed the scripted showcase too:
+      timestamped door calls, fixed 1/60 world step, the curtain
+      falls by itself, and the editor frame loop pumps it. Left open:
+      mouse picking in the viewport, and binding the doors to keys
+      and panels.*
 
 ## Security & stability phase — the gate before the content era ✅
 

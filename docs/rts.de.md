@@ -24,6 +24,7 @@ rts.takt      → die Welt fortschreiten: Pfade laufen ab, Ankünfte melden
 rts.tauche    → eintauchen: die Kamera gleitet von der Übersicht zur Einheit
 rts.faden     → die Blende weiterspinnen: liefert `angesetzt`/`entlassen`
 rts.ueberblick→ entlassen: die Kamera gleitet zurück zum freien Anker
+rts.schau     → Schau: ein Skript-Stück marschiert und taucht von selbst
 rts.stand     → der ganze Stand: Raster, Roster, Auswahl, Ansicht, Protokoll
 ```
 
@@ -42,13 +43,27 @@ nackten Wegpunkt, wenn ein Formations-Platz in einer Mauer landet.
 Der Roster plant, der BTreeMap merkt: nirgends ein Münzwurf in der
 Befehlskette.
 
+Obenauf sitzt die Schau (`rts.schau`): ein Stück ist ein Skript aus
+Tür-Aufrufen mit Zeitstempeln — `{zeit, tuer, argumente}` — gestartet
+mit `start` (eine Liste, oder `true` für das eingebaute Musterstück
+mit acht Schritten, das den ganzen Rundlauf spielt). Während ein
+Stück läuft, pumpt die Editor-Schleife jeden Rahmen `rahmen`; der
+Pump lässt die Welt in festem 1/60-Schritt laufen — Bildrate egal —
+und tritt jeden reife gewordenen Schritt in Zeitordnung. Ein
+fehlgeschlagener Schritt meldet ehrlich und das Stück spielt weiter
+— die Choreographie ist Daten. Wenn der letzte Schritt getreten ist
+und die Welt zur Ruhe kommt (kein Pfad offen, keine Blende offen),
+fällt der Vorhang von selbst.
+
 ## Determinismus
 
 Der Roster läuft in Kennungsreihenfolge, der A* plant in
 Roster-Reihenfolge, der Ereignis-Ring ist ein fester 32er-FIFO —
 dieselbe `dt`-Folge läuft bytegleich nach (`zwei_laeufe_sind_bytegleich`
-nagelt das fest). Wie `behavior.*` und `prof.*` ist der Kern Laufzeit:
-er schreibt niemals Historie, und ein Test hält das ebenfalls fest.
+nagelt das fest, `zwei_schau_laeufe_sind_bytegleich` die Schau unter
+unebener Rahmenfolge). Wie `behavior.*` und `prof.*` ist der Kern
+Laufzeit: er schreibt niemals Historie, und ein Test hält das
+ebenfalls fest.
 
 ## Was bewusst nicht hier ist
 
@@ -56,8 +71,9 @@ er schreibt niemals Historie, und ein Test hält das ebenfalls fest.
   die Eingabe-Routine der GUI-Schicht; bis dahin ist `rts.waehle`
   die Tür, die das Panel rufen wird. Das ist die ehrlich offene
   Hälfte.
-- **Ein Demo-Programm** — die Schleife oben läuft über die Türen als
-  Skript; ein spielbarer Schaukasten-Modus ist die nächste Kiste.
+- **Ein interaktiver Spieler** — die Schau läuft sich selbst durch
+  die Türen (`rts.schau`); sie per Panel zu pausieren oder Tasten an
+  die Gruppenplätze zu binden ist GUI-Arbeit, nicht Simulationsarbeit.
 - **Kampf, Wirtschaft, Nebel** — die Vertikale übt den *Rundlauf*,
   nicht die Genres-Balance. Die Geschwindigkeit ist eine gemeinsame
   Konstante.
@@ -78,3 +94,4 @@ er schreibt niemals Historie, und ein Test hält das ebenfalls fest.
 | `rts.tauche` {id} | die Ego-Kamera an eine Einheit hängen (Blende startet) |
 | `rts.faden` {dt} | die Blende fortsetzen; meldet `angesetzt`/`entlassen` |
 | `rts.ueberblick` {} | zurück zur freien Strategiekamera |
+| `rts.schau` {start \| rahmen \| stop} | Skript-Schau: Stück starten, einen Rahmen weiterspinnen (fester 1/60-Weltschritt), Vorhang schließen; nacktes {} meldet Stand |

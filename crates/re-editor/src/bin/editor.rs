@@ -1899,6 +1899,13 @@ mod live {
                         .ui
                         .ctx
                         .call("audio.tick", serde_json::json!({ "sekunden": TICK_DT }));
+                    // RTS-Schau (rts.schau): jeder Rahmen spinnt den Vorhang
+                    // weiter — in festem 1/60-Takt, Bildrate egal. Laeuft
+                    // kein Stueck, ist dieser Ruf ein kurzer Blick und nichts.
+                    let _ = self
+                        .ui
+                        .ctx
+                        .call("rts.schau", serde_json::json!({ "rahmen": TICK_DT }));
                     let panels_start = std::time::Instant::now();
                     let mut dl = self.ui.frame(self.size, &ui_input);
                     let panels_ms = panels_start.elapsed().as_secs_f32() * 1000.0;

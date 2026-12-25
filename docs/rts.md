@@ -23,6 +23,7 @@ rts.takt      → step the world: paths walk off, arrivals are logged
 rts.tauche    → dive: the camera glides from overview to a unit
 rts.faden     → spin the transition on: emits `angesetzt`/`entlassen`
 rts.ueberblick→ release: the camera glides back to the free anchor
+rts.schau     → showcase: a scripted piece marches and dives on its own
 rts.stand     → the whole state: grid, roster, selection, view, log
 ```
 
@@ -40,21 +41,34 @@ selection centroid — with an honest fall back to the bare waypoint
 where formation slots land in a wall. The roster plans, a BTreeMap
 stores: no coin flips anywhere in the chain of command.
 
+On top sits the showcase (`rts.schau`): a piece is a script of
+timestamped door calls — `{zeit, tuer, argumente}` — started with
+`start` (a list, or `true` for the built-in eight-step Muster choreography
+that plays the whole round trip). While a piece runs, the editor's
+frame loop pumps `rahmen` each frame; the pump walks the world in a
+fixed 1/60 s step regardless of frame rate and fires every matured
+step in time order. A failed step logs honestly and the piece plays
+on — choreography is data. When the last step has fired and the world
+comes to rest (no open paths, no open blend), the curtain falls by
+itself.
+
 ## Determinism
 
 The roster walks in id order, A* plans in roster order, the event
 ring is a fixed 32-slot FIFO — the same `dt` sequence replays
-byte-identically (`zwei_laeufe_sind_bytegleich` pins it). Like
-`behavior.*` and `prof.*`, the core is runtime: it never writes
-history, and a test guards that too.
+byte-identically (`zwei_laeufe_sind_bytegleich` pins it, and
+`zwei_schau_laeufe_sind_bytegleich` pins the showcase under an uneven
+frame sequence). Like `behavior.*` and `prof.*`, the core is runtime:
+it never writes history, and a test guards that too.
 
 ## What is deliberately not here
 
 - **Mouse in the viewport** — click-picking and drag-boxes need the
   GUI layer's input routing; until then `rts.waehle` is the door the
   panel will call. This is the honest half left open.
-- **A demo binary** — the loop above is scripted through the doors;
-  a playable `re-editor --rts` showcase mode is the next box.
+- **An interactive player** — the showcase runs itself through the
+  doors (`rts.schau`); pausing it from a panel or binding keys to the
+  group slots is GUI work, not simulation work.
 - **Combat, economy, fog** — the slice exercises the *round trip*,
   not genre balance. Speed is one shared constant.
 - **Ross games** — this spine lives in the editor crate; shipping it
@@ -74,3 +88,4 @@ history, and a test guards that too.
 | `rts.tauche` {id} | attach the ego camera to a unit (blend starts) |
 | `rts.faden` {dt} | advance the blend; reports `angesetzt`/`entlassen` |
 | `rts.ueberblick` {} | release back to the strategy camera |
+| `rts.schau` {start \| rahmen \| stop} | scripted showcase: start the piece, spin one frame (fixed 1/60 world step), close the curtain; bare {} reports |
