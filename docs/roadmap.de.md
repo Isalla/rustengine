@@ -40,7 +40,7 @@ Editor, Simulation, Medien, Online-Seite, KI-native Türen,
 prozedurale Welten und Kino — geschlossen von der Sicherheits- und
 Bug-Phase (2026-12-13) und als **v0.3.0** ausgeliefert, bei 259
 geprüften Registry-Tools / 17 Panels; die Zahl läuft in den
-Phase-2-Abschnitten unten weiter (343, soweit diese Zeile
+Phase-2-Abschnitten unten weiter (348, soweit diese Zeile
 schreibt). Die Detailgeschichte jedes Kastens bleibt in
 den Meilenstein-Abschnitten unten; M0 (Repo-Grundstein) gehört auch
 zu dieser Phase.*
@@ -1339,7 +1339,19 @@ als volle lokale Kette auf dem Pi.*
       wie ARM-/Idle-/GPU-Beweise bleiben bewusst lokal.*
 - [ ] Absturz-Meldung: Minidumps und eine lesbare Letzte-Bild-Spur
       auf den geborenen Zielen — ein Sturz, der Spuren hinterlässt
-      (Lücken-Abgleich 2026-12-16)
+      (Lücken-Abgleich 2026-12-16) — *die Spur ist gelandet:
+      `absturz.*` trägt einen rollenden 64-Krümel-Ring (die
+      Editor-Hauptschleife setzt pro Rahmen einen Krümel), ein
+      opt-in-Panic-Haken schreibt einen lesbaren Sturzbericht mit
+      Meldung, Ort, Rückverfolgung und der Spur selbst, und
+      `absturz.fall` übt denselben Weg ohne Tod, damit die CI darauf
+      turnen kann ([docs/crash.de](crash.de.md)). Ehrliche Resten:
+      echte Minidumps warten auf eine Abhängigkeits-Entscheidung
+      (Breakpad-Klasse-Crate, bewusst nicht genommen); Signale
+      (SIGSEGV/SIGABRT) bleiben der Doktrin gemäß außerhalb der
+      fangbaren Hälfte; der Haken lebt nur nativ; und ausgelieferte
+      Ross-`.rex`-Spiele melden über das Betriebssystem, nicht über
+      dieses Modul.*
 - [ ] Lauf-Rücktritts-Tor: die Demo-Szenen tragen ein gemessenes
       Budget in jeden CI-Lauf, damit eine Verlangsamung ein Tor
       reißt statt mitzulaufen

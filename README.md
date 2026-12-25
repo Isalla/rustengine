@@ -44,7 +44,7 @@ farm, the field solvers and the KTX2 streaming
 decompression, each byte-identical to its sequential path.
 M21, the play-loop kit, is next. The machine
 audit
-stands at **343 registry tools / 17 panels / zero problems**, the
+stands at **348 registry tools / 17 panels / zero problems**, the
 same report CI gates on. The previous era closed as **v0.3.0**
 (2026-12-13); its full record — every milestone, the security phase,
 the withdrawn M13 — lives in the [roadmap](docs/roadmap.md), not on
@@ -68,9 +68,12 @@ the same gates:
 - **Adversarial door fuzz** (`tueren_fuzz`): thousands of hostile
   calls per run keep every registry door answering or refusing —
   never panicking.
-- **Registry audit as CI gate** (`editor.registry.audit`): 343 tools /
+- **Registry audit as CI gate** (`editor.registry.audit`): 348 tools /
   17 panels / zero problems — every live panel has a callable door,
   every preset binds only existing capabilities.
+- **Crash trail** (`absturz.*`): a rolling last-frame breadcrumb ring
+  plus an opt-in panic hook that writes a readable fall report — the
+  last frames say what the process was doing ([docs/crash.md](docs/crash.md)).
 - **Profile matrix on x86** (`profile-tests`, `registry-audits`): the
   five feature profiles and the eight audit profiles — including the
   wasm sandbox guest — run as parallel GitHub jobs against a standing

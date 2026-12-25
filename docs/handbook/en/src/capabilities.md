@@ -169,6 +169,9 @@ sections, kept in a ring the panel plots — telemetry, never history.
 The window also feeds the GPU's own per-pass durations (scene pass, UI
 overlay) through the same door — wgpu timestamp queries resolved a
 frame behind, silently skipped on drivers without the feature.
+A crash trail (`absturz.*`) leaves evidence: a rolling last-frame
+crumb ring, and an opt-in panic hook that writes a readable fall
+report — runtime evidence, never a document.
 The material editor (`material.*`) authors a node graph whose channels
 a deterministic CPU interpreter evaluates — and that a generator
 compiles to a byte-stable WGSL variant, mirroring the interpreter

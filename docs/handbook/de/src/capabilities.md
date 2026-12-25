@@ -182,7 +182,11 @@ Hauptschleife und benannte Abschnitte, im Ring geführt und vom Panel
 als Kurve gezeichnet — Telemetrie, nie Historie. Das Fenster reicht
 auch die GPU-eigenen Pass-Dauern (Szenen-Pass, UI-Overlay) durch
 dieselbe Tür — wgpu-Timestamp-Queries, einen Frame nachhängend
-aufgelöst, auf Treibern ohne diese Fähigkeit ehrlich stumm. Der Material-Editor
+aufgelöst, auf Treibern ohne diese Fähigkeit ehrlich stumm. Eine
+Absturz-Spur (`absturz.*`) lässt Spuren zurück: ein rollender
+Letzte-Rahmen-Kringel und ein opt-in-Panic-Haken, der einen lesbaren
+Sturzbericht schreibt — Laufzeit-Beweis, nie Dokument.
+Der Material-Editor
 (`material.*`) entwirft einen Knoten-Graphen, dessen Kanäle ein
 deterministischer CPU-Interpreter auswertet — und den ein Generator zu
 einem byte-treuen WGSL-Variant kompiliert, Formel für Formel

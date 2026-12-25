@@ -37,7 +37,7 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 simulation, media, online side, AI-native doors, procedural worlds
 and cinema — closed by the security & bug phase (2026-12-13) and
 shipped as **v0.3.0**, at 259 audited registry tools / 17 panels;
-the count runs on, box by box, in the Phase 2 sections below (343 as
+the count runs on, box by box, in the Phase 2 sections below (348 as
 this line is written). The detailed history of
 every box stays in the milestone sections below; M0 (repo bootstrap)
 belongs to this phase as well.*
@@ -1238,7 +1238,17 @@ day: the same gates run 0.4-2.5 min per job on the x86 CI runners,
       local.*
 - [ ] Crash reporting: minidumps and a readable last-frame trail on
       the native targets — a fall that leaves evidence (gap audit
-      2026-12-16)
+      2026-12-16) — *the trail landed: `absturz.*` carries a rolling
+      64-crumb last-frame ring (the editor loop pushes one crumb per
+      frame), an opt-in panic hook writes a readable fall report with
+      message, location, backtrace and the trail itself, and
+      `absturz.fall` rehearses the whole path without dying so CI can
+      gate on it ([docs/crash](crash.md)). Honest leftovers: real
+      minidumps wait on a dependency decision (breakpad-class crate,
+      deliberately not added); signals (SIGSEGV/SIGABRT) stay outside
+      the catchable half by doctrine; the hook is native-only; and
+      shipped Ross `.rex` games report through the OS, not this
+      module.*
 - [ ] Perf-regression gate: the demo scenes carry a measured budget
       into every CI run, so a slow-down fails a gate instead of
       shipping

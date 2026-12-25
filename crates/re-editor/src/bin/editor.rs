@@ -2312,6 +2312,15 @@ mod live {
                         "prof.frame",
                         serde_json::json!({ "ms": frame_ms.min(10_000.0) }),
                     );
+                    // Absturz-Spur (absturz.*): jeder Rahmen als Krümel —
+                    // der letzte Bericht nennt, was die letzten Sekunden
+                    // liefen. Ebenfalls stumm.
+                    let _ = self.ui.ctx.call(
+                        "absturz.notiz",
+                        serde_json::json!({
+                            "notiz": format!("Rahmen {frame_ms:.1} ms")
+                        }),
+                    );
                     let _ = self.ui.ctx.call(
                         "prof.section",
                         serde_json::json!({

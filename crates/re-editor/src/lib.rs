@@ -16,6 +16,7 @@
 //! Panel `vfx` (Preset `vfx`) malt den Graphen und der Live-Loop
 //! schaltet einen festen Vorschau-Takt pro Frame.
 
+pub mod absturz;
 pub mod anim;
 pub mod api;
 pub mod audio;
