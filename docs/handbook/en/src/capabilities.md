@@ -71,6 +71,14 @@ reverb zone when an event truly wants the room. The buses duck on
 call: `audio.bus.duck.set` sets a key (another bus's name), threshold,
 ratio and envelope on a bus and mirrors them onto the live rail;
 `audio.get` reports the ducking on every bus.
+The tour gained an ear: `partitur.setze` arranges mood **layers** of
+loop events (gain, play signal, crossfade seconds), `partitur.start`
+throws the opening layer in, `partitur.signal` re-sequences on a
+gameplay signal — the mixer paints both ramps, bit-identical — and
+`partitur.stand` reports honestly which layer sounds. Like the tour
+itself, the score exports to the project sheet (`partitur.blatt`,
+key `partitur.schichten`), so a `project.save` carries it in the
+`.wbproj`.
 
 ## World tools
 

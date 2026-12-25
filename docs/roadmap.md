@@ -2774,7 +2774,24 @@ agent can rebuild door by door.*
       scripted door sequence, an LLM hand on the wheel awaits the
       system provider)*
 - [ ] The score: adaptive music — layers and re-sequencing so the
-      tour's mood follows the play (gap audit 2026-12-16)
+      tour's mood follows the play (gap audit 2026-12-16) *(first
+      strike landed 2026-12-25: a `re-partitur` plugin stacks mood
+      **layers** of loop events over the live mixer — `partitur.setze`
+      arranges layers (event, gain, signal, crossfade seconds),
+      `partitur.start` throws the opening layer in, `partitur.signal`
+      re-sequences on a gameplay signal and the mixer paints both
+      ramps (fade-in and release, bit-identical on every machine),
+      `partitur.stand` reports which layer sounds, and `partitur.blatt`
+      exports the score into the project sheet (`partitur.schichten`)
+      so `project.save` carries it in the `.wbproj`; four gates prove
+      the stage answers signals, the score wanders home through a
+      foreign world's sheet, two runs stand bit-identical, and every
+      door refuses without its predecessor (re-editor lib: 587 gates).
+      Honest leftover: the score is crossfade-only — no beat-synced
+      re-sequencing (tempo-locked layer entry awaits the tempo
+      document's beat clock inside the door), and the sheet carries
+      the score's shape but not the audio document itself, so a
+      foreign world must own the loop events)*
 
 
 ## M29 — The online build-out: matches that survive the internet ⬜

@@ -75,6 +75,14 @@ Raum wirklich will. Die Schienen ducken auf Zuruf: `audio.bus.duck.set`
 setzt Schlüssel (`key`, ein anderer Busname), Schwelle, Ratio und
 Hüllkurven auf einer Bus und spiegelt sie auf die Live-Schiene;
 `audio.get` meldet das Ducking bei jeder Bus.
+Die Tour hat ein Ohr bekommen: `partitur.setze` stellt Stimmungs-**Schichten**
+aus Loop-Ereignissen auf (Gewinn, Spiel-Signal, Blende in Sekunden),
+`partitur.start` wirft die Anfangsschicht an, `partitur.signal` schlägt
+die Stimmung auf ein Gameplay-Signal um — die Rampen malt der Mischer,
+bitgleich — und `partitur.stand` meldet ehrlich, welche Schicht klingt.
+Wie die Tour exportiert sich die Partitur ins Projekt-Blatt
+(`partitur.blatt`, Schlüssel `partitur.schichten`), ein `project.save`
+trägt sie in der `.wbproj`.
 
 ## Welt-Werkzeuge
 

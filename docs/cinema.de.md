@@ -78,3 +78,7 @@ Hafen aus einem Samen (der Kiste-2-Kern, Stempel im Bericht),
 `tour.blatt` exportiert Hafen und aktive Folge ins Projekt-Blatt
 (`tour.hafen`, `tour.folge`), und `tour.reise` baut die ganze Tour
 allein aus dem Blatt nach — bitgleich, oder ehrliche Absage.
+Die Tour hat auch ein Ohr: die `partitur.*`-Türen stapeln
+Stimmungs-Schichten aus Loop-Ereignissen über den Live-Mischer und
+spielen sie auf Gameplay-Signale um — die Rampen malt der Mischer,
+und `partitur.blatt` trägt die Partitur in dasselbe Projekt-Blatt.

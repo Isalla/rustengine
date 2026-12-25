@@ -791,6 +791,66 @@ impl AudioEngine {
         h.0
     }
 
+    /// Partitur-Kern (M28 Kiste 8): ein Ereignis mit Start-Rampe
+    /// anwerfen — dasselbe Synthese-Bild wie `spielen`, doch die
+    /// Stimmeblende fährt über `blend_sekunden` von der Stille herauf
+    /// (0 = hart an). Meldet den Stimm-Griff.
+    pub fn spielen_mit_blende(&mut self, e: &SoundEvent, blend_sekunden: f32) -> u32 {
+        let s = Sample::mono(synthetisiere(e, self.rate)).at(self.rate);
+        let blend = blend_sekunden.max(0.0);
+        let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        let bus = if e.bus.is_empty() {
+            MASTER
+        } else {
+            mixer.find_bus(&e.bus).unwrap_or(MASTER)
+        };
+        let h = mixer.play(
+            s,
+            VoiceCmd {
+                gain: e.gain,
+                pan: e.pan.clamp(-1.0, 1.0),
+                looping: e.looping,
+                hall: e.hall,
+                bus,
+                ..Default::default()
+            },
+        );
+        if blend > 0.0 {
+            mixer.set_fade_in(h, blend);
+        }
+        drop(mixer);
+        let ende = if e.looping {
+            u64::MAX
+        } else {
+            self.takt + (e.dauer as f64 * self.rate as f64).round() as u64
+        };
+        self.stimmen.push(LebendeStimme {
+            ereignis: e.name.clone(),
+            griff: h,
+            ende,
+        });
+        h.0
+    }
+
+    /// Partitur-Kern (M28 Kiste 8): eine Stimme weich ablösen —
+    /// Rampe über `blend_sekunden` hinab, dann ist der Weg frei.
+    /// Meldet `false`, wenn der Griff nicht (mehr) lebt.
+    pub fn stimmen_blende(&mut self, griff: u32, blend_sekunden: f32) -> bool {
+        let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        let h = Handle(griff);
+        if mixer.voice_cmd(h).is_none() {
+            return false;
+        }
+        let blend = blend_sekunden.max(0.0);
+        if blend > 0.0 {
+            mixer.stop_release(h, blend);
+        } else {
+            mixer.stop(h);
+        }
+        self.stimmen.retain(|s| s.griff != h);
+        true
+    }
+
     /// Einen Soundeffekt live in den Mixer werfen (Ton-Kit Kiste 4,
     /// Regler aus Kiste 5): die Rahmen sind schon gebacken, `wurf`
     /// traegt Pan, Verstarkung, Geschwindigkeit, Hall-Weg, Zielbus

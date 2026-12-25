@@ -77,3 +77,7 @@ the harbour from one seed (the Kiste-2 kernel, stamps in the report),
 `tour.blatt` exports port and active sequence into the project sheet
 (`tour.hafen`, `tour.folge`), and `tour.reise` rebuilds the whole
 tour from the sheet alone — bit-identical, or an honest refusal.
+The tour also has an ear: the `partitur.*` doors stack mood layers
+of loop events over the live mixer and re-sequence them on gameplay
+signals — the mixer paints the crossfades, and `partitur.blatt`
+carries the score into the same project sheet.

@@ -42,6 +42,7 @@ pub mod nav;
 pub mod nebel;
 pub mod outliner;
 pub mod panels;
+pub mod partitur;
 pub mod pcg;
 pub mod plugin;
 pub mod pollenflug;

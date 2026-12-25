@@ -2969,7 +2969,25 @@ muss ein Agent Tür für Tür nachbauen können.*
       folgt mit dem System-Provider)*
 - [ ] Die Partitur: angepasste Musik — Schichten und Um-Spielen,
       dass die Stimmung der Tour dem Spiel folgt (Lücken-Abgleich
-      2026-12-16)
+      2026-12-16) *(Erstschlag gelandet 2026-12-25: ein Plugin
+      `re-partitur` stapelt Stimmungs-**Schichten** aus Loop-Ereignissen
+      über den Live-Mischer — `partitur.setze` stellt Schichten auf
+      (Ereignis, Gewinn, Signal, Blende in Sekunden), `partitur.start`
+      wirft die Anfangsschicht an, `partitur.signal` schlägt auf ein
+      Gameplay-Signal um und der Mischer malt beide Rampen (Fade-In und
+      Release, auf jeder Maschine bitgleich), `partitur.stand` meldet,
+      welche Schicht klingt, und `partitur.blatt` exportiert die
+      Partitur ins Projekt-Blatt (`partitur.schichten`), sodass
+      `project.save` sie in der `.wbproj` trägt; vier Tore beweisen,
+      dass die Bühne auf Signale antwortet, dass die Partitur durch
+      eine fremde Welt per Blatt heimwandert, dass zwei Läufe bitgleich
+      stehen und dass jede Tür ohne ihre Vorarbeit ehrlich scheitert
+      (re-editor lib: 587 Tore). Ehrlicher Rest: die Partitur ist nur
+      geblendet — kein taktgleiches Um-Spielen (ein taktfester
+      Schicht-Eintritt wartet auf den Schlag-Takt des Tempo-Dokuments
+      in der Tür), und das Blatt trägt die Gestalt der Partitur, nicht
+      das Audio-Dokument selbst, eine fremde Welt muss die Loop-Ereignisse
+      also selbst kennen)*
 
 
 ## M29 — Der Online-Ausbau: Partien, die das Internet überstehen ⬜

@@ -959,6 +959,11 @@ impl EditorContext {
                 .with_plugin(crate::weltuhr::WeltuhrPlugin::new())
                 .with_plugin(crate::schwimmen::SchwimmPlugin::new())
                 .with_plugin(crate::tour::TourPlugin::new(seq.clone(), project.clone()))
+                .with_plugin(crate::partitur::PartiturPlugin::new(
+                    audio_doc.clone(),
+                    audio_engine.clone(),
+                    project.clone(),
+                ))
                 .with_plugin(crate::script::ScriptPlugin::new(
                     skript_tafel,
                     workspace.clone(),
