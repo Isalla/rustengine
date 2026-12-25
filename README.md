@@ -44,7 +44,7 @@ farm, the field solvers and the KTX2 streaming
 decompression, each byte-identical to its sequential path.
 M21, the play-loop kit, is next. The machine
 audit
-stands at **359 registry tools / 17 panels / zero problems**, the
+stands at **360 registry tools / 17 panels / zero problems**, the
 same report CI gates on. The previous era closed as **v0.3.0**
 (2026-12-13); its full record — every milestone, the security phase,
 the withdrawn M13 — lives in the [roadmap](docs/roadmap.md), not on
@@ -68,7 +68,7 @@ the same gates:
 - **Adversarial door fuzz** (`tueren_fuzz`): thousands of hostile
   calls per run keep every registry door answering or refusing —
   never panicking.
-- **Registry audit as CI gate** (`editor.registry.audit`): 359 tools /
+- **Registry audit as CI gate** (`editor.registry.audit`): 360 tools /
   17 panels / zero problems — every live panel has a callable door,
   every preset binds only existing capabilities.
 - **Crash trail** (`absturz.*`): a rolling last-frame breadcrumb ring
@@ -85,8 +85,9 @@ the same gates:
   shipping ([docs/perf.md](docs/perf.md)).
 - **RTS vertical slice** (`rts.*`): the playable spine of the
   signature — select, command, march, dive into a unit and back over
-  the same world, byte-identical repeat runs, and a scripted
-  showcase (`rts.schau`) that plays the whole round trip itself
+  the same world, byte-identical repeat runs, a scripted showcase
+  (`rts.schau`) that plays the whole round trip itself, and mouse
+  picking (`rts.klick`) through the editor viewport
   ([docs/rts.md](docs/rts.md)).
 - **Golden stamps**: four render reference images and a nine-target
   console matrix must stay byte-identical under every change that can

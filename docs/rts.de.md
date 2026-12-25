@@ -25,6 +25,7 @@ rts.tauche    → eintauchen: die Kamera gleitet von der Übersicht zur Einheit
 rts.faden     → die Blende weiterspinnen: liefert `angesetzt`/`entlassen`
 rts.ueberblick→ entlassen: die Kamera gleitet zurück zum freien Anker
 rts.schau     → Schau: ein Skript-Stück marschiert und taucht von selbst
+rts.klick     → Maus: ein Viewport-Pixel (oder Zug-Kasten) pickt den Boden
 rts.stand     → der ganze Stand: Raster, Roster, Auswahl, Ansicht, Protokoll
 ```
 
@@ -55,6 +56,15 @@ fehlgeschlagener Schritt meldet ehrlich und das Stück spielt weiter
 und die Welt zur Ruhe kommt (kein Pfad offen, keine Blende offen),
 fällt der Vorhang von selbst.
 
+Die Maus erreicht die Scheibe durch `rts.klick`: die Tür nimmt die
+Editor-Kamera und das Viewport-Maß, wirft einen Pixelstrahl mit
+demselben Kern auf den Boden, den das Durchklick-Picking des Editors
+benutzt, und wählt die nächste Einheit im Umkreis — oder, bei einem
+Zug, alles im Boden-Rechteck des Kastens. Die Editor-Schleife leitet
+einen Viewport-Klick (und einen Zug-Kasten, der dann den Mausblick
+ruhig hält) durch genau diese Tür, solange eine Scheibe lebt: Die Maus
+sagt der Welt haargenau dasselbe wie die Agentin.
+
 ## Determinismus
 
 Der Roster läuft in Kennungsreihenfolge, der A* plant in
@@ -67,10 +77,8 @@ ebenfalls fest.
 
 ## Was bewusst nicht hier ist
 
-- **Maus im Viewport** — Klick-Picking und Zieh-Rechtecke brauchen
-  die Eingabe-Routine der GUI-Schicht; bis dahin ist `rts.waehle`
-  die Tür, die das Panel rufen wird. Das ist die ehrlich offene
-  Hälfte.
+- **Ein Gummiband-Overlay** — der Zug-Kasten pickt richtig, aber er
+  wird beim Ziehen noch nicht gezeichnet; das ist GUI-Politur.
 - **Ein interaktiver Spieler** — die Schau läuft sich selbst durch
   die Türen (`rts.schau`); sie per Panel zu pausieren oder Tasten an
   die Gruppenplätze zu binden ist GUI-Arbeit, nicht Simulationsarbeit.
@@ -87,6 +95,7 @@ ebenfalls fest.
 | `rts.aufbau` {raster, einheiten} | die Scheibe neu legen (Standard: 64×64, 3 Einheiten) |
 | `rts.stand` {} | Raster, Roster, Auswahl, Gruppen, Ansicht, letzte 32 Ereignisse |
 | `rts.waehle` {ids \| punkt+radius \| rechteck \| gruppe} | die Auswahl ersetzen |
+| `rts.klick` {kamera, feld, pixel \| rechteck, radius?} | Maus-Picking auf dem Boden: nächste Einheit oder Kasten-Auswahl |
 | `rts.gruppe` {nr} / {} | die Auswahl in Platz 1..=9 legen / Plätze zeigen |
 | `rts.befehl` {ziel, folge?, formation?} | A*-Marschbefehl an alle Ausgewählten |
 | `rts.halt` {} | Ausgewählte legen ihre Pfade nieder |

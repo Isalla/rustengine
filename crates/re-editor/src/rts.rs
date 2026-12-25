@@ -18,9 +18,9 @@
 //! Alles ist Laufzeit — wie bei `behavior.*` und `prof.*` schreibt
 //! dieser Kern niemals Historie. Die Schau (`rts.schau`) choreographiert
 //! den Rundlauf als Skript aus Tür-Aufrufen mit Zeitstempeln und pumpt
-//! ihn mit festem 1/60-Takt. Die interaktive Hälfte (Mauszeiger im
-//! Viewport) liegt bewusst noch außerhalb; docs/rts.md hält das ehrlich
-//! fest.
+//! ihn mit festem 1/60-Takt. Die Maus findet über `rts.klick` zur Scheibe:
+//! derselbe Pixelstrahl-Kern wie das Durchklick-Picking des Editors, vom
+//! Viewport-Rahmen bei Klick und Zug gerufen; docs/rts.md hält das fest.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -31,6 +31,8 @@ use re_world::ego::{ControlMode, EgoConfig, EgoHandoff, HandoffEvent};
 use serde_json::{json, Value};
 
 use crate::nav::NavGrid;
+use crate::scene_view::pixel_strahl;
+use crate::EditorCamera;
 
 /// Gehgeschwindigkeit aller Einheiten (Meter pro Sekunde) — eine Zahl,
 /// kein Feintuning: die Scheibe uebt den Rundlauf, nicht die Balance.
@@ -53,8 +55,9 @@ const SCHA_SCHRITTE_KAP: usize = 64;
 /// Welche Türen ein Schau-Schritt treten darf — `rts.schau` selbst
 /// nicht (kein Vorhang hinter dem Vorhang), `rts.aufbau` nicht
 /// (die Scheibe wechselt man nicht mitten im Stück).
-const SCHA_TUEREN: [&str; 8] = [
+const SCHA_TUEREN: [&str; 9] = [
     "rts.waehle",
+    "rts.klick",
     "rts.gruppe",
     "rts.befehl",
     "rts.halt",
@@ -389,13 +392,7 @@ fn waehle_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
         if zahlen.len() != 4 || !zahlen.iter().all(|z| z.is_finite()) {
             return Err("'rechteck' braucht [x0,z0,x1,z1]".to_string());
         }
-        let (x0, x1) = (zahlen[0].min(zahlen[2]), zahlen[0].max(zahlen[2]));
-        let (z0, z1) = (zahlen[1].min(zahlen[3]), zahlen[1].max(zahlen[3]));
-        for e in &sp.einheiten {
-            if e.x >= x0 && e.x <= x1 && e.z >= z0 && e.z <= z1 {
-                neu.insert(e.id);
-            }
-        }
+        neu = einheiten_im_rechteck(&sp.einheiten, [zahlen[0], zahlen[1], zahlen[2], zahlen[3]]);
     } else if args.get("gruppe").is_some() {
         let nr = args
             .get("gruppe")
@@ -556,6 +553,168 @@ fn befehl_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
 }
 
 /// Haltwerk — die Tür `rts.halt`.
+/// Die Roster-Ordnung ist das Gesetz: Einheiten im Welt-Rechteck
+/// `[x0,z0,x1,z1]` (Ecken gleichgültig) in Kennungsordnung.
+fn einheiten_im_rechteck(einheiten: &[Einheit], eckig: [f64; 4]) -> BTreeSet<u32> {
+    let (x0, x1) = (eckig[0].min(eckig[2]), eckig[0].max(eckig[2]));
+    let (z0, z1) = (eckig[1].min(eckig[3]), eckig[1].max(eckig[3]));
+    einheiten
+        .iter()
+        .filter(|e| e.x >= x0 && e.x <= x1 && e.z >= z0 && e.z <= z1)
+        .map(|e| e.id)
+        .collect()
+}
+
+/// Dieselbe Kamera wie im Viewport, aus Daten gebaut: Position, Gier,
+/// Nick und ein optional eigener Oeffnungswinkel — nacktes `fov` = 0
+/// bedeutet Editor-Standard (wie `EditorCamera::fov_wirksam`).
+fn kamera_aus_argen(args: &Value) -> Result<EditorCamera, String> {
+    let position = args
+        .get("kamera")
+        .and_then(|v| v.as_array())
+        .filter(|a| a.len() == 3)
+        .and_then(|a| {
+            let z: Vec<f64> = a.iter().filter_map(|v| v.as_f64()).collect();
+            (z.len() == 3 && z.iter().all(|v| v.is_finite())).then_some(z)
+        })
+        .ok_or("'kamera' braucht [x,y,z] als endliche Zahlen")?;
+    let gier = args
+        .get("gier")
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let nick = args
+        .get("nick")
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite())
+        .unwrap_or(-0.9);
+    let fov = args
+        .get("fov")
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map(|v| v as f32);
+    Ok(EditorCamera {
+        position: glam::Vec3::new(position[0] as f32, position[1] as f32, position[2] as f32),
+        yaw: gier as f32,
+        pitch: nick as f32,
+        fov,
+    })
+}
+
+/// Ein Viewport-Pixel auf den Boden (y = 0): derselbe
+/// Pixelstrahl-Kern wie das Durchklick-Picking — exakt invertiert,
+/// was der Rahmen malt. `None`, wenn der Strahl den Boden nicht trifft.
+fn pixel_auf_boden(
+    cam: &EditorCamera,
+    breite: f32,
+    hoehe: f32,
+    pixel: [f32; 2],
+) -> Option<[f64; 2]> {
+    let d = pixel_strahl(cam, breite, hoehe, pixel[0], pixel[1])?;
+    let richtung = glam::Vec3::from_array(d);
+    if richtung.y.abs() < 1e-6 {
+        return None;
+    }
+    let t = -cam.position.y / richtung.y;
+    if !t.is_finite() || t <= 0.0 {
+        return None;
+    }
+    let treffer = cam.position + richtung * t;
+    Some([treffer.x as f64, treffer.z as f64])
+}
+
+fn klick_werk(sp: &mut Scheibe, args: &Value) -> Result<Value, String> {
+    let cam = kamera_aus_argen(args)?;
+    let (breite, hoehe) = args
+        .get("feld")
+        .and_then(|v| v.as_array())
+        .filter(|a| a.len() == 2)
+        .and_then(|a| {
+            let z: Vec<f64> = a.iter().filter_map(|v| v.as_f64()).collect();
+            (z.len() == 2 && z.iter().all(|v| v.is_finite() && *v > 0.0)).then_some(z)
+        })
+        .map(|z| (z[0] as f32, z[1] as f32))
+        .ok_or("'feld' braucht [breite,hoehe] > 0")?;
+    if sp.einheiten.is_empty() {
+        return Err("keine Scheibe — erst rts.aufbau rufen".to_string());
+    }
+    if let Some(eckig) = args
+        .get("rechteck")
+        .and_then(|v| v.as_array())
+        .filter(|a| a.len() == 4)
+    {
+        let zahlen: Vec<f32> = eckig
+            .iter()
+            .filter_map(|v| v.as_f64())
+            .map(|v| v as f32)
+            .collect();
+        if zahlen.len() != 4 {
+            return Err("'rechteck' braucht [px0,py0,px1,py1]".to_string());
+        }
+        let a = pixel_auf_boden(&cam, breite, hoehe, [zahlen[0], zahlen[1]])
+            .ok_or("die erste Ecke trifft den Boden nicht")?;
+        let b = pixel_auf_boden(&cam, breite, hoehe, [zahlen[2], zahlen[3]])
+            .ok_or("die zweite Ecke trifft den Boden nicht")?;
+        let neu = einheiten_im_rechteck(&sp.einheiten, [a[0], a[1], b[0], b[1]]);
+        let anzahl = neu.len();
+        sp.waehl = neu;
+        sp.melde(&format!("rechteck: {anzahl} gewaehlt"));
+        return Ok(json!({
+            "gewaehlt": sp.waehl.iter().copied().collect::<Vec<_>>(),
+            "ecke": [a, b],
+        }));
+    }
+    let pixel = args
+        .get("pixel")
+        .and_then(|v| v.as_array())
+        .filter(|a| a.len() == 2)
+        .and_then(|a| {
+            let z: Vec<f32> = a
+                .iter()
+                .filter_map(|v| v.as_f64())
+                .map(|v| v as f32)
+                .collect();
+            (z.len() == 2 && z.iter().all(|v| v.is_finite())).then_some([z[0], z[1]])
+        })
+        .ok_or("'pixel' [x,y] oder 'rechteck' [px0,py0,px1,py1] verlangt")?;
+    let radius = args.get("radius").and_then(|v| v.as_f64()).unwrap_or(1.5);
+    if !(radius.is_finite() && radius > 0.0 && radius <= 64.0) {
+        return Err("'radius' muss in (0..=64] liegen".to_string());
+    }
+    let boden = pixel_auf_boden(&cam, breite, hoehe, pixel);
+    let id = boden.and_then(|p| {
+        sp.einheiten
+            .iter()
+            .filter(|e| {
+                let dx = e.x - p[0];
+                let dz = e.z - p[1];
+                (dx * dx + dz * dz).sqrt() <= radius
+            })
+            .min_by(|a, b| {
+                let da = (a.x - p[0]) * (a.x - p[0]) + (a.z - p[1]) * (a.z - p[1]);
+                let db = (b.x - p[0]) * (b.x - p[0]) + (b.z - p[1]) * (b.z - p[1]);
+                da.total_cmp(&db).then(a.id.cmp(&b.id))
+            })
+            .map(|e| e.id)
+    });
+    match id {
+        Some(id) => {
+            sp.waehl = [id].into_iter().collect();
+            sp.melde(&format!("klick: einheit {id} gewaehlt"));
+            Ok(json!({
+                "gewaehlt": [id],
+                "boden": boden,
+                "id": id,
+            }))
+        }
+        None => {
+            sp.waehl.clear();
+            sp.melde("klick: daneben — die Auswahl ist leer");
+            Ok(json!({ "gewaehlt": [], "boden": boden }))
+        }
+    }
+}
+
 fn halt_werk(sp: &mut Scheibe) -> Result<Value, String> {
     let waehl = sp.waehl.clone();
     let mut angehalten = 0usize;
@@ -669,6 +828,7 @@ fn ueberblick_werk(sp: &mut Scheibe) -> Result<Value, String> {
 fn tuer_werk(sp: &mut Scheibe, tuer: &str, args: &Value) -> Result<Value, String> {
     match tuer {
         "rts.waehle" => waehle_werk(sp, args),
+        "rts.klick" => klick_werk(sp, args),
         "rts.gruppe" => gruppe_werk(sp, args),
         "rts.befehl" => befehl_werk(sp, args),
         "rts.halt" => halt_werk(sp),
@@ -1011,6 +1171,34 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
         let s = scheibe.clone();
         seam.register(
             ToolSpec::new(
+                "rts.klick",
+                "Maus-Picking auf der Scheibe: Kamera ('kamera' [x,y,z], \
+                 'gier', 'nick', optional 'fov') und Viewport-'feld' \
+                 [breite,hoehe]; 'pixel' [x,y] waehlt die naechste Einheit \
+                 (default 'radius' 1.5) oder legt leer, 'rechteck' \
+                 [px0,py0,px1,py1] waehlt im Zug-Kasten — derselbe \
+                 Pixelstrahl-Kern wie das Editor-Picking",
+                json!({ "typ": "object", "felder": {
+                    "kamera": { "typ": "array" },
+                    "gier": { "typ": "number" },
+                    "nick": { "typ": "number" },
+                    "fov": { "typ": "number" },
+                    "feld": { "typ": "array" },
+                    "pixel": { "typ": "array" },
+                    "rechteck": { "typ": "array" },
+                    "radius": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                let mut sp = lock_scheibe(&s)?;
+                klick_werk(&mut sp, &args)
+            },
+        );
+    }
+    {
+        let s = scheibe.clone();
+        seam.register(
+            ToolSpec::new(
                 "rts.gruppe",
                 "Auswahl-Pluetze wie die Zifferntasten: 'nr' (1..=9) legt die \
                  aktuelle Auswahl ab — ohne 'nr' die belegten Pluetze",
@@ -1136,6 +1324,7 @@ mod tests {
             "rts.aufbau",
             "rts.stand",
             "rts.waehle",
+            "rts.klick",
             "rts.befehl",
             "rts.gruppe",
             "rts.halt",
@@ -1620,5 +1809,134 @@ mod tests {
         assert!(frisch.call("rts.faden", json!({ "dt": 0.1 })).is_err());
         assert!(frisch.call("rts.ueberblick", json!({})).is_err());
         assert!(frisch.call("rts.befehl", json!({ "ziel": [1.0, 1.0] })).is_err());
+    }
+
+    /// Blick-Achse: Kamera ueber (8, ?, -12), 45 Grad nach unten auf
+    /// (8, 0, 8) — der Spaeher liegt genau in der Bildmitte.
+    fn blick_kamera() -> EditorCamera {
+        EditorCamera {
+            position: glam::Vec3::new(8.0, 20.0, -12.0),
+            yaw: 0.0,
+            pitch: -std::f32::consts::FRAC_PI_4,
+            fov: None,
+        }
+    }
+
+    fn blick_argen() -> Value {
+        json!({
+            "kamera": [8.0, 20.0, -12.0],
+            "gier": 0.0,
+            "nick": -std::f32::consts::FRAC_PI_4 as f64,
+            "feld": [800.0, 600.0],
+        })
+    }
+
+    #[test]
+    fn klick_trifft_den_blick_aufs_feld() {
+        let ctx = welt();
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        // Bildmitte: der Strahl faellt auf (8,8) — dort steht der Spaeher.
+        let mut argen = blick_argen();
+        argen["pixel"] = json!([400.0, 300.0]);
+        let v = ctx.call("rts.klick", argen.clone()).unwrap();
+        assert_eq!(v["id"], json!(0));
+        assert_eq!(v["gewaehlt"], json!([0]));
+        let boden = v["boden"].as_array().unwrap();
+        assert!((boden[0].as_f64().unwrap() - 8.0).abs() < 0.05);
+        assert!((boden[1].as_f64().unwrap() - 8.0).abs() < 0.05);
+        // Zweimal derselbe Klick: bytegleich (deterministischer Kern).
+        let zweiter = ctx.call("rts.klick", argen).unwrap();
+        assert_eq!(
+            serde_json::to_vec(&v).unwrap(),
+            serde_json::to_vec(&zweiter).unwrap()
+        );
+        // Ecke: ein Bodenpunkt weit weg von jeder Einheit — leer.
+        let mut argen = blick_argen();
+        argen["pixel"] = json!([799.0, 599.0]);
+        let v = ctx.call("rts.klick", argen).unwrap();
+        assert!(v.get("id").is_none());
+        assert_eq!(v["gewaehlt"], json!([]));
+        assert_eq!(
+            ctx.call("rts.stand", json!({})).unwrap()["gewaehlt"],
+            json!([])
+        );
+    }
+
+    #[test]
+    fn zug_kasten_waehlt_alles_im_rahmen() {
+        let ctx = welt();
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        // Zug-Kasten um die drei Roster-Punkte: dieselbe Umkehr-
+        // projektion, die der Viewport malt, mit Rand von 40 Pixeln.
+        let cam = blick_kamera();
+        let pixel: Vec<[f32; 2]> = [(8.0f32, 8.0), (16.0, 8.0), (8.0, 16.0)]
+            .iter()
+            .map(|(x, z)| {
+                crate::scene_view::pixel_aus_welt(&cam, 800.0, 600.0, [*x, 0.0, *z])
+                    .expect("sichtbar")
+            })
+            .collect();
+        let xs: Vec<f32> = pixel.iter().map(|p| p[0]).collect();
+        let ys: Vec<f32> = pixel.iter().map(|p| p[1]).collect();
+        let (x0, x1) = (
+            xs.iter().cloned().min_by(f32::total_cmp).unwrap() - 40.0,
+            xs.iter().cloned().max_by(f32::total_cmp).unwrap() + 40.0,
+        );
+        let (y0, y1) = (
+            ys.iter().cloned().min_by(f32::total_cmp).unwrap() - 40.0,
+            ys.iter().cloned().max_by(f32::total_cmp).unwrap() + 40.0,
+        );
+        let mut argen = blick_argen();
+        argen["rechteck"] = json!([x0, y0, x1, y1]);
+        let v = ctx.call("rts.klick", argen).unwrap();
+        assert_eq!(v["gewaehlt"], json!([0, 1, 2]));
+    }
+
+    #[test]
+    fn klick_aus_der_schau_und_ehrliche_absage() {
+        let ctx = welt();
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        // rts.klick ist eine Scha-Tuer: auch die Schau darf die Maus fuehren.
+        let mut schritt = blick_argen();
+        schritt["pixel"] = json!([400.0, 300.0]);
+        ctx.call(
+            "rts.schau",
+            json!({ "start": [
+                { "zeit": 0.1, "tuer": "rts.klick", "argumente": schritt },
+            ] }),
+        )
+        .unwrap();
+        ctx.call("rts.schau", json!({ "rahmen": 0.2 })).unwrap();
+        assert_eq!(
+            ctx.call("rts.stand", json!({})).unwrap()["gewaehlt"],
+            json!([0])
+        );
+        // Ehrliche Absagen: ohne Kamera, ohne Feldmass, ohne Klick.
+        assert!(ctx
+            .call(
+                "rts.klick",
+                json!({ "feld": [800.0, 600.0], "pixel": [1.0, 1.0] })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "rts.klick",
+                json!({ "kamera": [0.0, 20.0, 0.0], "feld": [0.0, 600.0], "pixel": [1.0, 1.0] })
+            )
+            .is_err());
+        assert!(ctx
+            .call(
+                "rts.klick",
+                json!({ "kamera": [0.0, 20.0, 0.0], "feld": [800.0, 600.0] })
+            )
+            .is_err());
+        // Eine Welt ohne Scheibe hat nichts anzuklicken.
+        let frisch = welt();
+        assert!(frisch
+            .call(
+                "rts.klick",
+                json!({ "kamera": [0.0, 20.0, 0.0], "feld": [800.0, 600.0], "pixel": [1.0, 1.0] })
+            )
+            .is_err());
     }
 }

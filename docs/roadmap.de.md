@@ -1287,8 +1287,10 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
       Mit `rts.schau` ist auch die Skript-Schau gelandet:
       Tür-Aufrufe mit Zeitstempel, fester 1/60-Weltschritt, der
       Vorhang fällt von selbst, und die Editor-Schleife pumpt ihn.
-      Offen bleiben: Mausklick-Auswahl im Viewport und das Binden
-      der Türen an Tasten und Panels.*
+      Mit `rts.klick` ist die Maus gelandet: Viewport-Klicks und
+      Zug-Kästen picken durch dieselbe Pixelstrahl-Tür, die auch die
+      Agentin ruft. Offen bleiben: das Binden der Türen an Tasten
+      und Panels.*
 
 ## Sicherheits- und Bug-Phase — das Tor vor der Inhalts-Ära ✅
 

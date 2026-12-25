@@ -472,6 +472,49 @@ impl EditorUi {
     }
 }
 
+// ── RTS-Scheibe: Viewport-Maus → Klick-Picking ─────────────────────────
+
+/// RTS-Klick oder Zug-Kasten: denselben Pixelstrahl-Kern wie das
+/// Durchklick-Picking — die Viewport-Maus sagt, was die Agentin per
+/// `rts.klick` sagt. Als freie Funktion mit feldweisen Ausleihen,
+/// damit der Tritt mitten im Rahmen darf (die Szenen-Ausleihe lebt).
+fn rts_klick(
+    ui: &mut EditorUi,
+    kamera: &EditorCamera,
+    zeiger: [f32; 2],
+    start: (f64, f64),
+    gezogen: bool,
+) {
+    let (feld, tab_h) = ui.viewport_feld();
+    let boden_hoehe = feld.h - tab_h.max(0.0);
+    if feld.w <= 0.0 || boden_hoehe <= 0.0 {
+        return;
+    }
+    let relativ = |x: f64, y: f64| [(x - feld.x as f64) as f32, (y - feld.y as f64) as f32];
+    let druck = relativ(start.0, start.1);
+    let mut stueck = serde_json::json!({
+        "kamera": kamera.position.to_array(),
+        "gier": kamera.yaw,
+        "nick": kamera.pitch,
+        "feld": [feld.w, boden_hoehe],
+    });
+    if gezogen {
+        stueck["rechteck"] = serde_json::json!([druck[0], druck[1], zeiger[0], zeiger[1]]);
+    } else {
+        stueck["pixel"] = serde_json::json!([druck[0], druck[1]]);
+    }
+    match ui.ctx.call("rts.klick", stueck) {
+        Ok(v) => {
+            let waehl = v["gewaehlt"]
+                .as_array()
+                .map(|a| a.len())
+                .unwrap_or_default();
+            ui.log(format!("rts.klick → {waehl} gewaehlt"));
+        }
+        Err(e) => ui.log(format!("rts.klick FEHLER: {e}")),
+    }
+}
+
 // ── Box Z: Gizmo-Grundriss (Projektion + Griff-Treffer) ────────────────
 
 /// Achsen des Schiebe-Kreuzes: Welt-Richtung + Farbe (UE-Manier).
@@ -1019,6 +1062,9 @@ mod live {
         drueck_bewegt: bool,
         /// Box Z: hat den Druck-Frame ein Widget beschlagnahmt?
         druck_beschlagnahmt: bool,
+        /// RTS-Scheibe: gehört der aktuelle Druck-Zug der Auswahl
+        /// (KlickPick und Zug-Kasten statt Mausblick)?
+        rts_faden: bool,
         /// Box Z: laufender Gizmo-Zug: (Achsenindex, von, nach) in
         /// Feld-Pixeln (von oben links).
         gizmo_zug: Option<(usize, [f32; 2], [f32; 2])>,
@@ -1166,6 +1212,7 @@ mod live {
                 drueck_punkt: None,
                 drueck_bewegt: false,
                 druck_beschlagnahmt: false,
+                rts_faden: false,
                 gizmo_zug: None,
                 gizmo_modus: GizmoModus::Schieben,
                 gpu_gemeldet: false,
@@ -1185,6 +1232,18 @@ mod live {
 
         fn held(&self, k: Key) -> bool {
             self.keys.contains(&k)
+        }
+
+        /// Lebt die RTS-Scheibe (Roster oder laufendes Schaustueck)?
+        /// Dann hoert die Maus im Viewport auf sie — sonst nicht.
+        fn rts_lebt(&self) -> bool {
+            self.ui
+                .ctx
+                .call("rts.stand", serde_json::json!({}))
+                .is_ok_and(|s| {
+                    s["einheiten"].as_array().is_some_and(|e| !e.is_empty())
+                        || s["schau"].is_object()
+                })
         }
 
         /// M18 Kiste 1: das Kleid der Weltuhr jetzt — `None` ohne
@@ -1440,8 +1499,10 @@ mod live {
                             let delta = self.last_mouse.map(|(px, py)| (x - px, y - py));
                             self.last_mouse = Some((x, y));
                             // M15-3: Mausblick? Dem Spieler gehoert er,
-                            // solange seine Kamera-Spur laeuft.
-                            if self.dragging && !self.ui.cutsperre {
+                            // solange seine Kamera-Spur laeuft. Die
+                            // RTS-Scheibe legt den Zug fest: dann gehoert
+                            // die Bewegung dem Auswahl-Kasten.
+                            if self.dragging && !self.ui.cutsperre && !self.rts_faden {
                                 if let Some((dx, dy)) = delta {
                                     self.camera.look(-(dx as f32) * 0.003, -(dy as f32) * 0.003);
                                 }
@@ -1475,6 +1536,12 @@ mod live {
                                 // Widget-Regel: Panels nehmen zuerst.
                                 self.gizmo_zug = self.gizmo_greifen();
                                 self.dragging = self.gizmo_zug.is_none() && self.over_viewport();
+                                // RTS-Scheibe: ein Druck im Viewport ohne
+                                // Gizmo gehoert der Auswahl (Klick oder Zug).
+                                self.rts_faden = self.dragging
+                                    && self.gizmo_zug.is_none()
+                                    && !self.ui.cutsperre
+                                    && self.rts_lebt();
                             } else {
                                 self.ui_released = true;
                             }
@@ -1949,7 +2016,30 @@ mod live {
                                 // Widget und ohne Zug, im Feld unterhalb der
                                 // Tab-Leiste, zielt einen Pixelstrahl in die
                                 // Szene (dieselbe Tuer wie fuer die Agentin).
+                                // RTS-Scheibe: Klick und Zug-Kasten hoeren
+                                // ihr — dieselbe Pforte wie fuer die Agentin.
                                 if !beschlag
+                                    && self.rts_faden
+                                    && feld.w > 0.0
+                                    && feld.h > 0.0
+                                    && start.is_some_and(|(x, y)| {
+                                        x >= feld.x as f64
+                                            && x < (feld.x + feld.w) as f64
+                                            && y >= feld.y as f64 + tab_h as f64
+                                            && y < (feld.y + feld.h) as f64
+                                    })
+                                {
+                                    if let Some(zeiger) = self.ui_pointer {
+                                        let start = start.unwrap_or((0.0, 0.0));
+                                        rts_klick(
+                                            &mut self.ui,
+                                            &self.camera,
+                                            zeiger,
+                                            start,
+                                            bewegt,
+                                        );
+                                    }
+                                } else if !beschlag
                                     && !bewegt
                                     && feld.w > 0.0
                                     && feld.h > 0.0

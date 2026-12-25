@@ -24,6 +24,7 @@ rts.tauche    → dive: the camera glides from overview to a unit
 rts.faden     → spin the transition on: emits `angesetzt`/`entlassen`
 rts.ueberblick→ release: the camera glides back to the free anchor
 rts.schau     → showcase: a scripted piece marches and dives on its own
+rts.klick     → mouse: a viewport pixel (or drag-box) picks on the ground
 rts.stand     → the whole state: grid, roster, selection, view, log
 ```
 
@@ -52,6 +53,15 @@ on — choreography is data. When the last step has fired and the world
 comes to rest (no open paths, no open blend), the curtain falls by
 itself.
 
+The mouse reaches the slice through `rts.klick`: the door takes the
+editor camera and the viewport size, drops a pixel ray onto the
+ground with the very kernel the editor's click-picking uses, and
+selects the nearest unit within a radius — or, for a drag, everything
+inside the box's ground rectangle. The editor's frame loop routes a
+viewport click (and a drag-box, which then holds the camera look
+still) through this same door while a slice lives, so the mouse and
+the agent say exactly the same thing to the world.
+
 ## Determinism
 
 The roster walks in id order, A* plans in roster order, the event
@@ -63,9 +73,8 @@ it never writes history, and a test guards that too.
 
 ## What is deliberately not here
 
-- **Mouse in the viewport** — click-picking and drag-boxes need the
-  GUI layer's input routing; until then `rts.waehle` is the door the
-  panel will call. This is the honest half left open.
+- **A rubber-band overlay** — the drag-box picks correctly, but the
+  box itself is not drawn while you drag; that is GUI polish.
 - **An interactive player** — the showcase runs itself through the
   doors (`rts.schau`); pausing it from a panel or binding keys to the
   group slots is GUI work, not simulation work.
@@ -81,6 +90,7 @@ it never writes history, and a test guards that too.
 | `rts.aufbau` {raster, einheiten} | rebuild the slice (default: 64×64, 3 units) |
 | `rts.stand` {} | grid, roster, selection, groups, view, last 32 events |
 | `rts.waehle` {ids \| punkt+radius \| rechteck \| gruppe} | replace the selection |
+| `rts.klick` {kamera, feld, pixel \| rechteck, radius?} | mouse pick on the ground: nearest unit or box select |
 | `rts.gruppe` {nr} / {} | stash selection in slot 1..=9 / list slots |
 | `rts.befehl` {ziel, folge?, formation?} | A* march order for everyone selected |
 | `rts.halt` {} | selected units lay their paths down |

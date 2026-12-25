@@ -13,11 +13,11 @@
 # ein Wasm-Gast keine (Sandkiste: rechnet, spricht nie).
 #
 # profil              werkzeuge panels probleme
-default               359       17     0
-sound                 359       17     0
-dynamic               361       17     0
-dynamic+hello         362       17     0
-wasm                  359       17     0
-wasm+gast             359       17     0
-dynamic+wasm          361       17     0
-dynamic+wasm+voll     362       17     0
+default               360       17     0
+sound                 360       17     0
+dynamic               362       17     0
+dynamic+hello         363       17     0
+wasm                  360       17     0
+wasm+gast             360       17     0
+dynamic+wasm          362       17     0
+dynamic+wasm+voll     363       17     0

@@ -1187,9 +1187,10 @@ MMO. The RTS is the first test project; shooter and MMO follow.*
       marching underneath (byte-identical repeat runs pinned, zero
       history writes). `rts.schau` landed the scripted showcase too:
       timestamped door calls, fixed 1/60 world step, the curtain
-      falls by itself, and the editor frame loop pumps it. Left open:
-      mouse picking in the viewport, and binding the doors to keys
-      and panels.*
+      falls by itself, and the editor frame loop pumps it. `rts.klick`
+      landed the mouse: viewport clicks and drag-boxes pick through
+      the same pixel-ray door the agent calls. Left open: binding
+      the doors to keys and panels.*
 
 ## Security & stability phase — the gate before the content era ✅
 
