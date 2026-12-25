@@ -1677,14 +1677,15 @@ pub fn register_seq_tools(
         seam.register(
             ToolSpec::new(
                 "seq.bake",
-                "Die aktive Folge Bild für Bild in den Workspace backen ('aus' Ordner, optional 'fps', 'breite', 'hoehe', 'passes', 'kerne') — CPU-Referenzkern, deterministisch: gleicher Dokument, gleiche Frames auf jeder Maschine; 'kerne' verteilt die Bilder auf die Backfarm (1..64, default Maschinenkerne) — bytegleich zum Einzelpfad; die camera-Spur treibt den Pfadtracer, bildlose Spuren meldet der Bericht ehrlich",
+                "Die aktive Folge Bild für Bild in den Workspace backen ('aus' Ordner, optional 'fps', 'breite', 'hoehe', 'passes', 'kerne', 'film') — CPU-Referenzkern, deterministisch: gleicher Dokument, gleiche Frames auf jeder Maschine; 'kerne' verteilt die Bilder auf die Backfarm (1..64, default Maschinenkerne) — bytegleich zum Einzelpfad; 'film' (true oder Dateiname) schneidet außer den Bildern einen unkomprimierten AVI-Streifen aus denselben Rohbildern — bitgleich bei jedem Lauf; die camera-Spur treibt den Pfadtracer, bildlose Spuren meldet der Bericht ehrlich",
                 json!({ "typ": "object", "felder": {
                     "aus": { "typ": "string" },
                     "fps": { "typ": "number" },
                     "breite": { "typ": "number" },
                     "hoehe": { "typ": "number" },
                     "passes": { "typ": "number" },
-                    "kerne": { "typ": "number" }
+                    "kerne": { "typ": "number" },
+                    "film": {}
                 } }),
             ),
             move |args| {
@@ -1697,8 +1698,25 @@ pub fn register_seq_tools(
                     .unwrap_or("baken/aktive")
                     .to_string();
                 let pfad = ws.resolve(&rel)?;
+                let film = match args.get("film") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::Bool(true)) => Some("film.avi".to_string()),
+                    Some(Value::Bool(false)) => None,
+                    Some(v) => Some(
+                        v.as_str()
+                            .filter(|s| !s.trim().is_empty())
+                            .ok_or("'film' braucht true oder einen Dateinamen")?
+                            .to_string(),
+                    ),
+                };
                 let doc = lock_doc(&d)?;
-                crate::bake::frames_mit(&doc, &cfg, &pfad, Some(kerne))
+                crate::bake::frames_und_streifen(
+                    &doc,
+                    &cfg,
+                    &pfad,
+                    Some(kerne),
+                    film.as_deref(),
+                )
             },
         );
     }

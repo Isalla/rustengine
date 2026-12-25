@@ -2738,7 +2738,21 @@ agent can rebuild door by door.*
       already routes through cutscene.skip)*
 - [ ] The film: the very same sequence frame-baked through
       `re-offline` and cut to video — deterministic, byte-identical
-      on rerun
+      on rerun *(first strike landed 2026-12-25: `bake::schneiden`
+      frames the raw images of every bake into an uncompressed AVI
+      (RIFF, RGB24-`00db` chunks, `idx1` index) — pure byte
+      arithmetic, no new dependency, so the cut is bit-identical on
+      every machine; the `seq.bake` door takes a `film` order and
+      `re-offline frames` grew `--video`, the manifest reports the
+      strip under `video`; four lib gates prove head and pixel truth
+      against the PNG frames, bit-faithful reruns and door-kernel
+      parity down to the strip (re-editor lib: 580 gates), and one
+      integration gate drives the real `re-offline` binary twice
+      over a tour document: frames, manifest and `film.avi`
+      byte-identical, and without the order no strip. Honest
+      leftover: the strip is raw RGB24 — a compressed codec would
+      need a real encoder and stays out — and it carries picture
+      only, sound follows with the score)*
 - [ ] The proof: an agent rebuilds the whole tour over the registry
       alone, no mouse — and the tour exports itself as a project
       sheet from the workspace

@@ -2931,7 +2931,22 @@ muss ein Agent Tür für Tür nachbauen können.*
       läuft bereits durch cutscene.skip)*
 - [ ] Der Film: dieselbe Folge über `re-offline` Frame für Frame
       gebacken und zum Video geschnitten — deterministisch, bei
-      jedem Lauf zeichengleich
+      jedem Lauf zeichengleich *(Erstschlag gelandet 2026-12-25:
+      `bake::schneiden` fasst die Rohbilder jedes Backens zu einem
+      unkomprimierten AVI (RIFF, RGB24-`00db`-Brocken, `idx1`-
+      Verzeichnis) — reine Byte-Arithmetik ohne neue Abhängigkeit,
+      darum ist der Schnitt auf jeder Maschine bitgleich; die Tür
+      `seq.bake` nimmt den Auftrag `film`, `re-offline frames`
+      bekam `--video`, und das Manifest meldet den Streifen unter
+      `video`; vier Lib-Tore beweisen Kopf- und Pixeltreue gegen
+      die PNG-Frames, bittreue Wiederholung und Tür-Kern-Parität
+      bis in den Streifen (re-editor lib: 580 Tore), und ein
+      Integrationstor treibt das echte `re-offline`-Binär zweimal
+      über ein Tour-Dokument: Bilder, Manifest und `film.avi`
+      bytegleich, und ohne Auftrag kein Streifen. Ehrlicher
+      Rest: der Streifen ist rohes RGB24 — ein komprimierter Codec
+      brauchte einen echten Encoder und bleibt draußen — und er
+      trägt nur das Bild, der Ton folgt mit der Partitur)*
 - [ ] Der Beweis: ein Agent baut die ganze Tour allein über die
       Registry nach, ohne Maus — und die Tour exportiert sich als
       Projektblatt in den Workspace

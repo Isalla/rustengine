@@ -190,7 +190,7 @@ fn backe_bild(
     cfg: &BakeCfg,
     sc: &PtScene<'_>,
     i: u32,
-) -> Result<Vec<u8>, String> {
+) -> Result<(Vec<u8>, Vec<u8>), String> {
     let t = i as f64 / cfg.fps as f64;
     let wert = doc.sample(kam, t)?;
     let pos = arr3(&wert, "position").ok_or("camera-Key ohne 'position' [x,y,z]")?;
@@ -212,7 +212,7 @@ fn backe_bild(
             image::ExtendedColorType::Rgba8,
         )
         .map_err(|e| format!("PNG-Kodierung Bild {i}: {e}"))?;
-    Ok(puffer.into_inner())
+    Ok((puffer.into_inner(), rgba))
 }
 
 /// Der Kernel: die Folge Bild für Bild in `aus` backen —
@@ -222,6 +222,128 @@ fn backe_bild(
 /// wiederholbar.
 pub fn frames(doc: &SeqDoc, cfg: &BakeCfg, aus: &Path) -> Result<Value, String> {
     frames_mit(doc, cfg, aus, None)
+}
+
+/// Der Streifenschneider (M28 Kiste 6): rohe RGBA-Bilder werden zu
+/// einem unkomprimierten AVI (RIFF, RGB24-`00db`-Brocken, bottom-up,
+/// Zeilen auf 4 Byte gehobelt) gefasst — reine Byte-Arithmetik ohne
+/// Fremdcode, darum auf jeder Maschine bitgleich. Der Schnitt ist
+/// Content-addressable: derselbe Satz Bilder, derselbe Byte-Strom.
+pub fn schneiden(bilder: &[Vec<u8>], cfg: &BakeCfg) -> Vec<u8> {
+    debug_assert!(bilder
+        .iter()
+        .all(|b| b.len() == (cfg.breite * cfg.hoehe * 4) as usize));
+    let zeile = (cfg.breite * 3).div_ceil(4) * 4; // BMP-Zeile, auf 4 gehobelt
+    let groesse = (zeile * cfg.hoehe) as usize;
+    let fps = cfg.fps.max(1);
+    // movi-Daten und das idx1-Verzeichnis wachsen zusammen.
+    let mut movi: Vec<u8> = Vec::with_capacity(groesse * bilder.len() + 8 * bilder.len());
+    let mut index: Vec<u8> = Vec::with_capacity(16 * bilder.len());
+    let mut abstand = 0u32;
+    for bild in bilder {
+        movi.extend_from_slice(b"00db");
+        movi.extend_from_slice(&(groesse as u32).to_le_bytes());
+        for y in (0..cfg.hoehe as usize).rev() {
+            for x in 0..cfg.breite as usize {
+                let p = (y * cfg.breite as usize + x) * 4;
+                movi.extend_from_slice(&[bild[p + 2], bild[p + 1], bild[p]]);
+            }
+            movi.resize(movi.len() + (zeile - cfg.breite * 3) as usize, 0);
+        }
+        index.extend_from_slice(b"00db");
+        index.extend_from_slice(&0x10u32.to_le_bytes()); // AVI_INDEX_OF_CHUNK
+        index.extend_from_slice(&abstand.to_le_bytes());
+        index.extend_from_slice(&(groesse as u32).to_le_bytes());
+        abstand += (8 + groesse) as u32;
+        if groesse % 2 == 1 {
+            movi.push(0);
+            abstand += 1;
+        }
+    }
+    let n = bilder.len() as u32;
+    // Kleiner Helfer: ein Brockel mit Kopf aus Namen und Leib.
+    fn broeckel(namen: &[u8; 4], leib: &[u8]) -> Vec<u8> {
+        let mut v = Vec::with_capacity(8 + leib.len());
+        v.extend_from_slice(namen);
+        v.extend_from_slice(&(leib.len() as u32).to_le_bytes());
+        v.extend_from_slice(leib);
+        v
+    }
+    fn liste(namen: &[u8; 4], inhalt: &[&[u8]]) -> Vec<u8> {
+        let laenge = 4 + inhalt.iter().map(|s| s.len()).sum::<usize>();
+        let mut v = Vec::with_capacity(8 + laenge);
+        v.extend_from_slice(b"LIST");
+        v.extend_from_slice(&(laenge as u32).to_le_bytes());
+        v.extend_from_slice(namen);
+        for stueck in inhalt {
+            v.extend_from_slice(stueck);
+        }
+        v
+    }
+    let mut datei: Vec<u8> = Vec::with_capacity(movi.len() + 512);
+    datei.extend_from_slice(b"RIFF");
+    datei.extend_from_slice(&[0; 4]); // spaeter: die Gesamtlaenge
+    datei.extend_from_slice(b"AVI ");
+    // hdrl: avih (14 Zahlen) + strl (strh mit 15 Feldern, strf-Bitmapkopf)
+    let mut leib: Vec<u8> = Vec::new();
+    for w in [
+        1_000_000 / fps,                 // Mikrosekunden je Frame
+        (groesse * fps as usize) as u32, // groesste Datenlast je Sekunde
+        0u32,                            // Polster-Koernung
+        0x10,                            // hat ein Verzeichnis
+        n,
+        0u32,           // Anfangsframes
+        1,              // Stroeme
+        groesse as u32, // empfohlene Puffergroesse
+        cfg.breite,
+        cfg.hoehe,
+        0u32, // vier reservierte Worte
+        0,
+        0,
+        0,
+    ] {
+        leib.extend_from_slice(&w.to_le_bytes());
+    }
+    let avih = broeckel(b"avih", &leib);
+    let mut feld: Vec<u8> = Vec::new();
+    feld.extend_from_slice(b"vids"); // Stroemart: Video
+    feld.extend_from_slice(b"DIB "); // Handler: unkomprimiert
+    feld.extend_from_slice(&0u32.to_le_bytes()); // Zeichen
+    feld.extend_from_slice(&0u16.to_le_bytes()); // Vorrang
+    feld.extend_from_slice(&0u16.to_le_bytes()); // Anfangsframes
+    feld.extend_from_slice(&1i32.to_le_bytes()); // lScale
+    feld.extend_from_slice(&(fps as i32).to_le_bytes()); // lRate
+    feld.extend_from_slice(&0i32.to_le_bytes()); // lStart
+    feld.extend_from_slice(&(n as i32).to_le_bytes()); // lLength
+    feld.extend_from_slice(&(groesse as u32).to_le_bytes()); // Puffer
+    feld.extend_from_slice(&u32::MAX.to_le_bytes()); // Qualitaet: automatisch
+    feld.extend_from_slice(&0u32.to_le_bytes()); // sampleSize
+    for kante in [0i32, 0, cfg.breite as i32, cfg.hoehe as i32] {
+        feld.extend_from_slice(&kante.to_le_bytes()); // rcFrame
+    }
+    let strh = broeckel(b"strh", &feld);
+    let mut kopf: Vec<u8> = Vec::new();
+    kopf.extend_from_slice(&40u32.to_le_bytes()); // Bitmapkopf-Groesse
+    kopf.extend_from_slice(&(cfg.breite as i32).to_le_bytes());
+    kopf.extend_from_slice(&(cfg.hoehe as i32).to_le_bytes()); // positiv: bottom-up
+    kopf.extend_from_slice(&1u16.to_le_bytes()); // Ebenen
+    kopf.extend_from_slice(&24u16.to_le_bytes()); // Bits je Pixel
+    kopf.extend_from_slice(&0u32.to_le_bytes()); // unkomprimiert
+    kopf.extend_from_slice(&(groesse as u32).to_le_bytes()); // Bildgroesse
+    for null in [0u32; 4] {
+        kopf.extend_from_slice(&null.to_le_bytes()); // Meter-Pixel, Farbzaehlung
+    }
+    let strf = broeckel(b"strf", &kopf);
+    let strl = liste(b"strl", &[&strh, &strf]);
+    let hdrl = liste(b"hdrl", &[&avih, &strl]);
+    let movi_list = liste(b"movi", &[&movi]);
+    let idx = broeckel(b"idx1", &index);
+    datei.extend_from_slice(&hdrl);
+    datei.extend_from_slice(&movi_list);
+    datei.extend_from_slice(&idx);
+    let laenge = (datei.len() - 8) as u32;
+    datei[4..8].copy_from_slice(&laenge.to_le_bytes());
+    datei
 }
 
 /// Wie [`frames`], aber mit Backfarm (M20): `kerne = Some(k)` wirft
@@ -236,6 +358,20 @@ pub fn frames_mit(
     cfg: &BakeCfg,
     aus: &Path,
     kerne: Option<usize>,
+) -> Result<Value, String> {
+    frames_und_streifen(doc, cfg, aus, kerne, None)
+}
+
+/// Wie [`frames_mit`], schneidet aber mit `film = Some(Name)` außer
+/// den Einzelbildern einen Streifen (M28 Kiste 6): [`schneiden`]
+/// fasst dieselben Rohbilder zu einem unkomprimierten AVI unter
+/// `aus/Name`; Manifest und Bericht melden ihn unter `video`.
+pub fn frames_und_streifen(
+    doc: &SeqDoc,
+    cfg: &BakeCfg,
+    aus: &Path,
+    kerne: Option<usize>,
+    film: Option<&str>,
 ) -> Result<Value, String> {
     // Der Kernel verteidigt seine Kappen selbst — egal, welcher Weg
     // ihn ruft (Tür oder CLI).
@@ -277,7 +413,9 @@ pub fn frames_mit(
     // Brocken = Bilder. Sequenziell: rechnen bis zum ersten Fehler,
     // wie jeher. Farm: alle Bilder über den Pool, der Join hält die
     // Ordnung — das Ergebnisfach kennt keine Ankunftszeit.
-    let bilder: Vec<Result<Vec<u8>, String>> = match kerne {
+    /// Ein gebackenes Bild: (PNG-Bytes, rohe RGBA-Zeilen).
+    type Bild = (Vec<u8>, Vec<u8>);
+    let bilder: Vec<Result<Bild, String>> = match kerne {
         None => {
             let mut v = Vec::with_capacity(anzahl as usize);
             for i in 0..anzahl {
@@ -297,13 +435,24 @@ pub fn frames_mit(
         }
     };
     // Join in Bildordnung: schreiben, bis ein Bild fehlt — dasselbe
-    // Bild, derselbe Fehler wie im Sequenzlauf.
+    // Bild, derselbe Fehler wie im Sequenzlauf. Die Rohbilder bleiben
+    // für den Streifenschnitt gemerkt (M28 Kiste 6).
     let mut dateien = Vec::with_capacity(anzahl as usize);
+    let mut streif: Vec<Vec<u8>> = Vec::with_capacity(anzahl as usize);
     for (i, bild) in bilder.into_iter().enumerate() {
-        let bytes = bild?;
+        let (bytes, roh) = bild?;
         let name = format!("frame_{i:05}.png");
         std::fs::write(aus.join(&name), bytes).map_err(|e| format!("Frame {name}: {e}"))?;
+        streif.push(roh);
         dateien.push(name);
+    }
+    if let Some(name) = film {
+        if name.trim().is_empty() || name.contains('/') || name.contains('\\') {
+            return Err(format!("Streifen-Name '{name}' ist kein reiner Dateiname"));
+        }
+        let band = schneiden(&streif, cfg);
+        std::fs::write(aus.join(name), band).map_err(|e| format!("Streifen {name}: {e}"))?;
+        dateien.push(name.to_string());
     }
     let ohne_bild: Vec<&str> = doc
         .tracks
@@ -313,7 +462,7 @@ pub fn frames_mit(
         .collect();
     // Das Manifest ist ortsneutral — es soll auf jeder Maschine die
     // selben Bytes haben. Der Zielordner lebt nur im Bericht.
-    let manifest = json!({
+    let mut manifest = json!({
         "frames": anzahl,
         "fps": cfg.fps,
         "breite": cfg.breite,
@@ -324,6 +473,11 @@ pub fn frames_mit(
         "ohne_bild": ohne_bild,
         "dateien": dateien,
     });
+    if let Some(name) = film {
+        if let Some(obj) = manifest.as_object_mut() {
+            obj.insert("video".to_string(), json!(name));
+        }
+    }
     std::fs::write(
         aus.join("manifest.json"),
         serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?,
@@ -568,5 +722,196 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(ordner);
         let _ = std::fs::remove_dir_all(kernel);
+    }
+
+    // ── M28 Kiste 6: der Streifenschnitt ──────────────────────────────
+
+    fn ofen_film(name: &str) -> std::path::PathBuf {
+        let ordner = std::env::temp_dir().join(format!("re-film-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        ordner
+    }
+
+    fn backe_film(name: &str) -> std::path::PathBuf {
+        let ziel = ofen_film(name);
+        let bericht = frames_und_streifen(&fahrt(), &win(), &ziel, None, Some("film.avi")).unwrap();
+        assert_eq!(bericht["video"], json!("film.avi"), "{bericht}");
+        assert!(bericht["dateien"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d == "film.avi"));
+        ziel
+    }
+
+    fn u32_les(band: &[u8], at: usize) -> u32 {
+        u32::from_le_bytes(band[at..at + 4].try_into().unwrap())
+    }
+
+    #[test]
+    fn der_streifen_traegt_alle_bilder_und_den_kopf() {
+        let ziel = backe_film("kopf");
+        let band = std::fs::read(ziel.join("film.avi")).unwrap();
+        assert_eq!(&band[0..4], b"RIFF");
+        assert_eq!(&band[8..12], b"AVI ");
+        assert_eq!(
+            u32_les(&band, 4) as usize + 8,
+            band.len(),
+            "die RIFF-Laenge deckt die ganze Datei"
+        );
+        // Der Kern-Kopf: ein Strom, 3 Frames, 16 x 12.
+        let avih = band
+            .windows(4)
+            .position(|f| f == b"avih")
+            .expect("avih-Kopf");
+        assert_eq!(u32_les(&band, avih + 4), 56, "avih ist 14 Zahlen");
+        assert_eq!(u32_les(&band, avih + 8 + 16), 3, "drei Frames");
+        assert_eq!(u32_les(&band, avih + 8 + 24), 1, "ein Strom");
+        assert_eq!(u32_les(&band, avih + 8 + 32), 16, "Breite");
+        assert_eq!(u32_les(&band, avih + 8 + 36), 12, "Hoehe");
+        // Der Bitmap-Kopf verspricht unkomprimiertes RGB mit 24 Bit.
+        let strf = band
+            .windows(4)
+            .position(|f| f == b"strf")
+            .expect("strf-Kopf");
+        assert_eq!(u32_les(&band, strf + 4), 40, "BITMAPINFOHEADER");
+        assert_eq!(u32_les(&band, strf + 8 + 16), 0, "keine Kompression");
+        let bits = u16::from_le_bytes(band[strf + 8 + 14..strf + 8 + 16].try_into().unwrap());
+        assert_eq!(bits, 24, "24 Bit");
+        // Drei Bilder a (16*3 auf 4 gehobelt) * 12 = 576 Byte im Band;
+        // drei Brocken im movi, drei Vermerke im idx1.
+        let groesse = (48 * 12) as usize;
+        assert_eq!(
+            u32_les(&band, strf + 8 + 20) as usize,
+            groesse,
+            "Bildgroesse"
+        );
+        let idx = band
+            .windows(4)
+            .rposition(|f| f == b"idx1")
+            .expect("Verzeichnis");
+        let brocken = band
+            .windows(4)
+            .enumerate()
+            .filter(|(_, f)| *f == b"00db")
+            .map(|(p, _)| p)
+            .collect::<Vec<_>>();
+        assert_eq!(brocken.len(), 6, "drei Bild-Brocken, drei Vermerke");
+        assert!(
+            brocken[..3].iter().all(|p| *p < idx),
+            "die Bilder wohnen im movi"
+        );
+        let _ = std::fs::remove_dir_all(ziel);
+    }
+
+    #[test]
+    fn der_streifen_ist_bittreu_wiederholt_und_traegt_dieselben_pixel() {
+        let a = backe_film("treu-a");
+        let b = backe_film("treu-b");
+        let band_a = std::fs::read(a.join("film.avi")).unwrap();
+        let band_b = std::fs::read(b.join("film.avi")).unwrap();
+        assert_eq!(band_a, band_b, "zwei Schnitte, bitgleich derselbe Streifen");
+        assert_eq!(
+            std::fs::read(a.join("manifest.json")).unwrap(),
+            std::fs::read(b.join("manifest.json")).unwrap(),
+            "auch das Manifest bleibt zeichengleich"
+        );
+        // Die Rohbilder des Streifens muessen dieselben Pixel tragen
+        // wie die PNG-Frames daneben: Brocken vor dem Verzeichnis.
+        let idx = band_a
+            .windows(4)
+            .rposition(|f| f == b"idx1")
+            .expect("Verzeichnis");
+        let brocken = band_a
+            .windows(4)
+            .enumerate()
+            .filter(|(_, f)| *f == b"00db")
+            .map(|(p, _)| p)
+            .take_while(|p| *p < idx)
+            .collect::<Vec<_>>();
+        assert_eq!(brocken.len(), 3, "drei Bilder im movi-Verzeichnis");
+        let groesse = (48 * 12) as usize;
+        for (i, p) in brocken.iter().enumerate() {
+            let roh = decode_png(&a.join(format!("frame_{i:05}.png")));
+            let dib = &band_a[p + 8..p + 8 + groesse];
+            for y in 0..12usize {
+                for x in 0..16usize {
+                    // BMP-Kanon: bottom-up, BGR, Zeile auf 4 Byte gehobelt.
+                    let q = ((11 - y) * 16 + x) * 4;
+                    let d = y * 48 + x * 3;
+                    assert_eq!(
+                        [dib[d + 2], dib[d + 1], dib[d]],
+                        [roh[q], roh[q + 1], roh[q + 2]],
+                        "Bild {i} Pixel ({x},{y})"
+                    );
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(a);
+        let _ = std::fs::remove_dir_all(b);
+    }
+
+    fn decode_png(pfad: &std::path::Path) -> Vec<u8> {
+        image::open(pfad).unwrap().to_rgba8().into_raw()
+    }
+
+    #[test]
+    fn tuer_schneidet_denselben_streifen_wie_der_kernel() {
+        // Paritaet bis in den Streifen: die Tuer (die auf der Farm
+        // backt) liefert bitgleich dasselbe AVI wie der Kernel.
+        let ordner = std::env::temp_dir().join(format!("re-film-tuer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        let ctx = EditorContext::new_gebootet_mit_workspace(
+            glam::Vec3::ZERO,
+            crate::settings::EngineBoot::default(),
+            None,
+            Arc::new(crate::workspace::Workspace::new(&ordner)),
+        );
+        ctx.call("seq.from_text", json!({ "text": "spur blick camera\nkey blick 0.0 pos 0 2 6 yaw 0.0 pitch -0.05\nkey blick 1.0 pos 1 2 6 yaw 0.1 pitch -0.05\nspur aktion signal\nkey aktion 0.5 sende gruss\n" }))
+            .unwrap();
+        let report = ctx
+            .call(
+                "seq.bake",
+                json!({
+                    "aus": "baken/film", "fps": 2, "breite": 16, "hoehe": 12,
+                    "passes": 1, "film": true
+                }),
+            )
+            .unwrap();
+        assert_eq!(report["video"], json!("film.avi"), "{report}");
+        // Ein Pfad im Namen ist der Tuer recht — der Kernel wehrt ab.
+        assert!(ctx
+            .call(
+                "seq.bake",
+                json!({ "aus": "baken/film2", "fps": 2, "breite": 16, "hoehe": 12,
+                        "passes": 1, "film": "klappe/film.avi" }),
+            )
+            .unwrap_err()
+            .contains("Dateiname"));
+        let kernel = ofen_film("tuer-par");
+        frames_und_streifen(&fahrt(), &win(), &kernel, None, Some("film.avi")).unwrap();
+        assert_eq!(
+            std::fs::read(kernel.join("film.avi")).unwrap(),
+            std::fs::read(ordner.join("baken/film").join("film.avi")).unwrap(),
+            "Tuer und Kernel schneiden denselben Streifen"
+        );
+        let _ = std::fs::remove_dir_all(ordner);
+        let _ = std::fs::remove_dir_all(kernel);
+    }
+
+    #[test]
+    fn ohne_film_auftrag_bleibt_der_schnitt_aus() {
+        // Ohne Auftrag bleibt der Schnitt aus: derselbe Kernel-Lauf wie
+        // jeher, kein film.avi, kein video-Feld — die alten Tore ruhen.
+        let ziel = ofen_film("ohne");
+        let bericht = frames(&fahrt(), &win(), &ziel).unwrap();
+        assert!(bericht.get("video").is_none(), "{bericht}");
+        assert!(!ziel.join("film.avi").exists());
+        let manifest: Value =
+            serde_json::from_str(&std::fs::read_to_string(ziel.join("manifest.json")).unwrap())
+                .unwrap();
+        assert!(manifest.get("video").is_none());
+        let _ = std::fs::remove_dir_all(ziel);
     }
 }

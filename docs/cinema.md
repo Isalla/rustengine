@@ -30,6 +30,12 @@ the AI. The bake kept that promise: `seq.bake` (and `re-offline
 frames --dok`) walk the sequence frame by frame over the CPU
 reference core — same document, byte-identical frames on every
 machine, location-neutral manifest beside them.
+With M28 the bake cuts to film: `film` (door) or `--video` (CLI)
+frames the very same raw images into an uncompressed RGB24 AVI
+(`bake::schneiden`) — pure byte arithmetic, no codec, so the strip
+is bit-identical on every rerun and machine, and the manifest names
+it under `video`. Picture only; the sound track follows with the
+score.
 
 ## Editor (M7)
 

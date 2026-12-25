@@ -14,12 +14,15 @@
 //!   Ausgabe plattformneutral bitstabil ist) als little-endian
 //!   f32-Tripel; `--png` legt eine tonemapped Vorschau daneben.
 //! * `re-offline frames [out-ordner] --dok folge.seq.json
-//!   [--fps N] [--breite N] [--hoehe N] [--passes N] [--kerne N]` —
-//!   backt eine Sequenz Bild für Bild (M15-7): die camera-Spur treibt
-//!   den Pfadtracer über derselben Halle, der Kernel ist
-//!   `re_editor::bake::frames` — dieselbe Tür wie `seq.bake` im
-//!   Editor. `--kerne` (M20) verteilt die Bilder auf die Backfarm —
-//!   bytegleich zum Einzelpfad.
+//!   [--fps N] [--breite N] [--hoehe N] [--passes N] [--kerne N]
+//!   [--video]` — backt eine Sequenz Bild für Bild (M15-7): die
+//!   camera-Spur treibt den Pfadtracer über derselben Halle, der
+//!   Kernel ist `re_editor::bake::frames` — dieselbe Tür wie
+//!   `seq.bake` im Editor. `--kerne` (M20) verteilt die Bilder auf
+//!   die Backfarm — bytegleich zum Einzelpfad. `--video` (M28,
+//!   Kiste 6) schneidet außer den Einzelbildern `film.avi` — ein
+//!   unkomprimierter RGB24-Streifen aus denselben Rohbildern,
+//!   bitgleich bei jedem Lauf.
 //!
 //! Alle Ausgaben sind deterministisch: gleicher Aufruf, gleiche
 //! Bytes. Das ist das Pi-/CI-Gate der Box 3 jenseits der
@@ -243,14 +246,30 @@ fn frames_cmd(args: &[String]) -> Result<()> {
             z
         }),
     };
-    let bericht = bake::frames_mit(&doc, &cfg, &ausweg, kerne).map_err(anyhow::Error::msg)?;
+    let bericht = bake::frames_und_streifen(
+        &doc,
+        &cfg,
+        &ausweg,
+        kerne,
+        if flag(args, "--video") {
+            Some("film.avi")
+        } else {
+            None
+        },
+    )
+    .map_err(anyhow::Error::msg)?;
     println!(
-        "frames {}: {} Bilder à {} x {}, {} Pässe — Manifest daneben",
+        "frames {}: {} Bilder à {} x {}, {} Pässe — Manifest daneben{}",
         ausweg.display(),
         bericht["frames"],
         bericht["breite"],
         bericht["hoehe"],
-        bericht["passes"]
+        bericht["passes"],
+        if bericht.get("video").is_some() {
+            ", Streifen film.avi"
+        } else {
+            ""
+        }
     );
     Ok(())
 }

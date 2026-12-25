@@ -31,6 +31,12 @@ Render der KI. Der Back hat dieses Versprechen eingelöst: `seq.bake`
 (und `re-offline frames --dok`) gehen die Folge Bild für Bild über
 den CPU-Referenzkern — gleiches Dokument, zeichengleiche Frames auf
 jeder Maschine, ein ortsneutrales Manifest daneben.
+Mit M28 schneidet der Back zum Film: `film` (Tür) oder `--video`
+(CLI) fassen dieselben Rohbilder zu einem unkomprimierten RGB24-AVI
+(`bake::schneiden`) — reine Byte-Arithmetik ohne Codec, darum ist
+der Streifen bei jedem Lauf und auf jeder Maschine bitgleich, und
+das Manifest nennt ihn unter `video`. Nur das Bild; der Ton folgt
+mit der Partitur.
 
 ## Editor (M7)
 
