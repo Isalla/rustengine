@@ -43,6 +43,102 @@ jobs:
       - name: No phone-home dependencies (ADR-0004)
         run: sh scripts/check-phone-home.sh
 
+  # ── Werkbank: die Profil-Matrix (aus der lokalen Pi-Endkette hergezogen) ──
+  # The Pi end-chain used to walk five feature profiles and the whole
+  # registry-audit series alone — 45-75 minutes of chain minutes for
+  # gates that need no specific hardware. The same gates now run as
+  # parallel x86 jobs; the local chain keeps only what truly needs a
+  # machine: ARM parity twin-runs, the idle-md5 proof, the headless
+  # image pins and the GPU doors on the real driver. See
+  # docs/ci.md (docs/ci.de.md).
+  profile-tests:
+    name: profile ${{ matrix.p.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        p:
+          - name: default
+            flags: ""
+            release: true
+          - name: sound
+            flags: "--features sound"
+            release: false
+          - name: dynamic
+            flags: "--features dynamic"
+            release: true
+          - name: wasm
+            flags: "--features wasm"
+            release: true
+          - name: dynamic+wasm
+            flags: "--features dynamic,wasm"
+            release: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: profile-${{ matrix.p.name }}
+      - name: Editor lib tests (${{ matrix.p.name }})
+        run: cargo test -p re-editor --lib ${{ matrix.p.flags }}
+      - name: Release build (${{ matrix.p.name }})
+        if: matrix.p.release
+        run: cargo build --release -p re-editor ${{ matrix.p.flags }}
+
+  # The audit series: every profile must build the very same registry
+  # it does locally, with the standing picture in
+  # scripts/ci/profil-sollbild.txt — tool count, panel count, zero
+  # problems. A new door changes a number here on purpose: that is the
+  # proof the door arrived on x86 too. The `+gast` profiles also prove
+  # the sandbox stays silent (ADR-0007): a wasm guest may compute, but
+  # must never appear in the registry.
+  registry-audits:
+    name: audit ${{ matrix.a.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        a:
+          - name: default
+            flags: ""
+            extras: ""
+          - name: sound
+            flags: "--features sound"
+            extras: ""
+          - name: dynamic
+            flags: "--features dynamic"
+            extras: ""
+          - name: dynamic+hello
+            flags: "--features dynamic"
+            extras: "--plugin target/debug/libre_plugin_hello.so"
+          - name: wasm
+            flags: "--features wasm"
+            extras: ""
+          - name: wasm+gast
+            flags: "--features wasm"
+            extras: "--wasm-plugin scripts/ci/gast.wat"
+          - name: dynamic+wasm
+            flags: "--features dynamic,wasm"
+            extras: ""
+          - name: dynamic+wasm+voll
+            flags: "--features dynamic,wasm"
+            extras: "--plugin target/debug/libre_plugin_hello.so --wasm-plugin scripts/ci/gast.wat"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: audit-${{ matrix.a.name }}
+      - name: Build the native example plugin (feature `dynamic`)
+        if: contains(matrix.a.extras, 'libre_plugin_hello')
+        run: cargo build -p re-plugin-hello
+      - name: Registry audit (${{ matrix.a.name }})
+        run: >-
+          cargo run -q -p re-editor --bin re-editor ${{ matrix.a.flags }} --
+          --registry-audit ${{ matrix.a.extras }} > audit.json
+      - name: Compare against the standing picture
+        run: python3 scripts/ci/profil-vergleich.py '${{ matrix.a.name }}' audit.json
+
   # M9/ADR-0006: Go services are stdlib-only — GOPROXY=off proves the
   # module never reaches for the network to build or test.
   go:

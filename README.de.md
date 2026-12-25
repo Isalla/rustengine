@@ -43,7 +43,7 @@ ebenfalls durch — der deterministische Task-Kern mit fester
 Join-Reihenfolge und seine ersten drei Abnehmer: die
 Bake-Farm, die Feldlöser und die KTX2-Streaming-Dekompression,
 jeder bytegleich zu seinem sequentiellen Weg. Als nächstes
-folgt M21, der Spiel-Kreislauf-Kasten. Die maschinelle Prüfung steht auf **306 Registry-Tools / 17 Panels /
+folgt M21, der Spiel-Kreislauf-Kasten. Die maschinelle Prüfung steht auf **343 Registry-Tools / 17 Panels /
 null Probleme** — derselbe Bericht, den die CI als Tor nimmt. Die
 vorige Ära schloss als **v0.3.0** (2026-12-13); ihre volle
 Geschichte — jeder Meilenstein, die Sicherheits-Phase, der
@@ -70,9 +70,14 @@ Push fährt dieselben Tore:
 - **Feindliches Tür-Fuzz** (`tueren_fuzz`): Tausende feindliche
   Aufrufe pro Lauf halten jede Registry-Tür im Antworten oder
   Ablehnen — nie im Paniken.
-- **Registry-Prüfung als CI-Tor** (`editor.registry.audit`): 306
+- **Registry-Prüfung als CI-Tor** (`editor.registry.audit`): 343
   Tools / 17 Panels / null Probleme — jedes lebende Panel hat eine
   aufrufbare Tür, jedes Preset bindet nur vorhandene Fähigkeiten.
+- **Profil-Matrix auf x86** (`profile-tests`, `registry-audits`): die
+  fünf Merkmalsprofile und die acht Audit-Profile — inklusive des
+  Wasm-Sandkasten-Gastes — laufen als parallele GitHub-Jobs gegen ein
+  Sollbild, dieselben Tore, die früher 45-75 Minuten lokale
+  Kettenzeit kosteten ([docs/ci.de.md](docs/ci.de.md)).
 - **Goldstempel:** vier Referenzbilder des Renderers und eine
   Konsolen-Matrix über neun Ziele müssen bei jeder bildfähigen
   Änderung bytegleich bleiben.

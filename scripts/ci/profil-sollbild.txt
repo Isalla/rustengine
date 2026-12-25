@@ -1,0 +1,22 @@
+# Sollbild der Registry-Audits — je Profil: werkzeuge panels probleme
+#
+# Gemessen auf dem Build-Rechner (x86_64, rust 1.98.1) am 2026-12-25,
+# mit dem Stand der Werkbank-Kiste. Der CI-Job `registry-audits` und
+# die lokale Kette vergleichen gegen diese Zeilen durch
+# scripts/ci/profil-vergleich.py.
+#
+# Eine neue Capability-Tuer hebt die Zahl des Profils — dann ist diese
+# Datei nachziehen, nicht das Tor ausschalten. Die Abstaende sind die
+# eigentliche Aussage, gemessen am 2026-12-25: `dynamic` bringt zwei
+# eigene Tueren mit, `wasm` keine, das Native-Beispiel-Plugin eine, und
+# ein Wasm-Gast keine (Sandkiste: rechnet, spricht nie).
+#
+# profil              werkzeuge panels probleme
+default               343       17     0
+sound                 343       17     0
+dynamic               345       17     0
+dynamic+hello         346       17     0
+wasm                  343       17     0
+wasm+gast             343       17     0
+dynamic+wasm          345       17     0
+dynamic+wasm+voll     346       17     0

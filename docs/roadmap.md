@@ -37,8 +37,8 @@ honest state of repair. ✅ done and test-covered · 🟡 partially built ·
 simulation, media, online side, AI-native doors, procedural worlds
 and cinema — closed by the security & bug phase (2026-12-13) and
 shipped as **v0.3.0**, at 259 audited registry tools / 17 panels;
-the count runs on, box by box, in the Phase 2 sections below (M16
-stands at 306 as this line is written). The detailed history of
+the count runs on, box by box, in the Phase 2 sections below (343 as
+this line is written). The detailed history of
 every box stays in the milestone sections below; M0 (repo bootstrap)
 belongs to this phase as well.*
 
@@ -1221,7 +1221,21 @@ day: the same gates run 0.4-2.5 min per job on the x86 CI runners,
       parallel GitHub jobs — same gates, same counts, x86-proven.
       The local chain shrinks to what truly needs the Pi: ARM
       parity twin-runs, the idle-md5 proof, GPU doors on the real
-      driver
+      driver — *the matrix landed: `profile-tests` runs the five
+      feature profiles (default/sound/dynamic/wasm/dynamic+wasm) as
+      lib tests plus release builds, and `registry-audits` runs the
+      eight audit profiles (with native plugin and wasm-guest
+      variants) against a standing picture in
+      `scripts/ci/profil-sollbild.txt` through
+      `scripts/ci/profil-vergleich.py`; the sandbox guest itself moved
+      into the repo as `scripts/ci/gast.wat`, so CI and chain feed the
+      same module ([docs/ci](ci.md)). The numbers were measured on
+      this x86 box, not copied from the retired Pi chain. Honest
+      leftovers: the jobs only prove themselves on the next push; the
+      workshop chain scripts still call their own out-of-repo audit
+      formatter instead of the new repo scripts; and the
+      release-timing plus ARM/idle/GPU proofs deliberately stay
+      local.*
 - [ ] Crash reporting: minidumps and a readable last-frame trail on
       the native targets — a fall that leaves evidence (gap audit
       2026-12-16)

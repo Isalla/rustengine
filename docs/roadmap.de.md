@@ -40,8 +40,8 @@ Editor, Simulation, Medien, Online-Seite, KI-native Türen,
 prozedurale Welten und Kino — geschlossen von der Sicherheits- und
 Bug-Phase (2026-12-13) und als **v0.3.0** ausgeliefert, bei 259
 geprüften Registry-Tools / 17 Panels; die Zahl läuft in den
-Phase-2-Abschnitten unten weiter (M16 steht bei 306, soweit diese
-Zeile schreibt). Die Detailgeschichte jedes Kastens bleibt in
+Phase-2-Abschnitten unten weiter (343, soweit diese Zeile
+schreibt). Die Detailgeschichte jedes Kastens bleibt in
 den Meilenstein-Abschnitten unten; M0 (Repo-Grundstein) gehört auch
 zu dieser Phase.*
 
@@ -1323,7 +1323,20 @@ als volle lokale Kette auf dem Pi.*
       parallele GitHub-Jobs — gleiche Tore, gleiche Zahlen,
       x86-bewiesen. Die lokale Kette schrumpft aufs Pi-Eigene:
       ARM-Paritäts-Zwillingsläufe, der Idle-md5-Beweis, GPU-Türen
-      am echten Treiber
+      am echten Treiber — *die Matrix ist gelandet: `profile-tests` läuft die
+      fünf Merkmalsprofile (Standard/sound/dynamic/wasm/dynamic+wasm)
+      als Lib-Tests plus Release-Bauten, `registry-audits` läuft die
+      acht Audit-Profile (mit Native-Plugin- und Wasm-Gast-Varianten)
+      gegen ein Sollbild in `scripts/ci/profil-sollbild.txt` durch
+      `scripts/ci/profil-vergleich.py`; der Sandkasten-Gast selbst ist
+      als `scripts/ci/gast.wat` ins Repo gewandert, sodass CI und
+      Kette denselben Modul füttern ([docs/ci.de](ci.de.md)). Die
+      Zahlen sind auf diesem x86-Rechner gemessen, nicht von der
+      retireden Pi-Kette abgeschrieben. Ehrliche Resten: die Jobs
+      beweisen sich erst mit dem nächsten Push; die Ketten-Skripte der
+      Werkstatt rufen weiter ihren eigenen Audit-Formatierer außerhalb
+      des Repos statt der neuen Repo-Skripte; und Release-Zeitmessung
+      wie ARM-/Idle-/GPU-Beweise bleiben bewusst lokal.*
 - [ ] Absturz-Meldung: Minidumps und eine lesbare Letzte-Bild-Spur
       auf den geborenen Zielen — ein Sturz, der Spuren hinterlässt
       (Lücken-Abgleich 2026-12-16)
