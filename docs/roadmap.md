@@ -1016,6 +1016,22 @@ stack once the media basics are through. Plan details:
       the M8 effect path and `schwimmen.naesse` wetness drives
       material response; the reading door stands, the consumer side
       in particles and materials is what remains
+      *(both feeds landed 2026-12-25: `re-editor::gischt` hangs the
+      consumer seam `gischt.*` on the registry — `gischt.stoss`
+      drops the body through the untouched `schwimmen::aufschlag`
+      core and hands the spray count it reports to a live `re_vfx`
+      world (chain Emit→Gravity→Drag, bursts stack in the plugin's
+      collection, `gischt.rollt` ages them, `gischt.stand` keeps the
+      book), and `gischt.wirkung` leads the reading door's wetness
+      through the very `re_render::benetzt` core behind
+      `meer.befeuchtung`; parity gate: bit-identical report at the
+      same wetness, a dry body stays bit-exact untouched (6 gates in
+      `gischt.rs`; producer doors and gold stamps untouched).
+      Honest leftovers: the foam value is reported, not scattered;
+      the material effect ends at the door — the scene matte
+      (`felsfeuchte`) stays rain-driven and does not tap the body
+      yet, and the picture path must still pick the spray
+      particles up)*
 - [ ] Cloud deformation by wind (cloud box, registered 2026-12-23):
       wind direction and strength shape the cloud deck — the shell
       drags with the world clock, fresh gales roll it crosswind into

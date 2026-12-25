@@ -1106,7 +1106,24 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       Teilchen an den M8-Effektpfad und die Nässe aus
       `schwimmen.naesse` treibt die Materialantwort; die lesende
       Tür steht, es fehlt die Verbraucherseite bei Teilchen und
-      Material
+      Material *(beide Speisungen sind seit 2026-12-25 gebaut:
+      `re-editor::gischt` hängt die Verbraucher-Naht `gischt.*` an
+      die Registry — `gischt.stoss` lässt eine Kugel durch die
+      unveränderte `schwimmen::aufschlag`-Kernrechnung platschen und
+      übergibt die gemeldete Spritzwasser-Zahl an eine lebende
+      `re_vfx`-Welt
+      (Kette Emit→Gravity→Drag, die Bursts stapeln sich in der
+      Sammlung des Plug-ins, `gischt.rollt` lässt sie altern,
+      `gischt.stand` führt das Buch); `gischt.wirkung` führt die
+      Benetzung der Lesetür durch denselben `re_render::benetzt`-
+      Kern wie `meer.befeuchtung` — Paritäts-Tor: bitgleiche
+      Meldung bei derselben Feuchte, ein trockener Körper bleibt
+      bitgenau unbewegt (6 Tore in `gischt.rs`; Producer-Türen und
+      Goldstempel unangetastet). Ehrliche Reste: der Schaumwert
+      wird nur gemeldet, nicht gestreut; die Materialwirkung endet
+      an der Tür — die Szenen-Matte (`felsfeuchte`) bleibt
+      regengetrieben und zapft den Körper noch nicht, und der
+      Bildpfad muss die Gischt-Teilchen erst abholen)*
 - [ ] Wolkenverformung durch Wind (Wolkenkasten, registriert
       2026-12-23): Windrichtung und -stärke formen die Wolkendecke —
       die Hülle zieht mit der Weltuhr, Raumwind walzt sie quer zu

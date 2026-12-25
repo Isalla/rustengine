@@ -508,14 +508,20 @@ Four eras joined the registry after the basics above:
   `CellSource` seam as file-backed cells, PCG graphs compiling into
   ECS schedules, hand edits as mergeable deltas, and chapter baking
   (`pcg.backe`) proven per cell: baked == streamed.
-- **Water (`wasser.*`, `meer.*`, `schwimmen.*`)** — authored river
+- **Water (`wasser.*`, `meer.*`, `schwimmen.*`, `gischt.*`)** — authored river
   centrelines that carve the live terrain, a deterministic FFT sea
   (storm parameter sets, the scrolling spectral patch with its
   on-device mirror, whitecaps folded from the crest trace, a
   shallow-water solver with coast mask and breaking ledger) and two
   tiers of physics coupling: bodies float on the tile, or displace
   the shallow-water sheet — with honest refusal where no solver
-  stands behind. `meer.wetter*` drives the storm from a seeded
+  stands behind. The consumer seam `gischt.*` picks up the two
+  reading doors of box 5c: `gischt.stoss` hands the impact fold's
+  spray to the M8 particle path (a live effect world whose bursts
+  stack, age through `gischt.rollt`, and keep a book in
+  `gischt.stand`), and `gischt.wirkung` leads the reading door's
+  wetness through the very core behind `meer.befeuchtung` —
+  bit-identical parity, and a dry body stays untouched. `meer.wetter*` drives the storm from a seeded
   synthetic pressure map — and with `meer.wetter_drift` it steers a
   floating body: wind read at the ship per interval, tile re-baked
   to match; give it a `segl` block and the ship sails on the wind

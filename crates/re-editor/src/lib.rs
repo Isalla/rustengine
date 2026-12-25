@@ -29,6 +29,7 @@ pub mod dynplugin;
 pub mod felsfeuchte;
 pub mod film;
 pub mod flachwasser;
+pub mod gischt;
 pub mod glanz;
 pub mod hafen;
 pub mod import;

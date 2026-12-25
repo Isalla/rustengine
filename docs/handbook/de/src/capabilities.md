@@ -538,13 +538,20 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   ECS-Schedules compilieren, Hand-Edits als mergebare Deltas und
   Kapitel-Backen (`pcg.backe`), je Zelle bewiesen: gebacken ==
   gestreamt.
-- **Wasser (`wasser.*`, `meer.*`, `schwimmen.*`)** — authorte
+- **Wasser (`wasser.*`, `meer.*`, `schwimmen.*`, `gischt.*`)** — authorte
   Fluss-Mittellinien, die das live Relief carven; ein deterministisches
   FFT-Meer (Sturm-Parametersätze, das scrollende Spektralblatt samt
   Geräte-Spiegel, Hauben aus der Kamm-Faltung, ein Flachwasser-Löser
   mit Küstenmaske und Brandungs-Buch) und zwei Physik-Kopplungs-Stufen:
   Körper schwimmen auf der Kachel oder verdrängen das Flachwasser-Blatt
-  — mit ehrlicher Absage, wo kein Löser dahintersteht. `meer.wetter*`
+  — mit ehrlicher Absage, wo kein Löser dahintersteht. Die
+  Verbraucher-Naht `gischt.*` holt die beiden Lesetüren der Kiste 5c
+  ab: `gischt.stoss` übergibt das Spritzwasser des Aufschlag-Falts
+  an den M8-Partikelpfad (eine lebende Effektwelt, deren Bursts
+  sich stapeln, über `gischt.rollt` altern und in `gischt.stand`
+  ein Buch führen), und `gischt.wirkung` führt die Nässe der
+  Lesetür durch denselben Kern wie `meer.befeuchtung` — bitgleiche
+  Parität, und ein trockener Körper bleibt unbewegt. `meer.wetter*`
   treibt den Sturm aus einer gesäten synthetischen Druckkarte — und
   mit `meer.wetter_drift` steuert es einen schwimmenden Körper: Wind
   je Intervall am Schiff gelesen, das Blatt dazu neu verbacken; mit
