@@ -675,8 +675,13 @@ Four eras joined the registry after the basics above:
   library, a runtime player that boots the project's intro,
   text→cutscene through the assistant door (`seq.ai.direct`),
   signal tracks handing chapter changes to gameplay (`signal.poll`
-  consumes each event exactly once), and a deterministic frame bake
-  (`seq.bake` — the same door the `re-offline frames` CLI uses).
+  consumes each event exactly once), a deterministic frame bake
+  (`seq.bake` — the same door the `re-offline frames` CLI uses), and
+  a camera layer over it: `spur <name> camera weich` rides a
+  Catmull-Rom curve through the keys, keys hold `blick` (a look-at
+  point) and `fov` (crash zoom, radians), and `cutscene.play` takes
+  `bis` for a loop range plus `schwebe` to blend across a jump into
+  the middle of a sequence.
 - **Voice and hearing (`voice.convert`, `mikro.*`)** — AI voices on
   the mixer rail; microphone capture, WAV export and transcript,
   all behind doors.

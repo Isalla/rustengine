@@ -1138,6 +1138,7 @@ mod live {
                         position: ort,
                         yaw: dreh,
                         pitch: neigung,
+                        fov: None,
                     },
                 ),
                 input: Default::default(),
@@ -2503,6 +2504,7 @@ mod live {
                 position: ort,
                 yaw,
                 pitch: neigung,
+                fov: None,
             },
             None => EditorCamera::new(Vec3::new(0.0, 80.0, 0.0)),
         };

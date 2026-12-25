@@ -647,6 +647,7 @@ mod tests {
                 name: "blick".into(),
                 kind: TrackKind::Camera,
                 entity: None,
+                weicher: false,
                 keys: vec![
                     crate::seq::Key {
                         t: 0.0,

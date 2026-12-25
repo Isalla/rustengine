@@ -1264,7 +1264,17 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
       (`re-world::ego`)
 - [x] Welt-Werkzeuge für Agenten: Streaming- und Szenen-Abfragen auf der
       geteilten Capability-Registry (`re-agent::world`)
-- [ ] Kamera- & Timeline-Layer ([cinema.de](cinema.de.md))
+- [ ] Kamera- & Timeline-Layer ([cinema.de](cinema.de.md)) — *die
+      Kamera-Schicht ist gelandet: `weich` erklärte Kamera-Spuren
+      fahren eine Catmull-Rom-Kurve, Keys halten `blick`
+      (Blickpunkt) und `fov` (Crash-Zoom) bereit, und `cutscene.play`
+      kennt `bis` (Schleifen-Bereich) sowie `schwebe` (Blende über
+      einen Sprung in die Folgenmitte). Player und `seq.apply` teilen
+      denselben Abtaster wie `seq.bake`/`re-offline frames`, deshalb
+      bleiben alte Dokumente bytegleich. Offen bleibt das
+      interaktive Timeline-Panel — ein GUI-Dopesheet mit
+      Kurvengriffen und Key-Ziehen im Viewport — und die
+      Blend-Zonen *zwischen* Folgen.*
 - [ ] Erster spielbarer Rundflug: RTS-Vertikalschnitt durch alles
 
 ## Sicherheits- und Bug-Phase — das Tor vor der Inhalts-Ära ✅

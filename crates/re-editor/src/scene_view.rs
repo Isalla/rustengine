@@ -141,11 +141,12 @@ pub fn scene_bounds(batches: &[DrawBatch<'_>]) -> Option<(Vec3, Vec3)> {
 // und die `level.gizmo.*`-Werkzeuge rufen GENAU diese Funktionen auf —
 // was die Agentin per Pixel sagt, tut die Maus haargenau.
 
-use crate::{EditorCamera, FOV_EDITOR};
+use crate::EditorCamera;
 
 /// Blickrichtung (normalisiert) durch einen Viewport-Pixel — dieselbe
 /// Mathematik wie [`EditorCamera::camera`]: vertikaler Oeffnungswinkel
-/// [`FOV_EDITOR`], Seitenverhaeltnis Breite/Hoehe, Pixel von oben links.
+/// der Kamera (`fov`, sonst [`crate::FOV_EDITOR`]), Seitenverhaeltnis Breite/Hoehe,
+/// Pixel von oben links.
 /// Die Basis folgt exakt der `look_at`-Konstruktion der Renderkamera
 /// (`rechts = vor x Y`, `hoch = rechts x vor`), damit trifft, was man
 /// sieht. `None` bei leerer Flaeche oder entarteter Richtung.
@@ -162,7 +163,7 @@ pub fn pixel_strahl(
     let vor = cam.forward();
     let rechts = cam.right();
     let hoch = rechts.cross(vor);
-    let schraege = (FOV_EDITOR * 0.5).tan();
+    let schraege = (cam.fov_wirksam() * 0.5).tan();
     let nx = (px - breite * 0.5) / (breite * 0.5) * schraege * (breite / hoehe);
     let ny = (hoehe * 0.5 - py) / (hoehe * 0.5) * schraege;
     let richtung = (vor + rechts * nx + hoch * ny).normalize_or_zero();
@@ -192,7 +193,7 @@ pub fn pixel_aus_welt(
     if zz <= 1e-6 {
         return None;
     }
-    let schraege = (FOV_EDITOR * 0.5).tan();
+    let schraege = (cam.fov_wirksam() * 0.5).tan();
     Some([
         (0.5 + 0.5 * rel.dot(rechts) / zz / schraege / (breite / hoehe)) * breite,
         (0.5 - 0.5 * rel.dot(hoch) / zz / schraege) * hoehe,

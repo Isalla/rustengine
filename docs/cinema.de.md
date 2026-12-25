@@ -46,6 +46,32 @@ Spline-Griffen — dieselben Auswahl-Werkzeuge wie im Mesh-Editor
 (Panzer-Fall): was man anklicken kann, kann man keyen.
 Playhead, Loop-Bereiche, Blend-Zonen zwischen Sequenzen.
 
+## Kamera-Schicht (Signature-Kiste)
+
+Die Kamera-Spur endet nicht mehr beim geraden `pos/yaw/pitch`-Pfad.
+Eine mit `weich` erklärte Spur (`spur <name> camera weich`, oder
+`seq.track.add` mit `weich: true`) fährt ihre Position als
+gleichmäßige Catmull-Rom-Kurve durch die Keys — die Kurve trifft jeden Key
+auf die Nachkommastelle, und eine Spur ohne den Schalter sampelt
+zeichengleich wie der alte lineare Kern. Zwei Felder pro Key sind
+Haltewerte, die nie gemischt werden: `blick x y z` richtet die Kamera
+auf einen Punkt (leitet Gier/Nick mit derselben Mathematik wie
+`EditorCamera::forward` ab) und `fov <radiant>` setzt den vertikalen
+Öffnungswinkel — ohne Satz bleibt `FOV_EDITOR`, deshalb rendert jede
+bestehende Szene unverändert. `seq.bake` und
+`re-offline frames --dok` laufen über denselben Abtaster; alte
+Dokumente bleiben baubedingt bytegleich (die kürzeste Drehung greift
+erst jenseits von π).
+
+Der Spieler hat die beiden Schnittplatz-Bequemlichkeiten bekommen:
+`cutscene.play` nimmt `bis` — das Ende der Abspiel-Range, sodass die
+Schleife mit `schleife` innerhalb von `[von, bis]` läuft statt über
+die ganze Folge — und `blende` deckt jetzt auch den Sprung in die
+Mitte einer Folge ab, wenn `schwebe: true` das verlangt. Ohne den
+Schalter bleibt der Sprung ein bewusster Schnitt wie zuvor.
+`cutscene.status` und `cutscene.tick` melden die wirksame `range`,
+und `seq.get` nennt für Kamera-Spuren ihr `weich`.
+
 ## Im Spiel
 
 `re-cinema`-Player: Spiel pausiert Logik, Player übergibt Kontrolle,

@@ -45,6 +45,30 @@ spline handles — the same selection tools as in the mesh editor (tank
 case): whatever you can click, you can key. Playhead, loop ranges,
 blend zones between sequences.
 
+## Camera layer (Signature box)
+
+The camera track does not stop at a linear `pos/yaw/pitch` path any
+more. A track declared `weich` (`spur <name> camera weich`, or
+`seq.track.add` with `weich: true`) drives its position through a
+uniform Catmull-Rom curve over the keys — the curve still hits every
+key exactly, so a track without the flag samples bit-identical to the
+old linear core. Two fields per key are hold values that never
+interpolate: `blick x y z` aims the camera at a point (deriving
+yaw/pitch with the same math as `EditorCamera::forward`) and `fov
+<radians>` sets the vertical opening angle — unset keeps
+`FOV_EDITOR`, so every existing scene renders unchanged. `seq.bake`
+and `re-offline frames --dok` ride the same sampler; old documents
+stay byte-identical by construction (shortest-arc yaw only kicks in
+beyond π).
+
+The player gained the two cut-room conveniences: `cutscene.play`
+accepts `bis` — the end of the playback range, so with `schleife` the
+loop runs inside `[von, bis]` instead of over the whole sequence — and
+`blende` now also covers a jump into the middle of a sequence when
+`schwebe: true` asks for it. Without that flag a jump stays a
+deliberate cut, as before. `cutscene.status` and `cutscene.tick`
+report the active `range`, and `seq.get` names a track's `weich`.
+
 ## In the game
 
 `re-cinema` player: the game pauses logic, the player hands over

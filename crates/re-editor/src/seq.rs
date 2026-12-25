@@ -106,6 +106,11 @@ pub struct Track {
     pub kind: TrackKind,
     pub entity: Option<u32>,
     pub keys: Vec<Key>,
+    /// Kamera-Spuren: weiche Fahrt (Catmull-Rom durch die Keys) statt
+    /// gerader Linienzüge. `#[serde(default)]` — alte Dokumente auf
+    /// dem Blech bleiben hart, wie sie geschrieben wurden.
+    #[serde(default)]
+    pub weicher: bool,
 }
 
 impl Track {
@@ -168,6 +173,7 @@ impl SeqDoc {
                 "entity": t.entity,
                 "keys": t.keys.len(),
                 "zeiten": t.keys.iter().map(|k| k.t).collect::<Vec<_>>(),
+                "weich": matches!(t.kind, TrackKind::Camera) && t.weicher,
             })).collect::<Vec<_>>(),
             "dauer": self.dauer(),
         })
@@ -200,6 +206,9 @@ impl SeqDoc {
         }
         let span = b.t - a.t;
         let f = if span <= 0.0 { 0.0 } else { (t - a.t) / span };
+        if matches!(track.kind, TrackKind::Camera) {
+            return sample_kamera(track, idx, t);
+        }
         lerp_value(&a.wert, &b.wert, f)
             .ok_or_else(|| format!("Spur '{}': Werte sind nicht mischbar", track.name))
     }
@@ -209,9 +218,11 @@ impl SeqDoc {
     /// ```text
     /// # Kommentar
     /// spur kamera camera
+    /// spur kurve camera weich
     /// spur tor property entity=3
     /// key kamera 0.0 pos 1 2 3 yaw 0.25 pitch -0.1
     /// key kamera 2.0 pos 4 2 3 yaw 0.75 pitch -0.2
+    /// key kurve 1.0 pos 0 2 0 blick 5 1 5 fov 0.9
     /// key tor 1.0 pos 0 2 0
     /// key clip 0.5 zeit 1.25
     /// key funkel 1.0 an
@@ -235,12 +246,17 @@ impl SeqDoc {
                     let kind =
                         TrackKind::parse(f[2]).map_err(|e| format!("Zeile {zeile_nr}: {e}"))?;
                     let mut entity = None;
+                    let mut weicher = false;
                     for ta in &f[3..] {
                         if let Some(rest) = ta.strip_prefix("entity=") {
                             entity =
                                 Some(rest.parse::<u32>().map_err(|_| {
                                     format!("Zeile {zeile_nr}: entity-Zahl erwartet")
                                 })?);
+                        } else if *ta == "weich" {
+                            // Signature-Kiste: weiche Kameraspur
+                            // (Catmull-Rom durch die Keys) statt gerade.
+                            weicher = true;
                         } else {
                             return Err(format!("Zeile {zeile_nr}: unbekanntes Attribut '{ta}'"));
                         }
@@ -258,6 +274,7 @@ impl SeqDoc {
                         kind,
                         entity,
                         keys: Vec::new(),
+                        weicher,
                     });
                 }
                 Some("key") => {
@@ -293,6 +310,7 @@ fn key_value(kind: TrackKind, teile: &[&str]) -> Result<Value, String> {
     match kind {
         TrackKind::Camera => {
             let (mut pos, mut yaw, mut pitch) = ([0.0; 3], 0.0_f64, 0.0_f64);
+            let (mut fov, mut blick): (Option<f64>, Option<[f64; 3]>) = (None, None);
             let mut i = 0;
             while i < teile.len() {
                 match teile[i] {
@@ -313,10 +331,37 @@ fn key_value(kind: TrackKind, teile: &[&str]) -> Result<Value, String> {
                         pitch = zahl(teile.get(i + 1).ok_or("'pitch' braucht eine Zahl")?)?;
                         i += 2;
                     }
+                    "fov" => {
+                        fov = Some(zahl(teile.get(i + 1).ok_or("'fov' braucht eine Zahl")?)?);
+                        i += 2;
+                    }
+                    "blick" => {
+                        if i + 3 >= teile.len() {
+                            return Err("'blick' braucht drei Zahlen".into());
+                        }
+                        blick = Some([
+                            zahl(teile[i + 1])?,
+                            zahl(teile[i + 2])?,
+                            zahl(teile[i + 3])?,
+                        ]);
+                        i += 4;
+                    }
                     other => return Err(format!("unbekanntes Feld '{other}'")),
                 }
             }
-            Ok(json!({ "position": pos, "yaw": yaw, "pitch": pitch }))
+            let mut aus = serde_json::Map::new();
+            aus.insert("position".into(), json!(pos));
+            aus.insert("yaw".into(), json!(yaw));
+            aus.insert("pitch".into(), json!(pitch));
+            // Haltewerte (Signature-Kiste): Blickpunkt und Öffnungs-
+            // winkel — gesetzt oder gar nicht, nie geblendet.
+            if let Some(v) = fov {
+                aus.insert("fov".into(), json!(v));
+            }
+            if let Some(v) = blick {
+                aus.insert("blick".into(), json!(v));
+            }
+            Ok(Value::Object(aus))
         }
         TrackKind::Property => {
             if teile.first() != Some(&"pos") || teile.len() < 4 {
@@ -382,6 +427,116 @@ fn lerp_value(a: &Value, b: &Value, f: f64) -> Option<Value> {
         }
         _ => None,
     }
+}
+
+/// Winkel-Mischung auf dem kürzesten Bogen (Rad): die Differenz wird
+/// in (-π, π] gewickelt. Zwei Keys bei ±π drehen durch den Rücken
+/// nicht um die halbe Welt.
+fn winkel_kurz(a: f64, b: f64, f: f64) -> f64 {
+    let d = {
+        let d = (b - a) % (2.0 * std::f64::consts::PI);
+        if d > std::f64::consts::PI {
+            d - 2.0 * std::f64::consts::PI
+        } else if d < -std::f64::consts::PI {
+            d + 2.0 * std::f64::consts::PI
+        } else {
+            d
+        }
+    };
+    a + d * f
+}
+
+/// Gleichmäßige Catmull-Rom-Stufe durch vier Punkte (t in [0,1]).
+fn krull(p0: f64, p1: f64, p2: f64, p3: f64, t: f64) -> f64 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    0.5 * ((2.0 * p1)
+        + (-p0 + p2) * t
+        + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+        + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
+}
+
+/// Wert eines Kamera-Keys: Position (drei endliche Zahlen) und
+/// Gier/Nick; `None` bei untauglichem Key.
+fn kamera_pose(wert: &Value) -> Option<([f64; 3], f64, f64)> {
+    let p = wert.get("position")?.as_array()?;
+    if p.len() != 3 {
+        return None;
+    }
+    let mut ort = [0.0f64; 3];
+    for (slot, x) in ort.iter_mut().zip(p) {
+        *slot = x.as_f64()?;
+    }
+    if ort.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let yaw = wert.get("yaw").and_then(Value::as_f64).unwrap_or(0.0);
+    let pitch = wert.get("pitch").and_then(Value::as_f64).unwrap_or(0.0);
+    Some((ort, yaw, pitch))
+}
+
+/// Kamera-Sonderweg durch `sample`: Position hart geradlinig oder
+/// weich per Catmull-Rom (Key `weicher`), Gier auf dem kürzesten
+/// Bogen, Nick linear; `fov` und `blick` sind Haltewerte — sie
+/// springen mit dem zeitlich nächstliegenden Key (Bei gleichem
+/// Abstand gewinnt der frühere). Ohne gültige Position ist der
+/// Span ehrlich unmi­schbar — dieselbe Meldung wie der Misch-Kern.
+fn sample_kamera(track: &Track, idx: usize, t: f64) -> Result<Value, String> {
+    let unvertraglich = || format!("Spur '{}': Werte sind nicht mischbar", track.name);
+    let keys = &track.keys;
+    let (a, b) = (&keys[idx], &keys[idx + 1]);
+    let (pa, ya, ra) = kamera_pose(&a.wert).ok_or_else(unvertraglich)?;
+    let (pb, yb, rb) = kamera_pose(&b.wert).ok_or_else(unvertraglich)?;
+    let span = b.t - a.t;
+    let f = if span <= 0.0 { 0.0 } else { (t - a.t) / span };
+    let ort = if track.weicher {
+        // Die Rand-Keys werden am Anfang/Ende wiederholt — die Kurve
+        // trifft den letzten Key tangential, ohne ihn zu überlaufen.
+        let (p0, p3) = (
+            keys.get(idx.wrapping_sub(1))
+                .and_then(|k| kamera_pose(&k.wert))
+                .unwrap_or((pa, ya, ra)),
+            keys.get(idx + 2)
+                .and_then(|k| kamera_pose(&k.wert))
+                .unwrap_or((pb, yb, rb)),
+        );
+        let f = f.clamp(0.0, 1.0);
+        [
+            krull(p0.0[0], pa[0], pb[0], p3.0[0], f),
+            krull(p0.0[1], pa[1], pb[1], p3.0[1], f),
+            krull(p0.0[2], pa[2], pb[2], p3.0[2], f),
+        ]
+    } else {
+        // Linear: bitgleich zum alten Misch-Kern (x + (y - x) * f).
+        [
+            pa[0] + (pb[0] - pa[0]) * f,
+            pa[1] + (pb[1] - pa[1]) * f,
+            pa[2] + (pb[2] - pa[2]) * f,
+        ]
+    };
+    // Haltewerte: nächstliegender Key, bei Gleichstand der frühere.
+    let halt = |feld: &str| -> Option<Value> {
+        let (quelle, andere) = if (a.t - t).abs() <= (b.t - t).abs() {
+            (&a.wert, &b.wert)
+        } else {
+            (&b.wert, &a.wert)
+        };
+        quelle
+            .get(feld)
+            .cloned()
+            .or_else(|| andere.get(feld).cloned())
+    };
+    let mut aus = serde_json::Map::new();
+    aus.insert("position".into(), json!(ort));
+    aus.insert("yaw".into(), json!(winkel_kurz(ya, yb, f)));
+    aus.insert("pitch".into(), json!(ra + (rb - ra) * f));
+    if let Some(v) = halt("fov") {
+        aus.insert("fov".into(), v);
+    }
+    if let Some(v) = halt("blick") {
+        aus.insert("blick".into(), v);
+    }
+    Ok(Value::Object(aus))
 }
 
 /// Shared-Handle fuer Panel, Werkzeuge und Wiedergabe.
@@ -687,12 +842,12 @@ mit EINEM JSON-Objekt ohne jeden weiteren Text:
 Felder: 'titel' kurz; 'einstellungen' zwei bis sechs Shot-Notizen (Zeit in \
 Sekunden, Bildbeschreibung in Deutsch); 'rezept' die Text-Rezeptur als ein \
 String, Zeilen durch Zeilenumbrüche getrennt, in exakt dieser Grammatik:
-  spur <name> camera                 Kameraspur
+  spur <name> camera [weich]        Kameraspur ('weich': Curve durch Keys)
   spur <name> anim                   Animations-Koppler
   spur <name> fx                     Effekt-Schalter
   spur <name> audio                  Audio-Schalter
   spur <name> signal                 Signal-Spur (Gameplay-Aktionen)
-  key <name> <t> pos x y z [yaw a] [pitch b]   (camera; Winkel in Radiant)
+  key <name> <t> pos x y z [yaw a] [pitch b] [fov w] [blick x y z]   (camera; Winkel in Radiant; 'blick' zielt auf einen Punkt, 'fov' setzt den Öffnungswinkel)
   key <name> <t> zeit <t2>           (anim)
   key <name> <t> an|aus              (fx)
   key <name> <t> ereignis <n> an|aus (audio)
@@ -737,11 +892,12 @@ pub fn register_seq_tools(
         seam.register(
             ToolSpec::new(
                 "seq.track.add",
-                "Spur anlegen: 'spur' (Name), 'art' (camera|property|anim|fx|audio|signal), 'entity' (bei property)",
+                "Spur anlegen: 'spur' (Name), 'art' (camera|property|anim|fx|audio|signal), 'entity' (bei property), 'weich' (bool, bei camera: Fahrt als Catmull-Rom-Kurve durch die Keys statt gerader Linienzuge)",
                 json!({ "typ": "object", "felder": {
                     "spur": { "typ": "string" },
                     "art": { "typ": "string" },
-                    "entity": { "typ": "integer" }
+                    "entity": { "typ": "integer" },
+                    "weich": { "typ": "boolean" }
                 } }),
             ),
             move |args| {
@@ -756,6 +912,11 @@ pub fn register_seq_tools(
                     .ok_or("Parameter 'art' fehlt")?;
                 let kind = TrackKind::parse(art)?;
                 let entity = args.get("entity").and_then(|v| v.as_u64()).map(|v| v as u32);
+                let weicher = args
+                    .get("weich")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+                    && matches!(kind, TrackKind::Camera);
                 if kind == TrackKind::Property && entity.is_none() {
                     return Err("Eigenschafts-Spur braucht 'entity'".into());
                 }
@@ -769,6 +930,7 @@ pub fn register_seq_tools(
                         kind,
                         entity,
                         keys: Vec::new(),
+                        weicher,
                     });
                     Ok(json!({ "spur": spur, "spuren": doc.tracks.len() }))
                 })
@@ -1335,13 +1497,15 @@ pub fn register_seq_tools(
         seam.register(
             ToolSpec::new(
                 "cutscene.play",
-                "Eine Folge auf des Spielers eigener Uhr starten: 'sequenz' (Standard: der Editor-Stand), 'von' (Standard 0), 'schleife', 'ui' (Flächen verbergen), 'blende' (Sekunden Kamera-Übernahme, nur bei Start bei Null). Gewirkt wird wie durch seq.apply — ein Kernel, kein Historien-Eintrag",
+                "Eine Folge auf des Spielers eigener Uhr starten: 'sequenz' (Standard: der Editor-Stand), 'von' (Standard 0), 'schleife', 'bis' (Ende der Abspiel-Range, Standard Folgenende — mit 'schleife' schleift der Player die Range, nicht die ganze Folge), 'ui' (Flächen verbergen), 'blende' (Sekunden Kamera-Übernahme; bei Start bei Null immer, beim Sprung in die Folge nur mit 'schwebe': true). Gewirkt wird wie durch seq.apply — ein Kernel, kein Historien-Eintrag",
                 json!({ "typ": "object", "felder": {
                     "sequenz": { "typ": "string" },
                     "von": { "typ": "number" },
                     "schleife": { "typ": "boolean" },
+                    "bis": { "typ": "number" },
                     "ui": { "typ": "boolean" },
-                    "blende": { "typ": "number" }
+                    "blende": { "typ": "number" },
+                    "schwebe": { "typ": "boolean" }
                 } }),
             ),
             move |args| {
@@ -1398,14 +1562,37 @@ pub fn register_seq_tools(
                     .filter(|b| b.is_finite() && *b >= 0.0)
                     .unwrap_or(BLENDE_DEFAULT)
                     .min(2.0);
+                // Signatur-Kiste: Abspiel-Range ['von', 'bis'] — ohne
+                // 'bis' bis zum Folgenende, wie immer.
+                let bis = match args.get("bis") {
+                    Some(v) => {
+                        let b = v
+                            .as_f64()
+                            .filter(|b| b.is_finite() && *b > 0.0)
+                            .ok_or("'bis' muss eine Zahl > 0 sein")?;
+                        let b = b.min(dauer);
+                        if b <= von {
+                            return Err(format!(
+                                "'bis' ({b}) muss hinter 'von' ({von}) liegen"
+                            ));
+                        }
+                        Some(b)
+                    }
+                    None => None,
+                };
+                let schwebe = args.get("schwebe").and_then(|v| v.as_bool()).unwrap_or(false);
                 let hat_kamera = {
                     let doc = lock_doc(&d)?;
                     doc.tracks.iter().any(|t| matches!(t.kind, TrackKind::Camera))
                 };
                 // Für die Blende gilt die Kamera vor der Übernahme als
-                // Startpunkt — nur beim Start bei Null; ein Sprung in die
-                // Folge ist Absicht und wird nicht verkleistert.
-                let vorher = if von == 0.0 && blende > 0.0 && hat_kamera {
+                // Startpunkt — beim Start bei Null immer; ein Sprung in
+                // die Folge ist Absicht und wird nur mit 'schwebe'
+                // verkleistert (Blendenzone, Signature-Kiste).
+                let vorher = if hat_kamera
+                    && blende > 0.0
+                    && (von == 0.0 || schwebe)
+                {
                     let s = crate::lock(&st)?;
                     Some((s.camera.position.to_array(), s.camera.yaw, s.camera.pitch))
                 } else {
@@ -1421,6 +1608,8 @@ pub fn register_seq_tools(
                     p.zeit = von;
                     p.dauer = dauer;
                     p.schleife = schleife;
+                    p.schleife_von = von;
+                    p.schleife_bis = bis;
                     p.ui_versteckt = ui;
                     p.kamera_pfad = hat_kamera;
                     p.blende = blende;
@@ -1434,6 +1623,7 @@ pub fn register_seq_tools(
                     "zeit": von,
                     "dauer": dauer,
                     "schleife": schleife,
+                    "range": [von, bis.unwrap_or(dauer)],
                     "kamera_pfad": hat_kamera,
                     "ui_versteckt": ui,
                     "blende": if vorher.is_some() { blende } else { 0.0 },
@@ -1484,7 +1674,9 @@ pub fn register_seq_tools(
                     if !p.laufend {
                         return Err("der Player läuft nicht — überspringen gibt es nicht".into());
                     }
-                    p.dauer
+                    // Eine Range endigt an ihrem 'bis' — skip springt
+                    // dahin, nicht ans nackte Folgenende.
+                    p.schleife_bis.unwrap_or(p.dauer)
                 };
                 let wirkung = folge_anwenden(&d, &w, &a, &v, &st, &ad, &ae, &ks, dauer, &[])?;
                 {
@@ -1537,24 +1729,30 @@ pub fn register_seq_tools(
                         p.blende,
                         p.verstrichen,
                         p.vorher_kamera,
+                        p.schleife_von,
+                        p.schleife_bis,
                     )
                 };
                 if !stand.0 {
                     return Ok(json!({ "laeuft": false }));
                 }
+                // Abspiel-Range: ['von', 'bis'] — ohne Satz die ganze
+                // Folge (Signature-Kiste: Schleifen-Bereiche).
+                let anfang = stand.7;
+                let ende = stand.8.unwrap_or(stand.2);
                 let verstrichen = stand.5 + dt;
                 let mut zeit = stand.1 + dt;
-                let durchgelaufen = !stand.3 && zeit >= stand.2;
-                let umlauf = stand.3 && zeit >= stand.2;
+                let durchgelaufen = !stand.3 && zeit >= ende;
+                let umlauf = stand.3 && zeit >= ende;
                 if durchgelaufen {
-                    zeit = stand.2;
+                    zeit = ende;
                 } else if umlauf {
-                    zeit %= stand.2;
+                    zeit = anfang + (zeit - anfang) % (ende - anfang);
                 }
                 // M15-4: das Fenster, das dieser Takt ueberquert —
                 // die Schleife feuert am Umlauf Schwanz und Kopf.
                 let fenster: Vec<(f64, f64)> = if umlauf {
-                    vec![(stand.1, stand.2), (0.0, zeit)]
+                    vec![(stand.1, ende), (anfang, zeit)]
                 } else {
                     vec![(stand.1, zeit)]
                 };
@@ -1627,6 +1825,7 @@ pub fn register_seq_tools(
                     "zeit": p.zeit,
                     "dauer": p.dauer,
                     "schleife": p.schleife,
+                    "range": [p.schleife_von, p.schleife_bis.unwrap_or(p.dauer)],
                     "kamera_pfad": p.kamera_pfad,
                     "ui_versteckt": p.laufend && p.ui_versteckt,
                     "eingabe_gesperrt": p.laufend && p.kamera_pfad,
@@ -1927,10 +2126,31 @@ fn folge_anwenden(
                 let pos = arr3(&wert, "position").ok_or("camera: 'position' fehlt")?;
                 let yaw = pfad_f64(&wert, &["yaw"]).unwrap_or(0.0) as f32;
                 let pitch = pfad_f64(&wert, &["pitch"]).unwrap_or(0.0) as f32;
+                // Signature-Kiste: ein `blick`-Punkt überstimmt Gier/Nick
+                // — die Kamera schaut den Zielpunkt an (dieselbe
+                // Winkelrechnung wie EditorCamera::forward); `fov` setzt
+                // den Öffnungswinkel, ohne Satz bleibt der alte Wert.
+                let blick = arr3(&wert, "blick");
+                let fov = pfad_f64(&wert, &["fov"]).map(|v| v as f32);
+                let (gier, nick) = match blick {
+                    Some(z) => {
+                        let richtung = glam::Vec3::from_array(z) - glam::Vec3::from_array(pos);
+                        if richtung.length_squared() < 1e-12 {
+                            (yaw, pitch)
+                        } else {
+                            let r = richtung.normalize();
+                            (r.x.atan2(r.z), r.y.asin().clamp(-1.5, 1.5))
+                        }
+                    }
+                    None => (yaw, pitch),
+                };
                 let mut stg = crate::lock(st)?;
                 stg.camera.position = glam::Vec3::from_array(pos);
-                stg.camera.yaw = yaw;
-                stg.camera.pitch = pitch;
+                stg.camera.yaw = gier;
+                stg.camera.pitch = nick;
+                if let Some(w) = fov.filter(|w| w.is_finite() && *w > 0.02 && *w < 3.0) {
+                    stg.camera.fov = Some(w);
+                }
                 drop(stg);
                 gewirkt.push(json!({ "spur": "kamera", "position": pos }));
             }
@@ -2071,8 +2291,15 @@ pub struct CutscenePlayer {
     /// Das Dokument trägt eine Kamera-Spur — der Spieler übernimmt
     /// während der Wiedergabe Tastatur und Mausblick.
     pub kamera_pfad: bool,
-    /// Blendezeit der Kamera-Übernahme (nur bei Start bei Null).
+    /// Blendezeit der Kamera-Übernahme: bei Start bei Null immer,
+    /// beim Sprung in die Folge nur mit `schwebe` (Signature-Kiste) —
+    /// ein Sprung ist sonst Absicht und wird nicht verkleistert.
     pub blende: f64,
+    /// Schleifen-Bereichsanfang (Signature-Kiste): die Range schleift
+    /// von hier, nicht von 0. 0.0 = ganzanfang.
+    pub schleife_von: f64,
+    /// Schleifen-Bereichsende (Signature-Kiste): `None` = Folgenende.
+    pub schleife_bis: Option<f64>,
     /// Gespielte Sekunden seit Start — Wandlinie der Blende.
     pub verstrichen: f64,
     /// Kamera vor der Übernahme (Position, Yaw, Pitch) — Startpunkt
@@ -3917,6 +4144,211 @@ mod tests {
         assert_eq!(poll["signale"][0]["daten"]["einheit"], json!("wache"));
         assert_eq!(poll["signale"][0]["daten"]["anzahl"], json!(3));
         assert_eq!(poll["signale"][0]["t"], json!(1.0));
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    // ── Signature-Kiste: Kamera-Schicht (Curve, Blick, FOV, Range, Blende) ──
+
+    #[test]
+    fn die_weiche_kurve_faehrt_weich_und_haelt_die_keys() {
+        let ctx = m15_welt("kurve");
+        ctx.call(
+            "seq.from_text",
+            json!({ "text": "spur kurve camera weich\n\
+                 key kurve 0.0 pos 0 0 0\n\
+                 key kurve 1.0 pos 10 0 0\n\
+                 key kurve 2.0 pos 10 10 0\n\
+                 key kurve 3.0 pos 20 10 0" }),
+        )
+        .unwrap();
+        let spur = ctx.call("seq.get", json!({})).unwrap()["spuren"][0].clone();
+        assert_eq!(spur["weich"], json!(true), "die Rezeptur setzt die Kurve");
+        let mitte = ctx
+            .call("seq.sample", json!({ "spur": "kurve", "t": 1.5 }))
+            .unwrap();
+        let p = mitte["wert"]["position"].as_array().unwrap().clone();
+        // Catmull-Rom in der Mitte des zweiten Segments: (10, 5) —
+        // gleichmäßige Parameterung an symmetrischen Keys.
+        assert!((p[0].as_f64().unwrap() - 10.0).abs() < 1e-9, "{p:?}");
+        assert!((p[1].as_f64().unwrap() - 5.0).abs() < 1e-9, "{p:?}");
+        // Die Keys selbst hält die Kurve auf die Nachkommastelle.
+        let halt = ctx
+            .call("seq.sample", json!({ "spur": "kurve", "t": 2.0 }))
+            .unwrap();
+        assert_eq!(
+            halt["wert"]["position"],
+            json!([10.0, 10.0, 0.0]),
+            "die Kurve überläuft keine Key-Stellung"
+        );
+        // Der Eck-Test, der zeigt: weich != gerade. Bei vier Keys in
+        // X-Richtung mit seitlichem Ausleger wellt die Curve über die
+        // Gerade hinaus.
+        ctx.call(
+            "seq.from_text",
+            json!({ "text": "spur boge camera weich\n\
+                 spur grade camera\n\
+                 key boge 0.0 pos 0 0 0\n\
+                 key boge 1.0 pos 10 0 0\n\
+                 key boge 2.0 pos 20 10 0\n\
+                 key boge 3.0 pos 30 0 0\n\
+                 key grade 0.0 pos 0 0 0\n\
+                 key grade 1.0 pos 10 0 0\n\
+                 key grade 2.0 pos 20 10 0\n\
+                 key grade 3.0 pos 30 0 0" }),
+        )
+        .unwrap();
+        let b = ctx
+            .call("seq.sample", json!({ "spur": "boge", "t": 1.5 }))
+            .unwrap();
+        let g = ctx
+            .call("seq.sample", json!({ "spur": "grade", "t": 1.5 }))
+            .unwrap();
+        let bp = b["wert"]["position"].as_array().unwrap().clone();
+        let gp = g["wert"]["position"].as_array().unwrap().clone();
+        // Gerade Mitte zwischen (10,0) und (20,10): (15,5).
+        assert_eq!(gp, vec![json!(15.0), json!(5.0), json!(0.0)]);
+        // Die Curve wellt darüber hinaus: y > 5.
+        assert!(
+            bp[1].as_f64().unwrap() > 5.0 + 0.5,
+            "die Kurve wellt: {bp:?} vs {gp:?}"
+        );
+        // Ohne 'weich' bleibt die Gerade die Gerade — der alte Kern.
+        ctx.call(
+            "seq.from_text",
+            json!({ "text": "spur hart camera\n\
+                 key hart 0.0 pos 0 0 0 yaw 0.2\n\
+                 key hart 2.0 pos 10 0 0 yaw 0.6" }),
+        )
+        .unwrap();
+        let alt = ctx
+            .call("seq.sample", json!({ "spur": "hart", "t": 0.5 }))
+            .unwrap();
+        assert_eq!(
+            alt["wert"],
+            json!({ "position": [2.5, 0.0, 0.0], "yaw": 0.3, "pitch": 0.0 }),
+            "harte Kamera-Keys mischt der Abtaster zeichengleich wie der alte Kern"
+        );
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn blick_fov_und_kuerzeste_drehung_dienen_der_kamera() {
+        let ctx = m15_welt("blick");
+        ctx.call(
+            "seq.from_text",
+            json!({ "text": "spur auge camera\n\
+                 key auge 0.0 pos 0 0 0 blick 0 0 -10 fov 0.9\n\
+                 key auge 2.0 pos 0 0 5 blick 5 0 0 fov 0.5" }),
+        )
+        .unwrap();
+        // Die Haltung springt mit dem nächstliegenden Key — nie gemischt.
+        let halb = ctx
+            .call("seq.sample", json!({ "spur": "auge", "t": 1.0 }))
+            .unwrap();
+        assert_eq!(halb["wert"]["fov"], json!(0.9));
+        assert_eq!(halb["wert"]["blick"], json!([0.0, 0.0, -10.0]));
+        let spaet = ctx
+            .call("seq.sample", json!({ "spur": "auge", "t": 1.5 }))
+            .unwrap();
+        assert_eq!(spaet["wert"]["fov"], json!(0.5), "näher am zweiten Key");
+        // apply: der Blickpunkt überstimmt Gier/Nick, der FOV sitzt.
+        ctx.call("seq.apply", json!({ "t": 0.0 })).unwrap();
+        let s = ctx.state.lock().unwrap();
+        let vor = s.camera.forward();
+        assert!((vor.z + 1.0).abs() < 1e-5, "Blick nach -Z: {vor:?}");
+        assert_eq!(s.camera.fov, Some(0.9));
+        drop(s);
+        // Kürzeste Drehung: von 3,0 nach -3,0 rad quer über π, nicht um die Welt.
+        ctx.call(
+            "seq.from_text",
+            json!({ "text": "spur dreh camera\n\
+                 key dreh 0.0 pos 0 0 0 yaw 3.0\n\
+                 key dreh 2.0 pos 0 0 0 yaw -3.0" }),
+        )
+        .unwrap();
+        let d = ctx
+            .call("seq.sample", json!({ "spur": "dreh", "t": 1.0 }))
+            .unwrap();
+        let yaw = d["wert"]["yaw"].as_f64().unwrap();
+        assert!(yaw > std::f64::consts::PI - 0.01, "{yaw}");
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn die_range_schleift_ihren_bereich_und_sagt_ehrlich_nein() {
+        let ctx = m15_welt("range");
+        ctx.call("seq.demo", json!({})).unwrap();
+        let dauer = ctx.call("seq.get", json!({})).unwrap()["dauer"]
+            .as_f64()
+            .unwrap();
+        assert!(ctx
+            .call("cutscene.play", json!({ "von": 2.5, "bis": 1.0 }))
+            .unwrap_err()
+            .contains("bis"));
+        ctx.call(
+            "cutscene.play",
+            json!({ "bis": 1.0, "blende": 0.0, "schleife": true }),
+        )
+        .unwrap();
+        let status = ctx.call("cutscene.status", json!({})).unwrap();
+        assert_eq!(status["range"], json!([0.0, 1.0]), "die Range steht");
+        let umlauf = ctx.call("cutscene.tick", json!({ "dt": 1.25 })).unwrap();
+        assert_eq!(umlauf["laeuft"], json!(true), "die Range schleift weiter");
+        assert!(
+            umlauf["zeit"].as_f64().unwrap() < 1.0,
+            "der Umlauf bleibt in der Range"
+        );
+        ctx.call("cutscene.stop", json!({})).unwrap();
+        // Ohne Schleife laeuft die Range aus — an ihrem eigenen Ende.
+        ctx.call("cutscene.play", json!({ "bis": 1.0, "blende": 0.0 }))
+            .unwrap();
+        let fertig = ctx.call("cutscene.tick", json!({ "dt": dauer })).unwrap();
+        assert_eq!(fertig["fertig"], json!(true));
+        assert!((fertig["zeit"].as_f64().unwrap() - 1.0).abs() < 1e-9);
+        // Skip springt ans Range-Ende, nicht ans nackte Folgenende.
+        ctx.call("cutscene.play", json!({ "bis": 1.0, "blende": 0.0 }))
+            .unwrap();
+        let sprung = ctx.call("cutscene.skip", json!({})).unwrap();
+        assert!((sprung["zeit"].as_f64().unwrap() - 1.0).abs() < 1e-9);
+        let _ = std::fs::remove_dir_all(ctx.workspace.root());
+    }
+
+    #[test]
+    fn die_blendenzone_hoelt_auch_beim_sprung_in_die_folge() {
+        let ctx = m15_welt("schwebe");
+        ctx.call("seq.demo", json!({})).unwrap();
+        // Sprung ohne Schwebe: die Spur schreibt unverkürzt — altes Recht.
+        {
+            let mut s = ctx.state.lock().unwrap();
+            s.camera.position = glam::Vec3::new(400.0, 0.0, 0.0);
+        }
+        ctx.call("cutscene.play", json!({ "von": 1.5, "blende": 0.0 }))
+            .unwrap();
+        let pur = ctx.state.lock().unwrap().camera.position;
+        assert!(pur.distance(glam::Vec3::new(400.0, 0.0, 0.0)) > 100.0);
+        ctx.call("cutscene.stop", json!({})).unwrap();
+        // Sprung mit Schwebe: die Blende ist ein Zelt über dem Sprung.
+        let anker = glam::Vec3::new(400.0, 0.0, 0.0);
+        {
+            let mut s = ctx.state.lock().unwrap();
+            s.camera.position = anker;
+        }
+        let start = ctx
+            .call(
+                "cutscene.play",
+                json!({ "von": 1.5, "blende": 1.0, "schwebe": true, "bis": 3.0 }),
+            )
+            .unwrap();
+        assert_eq!(start["blende"], json!(1.0), "die Zone meldet sich");
+        ctx.call("cutscene.tick", json!({ "dt": 0.25 })).unwrap();
+        let gemischt = ctx.state.lock().unwrap().camera.position;
+        assert!(
+            gemischt.distance(pur).abs() > 0.1,
+            "geblendet ist nicht die nackte Spur: {gemischt:?} vs {pur:?}"
+        );
+        assert!(gemischt.distance(anker) < pur.distance(anker));
+        ctx.call("cutscene.tick", json!({ "dt": 1.0 })).unwrap();
+        ctx.call("cutscene.stop", json!({})).unwrap();
         let _ = std::fs::remove_dir_all(ctx.workspace.root());
     }
 }

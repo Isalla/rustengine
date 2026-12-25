@@ -147,6 +147,11 @@ pub struct EditorCamera {
     pub position: Vec3,
     pub yaw: f32,
     pub pitch: f32,
+    /// Eigener Öffnungswinkel (Radiant, vertikal) — `None` hält am
+    /// Editor-Standard [`FOV_EDITOR`]. Die Kamera-Spur des Sequenzers
+    /// setzt ihn mit `fov`-Keys (Crash-Zoom, Signature-Kiste), der
+    /// Headless- und GUI-Pfad bleiben ohne Satz bitgleich.
+    pub fov: Option<f32>,
 }
 
 impl EditorCamera {
@@ -155,6 +160,7 @@ impl EditorCamera {
             position,
             yaw: 0.0,
             pitch: 0.0,
+            fov: None,
         }
     }
 
@@ -175,6 +181,12 @@ impl EditorCamera {
         Vec3::Y
     }
 
+    /// Der wirksame vertikale Oeffnungswinkel: eigener Satz, sonst
+    /// der Editor-Standard.
+    pub fn fov_wirksam(&self) -> f32 {
+        self.fov.unwrap_or(FOV_EDITOR)
+    }
+
     /// Kamera relativ bewegen (Weltkoordinaten).
     pub fn translate(&mut self, delta: Vec3) {
         self.position += delta;
@@ -192,7 +204,7 @@ impl EditorCamera {
             self.position,
             self.position + self.forward(),
             Vec3::Y,
-            FOV_EDITOR,
+            self.fov_wirksam(),
             width.max(1) as f32 / height.max(1) as f32,
         );
         cam.clear_color = [0.52, 0.68, 0.85, 1.0];

@@ -714,7 +714,12 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   (`seq.ai.direct`), Signal-Spuren, die Kapitelwechsel ans Gameplay
   übergeben (`signal.poll` verzehrt jedes Ereignis genau einmal), und
   ein deterministischer Rahmen-Back (`seq.bake` — dieselbe Tür wie der
-  CLI-Zweig `re-offline frames`).
+  CLI-Zweig `re-offline frames`) und eine Kamera-Schicht darüber:
+  `spur <name> camera weich` fährt eine Catmull-Rom-Kurve durch die
+  Keys, Keys halten `blick` (Blickpunkt) und `fov` (Crash-Zoom,
+  Radiant) bereit, und `cutscene.play` nimmt `bis` für einen
+  Schleifen-Bereich sowie `schwebe`, um einen Sprung in die
+  Folgenmitte zu überblenden.
 - **Stimmen und Hören (`voice.convert`, `mikro.*`)** — KI-Stimmen auf
   der Mischer-Schiene; Mikrofon-Aufnahme, WAV-Export und Transkript,
   alles hinter Türen.

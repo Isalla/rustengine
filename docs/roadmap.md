@@ -1167,7 +1167,16 @@ MMO. The RTS is the first test project; shooter and MMO follow.*
       (`re-world::ego`)
 - [x] Agent-facing world tools: streaming & scene queries on the shared
       capability registry (`re-agent::world`)
-- [ ] Camera & timeline layer ([cinema](cinema.md))
+- [ ] Camera & timeline layer ([cinema](cinema.md)) — *camera layer
+      landed: `weich` camera tracks ride a Catmull-Rom curve, keys
+      hold `blick` (look-at point) and `fov` (crash zoom), and
+      `cutscene.play` gained `bis` (a loop range) plus `schwebe`
+      (blend across a jump into the middle of a sequence). The
+      sequence player and `seq.apply` share one sampler with
+      `seq.bake`/`re-offline frames`, so old documents stay
+      byte-identical. Left open: the interactive timeline panel — a
+      GUI dopesheet with curve handles and drag-keying in the
+      viewport — and blend zones *between* sequences.*
 - [ ] First playable: RTS vertical slice exercising the full round trip
 
 ## Security & stability phase — the gate before the content era ✅
