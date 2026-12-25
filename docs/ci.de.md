@@ -19,8 +19,27 @@ Hardware-Beweise geschrumpft.
 | `test` | Workspace-Bau + Tests, warnungsfreies Rustdoc, Registry-Audit im Standardprofil, Headless-Bau des Backends, Phone-Home-Prüfung (ADR-0004) |
 | `profile-tests` | `cargo test -p re-editor --lib` in fünf Merkmalsprofilen (Standard, `sound`, `dynamic`, `wasm`, `dynamic,wasm`), dazu der Release-Bau der vier Profile, die die Kette ausliefert |
 | `registry-audits` | die Audit-Serie: dieselben acht Profile, verglichen mit dem Sollbild; die Varianten mit `+gast` beweisen zusätzlich, dass die Wasm-Sandkiste nicht spricht (ADR-0007) |
+| `windows` | das zweite Betriebssystem: Workspace-Bau + Tests auf MSVC, und das Audit gegen dasselbe Sollbild — der Winit-Pfad ist ein stehendes Tor, keine Dorf-Weisheit |
 | `go` | gofmt + `go vet`/`go test` mit `GOPROXY=off` — jedes Go-Modul bleibt stdlib-only (ADR-0006) |
 | `e2e-netcode` | echtes `netd` gegen echte Rust-Clients |
+
+## Das zweite Betriebssystem
+
+Der Windows-Job läuft, was der Code von sich behauptet: Der
+Winit-Fensterpfad ist plattformübergreifend, das evdev-Gamepad-Modul
+ist Linux-gedeckt, der Symlink-Weigerungs-Test ist `cfg(unix)`, und
+die Netcode-End-to-End-Suiten überspringen sich ohne `NETD_BIN`
+selbst. Tür-Registrierung ist nirgends betriebssystemabhängig — das
+Audit muss auf MSVC dasselbe Sollbild treffen wie auf Linux; wenn es
+je abweicht, hat das Tor just einen echten Fehler gefunden. Der
+Audit-Schritt erzwingt `shell: bash`, weil das `>` von PowerShell
+UTF-16 schreiben würde und der Vergleich UTF-8 liest.
+
+Wie die Profil-Matrix ist dieser Job nach dem Wort des Codes
+geschrieben, nicht nach einem lokalen Lauf (es gibt keinen lokalen
+Windows-Rechner): Er beweist sich mit dem nächsten Push, und ein
+ehrliches erstes Rot verengt seinen Umfang, statt das Sollbild zum
+Lügen zu erziehen.
 
 ## Das Sollbild
 

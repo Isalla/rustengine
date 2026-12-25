@@ -1253,7 +1253,17 @@ day: the same gates run 0.4-2.5 min per job on the x86 CI runners,
       into every CI run, so a slow-down fails a gate instead of
       shipping
 - [ ] Windows desktop as a standing CI gate: the winit path exists
-      and builds — make it a second OS in the matrix
+      and builds — make it a second OS in the matrix — *the second OS
+      landed: a `windows` job on `windows-latest` builds and tests the
+      workspace on MSVC and lets the registry audit answer against the
+      same standing picture — the Linux-only corners are known-gated
+      (evdev pads, the `cfg(unix)` symlink test, self-skipping e2e
+      suites) and no door registers per-OS
+      ([docs/ci](ci.md)). Honest leftovers: written from the code's
+      word, the job proves itself only on the next push, and an
+      honest first red narrows its scope rather than teaching the
+      picture to lie; Go services and the GPU proofs stay
+      Linux-scoped.*
 
 ## Phase 2 — the content era: M16–M29 🟡
 

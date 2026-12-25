@@ -19,8 +19,25 @@ proofs.
 | `test` | workspace build + tests, warnungsfreies rustdoc, default registry audit, headless backend build, phone-home check (ADR-0004) |
 | `profile-tests` | `cargo test -p re-editor --lib` in five feature profiles (default, `sound`, `dynamic`, `wasm`, `dynamic,wasm`), plus a release build for the four profiles the chain releases |
 | `registry-audits` | the audit series: the same eight profiles, compared against the standing picture; the `+gast` variants also prove the wasm sandbox never speaks (ADR-0007) |
+| `windows` | the second OS: workspace build + tests on MSVC, and the audit hitting the same standing picture — the winit path is a standing gate, not folk knowledge |
 | `go` | gofmt + `go vet`/`go test` with `GOPROXY=off` — every Go module stays stdlib-only (ADR-0006) |
 | `e2e-netcode` | real `netd` against real Rust clients |
+
+## The second OS
+
+The Windows job runs what the code says it can run: the winit window
+path is cross-platform, the evdev gamepad module is Linux-gated, the
+symlink refusal test is `cfg(unix)`, and the netcode end-to-end
+suites skip without `NETD_BIN`. Door registration is nowhere
+OS-conditional — so the audit must hit the same standing picture on
+MSVC as on Linux; if it ever differs, that is a real bug the gate
+just found. The audit step pins `shell: bash` because PowerShell's
+`>` would write UTF-16 and the comparer reads UTF-8.
+
+Like the profile matrix, this job is written from the code's word,
+not from a local run (there is no local Windows box): it proves
+itself on the next push, and an honest first red narrows its scope
+rather than teaching the picture to lie.
 
 ## The standing picture
 

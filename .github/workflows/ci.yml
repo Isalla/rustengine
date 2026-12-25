@@ -139,6 +139,33 @@ jobs:
       - name: Compare against the standing picture
         run: python3 scripts/ci/profil-vergleich.py '${{ matrix.a.name }}' audit.json
 
+  # ── Werkbank: das zweite Betriebssystem ──
+  # The winit path exists and builds — so make it a standing gate
+  # instead of folk knowledge. The Linux-only corners are covered:
+  # the evdev gamepad module is cfg-gated, the symlink test is
+  # cfg(unix), and the netcode end-to-end suites skip themselves
+  # without NETD_BIN. The registry audit must answer honestly on the
+  # second OS too - and it must hit the same standing picture, because
+  # door registration is nowhere OS-conditional.
+  windows:
+    name: windows desktop (msvc)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+      - name: Build
+        run: cargo build --workspace
+      - name: Test
+        run: cargo test --workspace
+      - name: "Registry audit stands and speaks (bash for utf-8 redirection)"
+        shell: bash
+        run: |
+          cargo run -q -p re-editor --bin re-editor -- --registry-audit > audit.json
+          python scripts/ci/profil-vergleich.py default audit.json
+
   # M9/ADR-0006: Go services are stdlib-only — GOPROXY=off proves the
   # module never reaches for the network to build or test.
   go:

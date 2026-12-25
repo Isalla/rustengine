@@ -1356,7 +1356,18 @@ als volle lokale Kette auf dem Pi.*
       Budget in jeden CI-Lauf, damit eine Verlangsamung ein Tor
       reißt statt mitzulaufen
 - [ ] Windows-Desktop als stehendes CI-Tor: der winit-Weg existiert
-      und baut — ihn zum zweiten Betriebssystem der Matrix machen
+      und baut — ihn zum zweiten Betriebssystem der Matrix machen —
+      *das zweite Betriebssystem ist gelandet: ein `windows`-Job auf
+      `windows-latest` baut und testet den Workspace unter MSVC und
+      lässt das Registry-Audit gegen dasselbe Sollbild antreten — die
+      Linux-Ecken sind bekannt gedeckt (evdev-Pads, der
+      `cfg(unix)`-Symlink-Test, sich selbst überspringende
+      e2e-Suiten), und keine Tür registriert nach Betriebssystem
+      ([docs/ci.de](ci.de.md)). Ehrliche Resten: nach dem Wort des
+      Codes geschrieben, beweist sich der Job erst mit dem nächsten
+      Push, und ein ehrliches erstes Rot verengt seinen Umfang, statt
+      das Sollbild zum Lügen zu erziehen; Go-Dienste und GPU-Beweise
+      bleiben Linux-Sache.*
 
 ## Phase 2 — die Inhalts-Ära: M16–M29 🟡
 
