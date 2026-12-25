@@ -68,3 +68,12 @@ stay level; edges only fire while playing.
   time.
 * `cinema.preview(seq, t)` → offscreen frames (re-wgpu already does
   this) back into the AI conversation: the AI **sees** its cutscene.
+
+## The tour over the registry (M28)
+
+The demo tour is door-addressable end to end — what the mouse shows,
+an agent rebuilds registry by registry, no mouse: `tour.bauen` paints
+the harbour from one seed (the Kiste-2 kernel, stamps in the report),
+`tour.blatt` exports port and active sequence into the project sheet
+(`tour.hafen`, `tour.folge`), and `tour.reise` rebuilds the whole
+tour from the sheet alone — bit-identical, or an honest refusal.

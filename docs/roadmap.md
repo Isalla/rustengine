@@ -2755,7 +2755,24 @@ agent can rebuild door by door.*
       only, sound follows with the score)*
 - [ ] The proof: an agent rebuilds the whole tour over the registry
       alone, no mouse — and the tour exports itself as a project
-      sheet from the workspace
+      sheet from the workspace *(first strike landed 2026-12-25: a
+      `re-tour` plugin hangs three doors on the seam — `tour.bauen`
+      paints the harbour from one seed through the Kiste-2 kernel
+      (ground, paint, still basin depth, three FNV stamps),
+      `tour.blatt` exports the built port and the active sequence
+      into the project sheet as `tour.hafen` and `tour.folge` (a
+      `project.save` lays them in the workspace), and `tour.reise`
+      rebuilds the whole tour from the sheet alone, nailing each
+      stamp against the sheet and failing honest on a stray one;
+      three gates prove two independent agent runs write bit-identical
+      protocols and byte-identical `.wbproj`, that a foreign world
+      loads the sheet and re-runs the tour home to the very same
+      sequence, and that every door refuses without its predecessor
+      (re-editor lib: 583 gates). Honest leftover: the sheet carries
+      world and sequence, not the people or the look — behaviour and
+      material rides await their own tour keys; the agent here is the
+      scripted door sequence, an LLM hand on the wheel awaits the
+      system provider)*
 - [ ] The score: adaptive music — layers and re-sequencing so the
       tour's mood follows the play (gap audit 2026-12-16)
 

@@ -56,6 +56,7 @@ pub mod sonde;
 pub mod substanz;
 pub mod szene;
 pub mod terrain;
+pub mod tour;
 #[cfg(test)]
 mod tueren_fuzz;
 pub mod ufer;

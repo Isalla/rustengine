@@ -958,6 +958,7 @@ impl EditorContext {
                 .with_plugin(crate::belag::BelagPlugin::new())
                 .with_plugin(crate::weltuhr::WeltuhrPlugin::new())
                 .with_plugin(crate::schwimmen::SchwimmPlugin::new())
+                .with_plugin(crate::tour::TourPlugin::new(seq.clone(), project.clone()))
                 .with_plugin(crate::script::ScriptPlugin::new(
                     skript_tafel,
                     workspace.clone(),

@@ -2949,7 +2949,24 @@ muss ein Agent Tür für Tür nachbauen können.*
       trägt nur das Bild, der Ton folgt mit der Partitur)*
 - [ ] Der Beweis: ein Agent baut die ganze Tour allein über die
       Registry nach, ohne Maus — und die Tour exportiert sich als
-      Projektblatt in den Workspace
+      Projektblatt in den Workspace *(Erstschlag gelandet 2026-12-25:
+      ein Plugin `re-tour` hängt drei Türen an die Naht — `tour.bauen`
+      malt den Hafen aus einem Samen über den Kiste-2-Kern (Grund,
+      Bemalung, stille Beckentiefe, drei FNV-Stempel), `tour.blatt`
+      exportiert den gebauten Hafen und die aktive Folge als
+      `tour.hafen` und `tour.folge` ins Projekt-Blatt (ein
+      `project.save` legt sie in den Workspace), und `tour.reise`
+      baut die ganze Tour allein aus dem Blatt nach und nagelt jeden
+      Stempel gegen das Blatt, bei einem falsen ehrlich ab; drei Tore
+      beweisen, dass zwei unabhängige Agentenläufe bitgleiche
+      Protokolle und zeichengleiche `.wbproj`-Dateien schreiben, dass
+      eine fremde Welt das Blatt lädt und die Tour bis auf dieselbe
+      Folge heimholt, und dass jede Tür ohne ihre Vorarbeit ehrlich
+      scheitert (re-editor lib: 583 Tore). Ehrlicher Rest: das Blatt
+      trägt Welt und Folge, noch nicht die Leute oder den Look —
+      Verhalten und Material warten auf eigene Tour-Schlüssel; die
+      Agentin hier ist die Türfolge des Skripts, eine LLM-Hand am Rad
+      folgt mit dem System-Provider)*
 - [ ] Die Partitur: angepasste Musik — Schichten und Um-Spielen,
       dass die Stimmung der Tour dem Spiel folgt (Lücken-Abgleich
       2026-12-16)

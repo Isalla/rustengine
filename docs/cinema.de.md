@@ -69,3 +69,12 @@ Takt.
   und baut die Tracks selbst; Korrektur von Hand im Editor jederzeit.
 * `cinema.preview(seq, t)` → Offscreen-Frames (re-wgpu kann das
   schon) zurück ins KI-Gespräch: die KI **sieht** ihre Cutscene.
+
+## Die Tour über die Registry (M28)
+
+Die Demo-Tour ist Tür für Tür adressierbar — was die Maus zeigt, baut
+die Agentin über die Registry nach, ohne Maus: `tour.bauen` malt den
+Hafen aus einem Samen (der Kiste-2-Kern, Stempel im Bericht),
+`tour.blatt` exportiert Hafen und aktive Folge ins Projekt-Blatt
+(`tour.hafen`, `tour.folge`), und `tour.reise` baut die ganze Tour
+allein aus dem Blatt nach — bitgleich, oder ehrliche Absage.
