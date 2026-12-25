@@ -30,6 +30,7 @@ pub mod felsfeuchte;
 pub mod film;
 pub mod flachwasser;
 pub mod glanz;
+pub mod hafen;
 pub mod import;
 pub mod layout;
 pub mod level;

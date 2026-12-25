@@ -2674,6 +2674,22 @@ agent can rebuild door by door.*
       arrive with the following boxes.)*
 - [ ] The world: one M12 terrain seed plus landscape paint and M14
       water — the same port on every machine
+      *(first strike landed 2026-12-25: the core `re_editor::hafen`
+      welds the three truths into one place — the real M11/M12 value
+      noise (`terrain::rauschen`, four octaves) forms the land, a
+      seed-independent bowl carves the harbour basin, and the quay
+      ring stands planed at half a metre over the waterline on every
+      seed alike; the real M14 solver (`flachwasser::FlachKarte`)
+      fills the basin to the line and runs it — still water stays
+      bit-exactly still, a source pulse walls, and every dry cell
+      keeps its surface at exactly zero through the whole run
+      because the solver knows land only as wall; landscape paint is
+      the first matching rule in one list (Kai, Grund, Fels, Strand,
+      Wiese), so the same seed paints the same port (`tests in
+      hafen.rs`: 7 gates, byte-level re-runs identical). Honest
+      leftover: this is the reckoning proof, not yet the tour's own
+      scene — no editor door and no viewport wiring yet; the tour
+      assembles world, locals and look in the following boxes)*
 - [ ] The locals: nav patrols and behavior graphs; audio cues from
       the cutscene wake the watch
 - [ ] The look: VFX graph (sparks, fog) and the material node graph

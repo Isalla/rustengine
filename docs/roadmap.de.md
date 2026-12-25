@@ -2861,6 +2861,23 @@ muss ein Agent Tür für Tür nachbauen können.*
       Kapitel kommen mit den folgenden Kisten.)*
 - [ ] Die Welt: ein M12-Terrain-Seed plus Landschaftsbemalung und
       M14-Wasser — jeder Rechner zeigt denselben Hafen
+      *(erster Schlag gelandet 2026-12-25: der Kern `re_editor::hafen`
+      fügt die drei Wahrheiten zu einem Ort — das echte M11/M12-
+      Value-Rauschen (`terrain::rauschen`, vier Okaven) bildet das
+      Land, eine Same-unabhängige Wurfschüssel schält das Hafen-
+      becken aus, und der Kai-Ring steht auf jedem Same planiert
+      eine halbe Metrier über der Wasserlinie; der echte M14-Löser
+      (`flachwasser::FlachKarte`) füllt das Becken bis zur Linie und
+      führt es — ruhige Wasserfläche bleibt bitgenau ruhige, ein
+      Quellpuls wallt, und jede trockene Zelle behält während des
+      ganzen Laufs exakt null Oberfläche, weil der Löser Land nur
+      als Mauer kennt; die Landschaftsbemalung ist die erste
+      treffernde Regel in einer Liste (Kai, Grund, Fels, Strand,
+      Wiese), derselbe Same malt also denselben Hafen (`Tore in
+      hafen.rs`: 7 Tore, Nachfahren bytegleich). Ehrlicher Rest: das
+      ist die Abrechnungsprobe, noch nicht die Tour-Szene selbst —
+      keine Editor-Tür und keine Viewport-Verkabelung; die Tour baut
+      Welt, Leute und Look in den folgenden Kisten)*
 - [ ] Die Leute: Nav-Patrouillen und Verhaltensgraphen; Audio-Cues
       der Cutscene wecken die Wache
 - [ ] Der Look: VFX-Graph (Funken, Nebel) und Material-Knotengraph
