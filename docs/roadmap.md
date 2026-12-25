@@ -2706,6 +2706,20 @@ agent can rebuild door by door.*
       tour's own scene)*
 - [ ] The look: VFX graph (sparks, fog) and the material node graph
       (varnished hull) edited live in the panels, on camera
+      *(first strike landed 2026-12-25: one gate films the live
+      re-edit on the moving shot — the camera rides its two-key track
+      while the spark emitter is rewired to a ten-fold rate through
+      `vfx.node.set` (preview restarted, the ledger shows more
+      sparks), the hull is varnished by one `material.node.set`
+      (evaluated roughness drops, the compiled WGSL changes, undo
+      restores the old gloss), and the fog field is dialled denser
+      through `nebel.strahl` (strictly lower transmittance, the stamp
+      bit-stable); the camera never stalls for an edit and lands on
+      the last key, and two machines log bit-identical ledgers
+      (re-editor lib: 575 gates). Honest leftover: the panels and
+      this chain share doors, not a screen — seeing the edits in the
+      viewport (render pins of the tour shot) and fog fields carried
+      by scene documents await later boxes)*
 - [ ] The handoff: a mid-scene cutscene, Esc skips, gameplay resumes
       through the same doors; the profiler panel stays on screen
 - [ ] The film: the very same sequence frame-baked through

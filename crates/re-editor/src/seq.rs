@@ -3221,16 +3221,10 @@ mod tests {
             .unwrap();
             // Das Ziel ist deklariert und steht anfangs auf des Waechters
             // eigenen Fussen — schlafend plant er einen Nichts-Pfad.
-            ctx.call(
-                "behavior.var.set",
-                json!({ "name": "ziel_x", "wert": 1.5 }),
-            )
-            .unwrap();
-            ctx.call(
-                "behavior.var.set",
-                json!({ "name": "ziel_z", "wert": 1.5 }),
-            )
-            .unwrap();
+            ctx.call("behavior.var.set", json!({ "name": "ziel_x", "wert": 1.5 }))
+                .unwrap();
+            ctx.call("behavior.var.set", json!({ "name": "ziel_z", "wert": 1.5 }))
+                .unwrap();
             ctx.call(
                 "behavior.action.add",
                 json!({ "zustand": "Patrouille", "aktion": "set",
@@ -3338,6 +3332,173 @@ mod tests {
             "{spur_a:?}"
         );
         assert!(spur_a.iter().any(|s| s == "emit horn_hoert"), "{spur_a:?}");
+    }
+
+    #[test]
+    fn der_look_wird_live_nacheditiert_und_die_kamera_laeuft() {
+        // M28 Kiste 4: der Look. Die Kamera faehrt ihren Track, und
+        // mitten im Shot wird durch die Panel-Tueren nacheditiert: der
+        // Funkenregen bekommt eine hoehere Rate (Knoten umgeschrieben,
+        // Vorschau neu angestellt), der Rumpf wird lackiert (ein
+        // Zahlen-Knoten senkt die Rauhe, das Kompilat aendert sich),
+        // und der Nebelstrahl dimmt dichter. Die Kamera laeuft dabei
+        // unverdrossen weiter, Undo nimmt die Lackierung zurueck, und
+        // zwei Maschinen notieren bitgleich dasselbe Logbuch.
+        fn hash_str(s: &str) -> u64 {
+            let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+            for b in s.as_bytes() {
+                h ^= *b as u64;
+                h = h.wrapping_mul(0x100_0000_01b3);
+            }
+            h
+        }
+        fn bits(v: f64) -> u64 {
+            v.to_bits()
+        }
+        fn choreografie() -> Vec<u64> {
+            let ctx = EditorContext::new(glam::Vec3::ZERO);
+            let mut buch = Vec::new();
+            // Der Kameraweg: zwei Keys, die Wiedergabe faehrt sie.
+            ctx.call("seq.track.add", json!({ "spur": "fahrt", "art": "camera" }))
+                .unwrap();
+            ctx.call(
+                "seq.key.set",
+                json!({ "spur": "fahrt", "t": 0.0,
+                        "wert": { "position": [0.0, 2.0, 8.0], "yaw": 0.0, "pitch": 0.0 } }),
+            )
+            .unwrap();
+            ctx.call(
+                "seq.key.set",
+                json!({ "spur": "fahrt", "t": 2.0,
+                        "wert": { "position": [8.0, 2.0, 4.0], "yaw": 0.0, "pitch": 0.0 } }),
+            )
+            .unwrap();
+            // Funken: Emitter an Schwerkraft geknuepft, Vorschau laeuft.
+            let brunnen = ctx
+                .call("vfx.node.add", json!({ "typ": "emit", "rate": 20.0 }))
+                .unwrap();
+            let e = brunnen["id"].as_u64().unwrap() as u32;
+            let g = ctx
+                .call("vfx.node.add", json!({ "typ": "gravity" }))
+                .unwrap()["id"]
+                .as_u64()
+                .unwrap() as u32;
+            ctx.call("vfx.link", json!({ "from": e, "to": g })).unwrap();
+            ctx.call("vfx.play", json!({})).unwrap();
+            for _ in 0..30 {
+                ctx.call("vfx.step", json!({ "dt": 1.0 / 60.0 })).unwrap();
+            }
+            let funken_vor = ctx.call("vfx.get", json!({})).unwrap()["teilchen"]
+                .as_f64()
+                .unwrap();
+            buch.push(bits(funken_vor));
+            // Der Shot laeuft: die Kamera setzt sich in Bewegung.
+            ctx.call("cutscene.play", json!({ "blende": 0.0 })).unwrap();
+            let takt = ctx.call("cutscene.tick", json!({ "dt": 0.5 })).unwrap();
+            assert_eq!(takt["laeuft"], json!(true), "{takt}");
+            let kam1 = ctx.call("editor.camera.get", json!({})).unwrap();
+            buch.push(bits(kam1["position"]["x"].as_f64().unwrap()));
+            // Live nacheditiert: der Funkenregen bekommt mehr Saat.
+            ctx.call(
+                "vfx.node.set",
+                json!({ "id": e, "typ": "emit", "rate": 200.0 }),
+            )
+            .unwrap();
+            ctx.call("vfx.stop", json!({})).unwrap();
+            ctx.call("vfx.play", json!({})).unwrap();
+            for _ in 0..30 {
+                ctx.call("vfx.step", json!({ "dt": 1.0 / 60.0 })).unwrap();
+            }
+            let funken_nach = ctx.call("vfx.get", json!({})).unwrap()["teilchen"]
+                .as_f64()
+                .unwrap();
+            buch.push(bits(funken_nach));
+            assert!(
+                funken_nach > funken_vor,
+                "die hoehere Rate muss mehr Funken saeen: {funken_vor} -> {funken_nach}"
+            );
+            // Die Kamera laeuft unterdessen weiter.
+            ctx.call("cutscene.tick", json!({ "dt": 0.5 })).unwrap();
+            let kam2 = ctx.call("editor.camera.get", json!({})).unwrap();
+            buch.push(bits(kam2["position"]["x"].as_f64().unwrap()));
+            assert!(
+                kam2["position"]["x"].as_f64() > kam1["position"]["x"].as_f64(),
+                "kein Edit darf die Kamera anhalten: {kam1} -> {kam2}"
+            );
+            // Der Rumpf wird lackiert: ein Zahlen-Knoten senkt die Rauhe,
+            // und das Kompilat schreibt anderes WGSL.
+            ctx.call("material.demo", json!({})).unwrap();
+            let rauh_vor = ctx
+                .call("material.eval", json!({ "kanal": "rauh" }))
+                .unwrap()["wert"]
+                .as_f64()
+                .unwrap();
+            let wgsl_vor = hash_str(&ctx.call("material.compile", json!({})).unwrap().to_string());
+            ctx.call("material.node.set", json!({ "knoten": 2, "wert": 0.08 }))
+                .unwrap();
+            let rauh_nach = ctx
+                .call("material.eval", json!({ "kanal": "rauh" }))
+                .unwrap()["wert"]
+                .as_f64()
+                .unwrap();
+            let wgsl_nach = hash_str(&ctx.call("material.compile", json!({})).unwrap().to_string());
+            buch.push(bits(rauh_vor));
+            buch.push(bits(rauh_nach));
+            buch.push(wgsl_vor);
+            buch.push(wgsl_nach);
+            assert!(rauh_nach < rauh_vor, "die Lackierung muss glatter machen");
+            assert_ne!(wgsl_vor, wgsl_nach, "das Kompilat folgt dem Graphen");
+            ctx.call("cutscene.tick", json!({ "dt": 0.5 })).unwrap();
+            let kam3 = ctx.call("editor.camera.get", json!({})).unwrap();
+            buch.push(bits(kam3["position"]["x"].as_f64().unwrap()));
+            assert!(
+                kam3["position"]["x"].as_f64() > kam2["position"]["x"].as_f64(),
+                "{kam3}"
+            );
+            // Der Nebel wird dichter gestellt: derselbe Strahl, streng
+            // tiefere Transmittanz, der Stempel bitstabil.
+            let licht = |dichte: f64| {
+                ctx.call(
+                    "nebel.strahl",
+                    json!({ "auge": [0.0, 2.0, 8.0], "blick": [0.0, -0.05, -1.0],
+                            "dichte": dichte, "raster_x": 8, "raster_y": 6, "raster_z": 8 }),
+                )
+                .unwrap()
+            };
+            let duenn = licht(0.05);
+            let dicht = licht(1.5);
+            buch.push(bits(duenn["transmittanz"].as_f64().unwrap()));
+            buch.push(bits(dicht["transmittanz"].as_f64().unwrap()));
+            assert!(
+                dicht["transmittanz"].as_f64() < duenn["transmittanz"].as_f64(),
+                "dichterer Nebel laesst weniger Licht durch"
+            );
+            assert_eq!(
+                duenn["stempel"],
+                licht(0.05)["stempel"],
+                "derselbe Knopf, zweimal bitgleich"
+            );
+            // Der Shot endet auf dem letzten Key.
+            let fertig = ctx.call("cutscene.tick", json!({ "dt": 0.6 })).unwrap();
+            assert_eq!(fertig["fertig"], json!(true), "{fertig}");
+            let kam4 = ctx.call("editor.camera.get", json!({})).unwrap();
+            buch.push(bits(kam4["position"]["x"].as_f64().unwrap()));
+            assert_eq!(kam4["position"]["x"], json!(8.0), "{kam4}");
+            assert_eq!(kam4["position"]["z"], json!(4.0), "{kam4}");
+            // Undo nimmt die Lackierung zurueck — der Wert steht wieder
+            // auf dem alten Glanz.
+            ctx.call("editor.undo", json!({})).expect("undo");
+            let rauh_undo = ctx
+                .call("material.eval", json!({ "kanal": "rauh" }))
+                .unwrap()["wert"]
+                .as_f64()
+                .unwrap();
+            assert_eq!(bits(rauh_undo), bits(rauh_vor), "Undo stellt den Glanz her");
+            buch
+        }
+        let buch_a = choreografie();
+        let buch_b = choreografie();
+        assert_eq!(buch_a, buch_b, "zwei Maschinen, bitgleich dasselbe Logbuch");
     }
 
     #[test]

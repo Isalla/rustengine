@@ -2895,6 +2895,22 @@ muss ein Agent Tür für Tür nachbauen können.*
       die Tour-Szene selbst)*
 - [ ] Der Look: VFX-Graph (Funken, Nebel) und Material-Knotengraph
       (lackter Rumpf) live in den Panels nacheditiert, Kamera läuft
+      *(erster Schlag gelandet 2026-12-25: ein Tor filmt das live
+      Nacheditieren auf dem fahrenden Shot — die Kamera reitet ihren
+      Zwei-Key-Track, während der Funken-Emitter über `vfx.node.set`
+      auf zehnfache Rate umgeknotet wird (Vorschau neu angestellt,
+      das Logbuch zeigt mehr Funken), der Rumpf mit einem
+      `material.node.set` lackiert wird (der ausgewertete Rauhwert
+      sinkt, das kompilierte WGSL ändert sich, Undo stellt den alten
+      Glanz her) und der Nebel über `nebel.strahl` dichter gestellt
+      wird (streng tiefere Transmittanz, der Stempel bitstabil); die
+      Kamera hält für keinen Edit an und landet auf dem letzten Key,
+      und zwei Maschinen schreiben bitgleiche Logbücher
+      (re-editor-Bibliothek: 575 Tore). Ehrlicher Rest: Panel und
+      Kette teilen sich die Türen, nicht den Schirm — die Edits im
+      Viewport sehen (Bild-Pins des Tour-Shots) und vom
+      Szenendokument getragene Nebelfelder folgen in späteren
+      Kisten)*
 - [ ] Die Übergabe: Cutscene mitten in der Szene, Esc überspringt,
       Gameplay läuft durch dieselben Türen weiter; das
       Profiler-Panel bleibt eingeblendet
