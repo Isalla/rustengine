@@ -1135,6 +1135,20 @@ ever returns, this is its home.*
       RE already has, honest marks plus retrofit proposals
 - [ ] API browser inside the editor (`cargo rustdoc --output-format
       json` feeding the same registry idea as the agent capabilities)
+      *(strike landed 2026-12-25: `re-editor::api` (plugin "re-api",
+      seam `api.`) carries the catalog — four doors (`api.laden`,
+      `api.suche`, `api.blatt`, `api.leeren`) read rustdoc JSON
+      dumps from disk into `BTreeMap`-sorted entries, so the same
+      files into a fresh world report bit-identical (5 gates in
+      `api.rs`); the loader tolerates schema drift (kind as word or
+      object, `begin_line` or `line`, three crate-name homes) and a
+      file without an `index` object is honestly refused. The dump
+      itself is a nightly product, so the docs workflow grew a
+      `rustdoc-json` artifact job. Honest leftover: the artifact job
+      rides its first push unverified, the editor shows the catalog
+      through doors only (no browser panel yet), and nothing feeds
+      the dump to the agent automatically — the path arrives by
+      hand)*
 
 ## Signature feature — seamless perspective switch 🟡
 

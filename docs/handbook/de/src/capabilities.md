@@ -722,6 +722,15 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   einzige Naht-Tür; die ADR-0007-Stufen: statisch immer, dynamische
   `.so`/`.dll` hinter Feature `dynamic`, eine wasmtime-Sandkiste hinter
   `wasm`, in der Gäste rechnen, aber nie sprechen.
+- **API-Browser (`api.*`)** — die dritte Wiki-Stufe im Editor:
+  `api.laden` hebt einen rustdoc-JSON-Auswurf (das nächtliche
+  `rustdoc-json`-Artefakt des Docs-Workflows) in einen Katalog,
+  `api.suche` findet Namen quer durch alle geladenen Kisten
+  (Groß-/Kleinschreibung egal, Art- und Kisten-Filter, sortiert,
+  mit Kappe), `api.blatt` öffnet den vollen Eintrag — Doku, Quelle,
+  Elternstück, Kinder — und `api.leeren` beginnt von vorn.
+  Dieselben Dateien in frischer Welt melden bitgleich; die Tür
+  antwortet oder lehnt ab, sie vertraut der Datei nie.
 
 Und seit der Sicherheitsphase (geschlossen 2026-12-13) eine
 Dauerwache: die feindliche Türen-Fuzz-Batterie (`tueren_fuzz`) bearbeitet

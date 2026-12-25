@@ -1231,6 +1231,21 @@ zurück, wäre das seine Heimat.*
       Nachrüst-Vorschläge
 - [ ] API-Browser im Editor (`cargo rustdoc --output-format json`,
       geteiltes Registry-Konzept mit den Agenten-Capabilities)
+      *(Schlag gelandet 2026-12-25: `re-editor::api` (Plug-in
+      „re-api", Naht `api.`) trägt den Katalog — vier Türen
+      (`api.laden`, `api.suche`, `api.blatt`, `api.leeren`) heben
+      rustdoc-JSON-Auswürfe vom Blech in `BTreeMap`-sortierte
+      Einträge, also melden dieselben Dateien in frischer Welt
+      bitgleich (5 Tore in `api.rs`); der Lader verzeiht
+      Schema-Drift (Art als Wort oder Objekt, `begin_line` oder
+      `line`, drei Heimaten des Kistenamens) und eine Datei ohne
+      `index`-Objekt ist ehrlich kein rustdoc-JSON. Der Auswurf
+      selbst ist Nachtarbeit: der Docs-Workflow trägt den Job
+      `rustdoc-json` als Artefakt. Ehrliche Reste: der Artefakt-Job
+      reitet seinen ersten Push noch unbewiesen, der Editor zeigt den
+      Katalog nur durch Türen (kein Browser-Panel), und nichts
+      füttert die Agentin automatisch mit dem Auswurf — der Pfad
+      kommt von Hand)*
 
 ## Leitfeature — nahtloser Perspektivwechsel 🟡
 

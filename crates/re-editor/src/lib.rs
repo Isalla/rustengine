@@ -17,6 +17,7 @@
 //! schaltet einen festen Vorschau-Takt pro Frame.
 
 pub mod anim;
+pub mod api;
 pub mod audio;
 pub mod bake;
 pub mod behavior;

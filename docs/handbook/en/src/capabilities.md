@@ -684,6 +684,14 @@ Four eras joined the registry after the basics above:
   one seam door; the ADR-0007 tiers: static always, dynamic
   `.so`/`.dll` behind feature `dynamic`, a wasmtime sandbox behind
   `wasm` where guests compute but never speak.
+- **API browser (`api.*`)** — the wiki's third layer inside the
+  editor: `api.laden` lifts a rustdoc JSON dump (the docs workflow's
+  nightly `rustdoc-json` artifact) into a catalog, `api.suche`
+  searches names across all loaded crates (case-insensitive, kind
+  and crate filters, sorted, capped), `api.blatt` opens the full
+  entry — docs, source, parent, children — and `api.leeren` starts
+  from scratch. Same files into a fresh world report bit-identical;
+  the door answers or refuses, never trusts the file.
 
 And a standing watch since the security phase (closed 2026-12-13):
 the adversarial door fuzz battery (`tueren_fuzz`) hammers every

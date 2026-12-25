@@ -60,3 +60,30 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  json:
+    name: rustdoc JSON (Nachtbackung für den API-Browser)
+    # Der stable-Loader im Editor (api.rs) liest den Auswurf; die
+    # Ausgabe selbst braucht nightly (--output-format ist dort
+    # angestellt). Als Artefakt, nicht auf Pages: der Browser im
+    # Editor holt sich die Datei vom Blech, nicht aus dem Netz.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: rustdoc-json
+      - name: Rustdoc JSON (je Crate)
+        run: |
+          set -euo pipefail
+          for kiste in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name'); do
+            cargo rustdoc -p "$kiste" -- -Z unstable-options --output-format json
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustdoc-json
+          path: |
+            target/doc/*.json
+            target/doc/json/*.json
+          if-no-files-found: error
