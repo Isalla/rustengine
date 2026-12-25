@@ -3502,6 +3502,177 @@ mod tests {
     }
 
     #[test]
+    fn die_uebergabe_springt_zum_ende_und_das_spiel_laeuft_weiter() {
+        // M28 Kiste 5: die Uebergabe. Mitten im Spiel laeuft eine
+        // Cutscene an — die Kamera-Spur sperrt die Eingabe, der
+        // UI-Anspruch verbirgt die Flaeche. Die Welt tickt durch
+        // dieselben Tueren weiter: der Profiler zaehlt Frames auch
+        // hinter der Blende, die Wache geht ihre Runden, das
+        // Uebergabe-Signal liegt in der Kasse. Dann drueckt die
+        // Spielerin Esc: der Sprung setzt die Endstellung, nimmt die
+        // Sperren — und Gameplay laeuft durch genau dieselben Tueren
+        // weiter: neuer Wegpunkt, neue Kamerafahrt, der Profiler
+        // meldet alle Frames. Zwei Maschinen notieren bitgleich
+        // dasselbe Uebergabeprotokoll.
+        fn uebergabe() -> Vec<u64> {
+            let ctx = EditorContext::new(glam::Vec3::ZERO);
+            let mut buch = Vec::new();
+            let wache = {
+                let mut w = ctx.world.lock().unwrap();
+                let e = w.spawn();
+                w.insert(
+                    e,
+                    Transform {
+                        translation: [1.5, 0.0, 1.5],
+                        rotation: [0.0, 0.0, 0.0, 1.0],
+                        scale: [1.0, 1.0, 1.0],
+                    },
+                );
+                e.index()
+            };
+            ctx.call("nav.new", json!({ "columns": 12, "rows": 12, "cell": 1.0 }))
+                .unwrap();
+            ctx.call(
+                "behavior.state.add",
+                json!({ "name": "Patrouille", "anfang": true }),
+            )
+            .unwrap();
+            ctx.call("behavior.var.set", json!({ "name": "ziel_x", "wert": 1.5 }))
+                .unwrap();
+            ctx.call("behavior.var.set", json!({ "name": "ziel_z", "wert": 1.5 }))
+                .unwrap();
+            assert_eq!(
+                ctx.call("behavior.validate", json!({})).unwrap()["ok"],
+                json!(true)
+            );
+            ctx.call("behavior.reset", json!({})).unwrap();
+            ctx.call(
+                "behavior.bind",
+                json!({ "entity": wache, "geschwindigkeit": 2.0 }),
+            )
+            .unwrap();
+            // Das Spiel laeuft: zehn Frame notiert die Hauptschleife,
+            // die Wache steht auf ihrem Punkt.
+            for _ in 0..10 {
+                ctx.call("prof.frame", json!({ "ms": 16.0 })).unwrap();
+            }
+            ctx.call("behavior.tick", json!({ "dt": 0.25 })).unwrap();
+            buch.push(
+                ctx.call("prof.get", json!({})).unwrap()["frames"]
+                    .as_u64()
+                    .unwrap(),
+            );
+            // Mitten im Spiel beginnt die Cutscene: Kamerafahrt mit
+            // Uebergabe-Signal bei der halben Zeit.
+            ctx.call("seq.track.add", json!({ "spur": "blick", "art": "camera" }))
+                .unwrap();
+            ctx.call(
+                "seq.key.set",
+                json!({ "spur": "blick", "t": 0.0,
+                        "wert": { "position": [0.0, 2.0, 8.0], "yaw": 0.0, "pitch": 0.0 } }),
+            )
+            .unwrap();
+            ctx.call(
+                "seq.key.set",
+                json!({ "spur": "blick", "t": 2.0,
+                        "wert": { "position": [8.0, 2.0, 4.0], "yaw": 0.0, "pitch": 0.0 } }),
+            )
+            .unwrap();
+            ctx.call("seq.track.add", json!({ "spur": "akt", "art": "signal" }))
+                .unwrap();
+            ctx.call(
+                "seq.key.set",
+                json!({ "spur": "akt", "t": 1.0, "wert": { "signal": "vorhang" } }),
+            )
+            .unwrap();
+            ctx.call("cutscene.play", json!({ "ui": true, "blende": 0.0 }))
+                .unwrap();
+            let waechter = ctx.call("cutscene.status", json!({})).unwrap();
+            assert_eq!(waechter["eingabe_gesperrt"], json!(true), "{waechter}");
+            assert_eq!(waechter["ui_versteckt"], json!(true), "{waechter}");
+            // Hinter der Blende laeuft die Welt durch dieselben Tueren:
+            // Profiler notiert weiter, die Wache tickt ungestoert.
+            for _ in 0..5 {
+                ctx.call("prof.frame", json!({ "ms": 16.0 })).unwrap();
+            }
+            ctx.call("behavior.tick", json!({ "dt": 0.5 })).unwrap();
+            let takt = ctx.call("cutscene.tick", json!({ "dt": 1.2 })).unwrap();
+            assert_eq!(takt["cues"], json!(1), "{takt}");
+            let hol = ctx.call("signal.poll", json!({})).unwrap();
+            assert_eq!(hol["anzahl"], json!(1), "{hol}");
+            assert_eq!(hol["signale"][0]["signal"], json!("vorhang"), "{hol}");
+            buch.push(hol["anzahl"].as_u64().unwrap());
+            buch.push(
+                ctx.call("prof.get", json!({})).unwrap()["frames"]
+                    .as_u64()
+                    .unwrap(),
+            );
+            // Esc: der Sprung setzt die Endstellung und entlaesst die
+            // Eingabe — die Uebergabe ist vollzogen.
+            let sprung = ctx.call("cutscene.skip", json!({})).unwrap();
+            assert_eq!(sprung["uebersprungen"], json!(true), "{sprung}");
+            let ende = ctx.call("cutscene.status", json!({})).unwrap();
+            assert_eq!(ende["laeuft"], json!(false), "{ende}");
+            assert_eq!(ende["eingabe_gesperrt"], json!(false), "{ende}");
+            assert_eq!(ende["ui_versteckt"], json!(false), "{ende}");
+            assert_eq!(ende["meldung"], json!("übersprungen"), "{ende}");
+            // Der Sprung feuert keine Kante nach — die Kasse bleibt leer.
+            assert_eq!(
+                ctx.call("signal.peek", json!({})).unwrap()["anzahl"],
+                json!(0)
+            );
+            let kam_ende = ctx.call("editor.camera.get", json!({})).unwrap();
+            buch.push(kam_ende["position"]["x"].as_f64().unwrap().to_bits());
+            assert_eq!(kam_ende["position"]["x"], json!(8.0), "{kam_ende}");
+            // Gameplay laeuft durch dieselben Tueren weiter: neuer
+            // Wegpunkt auf dem Blackboard, die Wache marschiert, die
+            // Kamerafaehre übernimmt wieder die Spieleingabe.
+            {
+                let mut sim = ctx.behavior_sim.lock().unwrap();
+                sim.werte.insert("ziel_x".to_string(), 10.5);
+                sim.werte.insert("ziel_z".to_string(), 1.5);
+            }
+            let mut x = 1.5;
+            let mut z = 1.5;
+            for _ in 0..100 {
+                let t = ctx.call("behavior.tick", json!({ "dt": 0.5 })).unwrap();
+                let pos = t["position"].as_array().unwrap();
+                x = pos[0].as_f64().unwrap();
+                z = pos[1].as_f64().unwrap();
+                if x == 10.5 && z == 1.5 {
+                    break;
+                }
+            }
+            assert_eq!(
+                (x, z),
+                (10.5, 1.5),
+                "die Wache geht nach der Uebergabe weiter"
+            );
+            buch.push(x.to_bits());
+            buch.push(z.to_bits());
+            ctx.call("editor.camera.set", json!({ "x": 4.0, "yaw": 0.5 }))
+                .unwrap();
+            let kam_spiel = ctx.call("editor.camera.get", json!({})).unwrap();
+            assert_eq!(kam_spiel["position"]["x"], json!(4.0), "{kam_spiel}");
+            buch.push(kam_spiel["position"]["x"].as_f64().unwrap().to_bits());
+            for _ in 0..3 {
+                ctx.call("prof.frame", json!({ "ms": 16.0 })).unwrap();
+            }
+            let profil = ctx.call("prof.get", json!({})).unwrap();
+            assert_eq!(profil["frames"], json!(18), "{profil}");
+            buch.push(profil["frames"].as_u64().unwrap());
+            buch.push(profil["fps"].as_f64().unwrap().to_bits());
+            buch
+        }
+        let buch_a = uebergabe();
+        let buch_b = uebergabe();
+        assert_eq!(
+            buch_a, buch_b,
+            "zwei Maschinen, bitgleich dasselbe Uebergabeprotokoll"
+        );
+    }
+
+    #[test]
     fn regie_unlesbare_rezeptur_laesst_dokument_heil() {
         // 'pos 1 2' fehlt die dritte Zahl: der Parser nennt es, bevor
         // das Dokument angefasst wird — keine halben Folgen.

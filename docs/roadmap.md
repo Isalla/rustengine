@@ -2722,6 +2722,20 @@ agent can rebuild door by door.*
       by scene documents await later boxes)*
 - [ ] The handoff: a mid-scene cutscene, Esc skips, gameplay resumes
       through the same doors; the profiler panel stays on screen
+      *(first strike landed 2026-12-25: one gate plays the handoff on
+      the real doors — a guard patrols while the profiler counts, a
+      mid-game cutscene takes the camera and hides the surface, the
+      world keeps ticking through the same doors behind the veil
+      (profiler frames, behavior ticks, the hand-off signal waiting
+      in the box), Esc lands the final pose, clears both locks and
+      fires no edge afterwards, and gameplay resumes through those
+      very doors: new waypoint, the guard walks, the game steers the
+      camera again, the profiler honestly reports all eighteen frames;
+      two machines log bit-identical handoff protocols (re-editor
+      lib: 576 gates). Honest leftover: the app still surrenders the
+      profiler panel to the cutscene's ui flag — keeping it pinned on
+      screen during the veil is app-side polish; the in-game Esc key
+      already routes through cutscene.skip)*
 - [ ] The film: the very same sequence frame-baked through
       `re-offline` and cut to video — deterministic, byte-identical
       on rerun

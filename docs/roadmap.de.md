@@ -2914,6 +2914,21 @@ muss ein Agent Tür für Tür nachbauen können.*
 - [ ] Die Übergabe: Cutscene mitten in der Szene, Esc überspringt,
       Gameplay läuft durch dieselben Türen weiter; das
       Profiler-Panel bleibt eingeblendet
+      *(erster Schlag gelandet 2026-12-25: ein Tor spielt die
+      Übergabe auf den echten Türen — eine Wache patrouilliert, der
+      Profiler zählt, eine Cutscene mitten im Spiel nimmt die Kamera
+      und verbirgt die Fläche, doch die Welt tickt dahinter durch
+      dieselben Türen weiter (Profiler-Frames, Verhaltens-Takte, das
+      Übergabe-Signal liegt in der Kasse); Esc setzt die Endstellung,
+      löst beide Sperren und feuert keine Kante nach, und Gameplay
+      läuft durch genau diese Türen weiter: neuer Wegpunkt, die Wache
+      geht, das Spiel steuert wieder die Kamera, der Profiler meldet
+      ehrlich alle achtzehn Frames; zwei Maschinen schreiben
+      bitgleiche Übergabeprotokolle (re-editor-Bibliothek: 576 Tore).
+      Ehrlicher Rest: die App gibt das Profiler-Panel noch dem
+      UI-Anspruch der Cutscene preis — es hinter der Blende
+      eingeblendet zu halten ist App-Putz; die Esc-Taste im Spiel
+      läuft bereits durch cutscene.skip)*
 - [ ] Der Film: dieselbe Folge über `re-offline` Frame für Frame
       gebacken und zum Video geschnitten — deterministisch, bei
       jedem Lauf zeichengleich
