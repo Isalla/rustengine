@@ -82,6 +82,11 @@ Push fährt dieselben Tore:
   Wasm-Sandkasten-Gastes — laufen als parallele GitHub-Jobs gegen ein
   Sollbild, dieselben Tore, die früher 45-75 Minuten lokale
   Kettenzeit kosteten ([docs/ci.de.md](docs/ci.de.md)).
+- **Lauf-Budgets** (`perf-budgets`): vier CPU-Laende — Rauschfeld,
+  Relief, Nav-A*, Zwischensequenz-Interpreter — tragen ein
+  kalibriertes Verhältnis-Budget in jeden CI-Lauf, damit eine
+  Verlangsamung ein Tor reißt statt mitzulaufen
+  ([docs/perf.de.md](docs/perf.de.md)).
 - **Goldstempel:** vier Referenzbilder des Renderers und eine
   Konsolen-Matrix über neun Ziele müssen bei jeder bildfähigen
   Änderung bytegleich bleiben.

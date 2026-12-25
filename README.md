@@ -79,6 +79,10 @@ the same gates:
   wasm sandbox guest — run as parallel GitHub jobs against a standing
   picture, the gates that used to cost 45-75 minutes of local chain
   time ([docs/ci.md](docs/ci.md)).
+- **Lauf budgets** (`perf-budgets`): four CPU arenas — pcg field,
+  relief, nav A*, cutscene interpreter — carry a calibration-ratio
+  budget into every CI run, so a slow-down fails a gate instead of
+  shipping ([docs/perf.md](docs/perf.md)).
 - **Golden stamps**: four render reference images and a nine-target
   console matrix must stay byte-identical under every change that can
   touch the picture.

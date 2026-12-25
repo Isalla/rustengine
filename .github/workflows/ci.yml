@@ -139,6 +139,28 @@ jobs:
       - name: Compare against the standing picture
         run: python3 scripts/ci/profil-vergleich.py '${{ matrix.a.name }}' audit.json
 
+  # ── Werkbank: die Lauf-Budgets ──
+  # Four CPU simulation arenas (pcg noise field, relief height, nav
+  # A*, sequencer interpreter) carry a measured budget into every CI
+  # run. The budget is a ratio against a fixed calibration loop, so it
+  # survives machine differences; best-of-five rounds shrug off noisy
+  # neighbours; the bounds sit at a deliberate 3x - a ripcord for
+  # real slow-downs, not a percentage fight. Image-path budgets stay
+  # in the local chain (driver-bound proofs, docs/ci.md).
+  perf-budgets:
+    name: lauf-budgets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: perf
+      - name: Run the budgeted arenas against the standing limits
+        run: >-
+          cargo run -q --release -p re-editor --bin perflauf --
+          --sollbild scripts/ci/lauf-sollbild.txt
+
   # ── Werkbank: das zweite Betriebssystem ──
   # The winit path exists and builds — so make it a standing gate
   # instead of folk knowledge. The Linux-only corners are covered:

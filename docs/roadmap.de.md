@@ -1354,7 +1354,17 @@ als volle lokale Kette auf dem Pi.*
       dieses Modul.*
 - [ ] Lauf-Rücktritts-Tor: die Demo-Szenen tragen ein gemessenes
       Budget in jeden CI-Lauf, damit eine Verlangsamung ein Tor
-      reißt statt mitzulaufen
+      reißt statt mitzulaufen — *das Tor ist auf der CPU-Hälfte
+      gelandet: `perflauf` geht vier deterministische Laende (PCG-
+      Rauschfeld, Relief-Höhe, Nav-A*, Zwischensequenz-Interpreter),
+      jede Zeit als Verhältnis gegen einen Kalibrierungs-Zirkel,
+      darum hebt sich die Maschinenlänge auf, Bestes von fünf,
+      begrenzt durch die dreifache stehende Grenze in
+      `scripts/ci/lauf-sollbild.txt` im Job `perf-budgets`
+      ([docs/perf.de](perf.de.md)). Ehrliche Resten: Die
+      Bildpfad-Budgets bleiben in der lokalen Kette — Zeiten des
+      Software-Rasterierers sind keine Zahl für einen geteilten
+      Runner — und der Job beweist sich erst mit dem nächsten Push.*
 - [ ] Windows-Desktop als stehendes CI-Tor: der winit-Weg existiert
       und baut — ihn zum zweiten Betriebssystem der Matrix machen —
       *das zweite Betriebssystem ist gelandet: ein `windows`-Job auf

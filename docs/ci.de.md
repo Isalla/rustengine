@@ -20,6 +20,7 @@ Hardware-Beweise geschrumpft.
 | `profile-tests` | `cargo test -p re-editor --lib` in fünf Merkmalsprofilen (Standard, `sound`, `dynamic`, `wasm`, `dynamic,wasm`), dazu der Release-Bau der vier Profile, die die Kette ausliefert |
 | `registry-audits` | die Audit-Serie: dieselben acht Profile, verglichen mit dem Sollbild; die Varianten mit `+gast` beweisen zusätzlich, dass die Wasm-Sandkiste nicht spricht (ADR-0007) |
 | `windows` | das zweite Betriebssystem: Workspace-Bau + Tests auf MSVC, und das Audit gegen dasselbe Sollbild — der Winit-Pfad ist ein stehendes Tor, keine Dorf-Weisheit |
+| `perf-budgets` | die Lauf-Budgets: vier CPU-Laende (Rauschfeld, Relief, Nav-A*, Sequenzer) gegen `scripts/ci/lauf-sollbild.txt` — eine Verlangsamung reißt ein Tor, statt mitzulaufen ([docs/perf.de.md](perf.de.md)) |
 | `go` | gofmt + `go vet`/`go test` mit `GOPROXY=off` — jedes Go-Modul bleibt stdlib-only (ADR-0006) |
 | `e2e-netcode` | echtes `netd` gegen echte Rust-Clients |
 
