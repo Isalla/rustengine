@@ -17,7 +17,7 @@ braucht, und vereint sie in einer Registry:
 | `undo` | den `CommandStack<EditorState>` | `editor.undo` / `.redo` / `.history` |
 | `project` | ein `ProjectDoc` (Projekt + Pfad + Dirty-Flag) | `project.*`, `import.*` |
 | `world` | die ECS-`World` | `ecs.*` |
-| `registry` | welche Components inspizierbar sind | `ecs.entity.*` |
+| `registry` | welche Components inspizierbar sind | `ecs.entity.*`, `ecs.query`, `ecs.component.*` |
 
 ```rust
 use glam::Vec3;
@@ -81,6 +81,13 @@ reg.register::<re_core::transform::Transform>("Transform");
 | `ecs.entity.components` | welche Component-Typen eine Entity trägt |
 | `ecs.entity.get` | eine Component als JSON lesen |
 | `ecs.entity.set` | Component-Felder aus JSON schreiben |
+| `ecs.query` | alle Entities, die eine Component eines Typs tragen |
+| `ecs.component.add` | eine Component mit ihrer registrierten Vorgabe anlegen |
+| `ecs.component.remove` | eine Component von einer Entity lösen (Fehler, wenn sie fehlte) |
+
+`ecs.component.add` funktioniert nur für Typen, die mit Vorgabe
+registriert sind (`register_standard`); ein Typ ohne Vorgabe antwortet
+mit dem Verweis auf `ecs.entity.set`, das einen vollen JSON-Wert nimmt.
 
 ## Import und Projektdateien
 

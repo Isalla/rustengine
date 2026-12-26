@@ -45,6 +45,8 @@ impl Default for Visible {
 type ListFn = Box<dyn Fn(&World) -> Vec<Entity> + Send + Sync>;
 type ToJsonFn = Box<dyn Fn(&World, Entity) -> Option<Value> + Send + Sync>;
 type FromJsonFn = Box<dyn Fn(&mut World, Entity, Value) -> Result<(), String> + Send + Sync>;
+type RemoveFn = Box<dyn Fn(&mut World, Entity) -> bool + Send + Sync>;
+type DefaultFn = Box<dyn Fn(&mut World, Entity) + Send + Sync>;
 
 struct ComponentEntry {
     type_id: TypeId,
@@ -52,6 +54,10 @@ struct ComponentEntry {
     list_entities: ListFn,
     to_json: ToJsonFn,
     from_json: FromJsonFn,
+    remove: RemoveFn,
+    /// Nur gesetzt, wenn der Typ eine Vorgabe (`Default`) hat — dann kann
+    /// `ecs.component.add` die Component ohne payload anlegen.
+    make_default: Option<DefaultFn>,
 }
 
 /// Registry der inspizierbaren Components. Wird einmal aufgebaut und
@@ -67,6 +73,42 @@ impl ComponentRegistry {
         }
     }
 
+    /// Eintrag für einen inspizierbaren Typen bauen (typgelöschte Closuren).
+    /// `make_default` ist nur für Typen mit `Default` gesetzt.
+    fn eintrag<T>(name: &'static str, make_default: Option<DefaultFn>) -> ComponentEntry
+    where
+        T: re_ecs::Component
+            + Clone
+            + Serialize
+            + for<'de> Deserialize<'de>
+            + Send
+            + Sync
+            + 'static,
+    {
+        ComponentEntry {
+            type_id: TypeId::of::<T>(),
+            type_name: name,
+            list_entities: Box::new(|w: &World| {
+                w.entities()
+                    .into_iter()
+                    .filter(|e| w.has::<T>(*e))
+                    .collect()
+            }),
+            to_json: Box::new(|w: &World, e: Entity| {
+                w.get::<T>(e)
+                    .map(|c| serde_json::to_value(c).unwrap_or(Value::Null))
+            }),
+            from_json: Box::new(|w: &mut World, e: Entity, v: Value| {
+                let c: T = serde_json::from_value(v).map_err(|e| e.to_string())?;
+                w.insert(e, c);
+                Ok(())
+            }),
+            remove: Box::new(|w: &mut World, e: Entity| w.remove::<T>(e).is_some()),
+            make_default,
+        }
+    }
+
+    /// Einen inspizierbaren Typen registrieren (ohne Vorgabe zum Anlegen).
     pub fn register<T>(&mut self, name: &'static str)
     where
         T: re_ecs::Component
@@ -77,29 +119,29 @@ impl ComponentRegistry {
             + Sync
             + 'static,
     {
-        let type_id = TypeId::of::<T>();
-        self.entries.insert(
-            name.to_string(),
-            ComponentEntry {
-                type_id,
-                type_name: name,
-                list_entities: Box::new(|w: &World| {
-                    w.entities()
-                        .into_iter()
-                        .filter(|e| w.has::<T>(*e))
-                        .collect()
-                }),
-                to_json: Box::new(|w: &World, e: Entity| {
-                    w.get::<T>(e)
-                        .map(|c| serde_json::to_value(c).unwrap_or(Value::Null))
-                }),
-                from_json: Box::new(|w: &mut World, e: Entity, v: Value| {
-                    let c: T = serde_json::from_value(v).map_err(|e| e.to_string())?;
-                    w.insert(e, c);
-                    Ok(())
-                }),
-            },
-        );
+        self.entries
+            .insert(name.to_string(), Self::eintrag::<T>(name, None));
+    }
+
+    /// Einen inspizierbaren Typen mit Vorgabe registrieren: zusätzlich zu
+    /// `register` kann `ecs.component.add` die Component ohne payload als
+    /// `Default` an einer vorhandenen Entity anlegen.
+    pub fn register_standard<T>(&mut self, name: &'static str)
+    where
+        T: re_ecs::Component
+            + Clone
+            + Default
+            + Serialize
+            + for<'de> Deserialize<'de>
+            + Send
+            + Sync
+            + 'static,
+    {
+        let standard: DefaultFn = Box::new(|w: &mut World, e: Entity| {
+            w.insert(e, T::default());
+        });
+        self.entries
+            .insert(name.to_string(), Self::eintrag::<T>(name, Some(standard)));
     }
 
     pub fn type_names(&self) -> Vec<&'static str> {
@@ -130,6 +172,46 @@ impl ComponentRegistry {
         match self.entries.get(name) {
             Some(e) => (e.from_json)(world, entity, value),
             None => Err(format!("unbekannte Component: {name}")),
+        }
+    }
+
+    /// Eine Component von einer Entity entfernen. Fehler, wenn der Typ
+    /// unbekannt ist oder die Entity die Component nicht trug.
+    pub fn remove(&self, world: &mut World, name: &str, entity: Entity) -> Result<(), String> {
+        let e = self
+            .entries
+            .get(name)
+            .ok_or_else(|| format!("unbekannte Component: {name}"))?;
+        if (e.remove)(world, entity) {
+            Ok(())
+        } else {
+            Err(format!(
+                "keine Component '{name}' an Entity {}",
+                entity.index()
+            ))
+        }
+    }
+
+    /// Eine Component als Vorgabe an eine Entity anlegen. Für Typen ohne
+    /// `Default` verweist sie auf `ecs.entity.set` (das volle `wert` braucht).
+    pub fn insert_default(
+        &self,
+        world: &mut World,
+        name: &str,
+        entity: Entity,
+    ) -> Result<(), String> {
+        let e = self
+            .entries
+            .get(name)
+            .ok_or_else(|| format!("unbekannte Component: {name}"))?;
+        match &e.make_default {
+            Some(f) => {
+                f(world, entity);
+                Ok(())
+            }
+            None => Err(format!(
+                "Component '{name}' hat keine Vorgabe — nutze ecs.entity.set mit 'wert'"
+            )),
         }
     }
 
@@ -275,6 +357,87 @@ pub fn register_outliner_tools(
             },
         );
     }
+    {
+        let w = world.clone();
+        let r = registry.clone();
+        reg.register(
+            ToolSpec::new(
+                "ecs.query",
+                "Alle Entities, die eine Component eines Typs tragen",
+                json!({ "typ": "object", "felder": { "component": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let comp = args
+                    .get("component")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'component' fehlt")?;
+                let guard = lock_world(&w)?;
+                let found = r
+                    .entities_with(&guard, comp)
+                    .ok_or_else(|| format!("unbekannte Component: {comp}"))?;
+                let entities: Vec<u32> = found.iter().map(|e| e.index()).collect();
+                Ok(json!({ "component": comp, "entities": entities, "anzahl": entities.len() }))
+            },
+        );
+    }
+    {
+        let w = world.clone();
+        let r = registry.clone();
+        reg.register(
+            ToolSpec::new(
+                "ecs.component.add",
+                "Component als Vorgabe an eine vorhandene Entity anlegen",
+                json!({ "typ": "object", "felder": { "entity": { "typ": "integer" }, "component": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let id = args
+                    .get("entity")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("Parameter 'entity' fehlt")? as u32;
+                let comp = args
+                    .get("component")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'component' fehlt")?;
+                let mut guard = lock_world(&w)?;
+                let ent = guard
+                    .entities()
+                    .into_iter()
+                    .find(|e| e.index() == id)
+                    .ok_or("Entity nicht gefunden")?;
+                r.insert_default(&mut guard, comp, ent)?;
+                Ok(json!({ "ok": true, "entity": id, "component": comp }))
+            },
+        );
+    }
+    {
+        let w = world.clone();
+        let r = registry.clone();
+        reg.register(
+            ToolSpec::new(
+                "ecs.component.remove",
+                "Component von einer Entity entfernen",
+                json!({ "typ": "object", "felder": { "entity": { "typ": "integer" }, "component": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let id = args
+                    .get("entity")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("Parameter 'entity' fehlt")? as u32;
+                let comp = args
+                    .get("component")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'component' fehlt")?;
+                let mut guard = lock_world(&w)?;
+                let ent = guard
+                    .entities()
+                    .into_iter()
+                    .find(|e| e.index() == id)
+                    .ok_or("Entity nicht gefunden")?;
+                r.remove(&mut guard, comp, ent)?;
+                Ok(json!({ "ok": true, "entity": id, "component": comp }))
+            },
+        );
+    }
 }
 
 #[cfg(test)]
@@ -298,8 +461,9 @@ mod tests {
             },
         );
         let mut reg = ComponentRegistry::new();
-        reg.register::<Transform>("Transform");
+        reg.register_standard::<Transform>("Transform");
         reg.register::<Name>("Name");
+        reg.register_standard::<Visible>("Visible");
         (Arc::new(Mutex::new(w)), Arc::new(reg))
     }
 
@@ -357,6 +521,92 @@ mod tests {
             .call(
                 "ecs.entity.set",
                 json!({ "entity": 0, "component": "Foo", "wert": {} })
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn query_nach_typ() {
+        let (w, r) = world_with_entities();
+        let mut reg = CapabilityRegistry::new();
+        register_outliner_tools(&mut reg, w.clone(), r.clone());
+        // Beide Entities tragen Transform.
+        let t = reg
+            .call("ecs.query", json!({ "component": "Transform" }))
+            .unwrap();
+        assert_eq!(t["anzahl"], json!(2));
+        // Nur Entity 0 traegt Name.
+        let n = reg
+            .call("ecs.query", json!({ "component": "Name" }))
+            .unwrap();
+        assert_eq!(n["entities"], json!([0]));
+        // Unbekannter Typ: klare Absage.
+        assert!(reg
+            .call("ecs.query", json!({ "component": "Foo" }))
+            .is_err());
+    }
+
+    #[test]
+    fn component_anlegen_und_fehlen_der_vorgabe() {
+        let (w, r) = world_with_entities();
+        let mut reg = CapabilityRegistry::new();
+        register_outliner_tools(&mut reg, w.clone(), r.clone());
+        // Entity 0 traegt noch kein Visible — als Vorgabe anlegen.
+        reg.call(
+            "ecs.component.add",
+            json!({ "entity": 0, "component": "Visible" }),
+        )
+        .unwrap();
+        let comps = reg
+            .call("ecs.entity.components", json!({ "entity": 0 }))
+            .unwrap();
+        assert!(comps["components"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("Visible")));
+        let q = reg
+            .call("ecs.query", json!({ "component": "Visible" }))
+            .unwrap();
+        assert_eq!(q["entities"], json!([0]));
+        // Name hat keine Vorgabe — add sagt ab und verweist auf set.
+        assert!(reg
+            .call(
+                "ecs.component.add",
+                json!({ "entity": 0, "component": "Name" })
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn component_entfernen() {
+        let (w, r) = world_with_entities();
+        let mut reg = CapabilityRegistry::new();
+        register_outliner_tools(&mut reg, w.clone(), r.clone());
+        // Entity 0 traegt Name — entfernen.
+        reg.call(
+            "ecs.component.remove",
+            json!({ "entity": 0, "component": "Name" }),
+        )
+        .unwrap();
+        let comps = reg
+            .call("ecs.entity.components", json!({ "entity": 0 }))
+            .unwrap();
+        assert!(!comps["components"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("Name")));
+        // Nochmal entfernen: nichts mehr da — Absage, keine Stille.
+        assert!(reg
+            .call(
+                "ecs.component.remove",
+                json!({ "entity": 0, "component": "Name" })
+            )
+            .is_err());
+        // Entity 1 traegt nie Name — entfernen sagt ab.
+        assert!(reg
+            .call(
+                "ecs.component.remove",
+                json!({ "entity": 1, "component": "Name" })
             )
             .is_err());
     }

@@ -17,7 +17,7 @@ wires them into a single registry:
 | `undo` | the `CommandStack<EditorState>` | `editor.undo` / `.redo` / `.history` |
 | `project` | a `ProjectDoc` (project + path + dirty flag) | `project.*`, `import.*` |
 | `world` | the ECS `World` | `ecs.*` |
-| `registry` | which components are inspectable | `ecs.entity.*` |
+| `registry` | which components are inspectable | `ecs.entity.*`, `ecs.query`, `ecs.component.*` |
 
 ```rust
 use glam::Vec3;
@@ -81,6 +81,13 @@ reg.register::<re_core::transform::Transform>("Transform");
 | `ecs.entity.components` | which component types an entity carries |
 | `ecs.entity.get` | read one component as JSON |
 | `ecs.entity.set` | write component fields from JSON |
+| `ecs.query` | every entity that carries a given component type |
+| `ecs.component.add` | attach a component to an entity using its registered default |
+| `ecs.component.remove` | detach a component from an entity (errors if it wasn't there) |
+
+`ecs.component.add` only works for types registered with a default
+(`register_standard`); a type without one answers by pointing at
+`ecs.entity.set`, which takes a full JSON value.
 
 ## Import and project files
 
