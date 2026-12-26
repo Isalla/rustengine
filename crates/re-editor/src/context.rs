@@ -95,6 +95,9 @@ pub struct EditorContext {
     pub spur: crate::absturz::SharedSpur,
     /// RTS-Vertikale: die spielbare Scheibe (Auswahl, Befehle, Handoff).
     pub scheibe: crate::rts::SharedScheibe,
+    /// Gischt-Verbraucher: dieselbe Sammlung, die die `gischt.*`-Türen
+    /// füllen — der Bildpfad holt über diesen Handle die Charge ab.
+    pub gischt: crate::gischt::SharedGischt,
     /// Materialgraph-Dokument (Knoten und Kanalausgaenge).
     pub material: crate::material::SharedMaterialDoc,
     /// M27 Kiste 1: die Substanz-Tafel — eine Zelle fuer alles:
@@ -904,6 +907,11 @@ impl EditorContext {
             Arc::new(Mutex::new(crate::absturz::Spur::default()));
         let scheibe: crate::rts::SharedScheibe =
             Arc::new(Mutex::new(crate::rts::Scheibe::default()));
+        // Gischt-Verbraucher (M14-Nacharbeit): dieselbe Sammlung, die die
+        // `gischt.*`-Türen füllen, teilt sich der Editor als Klon — so holt
+        // der Bildpfad (editor.rs) die Charge ab, ohne eine zweite Welt.
+        let gischt: crate::gischt::SharedGischt =
+            Arc::new(Mutex::new(crate::gischt::GischtSammlung::default()));
         let material_doc: crate::material::SharedMaterialDoc =
             Arc::new(Mutex::new(crate::material::MaterialDoc::default()));
         let mut panel_dock = EditorPanelDock::default();
@@ -966,7 +974,7 @@ impl EditorContext {
                 .with_plugin(crate::belag::BelagPlugin::new())
                 .with_plugin(crate::weltuhr::WeltuhrPlugin::new())
                 .with_plugin(crate::schwimmen::SchwimmPlugin::new())
-                .with_plugin(crate::gischt::GischtPlugin::new())
+                .with_plugin(crate::gischt::GischtPlugin::mit_sammlung(gischt.clone()))
                 .with_plugin(crate::api::ApiPlugin::new())
                 .with_plugin(crate::tour::TourPlugin::new(seq.clone(), project.clone()))
                 .with_plugin(crate::partitur::PartiturPlugin::new(
@@ -1122,6 +1130,7 @@ impl EditorContext {
             prof,
             spur,
             scheibe,
+            gischt,
             material: material_doc,
             substanz,
             agent_cfg,

@@ -527,7 +527,11 @@ Four eras joined the registry after the basics above:
   bit-identical parity, and a dry body stays untouched — and
   `gischt.schaum` scatters the reading door's foam value into the
   same world (`floor(foam · grains)` grains per call, the budget cap
-  reporting `ueberlauf` honestly; a foam-free spot writes no burst).
+  reporting `ueberlauf` honestly; a foam-free spot writes no burst). The
+  collection is a handle on the editor context (`ctx.gischt`), and
+  `gischt::tafeln` folds its live charge into camera-facing billboard
+  batches the view draws — a burst shows up as foam puffs, an empty
+  world (every reference pin) adds nothing.
   `meer.wetter*` drives the storm from a seeded
   synthetic pressure map — and with `meer.wetter_drift` it steers a
   floating body: wind read at the ship per interval, tile re-baked

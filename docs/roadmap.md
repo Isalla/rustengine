@@ -1036,7 +1036,7 @@ stack once the media basics are through. Plan details:
        the door echoes `dreh_summe`, and the pure anemometer door
        `meer.wetter_wind` reports wind, angle, factor and the height
        table before any chain runs)
-- [ ] Follow-up (registered 2026-12-13 when M14 closed, rides with
+- [x] Follow-up (registered 2026-12-13 when M14 closed, rides with
       M8): spray & wetness feeds — the crest fold hands particles to
       the M8 effect path and `schwimmen.naesse` wetness drives
       material response; the reading door stands, the consumer side
@@ -1053,8 +1053,7 @@ stack once the media basics are through. Plan details:
       same wetness, a dry body stays bit-exact untouched (6 gates in
       `gischt.rs`; producer doors and gold stamps untouched).
       The material effect still ends at the door (scene shading
-      hangs on viewport water) and the picture path must still pick
-      the spray particles up.
+      hangs on viewport water).
       Since 2026-12-26 the scene matte (`felsfeuchte`) taps the body
       too: `felsfeuchte::abstreifen` lifts the cells inside a body's
       drip shadow by the wetness the untouched
@@ -1068,7 +1067,21 @@ stack once the media basics are through. Plan details:
       `gischt.stand` now keeps a foam book too; a foam-free spot
       writes no burst, the budget cap reports `ueberlauf` honestly,
       and twin fresh worlds stay bit-identical (6 gates in
-      `gischt.rs`; registry 361 → 362, gold stamps untouched)*
+      `gischt.rs`; registry 361 → 362, gold stamps untouched).
+      Since 2026-12-26 the picture path picks the charge up: the
+      shared Gischt collection is now a handle on `EditorContext`
+      (`ctx.gischt`, the same cell the doors fill — the `prof`/
+      `scheibe` pattern), and `gischt::tafeln` folds the live charge
+      into camera-facing billboard batches (one quad per particle,
+      `re_render::billboard_matrix`, yaw-only) that both the headless
+      and window frame assemblers append — a foam burst shows up as
+      foam puffs. No new door (registry stays 362); an empty world
+      (every gold stamp, no Gischt door in its shot) adds zero
+      batches, so all four pins stay bit-identical (4 gates in
+      `gischt.rs::bildpfad`; gold stamps and budget re-verified).
+      Sole honest leftover: scene shading of wet surfaces on the
+      live viewport water, which hangs on the sea standing in the
+      view*)
 - [x] Cloud deformation by wind (cloud box, registered 2026-12-23):
       wind direction and strength shape the cloud deck — the shell
       drags with the world clock, fresh gales roll it crosswind into

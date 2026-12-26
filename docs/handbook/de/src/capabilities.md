@@ -558,7 +558,11 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   Parität, und ein trockener Körper bleibt unbewegt — und
   `gischt.schaum` streut den Schaumwert der Lesetür in dieselbe Welt
   (`floor(schaum · körner)` Körnchen je Aufruf, die Budget-Kappe meldet
-  `ueberlauf` ehrlich; ein Ort ohne Schaum setzt keinen Burst).
+  `ueberlauf` ehrlich; ein Ort ohne Schaum setzt keinen Burst). Die
+  Sammlung liegt als Griff am Editor-Kontext (`ctx.gischt`), und
+  `gischt::tafeln` faltet ihre lebende Charge zu kamera-zugewandten
+  Billboard-Batches, die die Ansicht zeichnet — ein Burst erscheint als
+  Schaumflocken, eine leere Welt (jeder Referenz-Pin) setzt nichts dazu.
   `meer.wetter*`
   treibt den Sturm aus einer gesäten synthetischen Druckkarte — und
   mit `meer.wetter_drift` steuert es einen schwimmenden Körper: Wind

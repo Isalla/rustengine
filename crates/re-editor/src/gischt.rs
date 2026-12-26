@@ -31,13 +31,17 @@
 //! `schwimmen::aufschlag`-Kernrechnung, die Nässe und der Schaum die
 //! unveränderte `schwimmen::benetzung`-Kernrechnung — der Verbraucher
 //! erfindet keine zweite Physik. Determinismus: gleiche Gaben,
-//! frische Welt ⇒ bitgleiche Meldung (Tor). Ehrliche Reste, in die
-//! Roadmap geschrieben: die Materialwirkung endet an der Tür, und der
-//! Bildpfad malt die Gischt-Teilchen erst, wenn eine Ansicht sie
-//! abholt. (Die Szenen-Matte zapft den Körper seit der Folge-Box
-//! über [`crate::felsfeuchte::abstreifen`].)
+//! frische Welt ⇒ bitgleiche Meldung (Tor). [`tafeln`] faltet die lebende
+//! Charge zu kamera-zugewandten Billboard-Batches, die der Bildpfad
+//! anhängt — eine leere Welt setzt kein Batch, jeder Goldstempel bleibt
+//! bitgleich. Ehrliche Reste, in die Roadmap geschrieben: die
+//! Materialwirkung endet an der Tür (die Szenen-Matte zapft den Körper
+//! seit der Folge-Box über [`crate::felsfeuchte::abstreifen`]), und das
+//! Szenen-Shading nasser Flächen hängt am Wasser im Viewport.
 
 use re_agent::capability::ToolSpec;
+use re_core::material::Material;
+use re_core::mesh::Mesh;
 use re_plugin::{
     EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
 };
@@ -99,6 +103,15 @@ impl Default for GischtSammlung {
     }
 }
 
+impl GischtSammlung {
+    /// Die Charge dieser Welt als kamera-zugewandte Tafeln für den Bildpfad
+    /// (siehe [`tafeln`]). Der Handle [`EditorContext`](crate::EditorContext)::gischt
+    /// gibt sie der Ansicht — ohne eine zweite Welt zu bauen.
+    pub fn tafeln_fuer(&self, kamera: &re_render::Camera) -> Vec<re_render::DrawBatch<'static>> {
+        tafeln(&self.welt, kamera)
+    }
+}
+
 /// Die gemeinsam hinter den fünf Türen lebende Sammlung.
 pub type SharedGischt = Arc<Mutex<GischtSammlung>>;
 
@@ -147,12 +160,66 @@ impl GischtPlugin {
             sammlung: Arc::new(Mutex::new(GischtSammlung::default())),
         }
     }
+
+    /// Baut das Plug-in auf eine mitgebrachte Sammlung. So teilt sich der
+    /// Editor den Handle ([`EditorContext`](crate::EditorContext)::gischt)
+    /// mit den Türen — das Muster von `prof` und `scheibe`: der Klon zeigt
+    /// auf dieselbe Zelle, was eine Tür setzt, holt die Ansicht ab.
+    pub fn mit_sammlung(sammlung: SharedGischt) -> Self {
+        Self {
+            desc: gischt_descriptor(),
+            sammlung,
+        }
+    }
 }
 
 impl Default for GischtPlugin {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Der Bildpfad holt die Gischt ab (M14-Nacharbeit, letzter Rest): die
+/// Charge der Welt wird zu kamera-zugewandten Tafeln — ein Billboard je
+/// lebendes Teilchen. Es ist keine zweite Physik, sondern reiner Verbraucher:
+/// [`re_vfx::FxWorld::instances`] (die Auslage des letzten Schritts) wird Zug
+/// für Zug in eine [`re_render`-Billboard-Matrix](re_render::billboard_matrix)
+/// überführt — Mittelpunkt auf dem Teilchen, Kantenlänge in Metern wie die
+/// Größe des Teilchens, zugewandt ohne Eigenkippen (`yaw_only`). Ein Riss,
+/// der kein Teilchen trägt, ergibt keine Tafel: eine leere Welt (jeder
+/// Goldstempel ruft keine Gischt-Tür) liefert ein leeres Feld, und der
+/// Batch-Strom der Ansicht bleibt bitgenau unangetastet.
+pub fn tafeln(welt: &FxWorld, kamera: &re_render::Camera) -> Vec<re_render::DrawBatch<'static>> {
+    use re_render::billboard_matrix;
+    // Die stehenden Ressourcen des Hauses: ein Einheits-Quad teilt sich jede
+    // Tafel (Backend-Cache), der Gischt-Stoff ist helles, reißendes Weiß.
+    static QUAD: std::sync::LazyLock<Mesh> = std::sync::LazyLock::new(re_render::unit_quad);
+    static STOFF: std::sync::LazyLock<Material> = std::sync::LazyLock::new(|| Material {
+        name: "gischt".into(),
+        base_color: [1.0, 1.0, 1.0, 0.75],
+        metallic: 0.0,
+        roughness: 0.35,
+        emissive: [0.85, 0.92, 0.97],
+        double_sided: true,
+        albedo_texture_id: None,
+        normal_texture_id: None,
+    });
+    welt.instances()
+        .iter()
+        .map(|p| {
+            let mitte = glam::Vec3::new(p.pos[0], p.pos[1], p.pos[2]);
+            let kante = p.size.max(0.001);
+            re_render::DrawBatch {
+                mesh: &QUAD,
+                material: &STOFF,
+                world: billboard_matrix(kamera, mitte, kante, kante, true),
+                sprite: None,
+                cell: None,
+                bones: None,
+                terrain: false,
+            }
+        })
+        .collect()
 }
 
 impl EnginePlugin for GischtPlugin {
@@ -1085,5 +1152,120 @@ mod tests {
         // Das Gischt-Buch (Stöße) bleibt unberührt — andere Tür.
         assert_eq!(stand["stoesse"].as_u64().unwrap(), 0);
         assert_eq!(stand["splitter"].as_u64().unwrap(), 0);
+    }
+}
+
+#[cfg(test)]
+mod bildpfad {
+    use super::*;
+
+    fn kamera() -> re_render::Camera {
+        re_render::Camera::perspective(
+            glam::Vec3::new(48.0, 6.0, 40.0),
+            glam::Vec3::new(48.0, 0.0, 32.0),
+            glam::Vec3::Y,
+            0.9,
+            1.6,
+        )
+    }
+
+    fn welt(name: &str) -> crate::EditorContext {
+        let ordner = std::env::temp_dir().join(format!("re-bild-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        crate::EditorContext::new_gebootet_mit_workspace(
+            glam::Vec3::ZERO,
+            crate::settings::EngineBoot::default(),
+            None,
+            std::sync::Arc::new(crate::workspace::Workspace::new(&ordner)),
+        )
+    }
+
+    #[test]
+    fn eine_leere_welt_ergibt_keine_tafel() {
+        // Pin-Sicherheit: die Gischt-Welt eines jeden Goldstempels ist leer
+        // (kein Schuss ruft eine Gischt-Tür) — der Bildpfad setzt dann kein
+        // einziges Batch, der Strom bleibt bitgenau unangetastet.
+        let welt = FxWorld::new(FxCfg::default());
+        assert!(
+            tafeln(&welt, &kamera()).is_empty(),
+            "leere Charge ⇒ leere Tafeln"
+        );
+    }
+
+    #[test]
+    fn der_burst_gibt_tafeln_auf_dem_teilchen() {
+        // Ein Schaum-Burst, zwei Takte gealtert: eine Tafel je Teilchen,
+        // ihr Mittelpunkt sitzt exakt auf dem Teilchen.
+        let mut welt = FxWorld::new(FxCfg::default());
+        welt.play(schaum_kette(48.0, 32.0, 2.0, 40));
+        welt.step(1.0 / 60.0);
+        welt.step(1.0 / 60.0);
+        let lausch = welt.instances().to_vec();
+        let tafeln = tafeln(&welt, &kamera());
+        assert_eq!(
+            tafeln.len(),
+            lausch.len(),
+            "eine Tafel je lebendes Teilchen"
+        );
+        assert!(!tafeln.is_empty());
+        for (batch, teil) in tafeln.iter().zip(&lausch) {
+            // yaw_only stellt das Quad um die Hochachse; der Mittelpunkt
+            // bleibt der Translationsanteil der Matrix.
+            let mitte = batch.world.w_axis.truncate();
+            let erwartet = glam::Vec3::new(teil.pos[0], teil.pos[1], teil.pos[2]);
+            assert!(
+                (mitte - erwartet).length() < 1e-4,
+                "Tafel-Mittelpunkt muss auf dem Teilchen sitzen"
+            );
+        }
+    }
+
+    #[test]
+    fn zwei_frische_welten_bitgleiche_tafeln() {
+        // Determinismus des Bildpfads: gleiche Gabe, zwei frische Welten ⇒
+        // Feld für Feld bitgleiche Welt-Matrizen.
+        let eine = {
+            let mut welt = FxWorld::new(FxCfg::default());
+            welt.play(schaum_kette(48.0, 32.0, 2.0, 40));
+            welt.step(1.0 / 60.0);
+            tafeln(&welt, &kamera())
+        };
+        let andere = {
+            let mut welt = FxWorld::new(FxCfg::default());
+            welt.play(schaum_kette(48.0, 32.0, 2.0, 40));
+            welt.step(1.0 / 60.0);
+            tafeln(&welt, &kamera())
+        };
+        assert_eq!(eine.len(), andere.len());
+        for (x, y) in eine.iter().zip(&andere) {
+            assert_eq!(x.world.to_cols_array(), y.world.to_cols_array());
+        }
+    }
+
+    #[test]
+    fn die_ansicht_holt_die_tuer_ab() {
+        // Der geteilte Handle: was eine Streu-Tür in die Welt setzt, holt
+        // die Ansicht über denselben Griff ab — kein zweiter Arc.
+        let ctx = welt("schaum-bildpfad");
+        ctx.call(
+            "gischt.schaum",
+            json!({
+                "kanten": 32, "laenge": 256.0, "staerke": 12.0, "schub": 2.0,
+                "zeit": 5.0, "x": 48.0, "z": 32.0, "y": 0.0, "korne": 500,
+                "takte": 2,
+            }),
+        )
+        .unwrap();
+        let lebendig = ctx.call("gischt.stand", json!({})).unwrap()["lebendig"]
+            .as_u64()
+            .unwrap();
+        assert!(lebendig > 0, "der Beweisort schäumt");
+        let tafeln = ctx.gischt.lock().unwrap().tafeln_fuer(&kamera());
+        assert_eq!(
+            tafeln.len() as u64,
+            lebendig,
+            "die Ansicht sieht genau die Teilchen, die die Tür setzte"
+        );
     }
 }

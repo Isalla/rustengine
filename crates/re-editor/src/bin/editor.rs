@@ -2568,6 +2568,14 @@ mod live {
                             });
                         }
                     }
+                    // Gischt-Bildpfad (M14-Nacharbeit, letzter Rest): die
+                    // Ansicht holt die Teilchen der Gischt-Sammlung ab. Eine
+                    // leere Welt — jeder Idle-Rahmen ohne Gischt-Tür — setzt
+                    // kein Batch, der Strom bleibt bitgenau stehen.
+                    {
+                        let buch = self.ui.ctx.gischt.lock().expect("Gischt-Sperre");
+                        batches.extend(buch.tafeln_fuer(&camera));
+                    }
                     let render_start = std::time::Instant::now();
                     let render_out = self.exec.backend.render_with_ui(
                         &camera,
@@ -2911,6 +2919,14 @@ mod live {
                 bones: None,
                 terrain: false,
             });
+        }
+        // Gischt-Bildpfad (M14-Nacharbeit, letzter Rest): die Ansicht holt
+        // die Teilchen der Gischt-Sammlung ab — kamera-zugewandte Tafeln je
+        // lebendes Teilchen. Eine leere Welt (jeder Goldstempel ruft keine
+        // Gischt-Tür) liefert kein Batch, der Strom bleibt bitgenau stehen.
+        {
+            let buch = ctx.gischt.lock().expect("Gischt-Sperre");
+            batches.extend(buch.tafeln_fuer(&cam));
         }
         let zeiger = if gelaende {
             &mut exec.backend

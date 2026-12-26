@@ -1128,7 +1128,7 @@ sobald die Medien-Grundlagen durch sind. Plan details:
        Polare, die Tür echo't `dreh_summe`, und die reine
        Windmesser-Tür `meer.wetter_wind` meldet Wind, Winkel, Faktor und
        die Höhe-Tafel, bevor die Kette läuft)
-- [ ] Folge-Box (registriert 2026-12-13 beim M14-Schluss, reist mit
+- [x] Folge-Box (registriert 2026-12-13 beim M14-Schluss, reist mit
       M8): Gischt- und Nässe-Speisung — die Kammfaltung übergibt
       Teilchen an den M8-Effektpfad und die Nässe aus
       `schwimmen.naesse` treibt die Materialantwort; die lesende
@@ -1147,9 +1147,8 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       Meldung bei derselben Feuchte, ein trockener Körper bleibt
       bitgenau unbewegt (6 Tore in `gischt.rs`; Producer-Türen und
       Goldstempel unangetastet). Die Materialwirkung endet
-      weiter an der Tür (Szenen-Shading hängt am Wasser im
-      Viewport), und der Bildpfad muss die Gischt-Teilchen erst
-      abholen. Seit 2026-12-26 zapft auch die Szenen-Matte
+      weiter an der Tür (Szenen-Shading hängt am Wasser im Viewport).
+      Seit 2026-12-26 zapft auch die Szenen-Matte
       (`felsfeuchte`) den Körper: `felsfeuchte::abstreifen` hebt die
       Zellen im Tropfschatten eines Körpers um die Benetzung, die der
       unveränderte `schwimmen::benetzung`-Kern meldet — bitgleiche
@@ -1162,7 +1161,21 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       `gischt.stand` führt nun auch ein Schaum-Buch; ein Ort ohne
       Schaum setzt keinen Burst, die Budget-Kappe meldet `ueberlauf`
       ehrlich, und zwei frische Welten bleiben bitgleich (6 Tore in
-      `gischt.rs`; Registry 361 → 362, Goldstempel unangetastet))*
+      `gischt.rs`; Registry 361 → 362, Goldstempel unangetastet).
+      Seit 2026-12-26 holt der Bildpfad die Charge ab: die geteilte
+      Gischt-Sammlung liegt als Griff am `EditorContext`
+      (`ctx.gischt`, dieselbe Zelle, die die Türen füllen — das Muster
+      von `prof`/`scheibe`), und `gischt::tafeln` faltet die lebende
+      Charge zu kamera-zugewandten Billboard-Batches (ein Quad je
+      Teilchen, `re_render::billboard_matrix`, yaw-only), die Headless-
+      und Fenster-Zusammenbauer beide anhängen — ein Schaum-Burst
+      erscheint als Schaumflocken. Keine neue Tür (Registry bleibt
+      362); eine leere Welt (jeder Goldstempel, keine Gischt-Tür im
+      Schuss) setzt null Batches, darum bleiben alle vier Pins
+      bitgleich (4 Tore in `gischt.rs::bildpfad`; Goldstempel und
+      Budget nachgeprüft). Einziger ehrlicher Rest: das Szenen-Shading
+      nasser Flächen auf dem Wasser im Viewport, das hängt am Meer in
+      der Ansicht*)
 - [x] Wolkenverformung durch Wind (Wolkenkasten, registriert
       2026-12-23): Windrichtung und -stärke formen die Wolkendecke —
       die Hülle zieht mit der Weltuhr, Raumwind walzt sie quer zu
