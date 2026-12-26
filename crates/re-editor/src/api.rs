@@ -14,7 +14,8 @@
 //! * `api.laden` — eine JSON-Datei vom Blech in den Katalog heben;
 //!   dieselbe Kiste nochmal geladen ersetzt ihre alten Einträge.
 //! * `api.suche` — Suche über Namen (Groß-/Kleinschreibung egal),
-//!   filterbar nach Art und Kiste, kanonisch sortiert, mit Kappe.
+//!   filterbar nach Art und Kiste, kanonisch sortiert, mit Kappe;
+//!   leerer oder fehlender Text zeigt alles.
 //! * `api.blatt` — der Volltext eines Eintrags: Doku, Pfad, Quelle,
 //!   Elternstück und die Kinder (sortiert).
 //! * `api.leeren` — den Katalog von Grund auf leeren.
@@ -27,10 +28,17 @@
 //! ist ehrlich kein rustdoc-JSON. Das Schema selbst gehört dem
 //! Toolchain-Projekt (nightly-Auswurf) — nachgezogen wird, was der
 //! Loader braucht, nichts erfunden.
+//!
+//! Das `api`-Panel (Plugin-Panel, im ue5-Preset angetabbt) zeigt den
+//! Katalog mit der Maus: Pfad-Feld plus `api.laden`, Filterfeld mit
+//! Live-Suche über `api.suche`, Trefferliste und Blattfläche über
+//! `api.blatt`. Das Panel weiß selbst nichts — es speichert nur
+//! Feldertexte und die Auswahl (Kiste, id) und holt alles andere
+//! durch dieselben Türen wie die Agentin.
 
 use re_agent::capability::ToolSpec;
 use re_plugin::{
-    EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
+    EnginePlugin, PanelSpec, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -129,11 +137,24 @@ impl EnginePlugin for ApiPlugin {
     fn register(&self, host: &mut PluginHost<'_>) -> Result<(), PluginError> {
         let PluginHost {
             capabilities,
-            panels: _,
+            panels,
         } = host;
         let mut seam = Seam::new(*capabilities, self.desc.clone());
         register_api_tools(&mut seam, self.katalog.clone());
-        Ok(())
+        panels.add_panel(
+            &self.desc,
+            PanelSpec {
+                id: "api".into(),
+                title: "API-Browser".into(),
+                capabilities: vec![
+                    "api.laden".into(),
+                    "api.suche".into(),
+                    "api.blatt".into(),
+                    "api.leeren".into(),
+                ],
+                default_visible: false,
+            },
+        )
     }
 }
 
@@ -363,9 +384,10 @@ fn register_api_tools(seam: &mut Seam, katalog: SharedKatalog) {
         ToolSpec::new(
             "api.suche",
             "Sucht im API-Katalog (aus api.laden) nach Elementen: 'text' wird als \
-             Teilzeichenkette GroSS-/kleingeschrieben im Namen gesucht; optional \
-             filtert 'art' exakt (z. B. struct, function, enum, module, trait) und \
-             'kiste' exakt nach Crate-Name. 'grenze' (1..=200, Vorgabe 40) kappt die \
+             Teilzeichenkette GroSS-/kleingeschrieben im Namen gesucht; leerer oder \
+             fehlender Text zeigt alles. Optional filtert 'art' exakt (z. B. struct, \
+             function, enum, module, trait) und 'kiste' exakt nach Crate-Name. \
+             'grenze' (1..=200, Vorgabe 40) kappt die \
              Liste. Meldet treffer (alle), gezeigt und die liste kanonisch nach \
              (kiste, id) sortiert — je Feld id, kiste, name, art, pfad, quelle, \
              linie; dieselben Gaben melden bitgleich",
@@ -377,7 +399,13 @@ fn register_api_tools(seam: &mut Seam, katalog: SharedKatalog) {
             } }),
         ),
         move |args| {
-            let text = text_aus(&args, "text")?.to_lowercase();
+            let text = match args.get("text") {
+                None => String::new(),
+                Some(v) => v
+                    .as_str()
+                    .ok_or("api: Parameter 'text' keine Zeichenkette")?
+                    .to_lowercase(),
+            };
             let art = args.get("art").and_then(Value::as_str).map(str::to_string);
             let kiste = args
                 .get("kiste")
@@ -685,5 +713,45 @@ mod tests {
         assert_eq!(r["geladene_kisten"], json!(0));
         let s = ctx.call("api.suche", json!({ "text": "host" })).unwrap();
         assert_eq!(s["treffer"], json!(0));
+    }
+
+    #[test]
+    fn leere_suche_zeigt_alles() {
+        // Das Panel braucht einen Ruhezustand: kein Filter heißt ganzer
+        // Katalog, nicht Fehlermeldung.
+        let ctx = welt("alles");
+        let pfad = datei("alles", &auswurf("probe_kiste"));
+        ctx.call("api.laden", json!({ "pfad": pfad })).unwrap();
+        let a = ctx.call("api.suche", json!({ "text": "" })).unwrap();
+        assert_eq!(a["treffer"], json!(4));
+        let b = ctx.call("api.suche", json!({})).unwrap();
+        assert_eq!(b, a, "fehlendes Feld verzeiht wie leeres");
+        // Nicht-Zeichenketten bleiben ehrlich abgewiesen.
+        assert!(ctx.call("api.suche", json!({ "text": 7 })).is_err());
+    }
+
+    #[test]
+    fn das_browser_panel_sitzt_im_katalog() {
+        // Der API-Browser meldet sich als Plugin-Panel an; das Audit
+        // prüft, daß er nur lebende Türen bindet.
+        let ctx = welt("panel");
+        let spec = {
+            let specs = ctx.panels.lock().unwrap();
+            specs.iter().find(|p| p.id == "api").cloned()
+        };
+        let spec = spec.expect("das api-Panel im Katalog");
+        for tuer in ["api.laden", "api.suche", "api.blatt", "api.leeren"] {
+            assert!(
+                spec.capabilities.contains(&tuer.to_string()),
+                "{tuer} nicht gebunden"
+            );
+        }
+        assert!(
+            !spec.default_visible,
+            "der Browser drängt nicht ins Default-Layout"
+        );
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "probleme: {report}");
+        assert!(report["panels"].as_array().unwrap().contains(&json!("api")));
     }
 }

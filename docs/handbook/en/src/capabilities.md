@@ -696,9 +696,13 @@ Four eras joined the registry after the basics above:
   editor: `api.laden` lifts a rustdoc JSON dump (the docs workflow's
   nightly `rustdoc-json` artifact) into a catalog, `api.suche`
   searches names across all loaded crates (case-insensitive, kind
-  and crate filters, sorted, capped), `api.blatt` opens the full
+  and crate filters, sorted, capped; an empty text honestly matches
+  all), `api.blatt` opens the full
   entry — docs, source, parent, children — and `api.leeren` starts
-  from scratch. Same files into a fresh world report bit-identical;
+  from scratch. The API browser panel (ue5 preset, docked as a tab)
+  speaks only through these four doors — it stores field texts and
+  the selection, nothing else. Same files into a fresh world report
+  bit-identical;
   the door answers or refuses, never trusts the file.
 
 And a standing watch since the security phase (closed 2026-12-13):

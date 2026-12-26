@@ -86,8 +86,8 @@ belongs to this phase as well.*
   boot intro, text → cutscene, signal track, deterministic frame bake
   ([cinema](cinema.md))
 - **Wiki** — docs in three layers 🟡 — rustdoc ✅, user handbook
-  EN/DE ✅, API browser in the editor (open — the phase's last
-  yellow dot)
+  EN/DE ✅, API browser in the editor landed — the phase's last
+  yellow dot stays until the dump's artifact job rides a push
 - **Signature feature** — strategy ↔ first-person 🟡 — the handoff
   itself already works mid-flight ([cinema](cinema.md))
 
@@ -1144,11 +1144,19 @@ ever returns, this is its home.*
       object, `begin_line` or `line`, three crate-name homes) and a
       file without an `index` object is honestly refused. The dump
       itself is a nightly product, so the docs workflow grew a
-      `rustdoc-json` artifact job. Honest leftover: the artifact job
-      rides its first push unverified, the editor shows the catalog
-      through doors only (no browser panel yet), and nothing feeds
-      the dump to the agent automatically — the path arrives by
-      hand)*
+      `rustdoc-json` artifact job. Second strike landed 2026-12-26:
+      the browser panel joined — `ApiPlugin::register` adds a
+      `PanelSpec` "api" whose capabilities are the four doors, the
+      ue5 preset docks it as a tab, and it hides by default so the
+      idle pin does not move. The panel knows nothing itself: a
+      path field feeds `api.laden`, a live filter runs `api.suche`
+      (empty text now honestly matches all), rows select through
+      the hit list, and the sheet shows `api.blatt` with a greedy
+      word-wrap — field texts plus the (crate, id) selection are
+      all it stores (test `api_browser_ladt_filtert_und_blattert`).
+      Honest leftover: the artifact job rides its first push
+      unverified, and nothing feeds the dump to the agent
+      automatically — the path arrives by hand)*
 
 ## Signature feature — seamless perspective switch 🟡
 

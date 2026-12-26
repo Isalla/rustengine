@@ -96,8 +96,9 @@ zu dieser Phase.*
   Laufzeit-Spieler, Boot-Intro, Text → Cutscene, Signal-Spur,
   deterministischer Rahmen-Back ([Kino](cinema.de.md))
 - **Wiki** — Doku in drei Stufen 🟡 — Rustdoc ✅, Nutzer-Handbuch
-  EN/DE ✅, API-Browser im Editor (offen — der letzte gelbe Punkt
-  der Phase)
+  EN/DE ✅, API-Browser im Editor gelandet — der letzte gelbe Punkt
+  der Phase bleibt es, bis der Artefakt-Job des Auswurfs einen Push
+  reitet
 - **Leitfeature** — Strategie↔Ego 🟡 — die Übergabe selbst
   funktioniert schon im Flug ([Kino](cinema.de.md))
 
@@ -1241,11 +1242,20 @@ zurück, wäre das seine Heimat.*
       `line`, drei Heimaten des Kistenamens) und eine Datei ohne
       `index`-Objekt ist ehrlich kein rustdoc-JSON. Der Auswurf
       selbst ist Nachtarbeit: der Docs-Workflow trägt den Job
-      `rustdoc-json` als Artefakt. Ehrliche Reste: der Artefakt-Job
-      reitet seinen ersten Push noch unbewiesen, der Editor zeigt den
-      Katalog nur durch Türen (kein Browser-Panel), und nichts
-      füttert die Agentin automatisch mit dem Auswurf — der Pfad
-      kommt von Hand)*
+      `rustdoc-json` als Artefakt. Zweiter Schlag gelandet
+      2026-12-26: das Browser-Panel ist da — `ApiPlugin::register`
+      meldet ein `PanelSpec` „api“, dessen Fähigkeiten die vier
+      Türen sind; das ue5-Preset dockt es als Tab an, und es bleibt
+      standardmäßig unsichtbar, damit der Leerlauf-Stempel nicht
+      wandert. Das Panel weiß nichts selbst: ein Pfad-Feld füttert
+      `api.laden`, ein Live-Filter läuft über `api.suche` (leerer
+      Text meldet jetzt ehrlich alles), Zeilen wählen in der
+      Trefferliste, und das Blatt zeigt `api.blatt` mit greedy
+      Wortumbruch — Feldtexte und die Auswahl (Kiste, id) sind
+      alles, was es hält (Test `api_browser_ladt_filtert_und_blattert`).
+      Ehrliche Reste: der Artefakt-Job reitet seinen ersten Push noch
+      unbewiesen, und nichts füttert die Agentin automatisch mit dem
+      Auswurf — der Pfad kommt von Hand)*
 
 ## Leitfeature — nahtloser Perspektivwechsel 🟡
 

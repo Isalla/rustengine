@@ -55,6 +55,11 @@ pub struct PanelState {
     /// Gezogene Taste im Timeline-Panel: (Kanal-Index, aktuelle Zeit).
     /// Solange sie lebt, folgt `anim.key.move` dem Zeiger Zug um Zug.
     pub tl_zug: Option<(usize, f32)>,
+    /// API-Browser: Felder für Dump-Pfad und Filter; die Auswahl ist
+    /// (Kiste, id) — der Katalog selbst lebt hinter den `api.*`-Türen.
+    pub api_pfad: String,
+    pub api_filt: String,
+    pub api_gewaehlt: Option<(String, String)>,
     /// Geöffnetes Aufklapp-Menü (Menü-id) oder None.
     pub open_menu: Option<String>,
     /// Von einem Tab-Knopf angeforderte Aktivierung — die App setzt sie
@@ -2256,6 +2261,215 @@ pub fn draw_rts(
     }
 }
 
+/// Teilt Text greedy wortweise in Zeilen von höchstens `max_w` Pixel;
+/// einzelne zu lange Wörter stehen für sich auf einer Zeile.
+fn wickle(atlas: &FontAtlas, text: &str, max_w: f32) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut aktuell = String::new();
+    let mut breit = 0.0f32;
+    let leer = atlas.measure(0, " ", 0.0)[0];
+    for wort in text.split_whitespace() {
+        let w = atlas.measure(0, wort, 0.0)[0];
+        if !aktuell.is_empty() && breit + leer + w > max_w {
+            out.push(std::mem::take(&mut aktuell));
+            breit = 0.0;
+        }
+        if !aktuell.is_empty() {
+            aktuell.push(' ');
+            breit += leer;
+        }
+        aktuell.push_str(wort);
+        breit += w;
+    }
+    if !aktuell.is_empty() {
+        out.push(aktuell);
+    }
+    out
+}
+
+/// API-Browser-Panel: der Katalog hinter den `api.*`-Türen. Ein
+/// Pfad-Feld mit `api.laden`, ein Filterfeld mit Live-Suche über
+/// `api.suche` (leerer Filter zeigt alles), eine klickbare Treffer-
+/// liste und darunter das Blatt des gewählten Treffers aus `api.blatt`.
+/// Das Panel weiß nichts selbst — es hält nur Feldertexte und die
+/// Auswahl (Kiste, id); alle Werte kommen durch dieselben Türen wie
+/// bei der Agentin (ADR-0007).
+pub fn draw_api(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let max_w = (body.w - pad * 2.0).max(40.0);
+
+    // ── Zeile 1: Dump-Pfad und „Laden" ───────────────────────────────
+    let laden = theme.label("api.action.laden");
+    let laden_w = atlas.measure(0, laden, 0.0)[0] + pad * 2.0;
+    let mut y = body.y + pad;
+    let pfad_w = (body.w - pad * 3.0 - laden_w).max(60.0);
+    ui.text_field(
+        "api/pfad",
+        Rect::new(body.x + pad, y, pfad_w, row),
+        &mut st.api_pfad,
+    );
+    if ui.button(
+        "api/laden",
+        Rect::new(body.right() - pad - laden_w, y, laden_w, row),
+        laden,
+    ) {
+        let pfad = st.api_pfad.trim().to_string();
+        if pfad.is_empty() {
+            st.log("api.laden: kein Pfad eingegeben");
+        } else {
+            match ctx.call("api.laden", json!({ "pfad": pfad })) {
+                Ok(v) => {
+                    st.log(format!("api.laden → {}", summarize(&v)));
+                    st.api_gewaehlt = None;
+                }
+                Err(e) => st.log(format!("api.laden FEHLER: {e}")),
+            }
+        }
+    }
+    y += row + pad * 0.5;
+
+    // ── Zeile 2: Filter und „Leeren" ─────────────────────────────────
+    let leeren = theme.label("api.action.leeren");
+    let leeren_w = atlas.measure(0, leeren, 0.0)[0] + pad * 2.0;
+    let filt_w = (body.w - pad * 3.0 - leeren_w).max(60.0);
+    ui.text_field(
+        "api/filt",
+        Rect::new(body.x + pad, y, filt_w, row),
+        &mut st.api_filt,
+    );
+    if ui.button(
+        "api/leeren",
+        Rect::new(body.right() - pad - leeren_w, y, leeren_w, row),
+        leeren,
+    ) {
+        match ctx.call("api.leeren", json!({})) {
+            Ok(v) => st.log(format!("api.leeren → {}", summarize(&v))),
+            Err(e) => st.log(format!("api.leeren FEHLER: {e}")),
+        }
+        st.api_gewaehlt = None;
+    }
+    y += row + pad * 0.5;
+
+    // ── Trefferliste: api.suche, live am Filter ──────────────────────
+    let suche = ctx
+        .call("api.suche", json!({ "text": st.api_filt, "grenze": 80 }))
+        .unwrap_or(Value::Null);
+    let treffer = suche["treffer"].as_u64().unwrap_or(0);
+    let status = format!(
+        "{} {treffer} · {} {}",
+        theme.label("api.stat.treffer"),
+        theme.label("api.stat.gezeigt"),
+        suche["gezeigt"].as_u64().unwrap_or(0),
+    );
+    ui.label(Rect::new(body.x, y, max_w + pad, line_h), &status);
+    y += line_h + pad * 0.5;
+
+    // Die Blattfläche unten behält sieben Zeilen (Kopf, Pfad, Quelle,
+    // Eltern und zwei Docuseiten); der Rest der Höhe gehört der Liste.
+    let liste_bis = (body.bottom() - pad - (line_h + 1.0) * 7.0).max(y);
+    let liste = suche["liste"].as_array().cloned().unwrap_or_default();
+    let mut geklickt: Option<(String, String)> = None;
+    for (i, e) in liste.iter().enumerate() {
+        if y + row > liste_bis {
+            break;
+        }
+        let name = e["name"].as_str().unwrap_or("?");
+        let art = e["art"].as_str().unwrap_or("?");
+        let kiste = e["kiste"].as_str().unwrap_or("?");
+        let id = e["id"].as_str().unwrap_or("").to_string();
+        let gew = st
+            .api_gewaehlt
+            .as_ref()
+            .is_some_and(|(k, i2)| k == kiste && i2 == &id);
+        let r = Rect::new(body.x + pad, y, (body.w - pad * 2.0).max(0.0), row);
+        if ui.selectable(
+            &format!("api/zeile/{i}"),
+            r,
+            &format!("{name} · {art} · {kiste}"),
+            gew,
+        ) {
+            geklickt = Some((kiste.to_string(), id));
+        }
+        y += row;
+    }
+    if let Some(p) = geklickt {
+        st.api_gewaehlt = Some(p);
+    }
+    if liste.is_empty() {
+        ui.label(
+            Rect::new(body.x, y, max_w + pad, line_h),
+            theme.label("api.leer"),
+        );
+    }
+
+    // ── Blattfläche: api.blatt auf die Auswahl ───────────────────────
+    let mut by = liste_bis + pad * 0.5;
+    let mut malen = |ui: &mut Ui, text: &str| {
+        if by + line_h > body.bottom() - pad || text.is_empty() {
+            return;
+        }
+        ui.label(Rect::new(body.x, by, max_w + pad, row), text);
+        by += line_h + 1.0;
+    };
+    match st.api_gewaehlt.clone() {
+        Some((kiste, id)) => match ctx.call("api.blatt", json!({ "id": id, "kiste": kiste })) {
+            Ok(b) => {
+                let name = b["name"].as_str().unwrap_or("?");
+                let art = b["art"].as_str().unwrap_or("?");
+                malen(ui, &format!("{name} ({art})"));
+                malen(ui, b["pfad"].as_str().unwrap_or("?"));
+                let quelle = b["quelle"].as_str().unwrap_or("?");
+                let linie = b["linie"].as_u64().unwrap_or(0);
+                malen(ui, &format!("{quelle} · Zeile {linie}"));
+                let eltern = b["eltern"].as_str().unwrap_or("");
+                if !eltern.is_empty() {
+                    for z in wickle(atlas, &format!("Eltern: {eltern}"), max_w) {
+                        malen(ui, &z);
+                    }
+                }
+                for z in wickle(atlas, b["docs"].as_str().unwrap_or(""), max_w) {
+                    malen(ui, &z);
+                }
+                let kinder: Vec<String> = b["kinder"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|k| k["name"].as_str())
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if !kinder.is_empty() {
+                    for z in wickle(atlas, &format!("Kinder: {}", kinder.join(", ")), max_w) {
+                        malen(ui, &z);
+                    }
+                }
+            }
+            Err(_) => {
+                // Der Eintrag ist fort (Katalog geleert) — ehrlich
+                // abwählen statt einen Geist zeigen.
+                st.api_gewaehlt = None;
+                malen(ui, theme.label("api.fort"));
+            }
+        },
+        None => {
+            if treffer > 0 {
+                malen(ui, theme.label("api.hint"));
+            }
+        }
+    }
+}
+
 /// Audio-Panel (Box Q): Demo, Misch- und Stop-Knopf, KI- und
 /// Sample-Zeile, dazu die Werkbank-Zeile und klickbare Ereignis- und
 /// Rezept-Zeilen (Kiste 4, zweiter Schlag) — jede Tat geht durch eine
@@ -3285,6 +3499,7 @@ pub fn draw_panel(
         "script" => draw_script(ui, pl, theme, atlas, input, ctx, st),
         "material" => draw_material(ui, pl, theme, atlas, ctx, st),
         "rts" => draw_rts(ui, pl, theme, atlas, ctx, st),
+        "api" => draw_api(ui, pl, theme, atlas, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
 }
@@ -3894,8 +4109,8 @@ mod tests {
     use super::*;
     use crate::layout::Preset;
     use glam::Vec3;
-    use re_render::ui::dock_layout;
     use re_render::ui::widgets::UiState;
+    use re_render::ui::{dock_layout, DockNode};
 
     const FONT: &[u8] = include_bytes!("../../../assets/fonts/inter/Inter-Regular.ttf");
     const FONT_BOLD: &[u8] = include_bytes!("../../../assets/fonts/inter/Inter-Bold.ttf");
@@ -4177,6 +4392,246 @@ mod tests {
         malen(&loslass, &mut pst);
         assert_eq!(pst.tl_zug, None, "Loslassen muss den Zug beenden");
         assert!((probe(0.45) - 0.9).abs() < 1e-4);
+    }
+
+    /// API-Browser-Panel: Pfad ins Feld tippen, „Laden" per Knopf
+    /// (`api.laden`), live filtern (`api.suche`), einen Treffer wählen
+    /// und sein Blatt lesen (`api.blatt`) — und „Leeren" macht alles
+    /// wieder frei. Das Panel spricht nur durch die Türen.
+    #[test]
+    fn api_browser_ladt_filtert_und_blattert() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let ctx = EditorContext::new(Vec3::ZERO);
+        // Ein kleiner Auswurf vom Blech — echtes Feldschema; der lange
+        // Absatz für den Umbruch wird unten aus demselben Atlas
+        // ausgemessen, den das Panel benutzt.
+        let pfad =
+            std::env::temp_dir().join(format!("re-api-browser-test-{}.json", std::process::id()));
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let chrome = theme.metrics.row_h * 2.0 + 4.0;
+        let dock = Rect::new(0.0, chrome, 1280.0, 720.0 - chrome - theme.metrics.row_h);
+        let mut baum = preset.manifest.dock.clone();
+        {
+            // Den Browser-Tab aktivieren: dock_layout stellt nur das
+            // aktive Tab-Panel als Blatt dar — hier biege ich den Test.
+            fn aktivierte(node: &mut DockNode) -> bool {
+                match node {
+                    DockNode::Tabs { active, panels } => {
+                        if let Some(i) = panels.iter().position(|p| p == "api") {
+                            *active = i;
+                            return true;
+                        }
+                        false
+                    }
+                    DockNode::Split { first, second, .. } => {
+                        aktivierte(first) || aktivierte(second)
+                    }
+                    DockNode::Leaf { .. } => false,
+                }
+            }
+            assert!(aktivierte(&mut baum), "api-Tab im ue5-Layout");
+        }
+        let placements = dock_layout(&baum, dock, theme.metrics.tab_h, theme.metrics.splitter);
+        let api = placements
+            .iter()
+            .find(|p| p.panel == "api")
+            .expect("api-Panel im ue5-Layout angetabbt");
+        let mut malen = |ui_input: &UiInput, pst: &mut PanelState| {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, ui_input);
+            ui.track_semantics(true);
+            for pl in &placements {
+                draw_panel(&mut ui, pl, theme, &atlas, ui_input, &ctx, pst);
+            }
+            ui.end();
+            let sems = ui.take_semantics();
+            let namen: Vec<String> = sems.iter().map(|s| s.name.clone()).collect();
+            namen
+        };
+        let treffer = || {
+            ctx.call("api.suche", json!({})).unwrap()["treffer"]
+                .as_u64()
+                .unwrap()
+        };
+
+        // Geometrie des Browsers — dieselbe Rechnung wie im Panel.
+        let pad = theme.metrics.pad;
+        let row = theme.metrics.row_h;
+        let laden = theme.label("api.action.laden");
+        let leeren = theme.label("api.action.leeren");
+        let laden_w = atlas.measure(0, laden, 0.0)[0] + pad * 2.0;
+        let leeren_w = atlas.measure(0, leeren, 0.0)[0] + pad * 2.0;
+        let body = Rect::new(
+            api.rect.x,
+            api.rect.y + row,
+            api.rect.w,
+            (api.rect.h - row).max(0.0),
+        );
+        let pfad_r = Rect::new(
+            body.x + pad,
+            body.y + pad,
+            (body.w - pad * 3.0 - laden_w).max(60.0),
+            row,
+        );
+        let laden_r = Rect::new(body.right() - pad - laden_w, body.y + pad, laden_w, row);
+        let filt_y = body.y + pad + row + pad * 0.5;
+        let filt_r = Rect::new(
+            body.x + pad,
+            filt_y,
+            (body.w - pad * 3.0 - leeren_w).max(60.0),
+            row,
+        );
+        let leeren_r = Rect::new(body.right() - pad - leeren_w, filt_y, leeren_w, row);
+        let line_h = atlas.measure(0, "Ag", 0.0)[1];
+        let liste_y = filt_y + row + pad * 0.5 + line_h + pad * 0.5;
+        let zeile = |i: usize| {
+            Rect::new(
+                body.x + pad,
+                liste_y + i as f32 * row,
+                (body.w - pad * 2.0).max(0.0),
+                row,
+            )
+        };
+
+        // Der Doku-Absatz: mit demselben Atlas auf ~1,3 Blattbreiten
+        // gebaut, damit er sicher auf zwei Zeilen bricht und das
+        // Schlusswort in die zweite fällt.
+        let max_w = (body.w - pad * 2.0).max(40.0);
+        let f_w = atlas.measure(0, "fuellen", 0.0)[0];
+        let leer_w = atlas.measure(0, " ", 0.0)[0];
+        let anzahl = ((max_w * 1.3 + leer_w) / (f_w + leer_w)).ceil() as usize;
+        let doku = format!("{} SCHLUSSWORT", vec!["fuellen"; anzahl.max(4)].join(" "));
+        let text = r#"{"root":0,"format_version":42,
+                "crate": {"name": "probe_kiste", "root_id": 0},
+                "index": {
+                  "0": {"name": "probe_kiste", "kind": "module", "docs": "Wurzelmodul.",
+                        "source": {"filename": "src/lib.rs", "line": 1}, "children": [1, 2]},
+                  "1": {"name": "Host", "kind": "struct",
+                        "docs": "LANGER_TEX",
+                        "source": {"filename": "src/host.rs", "line": 10}, "parent": 0, "children": []},
+                  "2": {"name": "neu", "kind": "function", "docs": "Erzeugt einen Gastgeber.",
+                        "source": {"filename": "src/host.rs", "line": 14}, "parent": 1, "children": []}
+                },
+                "paths": {
+                  "0": {"crate_name": "probe_kiste", "path": ["probe_kiste"]},
+                  "1": {"crate_name": "probe_kiste", "path": ["probe_kiste", "Host"]},
+                  "2": {"crate_name": "probe_kiste", "path": ["probe_kiste", "Host", "neu"]}
+                }}"#
+        .replace("LANGER_TEX", &doku);
+        std::fs::write(&pfad, text).unwrap();
+
+        // 1) Leer: der Hinweis steht, die Türen sind noch nicht gefüttert.
+        let namen = malen(&input(), &mut pst);
+        assert!(
+            namen.iter().any(|n| n == theme.label("api.leer")),
+            "leerer Katalog meldet seinen Hinweis"
+        );
+        assert_eq!(treffer(), 0);
+
+        // 2) Pfad tippen und „Laden": die Tür füllt den Katalog.
+        let mut greif = input();
+        greif.pressed = true;
+        greif.pointer = Some([pfad_r.x + 4.0, pfad_r.y + row * 0.5]);
+        malen(&greif, &mut pst);
+        let mut tipp = input();
+        tipp.chars = pfad.to_str().unwrap().to_string();
+        malen(&tipp, &mut pst);
+        assert_eq!(pst.api_pfad, pfad.to_str().unwrap());
+        for inp in [true, false] {
+            let mut klick = input();
+            klick.pressed = inp;
+            klick.released = !inp;
+            klick.pointer = Some([laden_r.x + laden_w * 0.5, laden_r.y + row * 0.5]);
+            malen(&klick, &mut pst);
+        }
+        assert_eq!(treffer(), 3, "der Auswurf ist geladen");
+        assert!(
+            pst.log.iter().any(|z| z.starts_with("api.laden →")),
+            "die Tat meldet sich im Protokoll: {:?}",
+            pst.log
+        );
+
+        // 3) Filter „host": nur der Treffer bleibt in der Liste.
+        let namen = malen(&input(), &mut pst);
+        assert!(
+            namen.iter().any(|n| n == "Host · struct · probe_kiste"),
+            "ohne Filter steht alles in der Liste"
+        );
+        let mut greif = input();
+        greif.pressed = true;
+        greif.pointer = Some([filt_r.x + 4.0, filt_r.y + row * 0.5]);
+        malen(&greif, &mut pst);
+        let mut tipp = input();
+        tipp.chars = "host".to_string();
+        malen(&tipp, &mut pst);
+        let namen = malen(&input(), &mut pst);
+        assert!(namen.iter().any(|n| n == "Host · struct · probe_kiste"));
+        assert!(
+            !namen
+                .iter()
+                .any(|n| n.ends_with("· function · probe_kiste")),
+            "der Filter hat ausgesiebt"
+        );
+
+        // 4) Treffer wählen: das Blatt zieht ein — Kopf, Pfad und die
+        // gebrochene Doku stehen als eigene Zeilen da.
+        for inp in [true, false] {
+            let mut klick = input();
+            klick.pressed = inp;
+            klick.released = !inp;
+            let r = zeile(0);
+            klick.pointer = Some([r.x + 8.0, r.y + row * 0.5]);
+            malen(&klick, &mut pst);
+        }
+        assert_eq!(
+            pst.api_gewaehlt,
+            Some(("probe_kiste".to_string(), "1".to_string())),
+            "die Auswahl ist (Kiste, id)"
+        );
+        let namen = malen(&input(), &mut pst);
+        assert!(namen.iter().any(|n| n == "Host (struct)"), "{namen:?}");
+        assert!(namen.iter().any(|n| n == "probe_kiste::Host"));
+        assert!(namen.iter().any(|n| n == "src/host.rs · Zeile 10"));
+        assert!(
+            namen.iter().any(|n| n.starts_with("fuellen")),
+            "die Doku liegt gebrochen auf Zeilen: {namen:?}"
+        );
+        assert!(
+            namen.iter().all(|n| !n.contains(doku.as_str())),
+            "kein Zeilentrag trägt den ganzen Absatz"
+        );
+        assert!(
+            namen.iter().any(|n| n.contains("SCHLUSSWORT")),
+            "der Absatzschwanz steht noch da"
+        );
+        assert!(
+            namen
+                .iter()
+                .filter(|n| n.contains("fuellen") || n.contains("SCHLUSSWORT"))
+                .count()
+                >= 2,
+            "der Absatz füllt mehr als eine Zeile"
+        );
+        assert!(namen.iter().any(|n| n.starts_with("Eltern: probe_kiste")));
+
+        // 5) „Leeren": die Tür leert den Katalog, das Blatt wählt sich aus.
+        for inp in [true, false] {
+            let mut klick = input();
+            klick.pressed = inp;
+            klick.released = !inp;
+            klick.pointer = Some([leeren_r.x + leeren_w * 0.5, leeren_r.y + row * 0.5]);
+            malen(&klick, &mut pst);
+        }
+        assert_eq!(treffer(), 0, "der Katalog ist leer");
+        assert_eq!(pst.api_gewaehlt, None, "ohne Katalog gibt es kein Blatt");
+        let namen = malen(&input(), &mut pst);
+        assert!(namen
+            .iter()
+            .any(|n| n == "Keine Treffer — Filter leeren oder Dump laden"));
+        let _ = std::fs::remove_file(&pfad);
     }
 
     /// M8 Editor-Häutung: Die Szenen-Zeile des `anim`-Presets zeigt die

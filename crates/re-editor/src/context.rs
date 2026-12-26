@@ -1897,7 +1897,7 @@ mod tests {
         let report = ctx.call("editor.registry.audit", json!({})).unwrap();
         assert_eq!(report["ok"], json!(true), "probleme: {report}");
         let panels = report["panels"].as_array().unwrap();
-        for p in ["vfx", "timeline", "outliner", "inspector", "console"] {
+        for p in ["vfx", "timeline", "outliner", "inspector", "console", "api"] {
             assert!(panels.contains(&json!(p)), "Panel fehlt im Katalog: {p}");
         }
         // Die Plugin-Panels melden sich über die Naht an, nicht über den

@@ -736,8 +736,11 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   `rustdoc-json`-Artefakt des Docs-Workflows) in einen Katalog,
   `api.suche` findet Namen quer durch alle geladenen Kisten
   (Groß-/Kleinschreibung egal, Art- und Kisten-Filter, sortiert,
-  mit Kappe), `api.blatt` öffnet den vollen Eintrag — Doku, Quelle,
+  mit Kappe; leerer Text meldet ehrlich alles), `api.blatt` öffnet den vollen Eintrag — Doku, Quelle,
   Elternstück, Kinder — und `api.leeren` beginnt von vorn.
+  Das Browser-Panel (ue5-Preset, als Tab angedockt) spricht nur
+  durch diese vier Türen — es hält Feldtexte und die Auswahl,
+  sonst nichts.
   Dieselben Dateien in frischer Welt melden bitgleich; die Tür
   antwortet oder lehnt ab, sie vertraut der Datei nie.
 
