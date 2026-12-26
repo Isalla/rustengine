@@ -1,5 +1,9 @@
 //! Provider-Anbindung: lokale Modelle (Ollama, llama.cpp, Strata-Proxy)
-//! und öffentliche APIs (OpenAI-kompatibel, Anthropic) — ein Trait.
+//! und öffentliche APIs (OpenAI-kompatibel, Anthropic) — ein Trait. Dazu der
+//! Ross-System-Provider `System` (`ai.inference`, OpenAI-kompatibler Loopback
+//! ohne Key) — die Andockstelle laut `docs/ross-docking.md` (Ross-Spec §22):
+//! neue Backends heißen hier, nie im Agent-Loop; gespielt wird nach Capability,
+//! nie nach Modellname.
 //!
 //! M1 liefert die Typen und Konfigurationen. Der eigentliche HTTP-Transport
 //! (M4) hängt nur noch an `AiProvider::complete`; Agent-Loop, Registry und
@@ -23,7 +27,23 @@ pub enum ProviderKind {
     /// Gegenstück in einem anderen Prozess (MCP/Socket) — nur als
     /// Notfall-Fallback, damit auch fremde Clients den Editor steuern können.
     McpBridge,
+    /// Der Ross-System-Dienst `ai.inference` (docs/ross-docking.md, Ross-Spec
+    /// §22/M4): ein **OpenAI-kompatibler Loopback-Endpunkt** ohne Key — das
+    /// Modell gehört dem Nutzer, nicht dem Spiel. Der Spiel- und Engine-Code
+    /// fragt hier nie einen Modellnamen ab, nur die Capability (die Trait-
+    /// Semantik bleibt die Andockstelle). Auf Linux derselbe Weg: `System`
+    /// zeigt auf einen localhost-Endpunkt, genau wie `LlamaCpp`/`Ollama`.
+    System,
 }
+
+/// Umgebungsvariable, die dem `System`-Provider seinen Endpunkt nennt
+/// (Ross: der Broker löst `ai.inference` auf und teilt die Loopback-Adresse
+/// mit). Fehlt sie, gilt der Loopback-Default unten.
+pub const ROSS_AI_BASE_URL: &str = "ROSS_AI_BASE_URL";
+/// Optionaler Modellname für den `System`-Provider. Ross wählt das Modell des
+/// Nutzers selbst — dieses Feld ist nur ein Wunsch, nie eine Bindung (Capa-
+/// bilities, keine Modellnamen, §22). Fehlt es, bleibt es beim Platzhalter.
+pub const ROSS_AI_MODEL: &str = "ROSS_AI_MODEL";
 
 /// Wo ist der Endpoint, welches Modell, woher der Schlüssel?
 /// API-Keys liegen NIE im Projekt — nur der Name der Umgebungsvariable.
@@ -73,6 +93,41 @@ impl ProviderConfig {
             model: model.into(),
             api_key_env: Some("ANTHROPIC_API_KEY".into()),
         }
+    }
+
+    /// Der Ross-System-Provider: ein OpenAI-kompatibler Loopback-Endpunkt
+    /// **ohne Key** (docs/ross-docking.md — auf Ross gibt es schlicht keinen
+    /// Schlüssel, der Provider findet seinen Endpunkt selbst). Der Endpunkt
+    /// kommt aus `ROSS_AI_BASE_URL` (der Broker teilt die Loopback-Adresse);
+    /// fehlt sie, gilt der Loopback-Default wie bei `llama-server` heute. Das
+    /// Modell kommt aus `ROSS_AI_MODEL` oder bleibt ein Wunsch-Platzhalter —
+    /// Ross löst es gegen das Nutzermodell auf (Capacities, keine Modellnamen).
+    pub fn system() -> Self {
+        let base_url = std::env::var(ROSS_AI_BASE_URL)
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "http://127.0.0.1:8080".into());
+        let model = std::env::var(ROSS_AI_MODEL)
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "system".into());
+        Self {
+            kind: ProviderKind::System,
+            base_url,
+            model,
+            // Auf Ross fließt nur Inferenz über den Endpunkt — kein Key, keine
+            // geliehenen Rechte (Andocken ≠ Rechte, §22).
+            api_key_env: None,
+        }
+    }
+
+    /// Entspricht dieser Endpunkt der OpenAI-kompatiblen Form
+    /// (`/v1/chat/completions`)? Der `System`-Provider andockt genau dort.
+    pub fn ist_openai_kompatibel(&self) -> bool {
+        matches!(
+            self.kind,
+            ProviderKind::LlamaCpp | ProviderKind::OpenAiCompatible | ProviderKind::System
+        )
     }
 
     /// Schlüssel aus der konfigurierten Umgebungsvariable (M4 nutzt ihn der Transport).
@@ -221,5 +276,19 @@ mod tests {
         // Kein Schlüsselwort im Debug-Output (nur Env-Name, nie der Wert).
         let dbg = format!("{c:?}");
         assert!(!dbg.contains("sk-"));
+    }
+
+    #[test]
+    fn system_provider_ohne_key_und_am_openai_pfad() {
+        // Der Ross-System-Provider: immer ohne Key, OpenAI-kompatibel, Endpunkt
+        // aus Discovery (Env oder Loopback-Default). Bewusst nicht auf den
+        // exakten Default-String gepinnt — die Umgebung darf gesetzt sein.
+        let c = ProviderConfig::system();
+        assert_eq!(c.kind, ProviderKind::System);
+        assert!(c.api_key_env.is_none(), "auf Ross gibt es keinen Key");
+        assert_eq!(c.api_key(), None, "Andocken != Rechte — nie ein Schlüssel");
+        assert!(c.base_url.starts_with("http://"), "{}", c.base_url);
+        assert!(!c.model.is_empty());
+        assert!(c.ist_openai_kompatibel(), "System dockt am /v1-Endpunkt an");
     }
 }

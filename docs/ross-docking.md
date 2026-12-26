@@ -1,10 +1,14 @@
 # Ross docking — memo for the engine & the engine's AI
 
-Status: **design advance, no implementation yet.** Ross (the OS,
-`/home/artak/Projekt/os/ross`, spec v14 section 22) will provide a system AI
-service (`ai.inference`) with two docking shapes. This document tells the
-RustEngine (and any AI working on it) what that means **for the code today**
-so the coupling works later without rework. German version: `ross-docking.de.md`.
+Status: **engine-side docking landed; OS side advancing.** Ross (the OS,
+`/home/artak/Projekt/os/ross`, spec v14 section 22) provides a system AI
+service (`ai.inference`) with two docking shapes — its OpenAI-compatible
+loopback endpoint is up (Ross M4). The engine has added the matching
+`re-agent` `System` provider (see "docking mechanism" below); end-to-end
+against a live `ai.inference` is not yet exercised from this box. This
+document tells the RustEngine (and any AI working on it) what that means
+**for the code today** so the coupling works later without rework. German
+version: `ross-docking.de.md`.
 
 ## The contract in brief
 
@@ -47,12 +51,22 @@ so the coupling works later without rework. German version: `ross-docking.de.md`
   loads. A GGUF inside a game package would be an anti-pattern on Ross
   (doubled RAM/VRAM, no central update).
 
-## The later docking mechanism (target, still open)
+## The docking mechanism (engine side landed, OS side pending)
 
-- Auto-discovery: env var (e.g. `ROSS_AI_BASE_URL`) or broker query; a
-  `ProviderKind` extension named `System` in `re-agent` (~20 lines).
+- **Engine side — done.** `re-agent` gained a `ProviderKind::System` that
+  docks at the OpenAI-compatible endpoint (`/v1/chat/completions`, and
+  `/v1/audio/*` for voice) with **no key** — `ProviderConfig::system()`
+  reads `ROSS_AI_BASE_URL` (else a loopback default) and `ROSS_AI_MODEL`
+  (else the user's model is chosen by the system). It is a thin alias of
+  the `OpenAiCompatible` transport, so the docking point stays the provider
+  trait, not the agent loop. The editor's provider door accepts
+  `system`/`ross` by name.
+- **Still open:** the broker-socket shape (peer identity, quota, log) and a
+  config-free editor boot that leaves `base_url`/`model` unset and lets
+  Ross resolve `ai.inference`. Until then the door takes an explicit URL.
 - Unchanged on Linux: `LlamaCpp`/`Ollama` point at localhost services. The
-  same game code runs on both systems.
+  same game code runs on both systems — a game asks for the capability,
+  never for a model name.
 
 ## Voice & screen reader (same rail, Ross spec section 22.3)
 

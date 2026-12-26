@@ -150,6 +150,7 @@ pub fn agentart_aus_text(s: &str) -> Result<re_agent::ProviderKind, String> {
         "ollama" => Ok(re_agent::ProviderKind::Ollama),
         "llama" | "llama.cpp" | "llamacpp" => Ok(re_agent::ProviderKind::LlamaCpp),
         "openai" | "openai_compatible" => Ok(re_agent::ProviderKind::OpenAiCompatible),
+        "system" | "ross" => Ok(re_agent::ProviderKind::System),
         fremd => Err(format!(
             "Provider-Art '{fremd}' hat noch keinen http-Transport"
         )),
@@ -163,6 +164,7 @@ fn art_name(art: re_agent::ProviderKind) -> &'static str {
         re_agent::ProviderKind::OpenAiCompatible => "openai",
         re_agent::ProviderKind::Anthropic => "anthropic",
         re_agent::ProviderKind::McpBridge => "mcp_bridge",
+        re_agent::ProviderKind::System => "system",
     }
 }
 

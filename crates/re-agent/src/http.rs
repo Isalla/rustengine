@@ -198,10 +198,7 @@ impl HttpProvider {
         if text.trim().is_empty() {
             return Err(ProviderError::Protocol("leerer Text".into()));
         }
-        if !matches!(
-            self.config.kind,
-            ProviderKind::LlamaCpp | ProviderKind::OpenAiCompatible
-        ) {
+        if !self.config.ist_openai_kompatibel() {
             return Err(ProviderError::Unsupported(
                 "Sprachausgabe liegt am OpenAI-kompatiblen Endpunkt (/v1/audio/speech)".into(),
             ));
@@ -241,10 +238,7 @@ impl HttpProvider {
         if wellen.len() > 32 * 1024 * 1024 {
             return Err(ProviderError::Protocol("Wellensendung über 32 MiB".into()));
         }
-        if !matches!(
-            self.config.kind,
-            ProviderKind::LlamaCpp | ProviderKind::OpenAiCompatible
-        ) {
+        if !self.config.ist_openai_kompatibel() {
             return Err(ProviderError::Unsupported(
                 "Spracherkennung liegt am OpenAI-kompatiblen Endpunkt (/v1/audio/transcriptions)"
                     .into(),
@@ -417,7 +411,11 @@ impl AiProvider for HttpProvider {
                 let calls = Self::aufrufe_oai(&v["message"])?;
                 Ok(Self::drehe(text, calls))
             }
-            ProviderKind::LlamaCpp | ProviderKind::OpenAiCompatible => {
+            ProviderKind::LlamaCpp | ProviderKind::OpenAiCompatible | ProviderKind::System => {
+                // Ross' `System`-Provider dockt an exakt diesen OpenAI-kompatiblen
+                // Endpunkt (`/v1/chat/completions`), nur ohne Key: `api_key()` ist
+                // bei `system()` immer `None`, darum bleibt der Header weg —
+                // Andocken ≠ Rechte (docs/ross-docking.md, §22).
                 let url = parse_http(&self.config.base_url, "/v1/chat/completions")?;
                 let leib = json!({
                     "model": self.config.model,
@@ -485,6 +483,45 @@ mod tests {
             anbieter.complete(&ChatRequest::default()),
             Err(ProviderError::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn system_andockt_am_openai_pfad_ohne_key() {
+        let cfg = ProviderConfig {
+            kind: ProviderKind::System,
+            base_url: "http://127.0.0.1:1/v1".into(),
+            model: "system".into(),
+            api_key_env: None,
+        };
+        assert!(cfg.ist_openai_kompatibel());
+        assert_eq!(
+            cfg.api_key(),
+            None,
+            "der System-Provider traegt nie einen Key"
+        );
+
+        // Chat landet im OpenAI-Zweig (parse_http auf /v1/chat/completions),
+        // nicht bei "kein Transport dafuer". Gepinnt ueber die HTTPS-Absage,
+        // die nur der parse_http-Zweig bringt — darum ohne jeden Netzaufbau.
+        let sicher = ProviderConfig {
+            base_url: "https://ross.invalid/v1".into(),
+            ..cfg.clone()
+        };
+        let err = HttpProvider::new(sicher.clone())
+            .complete(&ChatRequest::default())
+            .unwrap_err();
+        assert!(err.to_string().contains("http://"), "{err}");
+
+        // Sprache andockt an denselben Endpunkt (Ross-Spec §22.3): das Kind
+        // passiert die Pforte — die Absage kommt von TLS, nie von "audio/speech".
+        let err = HttpProvider::new(sicher.clone())
+            .sprachausgabe("hallo", "mann")
+            .unwrap_err();
+        assert!(err.to_string().contains("http://"), "{err}");
+        let err = HttpProvider::new(sicher)
+            .transkription(b"RIFF", "whisper")
+            .unwrap_err();
+        assert!(err.to_string().contains("http://"), "{err}");
     }
 
     #[test]

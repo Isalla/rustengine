@@ -47,12 +47,22 @@ Code bedeutet** — damit die Kopplung später ohne Umbau funktioniert.
   System lädt. Ein GGUF im Spiel-Paket wäre auf Ross ein Anti-Pattern
   (doppelter RAM/VRAM, kein zentrales Update).
 
-## Späterer Andock-Mechanismus (Soll, noch offen)
+## Andock-Mechanismus (Engine-Seite gelandet, OS-Seite offen)
 
-- Auto-Discovery: Env-Variable (z. B. `ROSS_AI_BASE_URL`) oder Broker-Query;
-  `ProviderKind`-Erweiterung um `System` in `re-agent` (~20 Zeilen).
+- **Engine-Seite — fertig.** `re-agent` hat ein `ProviderKind::System`, das
+  am OpenAI-kompatiblen Endpunkt andockt (`/v1/chat/completions`, für
+  Sprache `/v1/audio/*`) — **ohne Key**. `ProviderConfig::system()` liest
+  `ROSS_AI_BASE_URL` (sonst Loopback-Default) und `ROSS_AI_MODEL` (sonst
+  wählt das System das Modell des Nutzers). Es ist eine dünne Alias-Route zum
+  `OpenAiCompatible`-Transport, bleibt also an der Provider-Abstraktion und
+  nicht im Agent-Loop. Des Editors Provider-Tür nimmt `system`/`ross` an.
+- **Noch offen:** die Broker-Socket-Form (Peer-Identität, Quota, Log) und ein
+  konfigurationsfreier Editor-Boot, der `base_url`/`model` leer lässt und
+  `ai.inference` vom System auflösen lässt. Bis dahin nimmt die Tür eine
+  ausdrückliche URL.
 - Auf Linux unverändert: `LlamaCpp`/`Ollama` zeigen auf localhost-Dienste.
-  Derselbe Spiel-Code läuft auf beiden Systemen.
+  Derselbe Spiel-Code läuft auf beiden Systemen — ein Spiel fragt die
+  Capability ab, nie einen Modellnamen.
 
 ## Sprache & Screenreader (dieselbe Schiene, Ross-Spec §22.3)
 
