@@ -721,6 +721,16 @@ Four eras joined the registry after the basics above:
    proves the serial and the pooled step agree bit-for-bit — the
    parity doctrine of `re-fields` as a callable capability. The same
    field sea, water and swimmers already tap.
+- **HUD anchor layout (`hud.*`)** — the one headless read surface of
+  `re-hud`, through two stateless doors: `hud.anker` places a fixed-size
+  rect against one of nine screen anchors at a padding and reports
+  x/y/width/height with the exact resolution-independent math a game
+  uses to anchor its HUD (an anchor name is forgiving about case and
+  underscores — `bottom_right` and `bottomright` are alike);
+  `hud.anker_liste` names the nine anchors. Everything else in `re-hud`
+  — progress bars, scrollable lists, per-frame drawing — is painting
+  behind a font atlas and a window, not reading, so it stays out of the
+  registry on purpose.
 - **Cinema (`seq.*`, `cutscene.*`, `signal.*`)** — a sequence
   library, a runtime player that boots the project's intro,
   text→cutscene through the assistant door (`seq.ai.direct`),

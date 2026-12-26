@@ -763,6 +763,17 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
    Parallel-Takt bitgleich gehen — die Paritäts-Doktrin von
    `re-fields` als aufrufbare Fähigkeit. Dasselbe Feld zapfen Meer,
    Wasser und Schwimmer schon an.
+- **HUD-Anker-Layout (`hud.*`)** — die eine headless lesbare Fläche von
+  `re-hud`, über zwei zustandslose Türen: `hud.anker` legt ein Rechteck
+  fester Größe an einem von neun Bildschirm-Ankern mit einem Rand fest
+  und meldet x/y/Breite/Höhe mit genau der auflösungsunabhängigen
+  Mathematik, mit der ein Spiel sein HUD verankert (ein Anker-Name ist
+  nachgiebig gegen Groß-/Kleinschreibung und Unterstriche —
+  `bottom_right` und `bottomright` sind gleich); `hud.anker_liste` nennt
+  die neun Anker. Alles übrige in `re-hud` — Fortschritts-Balken,
+  scrollende Listen, das Rahmen-Malen — ist Zeichnen hinter einem
+  Schrift-Atlas und einem Fenster, nicht Lesen, und bleibt darum
+  bewusst außerhalb der Registry.
 - **Kino (`seq.*`, `cutscene.*`, `signal.*`)** — eine
   Sequenz-Bibliothek, ein Laufzeit-Spieler, der die Projekt-Intro
   bootet, Text→Zwischensequenz durch die Assistenten-Tür

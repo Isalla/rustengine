@@ -2908,6 +2908,7 @@ dependencies = [
  "re-core",
  "re-ecs",
  "re-fields",
+ "re-hud",
  "re-io",
  "re-pack",
  "re-physics",

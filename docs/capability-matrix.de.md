@@ -95,7 +95,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 |---|---|---|
 | Zeichen-Rasterung + Glyphen-Atlas | ✅ | `re-render::ui` (ab_glyph) |
 | Editor-Panels, Inspektor, Knotengraphen | ✅ | `re-editor` |
-| **Spiel-HUD / Widget-Kasten (Knöpfe, Listen, Ziehen)** | ✅ | M21-7: `re-hud` — Plattform-Ereignisse (Maus, Touch, Gamepad) in das eigene `Ui` des Editors gegossen; Anker, Fortschritts-Balken, scrollende Listen; Kreuz/Stick schreiten den Tab-Ring ab, Süd zündet |
+| **Spiel-HUD / Widget-Kasten (Knöpfe, Listen, Ziehen)** | ✅ | M21-7: `re-hud` — Plattform-Ereignisse (Maus, Touch, Gamepad) in das eigene `Ui` des Editors gegossen; Anker, Fortschritts-Balken, scrollende Listen; Kreuz/Stick schreiten den Tab-Ring ab, Süd zündet; die Anker-Layout-Mathematik ist eine geteilte Lese-Tür `hud.*` (`hud.anker`, `hud.anker_liste` — Kiste E) |
 | **Übersetzungs-Tabellen, RTL/CJK-Setzung** | 🟡 | M21-8: `re-platform::l10n` (CLDR-Mehrzahl, Regionen-Ketten, Zeichenvorrat) + `ui::script`-Richtung und -Umschlag stehen; die arabische OpenType-Shaping wartet auf ihre Tabellen |
 | Reiche Text-Setzung | 🟡 | Läufe für Panels da; der Umschlag-/Richtungs-Kasten lieferte M21-8 (`re-render::ui::script`) |
 

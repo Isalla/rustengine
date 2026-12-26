@@ -35,6 +35,7 @@ pub mod flachwasser;
 pub mod gischt;
 pub mod glanz;
 pub mod hafen;
+pub mod hud;
 pub mod import;
 pub mod layout;
 pub mod level;
