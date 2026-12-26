@@ -1032,7 +1032,7 @@ stack once the media basics are through. Plan details:
       (`felsfeuchte`) stays rain-driven and does not tap the body
       yet, and the picture path must still pick the spray
       particles up)*
-- [ ] Cloud deformation by wind (cloud box, registered 2026-12-23):
+- [x] Cloud deformation by wind (cloud box, registered 2026-12-23):
       wind direction and strength shape the cloud deck — the shell
       drags with the world clock, fresh gales roll it crosswind into
       streets and tear holes into the deck, a vortex core winds it
@@ -1048,10 +1048,15 @@ stack once the media basics are through. Plan details:
       `re-wgpu/tests/wolkenform.rs`); the door `meer.wetter_wolken`
       reports field point, swirl, apertures, coverage plus the
       core-crossing table and `raster_stempel`, and the ride golden
-      stamp `c0cfc8bcaef850ef` nails the scene down; honest remainder:
-      the scene as consumer — the cloud branch of the froxel pass
-      does not know the wind uniforms yet, so until then only the
-      door paints the deformed deck)*
+      stamp `c0cfc8bcaef850ef` nails the scene down; second strike
+      landed 2026-12-26: the scene as consumer —
+      `FroxelGrid::inject_with_cloud_wind` knows the wind, the cloud
+      branch of `cs_froxel` mirrors the deformation tap-for-tap
+      (`wolken_dichte_wind`, `FogUni`'s `wind_*` words), and
+      `DeferredFroxel.wind` orders it; the gate
+      `re-wgpu/tests/wolkenwind.rs` proves storm, drift clock, the
+      warden's stillness (bit-identical to the windless track) and
+      the sleeping branch without an ordered shell)*
 
 ## M15 — Cutscenes & Intros ✅
 

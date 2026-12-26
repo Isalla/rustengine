@@ -581,9 +581,21 @@ struct FogUni {
     pad39 : f32,          // 39 — Albedo auf 16 Bytes ausgerückt
     cloud_albedo : vec4<f32>, // 40..43 rgb, a unbenutzt
     cloud_seed : u32,     // 44 Seed des Noise-Feldes
-    pad45 : f32,          // 45
-    pad46 : f32,          // 46
-    pad47 : f32,          // 47 — Struct-Größe 48 Wörter = 192 Bytes
+    wind_on : f32,        // 45 1 = der Wolkenzweig liest die Wind-Verformung
+    wind_x : f32,         // 46 Wind-x (m/s)
+    wind_z : f32,         // 47 Wind-z (m/s)
+    wind_zeit : f32,      // 48 Weltzeit (s) — vorgefaerbt wie im Spiegel
+    wind_zieh : f32,      // 49 Zugfaktor 0..1
+    wind_streck : f32,    // 50 Streckung 0..3
+    wind_risse : f32,     // 51 Rissgrad 0..1
+    wirbel_on : u32,      // 52 1 = Wirbelkern setzt ein
+    kernx : f32,          // 53 Wirbel-Kern-x (m)
+    kernz : f32,          // 54 Wirbel-Kern-z (m)
+    staerke : f32,        // 55 Drall (rad, |x| <= 3.2)
+    radius : f32,         // 56 Wirbel-Radius (m)
+    auge_l : f32,         // 57 Augen-Anteil 0..1
+    trichter_l : f32,     // 58 Trichter-Anteil 0..1
+    pad59 : f32,          // 59 — Struct-Groesse 60 Woerter = 240 Bytes
 }
 
 @group(1) @binding(20) var<uniform> fu : FogUni;
@@ -716,6 +728,92 @@ fn cloud_density(w : vec3<f32>) -> f32 {
     let fbm = cloud_fbm(w.x / fu.cloud_scale, w.z / fu.cloud_scale, fu.cloud_seed);
     let cover = clamp((fbm - (1.0 - fu.cloud_cover)) / max(fu.cloud_cover, 0.02), 0.0, 1.0);
     return fu.cloud_dens * (shell * cover);
+}
+
+// Waechter-Konstanten der Wolkenverformung — dieselben Werte wie in
+// `wolkenform.wgsl` und `re_render::wolkenform`.
+const WIND_MIN : f32 = 0.05;
+const WIND_REFERENZ : f32 = 20.0;
+const EINLAUF : f32 = 0.25;
+const STAERKE_MAX : f32 = 3.2;
+const DRALL_TORNADO : f32 = 2.4;
+const AUGEN_BRUCH : f32 = 0.3;
+const TRICHTER_BRUCH : f32 = 0.12;
+const RISS_SAMEN : u32 = 913u;
+const RISS_STRECK : f32 = 8.0;
+const RISS_QUER : f32 = 0.25;
+
+/// Die verformte Huellendichte eines Weltpunkts — Zug-fuer-Zug der
+/// Dichtespur von `cs_wolkenform` (Wolkenkasten, zweiter Schlag: der
+/// Froxel-Wolkenzweig kennt die Wind-Uniforme): Wirbel-Scherung, Drift,
+/// Dehnung im Windrahmen, Riss-Blende, dann Decke, Blenden, Maske.
+/// Die Huelle liest er aus den `cloud_*`-Woertern, der Wind aus den
+/// `wind_*`- und Wirbel-Woertern — Klammernung wie im Spiegel.
+fn wolken_dichte_wind(w : vec3<f32>) -> f32 {
+    let sk = fu.cloud_scale;
+    let blende = max(fu.cloud_cover, 0.02);
+    let px = w.x;
+    let py = w.y;
+    let pz = w.z;
+    var qx = px;
+    var qz = pz;
+    var auge = 0.0;
+    var trichter = 0.0;
+    // 1. Der Wirbel — tangentiale Scherung plus radiales Einlaufen.
+    if (fu.wirbel_on != 0u) {
+        let dx = px - fu.kernx;
+        let dz = pz - fu.kernz;
+        let r2 = dx * dx + dz * dz;
+        if (r2 > 0.0) {
+            let r = sqrt(r2);
+            let f = max(1.0 - r / fu.radius, 0.0);
+            let drall = fu.staerke * f * f;
+            let h = drall * r;
+            let ein = EINLAUF * r * f * (abs(fu.staerke) / STAERKE_MAX);
+            let hr = h / r;
+            let er = ein / r;
+            qx = px - dz * hr - dx * er;
+            qz = pz + dx * hr - dz * er;
+        }
+        let a = max(1.0 - sqrt(r2) / (fu.radius * AUGEN_BRUCH), 0.0);
+        auge = fu.auge_l * a * a;
+        let gate = clamp((abs(fu.staerke) - DRALL_TORNADO) / (STAERKE_MAX - DRALL_TORNADO), 0.0, 1.0);
+        let t = max(1.0 - sqrt(r2) / (fu.radius * TRICHTER_BRUCH), 0.0);
+        trichter = fu.trichter_l * gate * t * t;
+    }
+    // 2. Der Wind: Drift, Dehnung, Rissblende.
+    var loch = 0.0;
+    let wl = sqrt(fu.wind_x * fu.wind_x + fu.wind_z * fu.wind_z);
+    if (wl > WIND_MIN) {
+        let druck = fu.wind_zeit * fu.wind_zieh;
+        qx = qx - fu.wind_x * druck;
+        qz = qz - fu.wind_z * druck;
+        let stark = min(wl / WIND_REFERENZ, 1.0);
+        let strain = fu.wind_streck * stark;
+        if (strain > 0.0 || fu.wind_risse > 0.0) {
+            let ex = fu.wind_x / wl;
+            let ez = fu.wind_z / wl;
+            let along = ex * qx + ez * qz;
+            let quer = 0.0 - ez * qx + ex * qz;
+            if (strain > 0.0) {
+                let qn = quer / (1.0 + strain);
+                qx = ex * along - ez * qn;
+                qz = ez * along + ex * qn;
+                loch = fu.wind_risse * (0.4 + 0.6 * stark) * clamp((0.5 - cloud_noise(along / (sk * RISS_STRECK), qn / (sk * RISS_QUER), fu.cloud_seed + RISS_SAMEN)) * 2.0, 0.0, 1.0);
+            } else {
+                loch = fu.wind_risse * (0.4 + 0.6 * stark) * clamp((0.5 - cloud_noise(along / (sk * RISS_STRECK), quer / (sk * RISS_QUER), fu.cloud_seed + RISS_SAMEN)) * 2.0, 0.0, 1.0);
+            }
+        }
+    }
+    // 3. Decke lesen, Blenden legen, Schicht maschern.
+    let fbm = cloud_fbm(qx / sk, qz / sk, fu.cloud_seed);
+    let decke = clamp((fbm - (1.0 - fu.cloud_cover)) / blende, 0.0, 1.0);
+    let bedeckung = clamp(decke * (1.0 - loch) * (1.0 - auge) + trichter, 0.0, 1.0);
+    let e = max(fu.cloud_band, 1e-3);
+    let lower = cloud_ss(fu.cloud_base, fu.cloud_base + e, py);
+    let upper = 1.0 - cloud_ss(fu.cloud_top - e, fu.cloud_top, py);
+    let shell = lower * upper;
+    return fu.cloud_dens * (shell * bedeckung);
 }
 
 /// Schichtgrenze `i` — gespiegeltes `bound` des Kerns.
@@ -863,10 +961,15 @@ fn cs_froxel(@builtin(global_invocation_id) gid : vec3<u32>) {
     // Wolken-Produzent: eigene Dichte, eigene Phase (Vorwaerts-
     // streuung), Multi-Scatter als Zusatzterm zur Sonne; die
     // Extinktion traegt beide Dichten — Zug fuer Zug der Wolkenblock
-    // von `inject_with_clouds`.
+    // von `inject_with_clouds`. Mit Wind liest die Verformung durch
+    // `wolken_dichte_wind` (Wolkenkasten, zweiter Schlag).
     var cd = 0.0;
     if (fu.cloud_on > 0.5) {
-        cd = cloud_density(world);
+        if (fu.wind_on > 0.5) {
+            cd = wolken_dichte_wind(world);
+        } else {
+            cd = cloud_density(world);
+        }
         if (cd > 0.0) {
             let pc = fog_hg(dot(omega, sun), fu.cloud_g);
             let k = cd * ((fu.sun_intensity * pc) + fu.cloud_ms);

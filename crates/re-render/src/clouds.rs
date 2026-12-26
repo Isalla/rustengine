@@ -14,7 +14,10 @@
 //! `cloud_density`); die Injektion selbst wohnt als
 //! `FroxelGrid::inject_with_clouds` im Nebelkern und endet im
 //! Wolkenzweig von `cs_froxel`. Das Parity-Tor `re-wgpu/tests/clouds.rs`
-//! beweist beides an denselben Werten.
+//! beweist beides an denselben Werten. Mit Wind liest die Vollspur
+//! [`crate::froxel::FroxelGrid::inject_with_cloud_wind`] die Dichte durch
+//! [`crate::wolkenform`] verformt — Spiegel: `wolken_dichte_wind` in
+//! `deferred.wgsl`, Parity-Tor `re-wgpu/tests/wolkenwind.rs`.
 
 use crate::sdf::V3;
 

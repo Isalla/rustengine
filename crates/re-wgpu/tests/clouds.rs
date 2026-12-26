@@ -204,6 +204,7 @@ fn wolken_injizieren_wie_der_kern_und_marschieren_mit_dem_nebel() {
         lights: &fog_lights,
         spots: &[],
         cloud: None,
+        wind: None,
         temporal: false,
         alpha: 0.0,
         grid: [GX, GY, GZ],

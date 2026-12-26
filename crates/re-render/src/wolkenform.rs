@@ -19,9 +19,12 @@
 //! Spiegel-Pflicht: jeder Kern hier hat eine Zug-fuer-Zug-Kopie in
 //! `wolkenform.wgsl` (getrieben von `re_wgpu::WolkenformGpu`); das
 //! Parity-Tor `re-wgpu/tests/wolkenform.rs` beweist beides an
-//! denselben Werten. Die Szene (der Wolkenzweig von `cs_froxel`) ist
-//! als Verbraucher noch nicht angebunden — erster Schlag, wie bei
-//! `brechung`.
+//! denselben Werten. Seit dem zweiten Schlag kennt auch die Szene
+//! den Wind: der Wolkenzweig von `cs_froxel` spiegelt die Verformung
+//! in `wolken_dichte_wind` (Wort `wind_on` in `FogUni`), die
+//! CPU-Vollspur ist `FroxelGrid::inject_with_cloud_wind`, und das
+//! Parity-Tor `re-wgpu/tests/wolkenwind.rs` haelt beide Zweige auf
+//! denselben Werten.
 
 use crate::clouds::{cloud_fbm, cloud_noise, cloud_ss, CloudLayer};
 use crate::sdf::V3;

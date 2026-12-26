@@ -249,7 +249,8 @@ impl FroxelGrid {
     /// Vorwärtsphase und Multi-Scatter-Verstärkung; die Extinktion der
     /// Zelle trägt beide Dichten — Marsch, Accumulator und `march_fog`
     /// bleiben unverändert. Zug-für-Zug-Spiegelung: `cs_froxel` in
-    /// `deferred.wgsl`.
+    /// `deferred.wgsl`. Windlos — mit Wind kennt die
+    /// [`Self::inject_with_cloud_wind`]-Vollspur die Verformung.
     pub fn inject_with_clouds(
         &mut self,
         fog: &FogField,
@@ -259,6 +260,39 @@ impl FroxelGrid {
         cam: &Camera,
         sun_dir: V3,
     ) {
+        // Die windlose Vollspur — ohne Wind kann die Wolken-Vorpruefung
+        // nicht fehlen, die Zellspur ist bitidentisch zur alten.
+        let _ = self.inject_with_cloud_wind(fog, lights, spots, cloud, None, cam, sun_dir);
+    }
+
+    /// Wie [`Self::inject_with_clouds`], aber mit optionalem Wolkenwind
+    /// (Wolkenkasten, zweiter Schlag: die Szene als Verbraucher): bei
+    /// gesetztem Wind liest der Wolkenzweig die Dichte durch
+    /// [`crate::wolkenform::wolken_dichte`] — Wirbel, Drift, Dehnung und
+    /// Riss-Blende verformen die Decke, und die Zelle trägt die
+    /// verformte Dichte. Ohne Wind (`None`) ist die Spur bitidentisch
+    /// zu `inject_with_clouds`. Eine Schicht, die der Wind-Kern nicht
+    /// gelten lässt, meldet `Err`, bevor eine Zelle geschrieben wird —
+    /// der Nebelkern selbst prüft die Schicht nicht. Zug-für-Zug-
+    /// Spiegelung: der Windzweig von `cs_froxel` in `deferred.wgsl`
+    /// (Parity-Tor `re-wgpu/tests/wolkenwind.rs`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn inject_with_cloud_wind(
+        &mut self,
+        fog: &FogField,
+        lights: &[FogLight],
+        spots: &[FogSpot],
+        cloud: Option<&crate::clouds::CloudLayer>,
+        wind: Option<&crate::wolkenform::Wolkenwind>,
+        cam: &Camera,
+        sun_dir: V3,
+    ) -> Result<(), String> {
+        if let (Some(l), Some(wd)) = (cloud, wind) {
+            // Die Schicht prueft der Wind-Kern, nicht der Nebelkern —
+            // ein Blick auf einen endlichen Punkt genuegt vorab.
+            crate::wolkenform::wolken_dichte(wd, l, [0.0, 0.0, 0.0])
+                .map_err(|e| format!("froxel: {e}"))?;
+        }
         let eye_v = cam.view.inverse();
         let eye = eye_v.transform_point3(glam::Vec3::ZERO);
         let sun = {
@@ -349,9 +383,15 @@ impl FroxelGrid {
                     // Wolken-Produzent: eigene Dichte, eigene Phase
                     // (Vorwaertsstreuung), Multi-Scatter als Zusatzterm
                     // zur Sonne — die Extinktion traegt beide Dichten.
+                    // Mit Wind liest die Verformung durch
+                    // `wolken_dichte` (die Vorpruefung gelten gelassene
+                    // Schicht, nicht endliche Zellpunkte ruhen lassen).
                     let mut cd = 0.0f32;
                     if let Some(l) = cloud {
-                        cd = crate::clouds::cloud_density(l, w);
+                        cd = match wind {
+                            Some(wd) => crate::wolkenform::wolken_dichte(wd, l, w).unwrap_or(0.0),
+                            None => crate::clouds::cloud_density(l, w),
+                        };
                         if cd > 0.0 {
                             let pc = fog_hg(ox * sun[0] + oy * sun[1] + oz * sun[2], l.g);
                             let k = cd * ((fog.sun_intensity * pc) + l.ms);
@@ -364,6 +404,7 @@ impl FroxelGrid {
                 }
             }
         }
+        Ok(())
     }
 
     /// Marsch von der Kamera zur Sichttiefe `dist` entlang des
@@ -860,5 +901,160 @@ mod tests {
         let b = stufe_fuer(true, true, 800, 600);
         assert_eq!(a.grid, b.grid);
         assert_eq!(a.alpha.to_bits(), b.alpha.to_bits());
+    }
+
+    // ── Wolkenkasten, zweiter Schlag: die Froxel-Wolke als Wind-Verbraucher ──
+
+    /// Huelle wie im Wolken-Tor: Schicht mit weichen Raendern,
+    /// halboffener Himmel, vorwaertsgestreut.
+    fn cloud_schicht() -> crate::clouds::CloudLayer {
+        crate::clouds::CloudLayer {
+            base_y: 6.0,
+            top_y: 18.0,
+            band: 3.0,
+            coverage: 0.6,
+            density: 0.9,
+            scale: 90.0,
+            g: 0.6,
+            ms: 0.15,
+            albedo: [1.0, 1.0, 1.0],
+            seed: 7,
+        }
+    }
+
+    /// Erhobener Blick — die Huelle liegt mitten im Bildfeld.
+    fn kamera_himmel() -> Camera {
+        Camera::perspective(
+            glam::Vec3::new(0.0, 2.8, 12.0),
+            glam::Vec3::new(0.0, 20.0, -30.0),
+            glam::Vec3::Y,
+            std::f32::consts::FRAC_PI_3,
+            2.0,
+        )
+    }
+
+    #[test]
+    fn windstille_weht_bitidentisch_zur_wolkenspur() {
+        // Wind unter der WIND_MIN-Waechterin — die Decke ruehrt sich
+        // nicht: die Wind-Vollspur traegt bitidentisch dieselben Zellen
+        // wie die windlose Spur.
+        let fog = density_only(-100.0);
+        let cam = kamera_himmel();
+        let l = cloud_schicht();
+        let stille = crate::wolkenform::Wolkenwind::neu(0.03, 0.0, 3600.0, 0.6, 1.2, 0.4).unwrap();
+        let sonne = [0.4, 0.8, 0.3];
+        let mut mit = FroxelGrid::new(16, 9, 16, 400.0);
+        mit.inject_with_cloud_wind(&fog, &[], &[], Some(&l), Some(&stille), &cam, sonne)
+            .unwrap();
+        let mut ohne = FroxelGrid::new(16, 9, 16, 400.0);
+        ohne.inject_with_clouds(&fog, &[], &[], Some(&l), &cam, sonne);
+        for i in 0..mit.cells.len() {
+            for ch in 0..4 {
+                assert_eq!(
+                    mit.cells[i][ch].to_bits(),
+                    ohne.cells[i][ch].to_bits(),
+                    "Zelle {i} Kanal {ch} weicht bei Windstille ab"
+                );
+            }
+        }
+        // Die Huelle muss leben — sonst waere Bitgleichheit von Nullen
+        // ein leerer Beweis.
+        assert!(ohne.cells.iter().any(|c| c[3] > 0.0));
+    }
+
+    #[test]
+    fn sturmwind_verformt_die_decke_und_zieht_mit_der_uhr() {
+        // Starker Raumwind mit Streckung und Rissen: die verformte
+        // Decke traegt andere Dichten als die windlose. Derselbe Sturm
+        // spaeter in der Weltzeit: die Drift schiebt das Muster weiter.
+        let fog = density_only(-100.0);
+        let cam = kamera_himmel();
+        let l = cloud_schicht();
+        let sonne = [0.4, 0.8, 0.3];
+        let mut ruhig = FroxelGrid::new(16, 9, 16, 400.0);
+        ruhig
+            .inject_with_cloud_wind(&fog, &[], &[], Some(&l), None, &cam, sonne)
+            .unwrap();
+        let sturm = crate::wolkenform::Wolkenwind::neu(14.0, -9.0, 0.0, 0.6, 2.0, 0.5).unwrap();
+        let mut geblasen = FroxelGrid::new(16, 9, 16, 400.0);
+        geblasen
+            .inject_with_cloud_wind(&fog, &[], &[], Some(&l), Some(&sturm), &cam, sonne)
+            .unwrap();
+        let anders = (0..ruhig.cells.len())
+            .filter(|i| (ruhig.cells[*i][3] - geblasen.cells[*i][3]).abs() > 1e-4)
+            .count();
+        assert!(
+            anders > ruhig.cells.len() / 10,
+            "der Sturm verformt kaum eine Zelle: {anders}"
+        );
+        let spaeter = crate::wolkenform::Wolkenwind::neu(14.0, -9.0, 90.0, 0.6, 2.0, 0.5).unwrap();
+        let mut gezoge = FroxelGrid::new(16, 9, 16, 400.0);
+        gezoge
+            .inject_with_cloud_wind(&fog, &[], &[], Some(&l), Some(&spaeter), &cam, sonne)
+            .unwrap();
+        let gewandert = (0..geblasen.cells.len())
+            .filter(|i| (geblasen.cells[*i][3] - gezoge.cells[*i][3]).abs() > 1e-4)
+            .count();
+        assert!(
+            gewandert > geblasen.cells.len() / 10,
+            "die Weltzeit zieht die Decke nicht: {gewandert}"
+        );
+    }
+
+    #[test]
+    fn zyklone_drallt_in_die_zellen() {
+        // Wirbelkern unter der Decke: andere Zellen als derselbe Wind
+        // ohne Wirbel — Drall, Auge und Trichter malen ins Raster.
+        let fog = density_only(-100.0);
+        let cam = kamera_himmel();
+        let l = cloud_schicht();
+        let sonne = [0.4, 0.8, 0.3];
+        let klarer_wind =
+            crate::wolkenform::Wolkenwind::neu(8.0, -6.0, 0.0, 0.6, 1.2, 0.2).unwrap();
+        let mut ohne_wirbel = FroxelGrid::new(16, 9, 16, 400.0);
+        ohne_wirbel
+            .inject_with_cloud_wind(&fog, &[], &[], Some(&l), Some(&klarer_wind), &cam, sonne)
+            .unwrap();
+        let wirbel = crate::wolkenform::Wirbel::neu(0.0, -30.0, 2.0, 400.0, 0.9, 0.3).unwrap();
+        let zyklone = crate::wolkenform::Wolkenwind {
+            wirbel: Some(wirbel),
+            ..klarer_wind
+        };
+        let mut gedreht = FroxelGrid::new(16, 9, 16, 400.0);
+        gedreht
+            .inject_with_cloud_wind(&fog, &[], &[], Some(&l), Some(&zyklone), &cam, sonne)
+            .unwrap();
+        let anders = (0..ohne_wirbel.cells.len())
+            .filter(|i| (ohne_wirbel.cells[*i][3] - gedreht.cells[*i][3]).abs() > 1e-4)
+            .count();
+        assert!(
+            anders > ohne_wirbel.cells.len() / 10,
+            "die Zyklone ruehrt kaum eine Zelle: {anders}"
+        );
+    }
+
+    #[test]
+    fn wind_ungueltige_schicht_meldet_err_vor_der_ersten_zelle() {
+        // Die Schicht prueft der Wind-Kern: eine von ihm verworfene
+        // Huelle meldet Err, und keine Zelle ist geschrieben.
+        let fog = density_only(-100.0);
+        let cam = kamera_himmel();
+        let bad = crate::clouds::CloudLayer {
+            scale: 0.5,
+            ..cloud_schicht()
+        };
+        let sturm = crate::wolkenform::Wolkenwind::neu(10.0, 0.0, 0.0, 0.6, 1.2, 0.0).unwrap();
+        let mut g = FroxelGrid::new(16, 9, 16, 400.0);
+        let e = g.inject_with_cloud_wind(
+            &fog,
+            &[],
+            &[],
+            Some(&bad),
+            Some(&sturm),
+            &cam,
+            [0.4, 0.8, 0.3],
+        );
+        assert!(e.is_err(), "die Schicht-Waechterin schlaeft: {e:?}");
+        assert!(g.cells.iter().all(|c| c.iter().all(|v| *v == 0.0)));
     }
 }

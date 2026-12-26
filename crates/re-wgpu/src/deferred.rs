@@ -499,6 +499,11 @@ pub struct DeferredFroxel<'a> {
     /// `inject_with_clouds` des CPU-Kerns; `None` laesst den
     /// Wolkenzweig ruhen.
     pub cloud: Option<&'a re_render::clouds::CloudLayer>,
+    /// Wolkenwind (Wolkenkasten, zweiter Schlag): bei `Some` liest der
+    /// Wolkenzweig die Dichte verformt — identisch zum Wind-Input von
+    /// `inject_with_cloud_wind` des CPU-Kerns; wirkt nur zusammen mit
+    /// `cloud`.
+    pub wind: Option<&'a re_render::wolkenform::Wolkenwind>,
     /// Temporaler Accumulator: frische Zellen mischen sich mit Gewicht
     /// `alpha` in das Raster des Vorframes (`FroxelGrid::accumulate`).
     pub temporal: bool,
@@ -554,20 +559,37 @@ struct FogUniPod {
     pad39: f32,
     cloud_albedo: [f32; 4],
     cloud_seed: u32,
-    pad45: f32,
-    pad46: f32,
-    pad47: f32,
+    /// 1 = der Wolkenzweig liest die Wind-Verformung (nur mit Wolke).
+    wind_on: f32,
+    wind_x: f32,
+    wind_z: f32,
+    /// Weltzeit (s) — vorgefaerbt (f64 → f32) wie im Wolkenform-Spiegel.
+    wind_zeit: f32,
+    wind_zieh: f32,
+    wind_streck: f32,
+    wind_risse: f32,
+    /// 1 = Wirbelkern setzt ein.
+    wirbel_on: u32,
+    kernx: f32,
+    kernz: f32,
+    staerke: f32,
+    radius: f32,
+    auge_l: f32,
+    trichter_l: f32,
+    pad59: f32,
 }
 
-// Spiegel-Pflicht: 48 Woerter = 192 Bytes, Albedo bei Wort 12,
+// Spiegel-Pflicht: 60 Woerter = 240 Bytes, Albedo bei Wort 12,
 // Ambient bei Wort 16, Zaehler bei Wort 20, Accumulator bei Wort 24,
-// Wolke bei Wort 28, Wolken-Albedo bei Wort 40.
-const _: () = assert!(std::mem::size_of::<FogUniPod>() == 192);
+// Wolke bei Wort 28, Wolken-Albedo bei Wort 40, Wind bei Wort 45.
+const _: () = assert!(std::mem::size_of::<FogUniPod>() == 240);
 const _: () = assert!(std::mem::offset_of!(FogUniPod, cloud_albedo) == 160);
 const _: () = assert!(std::mem::offset_of!(FogUniPod, albedo) == 48);
 const _: () = assert!(std::mem::offset_of!(FogUniPod, ambient) == 64);
 const _: () = assert!(std::mem::offset_of!(FogUniPod, light_count) == 80);
 const _: () = assert!(std::mem::offset_of!(FogUniPod, acc_alpha) == 96);
+const _: () = assert!(std::mem::offset_of!(FogUniPod, wind_on) == 180);
+const _: () = assert!(std::mem::offset_of!(FogUniPod, wirbel_on) == 208);
 
 /// WGSL-Seite von `struct FogLightGpu` — Welt-Position + Reichweite,
 /// Farbe + Intensitaet (32 Bytes, zwei vec4).
@@ -4694,9 +4716,28 @@ impl Deferred {
                     .map(|c| [c.albedo[0], c.albedo[1], c.albedo[2], 0.0])
                     .unwrap_or([0.0; 4]),
                 cloud_seed: f.cloud.map_or(0, |c| c.seed),
-                pad45: 0.0,
-                pad46: 0.0,
-                pad47: 0.0,
+                // Wolkenwind: Wort fuer Wort aus dem Wind — wirkt nur
+                // zusammen mit der Huelle (ohne Wolke schlaeft der
+                // Zweig, ob mit oder ohne Wind).
+                wind_on: if f.cloud.is_some() && f.wind.is_some() {
+                    1.0
+                } else {
+                    0.0
+                },
+                wind_x: f.wind.map_or(0.0, |w| w.wx),
+                wind_z: f.wind.map_or(0.0, |w| w.wz),
+                wind_zeit: f.wind.map_or(0.0, |w| w.zeit as f32),
+                wind_zieh: f.wind.map_or(0.0, |w| w.zieh),
+                wind_streck: f.wind.map_or(0.0, |w| w.streckung),
+                wind_risse: f.wind.map_or(0.0, |w| w.risse),
+                wirbel_on: u32::from(f.wind.is_some_and(|w| w.wirbel.is_some())),
+                kernx: f.wind.and_then(|w| w.wirbel).map_or(0.0, |v| v.x),
+                kernz: f.wind.and_then(|w| w.wirbel).map_or(0.0, |v| v.z),
+                staerke: f.wind.and_then(|w| w.wirbel).map_or(0.0, |v| v.staerke),
+                radius: f.wind.and_then(|w| w.wirbel).map_or(0.0, |v| v.radius),
+                auge_l: f.wind.and_then(|w| w.wirbel).map_or(0.0, |v| v.auge),
+                trichter_l: f.wind.and_then(|w| w.wirbel).map_or(0.0, |v| v.trichter),
+                pad59: 0.0,
             },
             None => FogUniPod {
                 fx: ffx,

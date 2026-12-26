@@ -1125,7 +1125,7 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       an der Tür — die Szenen-Matte (`felsfeuchte`) bleibt
       regengetrieben und zapft den Körper noch nicht, und der
       Bildpfad muss die Gischt-Teilchen erst abholen)*
-- [ ] Wolkenverformung durch Wind (Wolkenkasten, registriert
+- [x] Wolkenverformung durch Wind (Wolkenkasten, registriert
       2026-12-23): Windrichtung und -stärke formen die Wolkendecke —
       die Hülle zieht mit der Weltuhr, Raumwind walzt sie quer zu
       Strassen und reisst Löcher in die Decke, ein Wirbelkern dreht
@@ -1142,9 +1142,14 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       `meer.wetter_wolken` meldet Feldpunkt, Drall, Blenden,
       Bedeckung samt Kern-Schnitttafel und `raster_stempel`, der
       Wolkenritt-Goldstempel `c0cfc8bcaef850ef` nagelt die Szene
-      fest; ehrlicher Rest: die Szene als Verbraucher — der
-      Wolkenzweig des Froxel-Passes kennt die Wind-Uniformen noch
-      nicht, bis dahin malt nur die Tür die verformte Decke)*
+      fest; zweiter Schlag gelandet 2026-12-26: die Szene als
+      Verbraucher — `FroxelGrid::inject_with_cloud_wind` kennt den
+      Wind, der Wolkenzweig von `cs_froxel` spiegelt die Verformung
+      Tap für Tap (`wolken_dichte_wind`, die `wind_*`-Wörter in
+      `FogUni`), und `DeferredFroxel.wind` bestellt sie; das Tor
+      `re-wgpu/tests/wolkenwind.rs` beweist Sturm, Drift-Uhr, die
+      Windstille unter der Wächterin (bitidentisch zur windlosen
+      Spur) und den schlafenden Zweig ohne bestellte Hülle)*
 
 ## M15 — Zwischensequenzen & Intros ✅
 
