@@ -376,6 +376,22 @@ meldet die fehlerhaften. Alle vier sind reine Lesezugriffe — nichts wird
 geschrieben, ausgepackt, erzeugt oder signiert; die Integrität wird
 geprüft, nicht geheilt.
 
+Auch die Release-Ebene darüber ist lesbar. Vier weitere zustandslose
+Türen unter dem Präfix `paket.` mustern die Auslieferung, die `re-pack`
+baut: `paket.stand {pfad}` liest eine release.toml und meldet Name,
+Fassung und die Datei-Paare (Quelle -> Ziel); `paket.pruefe {pfad}`
+vergleicht ein gesiegeltes Archiv mit seinem Seitenwagen-Manifest (Hash
+und Größe müssen passen) und meldet intakt, bei einem Befund dazu den
+Grund; `paket.arzt {ordner}` geht einen Auslage-Ordner lesend ab und
+listet jede Beanstandung (unlesbares `.rpak`, fehlerhaftes Manifest,
+Nicht-UTF-8-Datei); und `paket.rex {pfad}` sieht in eine Datei und meldet,
+ob sie ein gültiger ELF64 ist (Typ, Maschine), ob ein `REX1`-Signatursatz
+anliegt und seine Schlüsselkennung — ohne je etwas auszuführen oder zu
+schreiben. Wie die `db.*`-Türen prüfen diese nur, sie heilen nicht:
+Siegeln, Bauen und Signieren bleiben bewusst draußen, und das
+Ross-Manifest samt Datei-Katalog (das noch keinen Platten-Lader hat) ist
+einer späteren Kiste überlassen.
+
 `vorlage.kur {pfad}` fügt diese Türen zu einem Schnitt: ein Manifest
 (JSON mit `modelle` und `instanzen`) beschreibt, welches Asset wo in
 welcher Skala steht, und Instanzen mit `ab_ziel` erscheinen nur auf

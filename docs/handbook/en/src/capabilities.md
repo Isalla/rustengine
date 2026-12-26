@@ -350,6 +350,21 @@ SHA-256 fingerprint and byte size without ever reading its content, and
 broken ones. All four are pure reads — nothing is written, extracted,
 created or signed; integrity is checked, never healed.
 
+The release layer on top is readable too. Four more stateless doors,
+prefixed `paket.`, inspect the deliverables `re-pack` builds:
+`paket.stand {pfad}` reads a release.toml and reports its name, version
+and file pairs (source → destination); `paket.pruefe {pfad}` compares a
+sealed archive against its sidecar manifest (hash and size must match)
+and reports intact plus, on a finding, the reason; `paket.arzt {ordner}`
+walks a staging directory read-only and lists every complaint (unreadable
+`.rpak`, malformed manifest, non-UTF-8 file); and `paket.rex {pfad}`
+looks inside a file and reports whether it is a valid ELF64 (type,
+machine), whether an `REX1` signature trailer is present and its key id —
+without ever executing or writing anything. Like the `db.*` doors these
+only check, never heal: sealing, assembling and signing stay out on
+purpose, and the Ross manifest/catalog (which has no on-disk reader yet)
+is left for a later box.
+
 `vorlage.kur {pfad}` stitches those doors into one cut: a manifest
 (a JSON file with `modelle` and `instanzen`) describes where which
 asset stands at which scale, and instances tagged `ab_ziel` appear

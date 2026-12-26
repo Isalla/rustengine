@@ -143,7 +143,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Deterministic parallel task system | ✅ | `re-tasks` (M20) — fixed join order; bake farm, field solvers and KTX2 streaming decompression byte-identical to their sequential paths |
 | Crash reporting / minidumps | 🔜 | Werkbank — slotted 2026-12-16 |
 | Telemetry / analytics | ⬜ | absent — and privacy doctrine must be settled first |
-| Cert helpers, packaging pipeline | ✅ | `re-pack` |
+| Cert helpers, packaging pipeline | ✅ | `re-pack`; shared read doors `db.*` (asset store) and `paket.*` (release.toml, sealed-package check, tree doctor, `.rex` inspection) — M10 Kiste D |
 | Ross export `.rpp` + `.rex` (target OS from tag 1) | ✅ | `re-pack::ross` (RPP1 mirror of `rossmod::container`, strict manifest) + `re-pack::rex` (ELF64 gate + `REX1` signature trailer, §17) — CLI `ross`/`ross-check`/`rex` — docs/ross-export.md |
 | Benchmark scene / automated perf runs | 🟡 | demo scenes exist; the perf-regression gate rides the Werkbank |
 
