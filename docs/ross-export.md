@@ -85,11 +85,15 @@ game loads by purpose — never by guessing the extension (the §17 lesson,
 `export` runs this check before packing: a `ross/2` manifest is only
 written if its declared directory covers the staging tree exactly.
 
-Honest edge: the `re-pack ross` **CLI** still writes `ross/1`. Authoring
-a purpose catalog from the command line cannot guess purposes from file
-extensions without breaking §17, so the CLI keeps emitting the flat
-manifest; `ross/2` is authored through the library (the editor's export
-path sets `einstieg`/`dateien` deliberately).
+The author path: the `re-pack ross` **CLI** still writes the flat
+`ross/1` by default, and switches to `ross/2` only when given a
+declaration file with `-zwecke <verzeichnis.toml>`. That file carries
+`einstieg` plus the `[[datei]]` purposes, parsed by the same strict
+grammar as the manifest (`verzeichnis_parse`), so purposes come from the
+declaration and are *never* guessed from file extensions — the §17 rule
+holds on the command line too. Blind files and unknown purposes make the
+export fail closed. The editor's export path uses the same
+`Verzeichnis`/`Manifest::mit_verzeichnis` primitives.
 
 ## Publisher certification
 

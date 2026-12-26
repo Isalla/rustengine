@@ -13,6 +13,7 @@
 //! re-pack doctor  <auslage> [-strict]             # Abnahme-Hygiene
 //! re-pack ross    <baum> -name <id> -version <x.y.z>
 //!                 [-o <paket.rpp>] [-class optional] [-cap <c>]...
+//!                 [-zwecke <verzeichnis.toml>]   # ross/2 mit Datei-Verzeichnis
 //!                 [-key-id <kennung>]             # Ross-.rpp-Export
 //! re-pack ross-check <paket.rpp>... [-key-id <k>] [-publishers <datei>]
 //!                 # Struktur + Manifest + optionaler Verlegerliste
@@ -59,7 +60,7 @@ const USAGE: &str = "usage:
   re-pack assemble <release.toml> -o <staging-dir>   # release staging
   re-pack assemble … -vorher <old-staging-dir>       # lay .rdif delta offers for changed files
   re-pack doctor  <staging-dir> [-strict]            # cert hygiene audit
-  re-pack ross    <tree> -name <rev.dotted> -version <x.y.z> [-o <pkg.rpp>] [-class optional] [-cap c]... [-key-id id]
+  re-pack ross    <tree> -name <rev.dotted> -version <x.y.z> [-o <pkg.rpp>] [-class optional] [-cap c]... [-zwecke <verzeichnis.toml>] [-key-id id]
   re-pack ross-check <pkg.rpp>... [-key-id id] [-publishers file]
   re-pack rex sign <elf> -o <game.rex> [-key-id id]   # Ross .rex payload: ELF64 check + sig trailer
   re-pack rex check <game.rex>... [-key-id id] [-publishers file]  # form + signature standing
@@ -346,15 +347,27 @@ fn cmd_ross(args: &[String]) -> Result<()> {
     let (args, version) = take_flag(&args, "-version");
     let (args, class) = take_flag(&args, "-class");
     let (args, key) = take_flag(&args, "-key-id");
+    let (args, zwecke) = take_flag(&args, "-zwecke");
     let (caps, rest) = take_all(&args, "-cap");
     let [tree] = rest.as_slice() else {
         anyhow::bail!(
-            "ross braucht <baum> -name <umgekehrter.name> -version <x.y.z> [-o <paket.rpp>]"
+            "ross braucht <baum> -name <umgekehrter.name> -version <x.y.z> [-o <paket.rpp>] \
+             [-zwecke <verzeichnis.toml>]"
         );
     };
     let name = name.ok_or_else(|| anyhow::anyhow!("ross braucht -name <umgekehrter.name>"))?;
     let version = version.ok_or_else(|| anyhow::anyhow!("ross braucht -version <x.y.z>"))?;
-    let mut manifest = re_pack::ross::Manifest::new(&name, &version);
+    // Mit -zwecke baut die CLI ein `ross/2`-Manifest aus der Deklaration; ohne
+    // bleibt das flache `ross/1`. Zwecke werden NIE aus Dateiendungen geraten —
+    // ohne Deklaration gibt es kein `ross/2` (§17).
+    let mut manifest = match &zwecke {
+        Some(pfad) => {
+            let text = std::fs::read_to_string(pfad).with_context(|| format!("lesen {pfad}"))?;
+            let verzeichnis = re_pack::ross::verzeichnis_parse(&text)?;
+            re_pack::ross::Manifest::mit_verzeichnis(&name, &version, &verzeichnis)
+        }
+        None => re_pack::ross::Manifest::new(&name, &version),
+    };
     if let Some(c) = &class {
         manifest.class = re_pack::ross::Class::parse(c)?;
     }
@@ -370,8 +383,9 @@ fn cmd_ross(args: &[String]) -> Result<()> {
         &re_pack::ross::Sha256,
         &signer,
     )?;
+    let abi = manifest.abi.as_str();
     println!(
-        "{n} dateien -> {out} (Ross .rpp; Platzhalter-Signatur {key_id:?} — \
+        "{n} dateien -> {out} (Ross .rpp, abi {abi}; Platzhalter-Signatur {key_id:?} — \
          Verleger-Vertrauen gibt es erst mit der Ross-Krypto-Freigabe)"
     );
     Ok(())

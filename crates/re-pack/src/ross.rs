@@ -713,6 +713,23 @@ impl Manifest {
         }
     }
 
+    /// Ein Spiele-Manifest mit deklariertem Datei-Verzeichnis: hebt die ABI auf
+    /// [`ABI_DATEIZWECK`] (`ross/2`) und setzt `einstieg`/`dateien` aus einer
+    /// [`Verzeichnis`]-Deklaration. Das ist der Autoren-Weg zu `ross/2` — der
+    /// Zweck kommt aus der Deklaration, nie aus einer Dateiendung geraten (§17).
+    /// Überlässt `class` bei `Optional`; der Aufrufer stellt die Capabilities ein.
+    pub fn mit_verzeichnis(name: &str, version: &str, verzeichnis: &Verzeichnis) -> Self {
+        Self {
+            name: name.to_string(),
+            version: version.to_string(),
+            class: Class::Optional,
+            abi: ABI_DATEIZWECK.to_string(),
+            capabilities: Vec::new(),
+            einstieg: verzeichnis.einstieg.clone(),
+            dateien: verzeichnis.dateien.clone(),
+        }
+    }
+
     /// Prüft jedes Feld gegen die Ross-Regeln — der Export scheitert
     /// lieber hier als vor der Verlegerliste. Für `ross/2` gilt zusätzlich die
     /// Strenge von Ross' `manifest::parse`: Einstieg vorhanden, Verzeichnis
@@ -816,32 +833,111 @@ impl Manifest {
     }
 }
 
+/// Sammelbehälter für einen offenen `[[datei]]`-Block — von [`manifest_parse`]
+/// und [`verzeichnis_parse`] **gemeinsam** benutzt, damit die Zweck-Grammatik
+/// nur an einer Stelle wohnt (kein zweites Maul, kein Drift).
+#[derive(Default)]
+struct Block {
+    pfad: Option<String>,
+    zweck: Option<Dateizweck>,
+    sha256: Option<String>,
+}
+
+impl Block {
+    /// Setzt ein Block-Feld (`pfad`/`zweck`/`sha256`); alles andere und jede
+    /// Doppelung lehnt es streng ab. `was` benennt die Quelle in der Meldung.
+    fn feld(&mut self, k: &str, v: &str, zeile: usize, was: &str) -> Result<()> {
+        match k {
+            "pfad" => {
+                if self.pfad.is_some() {
+                    bail!("rpp: {was}: doppelter Schlüssel \"pfad\" im Block");
+                }
+                let s = quoted(v, zeile)?;
+                if !manifest_pfad_ok(s) {
+                    bail!("rpp: {was}: Pfad {s:?} verlässt den Paktkontext");
+                }
+                self.pfad = Some(s.to_string());
+            }
+            "zweck" => {
+                if self.zweck.is_some() {
+                    bail!("rpp: {was}: doppelter Schlüssel \"zweck\" im Block");
+                }
+                let s = quoted(v, zeile)?;
+                let Some(z) = Dateizweck::aus_kennung(s) else {
+                    bail!("rpp: {was}: unbekannter Zweck {s:?}");
+                };
+                self.zweck = Some(z);
+            }
+            "sha256" => {
+                if self.sha256.is_some() {
+                    bail!("rpp: {was}: doppelter Schlüssel \"sha256\" im Block");
+                }
+                let s = quoted(v, zeile)?;
+                if !ist_sha256(s) {
+                    bail!("rpp: {was}: sha256 {s:?} kein 64-stelliger Kleinbuchstaben-Hex");
+                }
+                self.sha256 = Some(s.to_string());
+            }
+            other => bail!("rpp: {was}: Block-Feld {other:?} unbekannt"),
+        }
+        Ok(())
+    }
+
+    fn finish(self, was: &str) -> Result<Datei> {
+        Ok(Datei {
+            pfad: self
+                .pfad
+                .ok_or_else(|| anyhow!("rpp: {was}: [[datei]]-Block lässt \"pfad\" aus"))?,
+            zweck: self
+                .zweck
+                .ok_or_else(|| anyhow!("rpp: {was}: [[datei]]-Block lässt \"zweck\" aus"))?,
+            sha256: self.sha256,
+        })
+    }
+}
+
+/// Liest das Top-Level-Feld `einstieg` (nur ein paket-interner Pfad).
+fn feld_einstieg(ein: &mut Option<String>, v: &str, zeile: usize, was: &str) -> Result<()> {
+    if ein.is_some() {
+        bail!("rpp: {was}: doppelter Schlüssel \"einstieg\"");
+    }
+    let s = quoted(v, zeile)?;
+    if !manifest_pfad_ok(s) {
+        bail!("rpp: {was}: Einstiegs-Pfad {s:?} verlässt den Paktkontext");
+    }
+    *ein = Some(s.to_string());
+    Ok(())
+}
+
+/// Die gemeinsamen Pflichtregeln des Datei-Verzeichnisses: Einstieg vorhanden,
+/// Verzeichnis nicht leer, kein Pfad doppelt. `was` benennt die Fehlerquelle.
+fn pruefe_verzeichnis_felder(
+    einstieg: &Option<String>,
+    dateien: &[Datei],
+    was: &str,
+) -> Result<()> {
+    if einstieg.is_none() {
+        bail!("rpp: {was}: {ABI_DATEIZWECK} ohne Feld \"einstieg\"");
+    }
+    if dateien.is_empty() {
+        bail!("rpp: {was}: {ABI_DATEIZWECK} ohne [[datei]]-Verzeichnis");
+    }
+    let mut pfade: Vec<&str> = dateien.iter().map(|d| d.pfad.as_str()).collect();
+    pfade.sort_unstable();
+    if pfade.windows(2).any(|w| w[0] == w[1]) {
+        bail!("rpp: {was}: doppelter [[datei]]-Pfad");
+    }
+    Ok(())
+}
+
 /// Parst und validiert ein Manifest — Spiegel von Ross' strenger
 /// Grammatik: flache `schluessel = wert`-Zeilen, Kommentare und Leeren
 /// erlaubt, unbekannte Schlüssel und Sektionen verboten, Doppelungen
-/// verboten, Pflichtfelder name/version/class/abi.
+/// verboten, Pflichtfelder name/version/class/abi. `ross/2` trägt zusätzlich
+/// das Datei-Verzeichnis (`einstieg` + `[[datei]]`); die Grammatik dafür teilt
+/// es mit [`verzeichnis_parse`] (derselbe `Block`, dieselben Pflichtregeln).
 pub fn manifest_parse(input: &str) -> Result<Manifest> {
-    /// Sammelbehälter für den gerade offenen `[[datei]]`-Block (Spiegel zu Ross).
-    #[derive(Default)]
-    struct Block {
-        pfad: Option<String>,
-        zweck: Option<Dateizweck>,
-        sha256: Option<String>,
-    }
-    impl Block {
-        fn finish(self) -> Result<Datei> {
-            Ok(Datei {
-                pfad: self
-                    .pfad
-                    .ok_or_else(|| anyhow!("rpp: Manifest: [[datei]]-Block lässt \"pfad\" aus"))?,
-                zweck: self
-                    .zweck
-                    .ok_or_else(|| anyhow!("rpp: Manifest: [[datei]]-Block lässt \"zweck\" aus"))?,
-                sha256: self.sha256,
-            })
-        }
-    }
-
+    let was = "Manifest";
     let mut name: Option<String> = None;
     let mut version: Option<String> = None;
     let mut class: Option<Class> = None;
@@ -859,7 +955,7 @@ pub fn manifest_parse(input: &str) -> Result<Manifest> {
         // Abschnitts-Header: schließt den offenen Block und eröffnet einen neuen.
         if line == "[[datei]]" {
             if let Some(b) = cur.take() {
-                dateien.push(b.finish()?);
+                dateien.push(b.finish(was)?);
             }
             cur = Some(Block::default());
             continue;
@@ -875,39 +971,7 @@ pub fn manifest_parse(input: &str) -> Result<Manifest> {
 
         // Innerhalb eines offenen Blocks: nur pfad/zweck/sha256 erlaubt.
         if let Some(b) = cur.as_mut() {
-            match k {
-                "pfad" => {
-                    if b.pfad.is_some() {
-                        bail!("rpp: Manifest: doppelter Schlüssel \"pfad\" im Block");
-                    }
-                    let s = quoted(v, i + 1)?;
-                    if !manifest_pfad_ok(s) {
-                        bail!("rpp: Manifest: Pfad {s:?} verlässt den Paktkontext");
-                    }
-                    b.pfad = Some(s.to_string());
-                }
-                "zweck" => {
-                    if b.zweck.is_some() {
-                        bail!("rpp: Manifest: doppelter Schlüssel \"zweck\" im Block");
-                    }
-                    let s = quoted(v, i + 1)?;
-                    let Some(z) = Dateizweck::aus_kennung(s) else {
-                        bail!("rpp: Manifest: unbekannter Zweck {s:?}");
-                    };
-                    b.zweck = Some(z);
-                }
-                "sha256" => {
-                    if b.sha256.is_some() {
-                        bail!("rpp: Manifest: doppelter Schlüssel \"sha256\" im Block");
-                    }
-                    let s = quoted(v, i + 1)?;
-                    if !ist_sha256(s) {
-                        bail!("rpp: Manifest: sha256 {s:?} kein 64-stelliger Kleinbuchstaben-Hex");
-                    }
-                    b.sha256 = Some(s.to_string());
-                }
-                other => bail!("rpp: Manifest: Block-Feld {other:?} unbekannt"),
-            }
+            b.feld(k, v, i + 1, was)?;
             continue;
         }
 
@@ -962,22 +1026,13 @@ pub fn manifest_parse(input: &str) -> Result<Manifest> {
                 }
                 capabilities = Some(list);
             }
-            "einstieg" => {
-                if einstieg.is_some() {
-                    bail!("rpp: Manifest: doppelter Schlüssel \"einstieg\"");
-                }
-                let s = quoted(v, i + 1)?;
-                if !manifest_pfad_ok(s) {
-                    bail!("rpp: Manifest: Einstiegs-Pfad {s:?} verlässt den Paktkontext");
-                }
-                einstieg = Some(s.to_string());
-            }
+            "einstieg" => feld_einstieg(&mut einstieg, v, i + 1, was)?,
             other => bail!("rpp: Manifest: unbekannter Schlüssel {other:?}"),
         }
     }
     // Möglichst offenen Block am Dateiende schließen.
     if let Some(b) = cur.take() {
-        dateien.push(b.finish()?);
+        dateien.push(b.finish(was)?);
     }
 
     let abi = abi.ok_or_else(|| anyhow!("rpp: Manifest: Feld \"abi\" fehlt"))?;
@@ -988,20 +1043,7 @@ pub fn manifest_parse(input: &str) -> Result<Manifest> {
         bail!("rpp: Manifest: Zweck-Felder (einstieg/[[datei]]) gehören nicht zu {SUPPORTED_ABI}");
     }
     if ist_v2 {
-        if einstieg.is_none() {
-            bail!("rpp: Manifest: {ABI_DATEIZWECK} ohne Feld \"einstieg\"");
-        }
-        if dateien.is_empty() {
-            bail!("rpp: Manifest: {ABI_DATEIZWECK} ohne [[datei]]-Verzeichnis");
-        }
-    }
-    // Dasselbe Ziel zweimal deklarieren ist immer ein Fehler.
-    {
-        let mut pfade: Vec<&str> = dateien.iter().map(|d| d.pfad.as_str()).collect();
-        pfade.sort_unstable();
-        if pfade.windows(2).any(|w| w[0] == w[1]) {
-            bail!("rpp: Manifest: doppelter [[datei]]-Pfad");
-        }
+        pruefe_verzeichnis_felder(&einstieg, &dateien, was)?;
     }
 
     Ok(Manifest {
@@ -1013,6 +1055,68 @@ pub fn manifest_parse(input: &str) -> Result<Manifest> {
         einstieg,
         dateien,
     })
+}
+
+/// Ein deklariertes Datei-Verzeichnis ohne die Manifest-Hülle: `einstieg` plus
+/// die `[[datei]]`-Einträge. Das ist das **Deklarations-Primitiv**, aus dem die
+/// CLI (über `-zwecke`) und dereinst der Editor ein `ross/2`-Manifest bauen —
+/// die Zwecke kommen aus dieser Deklaration, nie aus einer Dateiendung (§17).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Verzeichnis {
+    pub einstieg: Option<String>,
+    pub dateien: Vec<Datei>,
+}
+
+/// Parst ein Datei-Verzeichnis streng: nur `einstieg` als Top-Level-Feld und
+/// die wiederholten `[[datei]]`-Blöcke (`pfad`/`zweck`/`sha256`). Grammatik und
+/// Pflichtregeln teilt es mit [`manifest_parse`] — derselbe `Block`,
+/// dieselben Feldregeln, dieselbe `pruefe_verzeichnis_felder`. Sektionen außer
+/// `[[datei]]` und unbekannte Schlüssel lehnt es ab; Einstieg und mindestens
+/// ein Eintrag sind Pflicht (sonst ist das Verzeichnis kein Angebot).
+pub fn verzeichnis_parse(input: &str) -> Result<Verzeichnis> {
+    let was = "Verzeichnis";
+    let mut einstieg: Option<String> = None;
+    let mut dateien: Vec<Datei> = Vec::new();
+    let mut cur: Option<Block> = None;
+
+    for (i, raw) in input.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line == "[[datei]]" {
+            if let Some(b) = cur.take() {
+                dateien.push(b.finish(was)?);
+            }
+            cur = Some(Block::default());
+            continue;
+        }
+        // Jeder andere Abschnitt (auch `[id]`) ist hier verboten.
+        if line.starts_with('[') {
+            bail!("rpp: {was}: Sektion {line:?} unbekannt (nur [[datei]])");
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            bail!(
+                "rpp: {was} Zeile {}: kein schluessel = wert ({line:?})",
+                i + 1
+            );
+        };
+        let k = k.trim();
+        let v = v.trim();
+        if let Some(b) = cur.as_mut() {
+            b.feld(k, v, i + 1, was)?;
+            continue;
+        }
+        match k {
+            "einstieg" => feld_einstieg(&mut einstieg, v, i + 1, was)?,
+            other => bail!("rpp: {was}: unbekannter Schlüssel {other:?}"),
+        }
+    }
+    if let Some(b) = cur.take() {
+        dateien.push(b.finish(was)?);
+    }
+    pruefe_verzeichnis_felder(&einstieg, &dateien, was)?;
+    Ok(Verzeichnis { einstieg, dateien })
 }
 
 fn quoted(v: &str, line: usize) -> Result<&str> {

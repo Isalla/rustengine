@@ -804,3 +804,82 @@ fn export_ross2_legt_zweck_verzeichnis_ab() {
     assert!(err.to_string().contains("ZweckFehlt"), "{err}");
     std::fs::remove_dir_all(&welt).unwrap();
 }
+
+/// Das Verzeichnis-Primitiv ist die reine Deklaration — Einstieg plus Blöcke,
+/// ohne Manifest-Hülle. Sie speist die CLI (`-zwecke`) und dereinst den Editor.
+#[test]
+fn verzeichnis_primitiv_liest_nur_deklaration() {
+    let sha = "a".repeat(64);
+    let text = format!(
+        "einstieg = \"raider.rex\"\n\n[[datei]]\npfad = \"raider.rex\"\nzweck = \"einstieg\"\n\n[[datei]]\npfad = \"daten/held.png\"\nzweck = \"ressource\"\nsha256 = \"{sha}\"\n\n[[datei]]\npfad = \"lib/physik.rex\"\nzweck = \"bibliothek\"\n"
+    );
+    let v = ross::verzeichnis_parse(&text).expect("Ross-gültige Deklaration");
+    assert_eq!(v.einstieg.as_deref(), Some("raider.rex"));
+    assert_eq!(v.dateien.len(), 3);
+    assert_eq!(v.dateien[0].zweck, Dateizweck::Einstieg);
+    assert_eq!(v.dateien[1].sha256.as_deref(), Some(sha.as_str()));
+
+    // Der Konstruktor hebt die Deklaration in ein gültiges `ross/2`-Manifest.
+    let m = Manifest::mit_verzeichnis("spiele.raider", "0.2.1", &v);
+    assert_eq!(m.abi, ABI_DATEIZWECK);
+    assert_eq!(m.class, Class::Optional);
+    m.validate().expect("ross/2 mit Verzeichnis ist gültig");
+    assert_eq!(m.dateien, v.dateien);
+    // Schreiben → Lesen bleibt Fixpunkt (die Manifest-Hülle trägt dasselbe Verzeichnis).
+    assert_eq!(ross::manifest_parse(&m.to_toml()).unwrap(), m);
+}
+
+/// Grammatik und Pflichtregeln des Verzeichnisses sind dieselben wie im Manifest
+/// — dasselbe Teil, kein zweites Maul. Ein als Manifest verkleidetes Verzeichnis
+/// muss identische Datei-Einträge und denselben Einstieg liefern (kein Drift).
+#[test]
+fn verzeichnis_und_manifest_lesen_identisch() {
+    let korper = "einstieg = \"raider.rex\"\n\n[[datei]]\npfad = \"raider.rex\"\nzweck = \"einstieg\"\n\n[[datei]]\npfad = \"lib/physik.rex\"\nzweck = \"bibliothek\"\n";
+    let v = ross::verzeichnis_parse(korper).unwrap();
+    let manifest_text =
+        format!("name = \"spiele.raider\"\nversion = \"0.2.1\"\nclass = \"optional\"\nabi = \"{ABI_DATEIZWECK}\"\n{korper}");
+    let m = ross::manifest_parse(&manifest_text).unwrap();
+    assert_eq!(
+        m.dateien, v.dateien,
+        "derselbe Block-Parser, dasselbe Ergebnis"
+    );
+    assert_eq!(m.einstieg, v.einstieg);
+}
+
+/// Das Verzeichnis-Primitiv lehnt ab, was auch Ross' Verzeichnis-Regel ablehnt —
+/// fail-closed, nie ratend, mit demselben strengen `Block` wie das Manifest.
+#[test]
+fn verzeichnis_grammatik_lehnt_ab() {
+    // Ohne Einstieg.
+    assert!(
+        ross::verzeichnis_parse("[[datei]]\npfad = \"a.rex\"\nzweck = \"einstieg\"\n").is_err()
+    );
+    // Ohne jedes [[datei]].
+    assert!(ross::verzeichnis_parse("einstieg = \"a.rex\"\n").is_err());
+    // Top-Level-Felder außer Einstieg (Manifest-Felder gehören nicht hierher).
+    assert!(ross::verzeichnis_parse(
+        "name = \"x.y\"\neinstieg = \"a.rex\"\n[[datei]]\npfad = \"a.rex\"\nzweck = \"einstieg\"\n"
+    )
+    .is_err());
+    // Andere Sektion als [[datei]].
+    assert!(ross::verzeichnis_parse(
+        "einstieg = \"a.rex\"\n[id]\n[[datei]]\npfad = \"a.rex\"\nzweck = \"einstieg\"\n"
+    )
+    .is_err());
+    // Blockfeld außerhalb eines Blocks.
+    assert!(ross::verzeichnis_parse("einstieg = \"a.rex\"\npfad = \"a.rex\"\n[[datei]]\npfad = \"a.rex\"\nzweck = \"einstieg\"\n").is_err());
+    // Unbekannter Zweck, ausbrechender Pfad, Nicht-Hex-Hash, Doppelung, unvollständiger Block.
+    assert!(ross::verzeichnis_parse(
+        "einstieg = \"a.rex\"\n[[datei]]\npfad = \"a.rex\"\nzweck = \"ausfuehrbar\"\n"
+    )
+    .is_err());
+    assert!(ross::verzeichnis_parse(
+        "einstieg = \"../a.rex\"\n[[datei]]\npfad = \"a.rex\"\nzweck = \"einstieg\"\n"
+    )
+    .is_err());
+    assert!(ross::verzeichnis_parse("einstieg = \"a.rex\"\n[[datei]]\npfad = \"a.rex\"\nzweck = \"einstieg\"\nsha256 = \"zz\"\n").is_err());
+    assert!(ross::verzeichnis_parse("einstieg = \"a.rex\"\n[[datei]]\npfad = \"a.rex\"\nzweck = \"einstieg\"\n[[datei]]\npfad = \"a.rex\"\nzweck = \"daten\"\n").is_err());
+    assert!(
+        ross::verzeichnis_parse("einstieg = \"a.rex\"\n[[datei]]\npfad = \"a.rex\"\n").is_err()
+    );
+}

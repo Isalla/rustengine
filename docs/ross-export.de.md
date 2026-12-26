@@ -89,11 +89,15 @@ ein Spiel lädt nach Zweck — nie nach Endung geraten (die §17-Lehre, der
 wird nur geschrieben, wenn sein deklariertes Verzeichnis den
 Auslage-Baum exakt deckt.
 
-Ehrlicher Rand: die CLI `re-pack ross` schreibt weiterhin `ross/1`. Ein
-Zweck-Verzeichnis per Kommandozeile zu entwerfen, darf Zwecke nicht aus
-Dateiendungen raten — das bräche §17 —, darum hält die CLI das flache
-Manifest; `ross/2` entsteht über die Bibliothek (des Editors Exportpfad
-setzt `einstieg`/`dateien` bewusst).
+Der Autoren-Weg: die CLI `re-pack ross` schreibt weiterhin das flache
+`ross/1`, und schaltet nur mit einer Deklarationsdatei via `-zwecke
+<verzeichnis.toml>` auf `ross/2` um. Diese Datei trägt `einstieg` plus
+die `[[datei]]`-Zwecke, geparst von derselben strengen Grammatik wie das
+Manifest (`verzeichnis_parse`) — die Zwecke kommen also aus der
+Deklaration und werden *nie* aus Dateiendungen geraten; die §17-Regel
+gilt auch auf der Kommandozeile. Blinde Dateien und unbekannte Zwecke
+lassen den Export fail-closed scheitern. Des Editors Exportpfad benutzt
+dieselben Primitiven (`Verzeichnis`/`Manifest::mit_verzeichnis`).
 
 
 ## Verleger-Beglaubigung
