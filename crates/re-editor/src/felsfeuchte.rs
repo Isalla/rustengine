@@ -15,6 +15,11 @@
 //! dem Relief folgt (Kopf = Geländehöhe + Feuchte, 4-Nachbarn-Fluss im
 //! Jacobi-Schritt), und als Verbraucher der Szenen-Eingang `feuchte`
 //! im Materialgraph, den die Matte über [`FelsMatte::blatt`] zapft.
+//! Seit der M14-Folge-Box zapft die Matte auch den Körper:
+//! [`abstreifen`] hebt die Zellen im Tropfschatten eines nassen
+//! Körpers um die Benetzung, die der unveränderte
+//! `schwimmen::benetzung`-Kern meldet — die Verbraucherseite der
+//! Nässe-Speisung, verbraucherseitig so stumpf wie der Regen.
 //! Headless und deterministisch wie die Kerne: nur `+ - * /` und
 //! `sqrt`; Tore in `tests/felsfeuchte.rs`.
 
@@ -28,6 +33,21 @@ pub struct FelsCfg {
     pub eintrag: f64,
     /// Feuchte-Abtrag je Sekunde und je m/s Wind an der Zelle.
     pub verdunstung: f64,
+}
+
+/// Bauvorschrift des Körper-Tropfs (M14-Folge-Box): ein nasser Körper,
+/// der über die Matte geht, gibt sein Wasser stumpf ab — Anteil mal
+/// Volllast mal Takt, gequetscht auf 0..=1. Dieselbe stumpfe
+/// Volllast-Regel wie der Regen; keine Benetzbarkeit, keine Kapillar-
+/// kraft, kein Nachlauf — die Erfindung einer zweiten Physik ist
+/// gerade nicht die Aufgabe des Verbrauchers.
+#[derive(Clone, Copy, Debug)]
+pub struct TropfCfg {
+    /// Feuchte-Zuwachs je Sekunde bei voller Benetzung (Volllast).
+    pub antrag: f64,
+    /// Halbmesser des Tropfschattens in Weltmetern (> 0); jede Zelle,
+    /// deren Mittelpunkt darin liegt, wird angefasst.
+    pub radius: f64,
 }
 
 /// Die Feuchte-Matte: ein quadratisches Raster über Weltmetern, eine
@@ -126,6 +146,67 @@ pub fn netzen(
         }
     }
     Ok(())
+}
+
+/// Ein Takt der Körper-Speisung (M14-Folge-Box „Gischt- und
+/// Nässe-Speisung"): die Matte zapft den Körper. Die Benetzung 0..=1
+/// — was der unveränderte `schwimmen::benetzung`-Kern an der
+/// Körperstelle meldet (der Verbraucher erfindet keine zweite
+/// Physik, er nimmt die Zahl) — hebt jede Zelle im Tropfschatten um
+/// `benetzung · antrag · dt`, gequetscht auf 0..=1 — dieselbe
+/// Zwei-Stufen-Klemme und dieselben Zellmittelpunkte wie in
+/// [`netzen`]. Ein trockener Körper (Benetzung 0), ein Antrag ohne
+/// Zufluss oder ein Schatten, der keine Zellmitte streift, lässt die
+/// Matte bitgenau unangetastet — ohne jede Schreiboperation. Meldet
+/// die Zahl der berührten Zellen.
+pub fn abstreifen(
+    cfg: &TropfCfg,
+    matte: &mut FelsMatte,
+    ort: [f64; 2],
+    benetzung: f64,
+    dt: f64,
+) -> Result<usize, String> {
+    if !(cfg.antrag.is_finite() && cfg.antrag >= 0.0) {
+        return Err("Felsfeuchte: Antrag muss endlich und >= 0 sein".into());
+    }
+    if !(cfg.radius.is_finite() && cfg.radius > 0.0) {
+        return Err("Felsfeuchte: Tropf-Radius muss endlich und positiv sein".into());
+    }
+    if !(benetzung.is_finite() && (0.0..=1.0).contains(&benetzung)) {
+        return Err("Felsfeuchte: Benetzung muss zwischen 0 und 1 liegen".into());
+    }
+    if !(dt.is_finite() && dt > 0.0) {
+        return Err("Felsfeuchte: Taktdauer muss endlich und positiv sein".into());
+    }
+    if !ort[0].is_finite() || !ort[1].is_finite() {
+        return Err("Felsfeuchte: Koerperort muss endlich sein".into());
+    }
+    if benetzung == 0.0 || cfg.antrag == 0.0 {
+        return Ok(0);
+    }
+    let n = matte.kanten;
+    let m = matte.masche;
+    let r2 = cfg.radius * cfg.radius;
+    let menge = benetzung * cfg.antrag * dt;
+    let mut beruehrt = 0usize;
+    for z in 0..n {
+        for x in 0..n {
+            let px = matte.anker[0] + (x as f64 + 0.5) * m;
+            let pz = matte.anker[1] + (z as f64 + 0.5) * m;
+            let dx = px - ort[0];
+            let dz = pz - ort[1];
+            if dx * dx + dz * dz > r2 {
+                continue;
+            }
+            let i = z * n + x;
+            let mut f = matte.feuchte[i] + menge;
+            f = f.max(0.0);
+            f = f.min(1.0);
+            matte.feuchte[i] = f;
+            beruehrt += 1;
+        }
+    }
+    Ok(beruehrt)
 }
 
 /// Hang-Entwässerung (M17-B3): das Wasser sucht talwärts die tiefste

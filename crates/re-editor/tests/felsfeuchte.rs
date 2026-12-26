@@ -23,8 +23,15 @@
 //! Winkel, kopfgleiche Matten rührt der Takt kein Bit an, die Masse
 //! bleibt (ohne Klemme) erhalten, und Zwillinge auf gestuftem Relief
 //! bleiben bitgleich.
+//!
+//! Die M14-Folge-Box gibt der Matte den Körper-Tropf
+//! [`re_editor::felsfeuchte::abstreifen`]: ein trockener Körper
+//! lässt sie bitgenau unangetastet, ein nasser hebt nur die Zellen im
+//! Tropfschatten — und hebt sie um exakt die Benetzung des
+//! unveränderten `schwimmen::benetzung`-Kerns, nicht um eine
+//! nach erfundene zweite Physik.
 
-use re_editor::felsfeuchte::{entwaessern, netzen, FelsCfg, FelsMatte};
+use re_editor::felsfeuchte::{abstreifen, entwaessern, netzen, FelsCfg, FelsMatte, TropfCfg};
 use re_editor::wetter::{self, Rahmen, Zelle};
 use re_editor::windfeld::{SzenenCfg, SzenenWind};
 use re_fields::StackCfg;
@@ -410,4 +417,185 @@ fn entwaesserung_waechter_melden_ehrlich() {
     assert!(entwaessern(0.5, &mut m, &schief, 1.0).is_err(), "NaN-Hoehe");
     // Danach arbeitet die saubere Matte weiter.
     entwaessern(0.5, &mut m, &flach(n), 1.0).expect("sauberer Takt nach Absagen");
+}
+
+// ————— M14-Folge-Box: der Körper-Tropf —————
+
+/// Standard-Tropf: volle Ergiebigkeit 0,5/s, Schattenradius 5 m —
+/// auf dem 4-m-Raster eine Plusform aus fünf Zellmitten.
+fn tropf() -> TropfCfg {
+    TropfCfg {
+        antrag: 0.5,
+        radius: 5.0,
+    }
+}
+
+#[test]
+fn trockener_koerper_tastet_nichts_an() {
+    let mut m = matte();
+    let vorher = m.feuchte.clone();
+    // Benetzung 0 (trockener Körper) und Antrag 0 (kein Zufluss)
+    // melden Null Zellen und schreiben kein Bit — Nichtstun-Doktrin.
+    assert_eq!(
+        abstreifen(&tropf(), &mut m, [30.0, 30.0], 0.0, 1.0).expect("Takt"),
+        0
+    );
+    assert_eq!(m.feuchte, vorher, "der trockene Körper hat genetzt");
+    let trockener_tropf = TropfCfg {
+        antrag: 0.0,
+        radius: 3.0,
+    };
+    assert_eq!(
+        abstreifen(&trockener_tropf, &mut m, [30.0, 30.0], 0.9, 1.0).expect("Takt"),
+        0
+    );
+    assert_eq!(m.feuchte, vorher, "der leere Tropf hat genetzt");
+}
+
+#[test]
+fn koerper_tropft_nur_im_schatten() {
+    let cfg = tropf();
+    let mut m = matte();
+    let n = 16;
+    let beruehrt = abstreifen(&cfg, &mut m, [30.0, 30.0], 1.0, 1.0).expect("Tropfen");
+    // Volllast einen Takt: jede getroffene Zelle auf exakt 0,5
+    // (Potenz von zwei — bitgenau), jede andere auf exakt 0,0.
+    // Getroffen ist, wessen Mittelpunkt innerhalb des Radius liegt.
+    let mut erwartet = 0usize;
+    for z in 0..n {
+        for x in 0..n {
+            let px = 2.0 + 4.0 * x as f64;
+            let pz = 2.0 + 4.0 * z as f64;
+            let dx = px - 30.0;
+            let dz = pz - 30.0;
+            let i = z * n + x;
+            if dx * dx + dz * dz <= 25.0 {
+                assert_eq!(m.feuchte[i], 0.5, "Zelle ({x},{z}) im Schatten verzerrt");
+                erwartet += 1;
+            } else {
+                assert_eq!(m.feuchte[i], 0.0, "Zelle ({x},{z}) ausserhalb genetzt");
+            }
+        }
+    }
+    assert_eq!(beruehrt, erwartet, "die Zählung traf eine andere Menge");
+    assert!(beruehrt > 0, "der Schatten traf keine einzige Zellmitte");
+    // Weiter-tropfen: monoton bis exakt 1.0, nie darüber.
+    for _ in 0..4 {
+        abstreifen(&cfg, &mut m, [30.0, 30.0], 1.0, 1.0).expect("Takt");
+    }
+    assert!(m.feuchte.iter().all(|f| *f <= 1.0), "eine Zelle überlief");
+    assert!(
+        m.feuchte.iter().filter(|f| **f == 1.0).count() >= beruehrt,
+        "der Schatten füllte nicht auf exakt 1.0"
+    );
+}
+
+#[test]
+fn tropf_paritaet_mit_dem_kern() {
+    // Kein zweiter Physikkern: die Benetzung, die die Matte hebt, ist
+    // exakt die Zahl des unveränderten `schwimmen::benetzung`-Kerns —
+    // und der Hub pro Zelle ist bitgleich `benetzung * antrag * dt`.
+    let (b, _schaum, _hoehe) = re_editor::schwimmen::benetzung(
+        16,
+        256.0,
+        (2.0, 0.0),
+        5.0,
+        0x5ea1,
+        1.0,
+        3.0,
+        30.0,
+        30.0,
+        0.05,
+        0.5,
+        0.3,
+    )
+    .expect("benetzung");
+    assert!(b > 0.0, "der Körper blieb trocken — Skript taugt nicht");
+    let cfg = tropf();
+    let menge = b * cfg.antrag * 1.0;
+    let mut m = matte();
+    let beruehrt = abstreifen(&cfg, &mut m, [30.0, 30.0], b, 1.0).expect("Tropfen");
+    assert!(beruehrt > 0, "der Kern meldet Nässe, die Matte traf nichts");
+    assert!(
+        m.feuchte.contains(&menge),
+        "kein Schattenfeld hob exakt die Kern-Menge {menge}"
+    );
+    assert!(m.feuchte.iter().all(|f| *f == 0.0 || *f == menge));
+}
+
+#[test]
+fn tropf_woerter_verweigern_ehrlich() {
+    let mut m = matte();
+    let mut nass =
+        |cfg: TropfCfg, ort: [f64; 2], ben: f64, dt: f64| abstreifen(&cfg, &mut m, ort, ben, dt);
+    assert!(nass(
+        TropfCfg {
+            antrag: -0.1,
+            radius: 3.0
+        },
+        [30.0, 30.0],
+        0.5,
+        1.0
+    )
+    .is_err());
+    assert!(nass(
+        TropfCfg {
+            antrag: 0.5,
+            radius: 0.0
+        },
+        [30.0, 30.0],
+        0.5,
+        1.0
+    )
+    .is_err());
+    assert!(
+        nass(tropf(), [30.0, 30.0], 1.2, 1.0).is_err(),
+        "Benetzung > 1"
+    );
+    assert!(
+        nass(tropf(), [30.0, 30.0], f64::NAN, 1.0).is_err(),
+        "NaN-Benetzung"
+    );
+    assert!(nass(tropf(), [30.0, 30.0], 0.5, 0.0).is_err(), "Takt 0 s");
+    assert!(
+        nass(tropf(), [f64::NAN, 30.0], 0.5, 1.0).is_err(),
+        "NaN-Ort"
+    );
+    // Danach arbeitet die saubere Matte weiter.
+    assert!(abstreifen(&tropf(), &mut m, [30.0, 30.0], 0.5, 1.0).expect("sauberer Takt") > 0);
+}
+
+#[test]
+fn tropf_zwillinge_bleiben_bitgleich() {
+    let skript = |m: &mut FelsMatte| {
+        let cfg = tropf();
+        for takt in 0..40u64 {
+            let zeit = takt as f64;
+            let ort = [30.0 + (takt % 7) as f64 * 1.5, 30.0 - (takt % 5) as f64];
+            let (b, _, _) = re_editor::schwimmen::benetzung(
+                16,
+                256.0,
+                (2.0, 0.0),
+                5.0,
+                0x5ea1,
+                1.0,
+                zeit,
+                ort[0],
+                ort[1],
+                0.05,
+                0.5,
+                0.3,
+            )
+            .expect("benetzung");
+            abstreifen(&cfg, m, ort, b, 1.0).expect("Tropfen");
+        }
+    };
+    let (mut ma, mut mb) = (matte(), matte());
+    skript(&mut ma);
+    skript(&mut mb);
+    assert!(
+        ma.feuchte.iter().any(|f| *f > 0.0),
+        "beide Zwillinge blieben staubtrocken — Skript taugt nicht"
+    );
+    assert_eq!(ma.feuchte, mb.feuchte, "Tropf-Zwillinge divergierten");
 }

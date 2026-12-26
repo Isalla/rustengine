@@ -1147,10 +1147,16 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       Meldung bei derselben Feuchte, ein trockener Körper bleibt
       bitgenau unbewegt (6 Tore in `gischt.rs`; Producer-Türen und
       Goldstempel unangetastet). Ehrliche Reste: der Schaumwert
-      wird nur gemeldet, nicht gestreut; die Materialwirkung endet
-      an der Tür — die Szenen-Matte (`felsfeuchte`) bleibt
-      regengetrieben und zapft den Körper noch nicht, und der
-      Bildpfad muss die Gischt-Teilchen erst abholen)*
+      wird nur gemeldet, nicht gestreut, die Materialwirkung endet
+      weiter an der Tür (Szenen-Shading hängt am Wasser im
+      Viewport), und der Bildpfad muss die
+      Gischt-Teilchen erst abholen. Seit 2026-12-26 zapft auch die
+      Szenen-Matte (`felsfeuchte`) den Körper: `felsfeuchte::
+      abstreifen` hebt die Zellen im Tropfschatten eines Körpers um
+      die Benetzung, die der unveränderte `schwimmen::benetzung`-
+      Kern meldet — bitgleiche Parität, ein trockener Körper lässt
+      die Matte bitgenau unangetastet (5 Tore in
+      `tests/felsfeuchte.rs`; Goldstempel unangetastet))*
 - [x] Wolkenverformung durch Wind (Wolkenkasten, registriert
       2026-12-23): Windrichtung und -stärke formen die Wolkendecke —
       die Hülle zieht mit der Weltuhr, Raumwind walzt sie quer zu
