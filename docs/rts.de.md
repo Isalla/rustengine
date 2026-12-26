@@ -73,6 +73,26 @@ beim Befehlen, aufs Feld geclippt, aus denselben Ecken wie das Pick
 beim Loslassen. Maus und Tasten sagen der Welt haargenau dasselbe wie
 die Agentin — durch dieselben Türen.
 
+## Das Spieler-Panel
+
+Das RTS-Plugin meldet ein eigenes Panel an (`id: "rts"`, Titel
+"RTS-Schau"), damit die Schau ein Gesicht für den Spieler am Editor
+hat: **Start**, **Stopp** und **Neu** drücken genau die Türen, die auch
+Skript und Maus drücken (`rts.schau` mit `{start}` oder `{stop}`,
+`rts.aufbau` für eine frische Scheibe). Eine Statuszeile liest Takt,
+Auswahl, belegte Gruppenplätze, die Schau-Uhr mit ihrer Schrittzahl
+und die Ansicht der Kamera; der Roster listet jede Einheit mit Platz
+und Weg — ein vorangestelltes `*` markiert die Auswahl — und darunter
+stehen die letzten Zeilen des Ereignis-Rings. Jede Zeile ist Daten aus
+`rts.stand`: das Panel hält keinen eigenen Zustand und öffnet keine
+neue Tür, darum rührt es in der Prüfung nur eine Zahl, die
+Panel-Zahl von 17 auf 18. Das `ue5`-Preset dockt es als Reiter an; das
+`default`-Preset lässt es weg, der festgenagelte Idle-Rahmen blieb
+unverändert. Ein Schönheitsfehler bleibt ehrlich genannt: die
+Reiterleiste des `ue5`-Presets war mit elf Reitern schon voll, darum
+laufen zwölf Labels dort ineinander — eine rollbare Reiterleiste ist
+eine Preset-Aufgabe, nicht die dieser Kiste.
+
 ## Determinismus
 
 Der Roster läuft in Kennungsreihenfolge, der A* plant in
@@ -85,11 +105,6 @@ ebenfalls fest.
 
 ## Was bewusst nicht hier ist
 
-- **Ein Spieler-Panel** — Maus (links wählen, rechts befehlen, mit
-  Gummiband) und Zifferntasten (Gruppenplätze) erreichen die Scheibe,
-  aber es gibt kein Panel, das die Schau pausiert oder den
-  Ereignisring zeigt; die Schau läuft sich weiter selbst durch die
-  Türen (`rts.schau`).
 - **Kampf, Wirtschaft, Nebel** — die Vertikale übt den *Rundlauf*,
   nicht die Genres-Balance. Die Geschwindigkeit ist eine gemeinsame
   Konstante.

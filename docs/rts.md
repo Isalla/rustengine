@@ -70,6 +70,25 @@ red for a command drag, clipped to the field, from the same corners
 the release will pick. Mouse and keys say exactly what the agent
 says to the world, through the same doors.
 
+## The player panel
+
+The RTS plugin registers a panel of its own (`id: "rts"`, title
+"RTS-Schau"), so the showcase has a face for a player sitting at the
+editor: **Start**, **Stopp** and **Neu** press exactly the doors the
+script and the mouse press (`rts.schau` with `{start}` or `{stop}`,
+`rts.aufbau` for a fresh slice). A status line reads the tick, the
+selection, the filled group slots, the showcase clock with its step
+count and which view the camera is in; the roster lists every unit
+with its place and its road — a leading `*` marks what is selected —
+and beneath it the last lines of the event ring. Every row is data
+through `rts.stand`: the panel keeps no state of its own and opens no
+new door, so the only number it moves in the audit is the panel count,
+17 → 18. The `ue5` preset docks it as a tab; the `default` preset
+leaves it out, so the pinned idle frame did not move. One blemish stays
+honest: the `ue5` tab strip was already crowded at eleven tabs, so
+twelve labels run into each other there — a scrollable tab strip is a
+preset job, not this box's.
+
 ## Determinism
 
 The roster walks in id order, A* plans in roster order, the event
@@ -81,10 +100,6 @@ it never writes history, and a test guards that too.
 
 ## What is deliberately not here
 
-- **A player panel** — the mouse (left select, right command, with
-  its rubber-band) and the digit keys (group slots) reach the slice,
-  but there is no panel to pause the showcase or show the event ring;
-  the showcase still runs itself through the doors (`rts.schau`).
 - **Combat, economy, fog** — the slice exercises the *round trip*,
   not genre balance. Speed is one shared constant.
 - **Ross games** — this spine lives in the editor crate; shipping it

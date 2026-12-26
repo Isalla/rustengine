@@ -21,7 +21,9 @@
 //! ihn mit festem 1/60-Takt. Die Maus findet über `rts.klick` zur Scheibe:
 //! derselbe Pixelstrahl-Kern wie das Durchklick-Picking des Editors, vom
 //! Viewport-Rahmen bei Links-Klick und Zug gerufen und bei Rechtsklick
-//! als Befehl; die Zifferntasten rufen die Gruppen. docs/rts.md hält das fest.
+//! als Befehl; die Zifferntasten rufen die Gruppen. Ein Panel (`rts`)
+//! legt dieselbe Schau auf den Knopf: Start, Stopp, Neu, Stand und
+//! Ereignis-Ring — wieder nur durch diese Türen. docs/rts.md hält das fest.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -260,11 +262,19 @@ impl EnginePlugin for RtsPlugin {
     fn register(&self, host: &mut PluginHost<'_>) -> Result<(), PluginError> {
         let PluginHost {
             capabilities,
-            panels: _,
+            panels,
         } = host;
         let mut seam = Seam::new(*capabilities, self.desc.clone());
         register_rts_tools(&mut seam, self.scheibe.clone());
-        Ok(())
+        panels.add_panel(
+            &self.desc,
+            re_plugin::PanelSpec {
+                id: "rts".into(),
+                title: "RTS-Schau".into(),
+                capabilities: vec!["rts.stand".into(), "rts.schau".into(), "rts.aufbau".into()],
+                default_visible: false,
+            },
+        )
     }
 }
 
@@ -1420,6 +1430,12 @@ mod tests {
         }
         let report = ctx.call("editor.registry.audit", json!({})).unwrap();
         assert_eq!(report["ok"], json!(true), "{report}");
+        // Das Panel meldet sich durch dasselbe Tor wie die Tueren, und
+        // das Audit verlangt ihm mindestens eine rufbare Tuer ab.
+        assert!(
+            report["panels"].as_array().unwrap().contains(&json!("rts")),
+            "{report}"
+        );
     }
 
     #[test]

@@ -1275,7 +1275,7 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
       interaktive Timeline-Panel — ein GUI-Dopesheet mit
       Kurvengriffen und Key-Ziehen im Viewport — und die
       Blend-Zonen *zwischen* Folgen.*
-- [ ] Erster spielbarer Rundflug: RTS-Vertikalschnitt durch alles
+- [x] Erster spielbarer Rundflug: RTS-Vertikalschnitt durch alles
       ([rts](rts.de.md)) — *spielbarer Kern gelandet: die `rts.`-Türen
       halten eine CPU-Scheibe (Nav-Raster, Roster, Auswahl per Punkt/
       Rechteck/Kennung/Gruppe, A*-Marschbefehle mit Wegpunkt-Ketten,
@@ -1292,8 +1292,13 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
       Agentin ruft; ein Rechtsklick (dasselbe Tor mit `modus`
       `"befehl"`) befiehlt der Auswahl den Marsch, die Zifferntasten
       sind die Gruppenplätze — legen und rufen durch `rts.gruppe` —
-      und der Zug zeichnet sein Gummiband über den Viewport. Offen
-      bleibt: ein Spieler-Panel für die Schau.*
+      und der Zug zeichnet sein Gummiband über den Viewport. Zuletzt
+      gelandet: das Spieler-Panel `rts` — Schau starten, stoppen und
+      neu legen, Takt, Auswahl, Roster und Ereignis-Ring lesen, jede
+      Zeile durch dieselben Türen (die Panel-Zahl der Prüfung rückte
+      von 17 auf 18). Kampf, Wirtschaft und Nebel bleiben bewusst
+      draußen: diese Kiste beweist den Rundlauf, nicht die
+      Genres-Balance.*
 
 ## Sicherheits- und Bug-Phase — das Tor vor der Inhalts-Ära ✅
 

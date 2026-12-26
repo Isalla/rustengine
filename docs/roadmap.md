@@ -1177,7 +1177,7 @@ MMO. The RTS is the first test project; shooter and MMO follow.*
       byte-identical. Left open: the interactive timeline panel — a
       GUI dopesheet with curve handles and drag-keying in the
       viewport — and blend zones *between* sequences.*
-- [ ] First playable: RTS vertical slice exercising the full round trip
+- [x] First playable: RTS vertical slice exercising the full round trip
       ([rts](rts.md)) — *playable core landed: the `rts.` doors hold a
       CPU slice (nav grid, roster, selection by point/rect/ids/groups,
       A* march orders with waypoint chains, formation hold and halt,
@@ -1193,7 +1193,11 @@ MMO. The RTS is the first test project; shooter and MMO follow.*
       same door in `modus` `"befehl"`) marches the selection, the
       digit keys are the group slots — stash and recall through
       `rts.gruppe` — and the drag draws its rubber-band over the
-      viewport. Left open: a player panel for the showcase.*
+      viewport. Landed last: the `rts` player panel — start, stop and
+      rebuild the showcase, read tick, selection, roster and event
+      ring, every row through the same doors (the audit panel count
+      moved 17 → 18). Combat, economy and fog stay out on purpose:
+      this box proves the round trip, not the genre balance.*
 
 ## Security & stability phase — the gate before the content era ✅
 

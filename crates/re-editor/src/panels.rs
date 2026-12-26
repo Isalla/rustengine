@@ -2121,6 +2121,138 @@ pub fn draw_nav(
     }
 }
 
+/// RTS-Schau-Panel (RTS-Vertikale, letzter Schlag): Start/Stopp/Neu
+/// der Skript-Schau, Takt- und Auswahl-Zeile, Roster und der Ring der
+/// letzten Meldungen — jede Tat geht durch eine `rts.`-Capability,
+/// dieselbe Tür wie für die Agentin und die Maus (ADR-0001,
+/// ADR-0007). Alle Zeilen kommen aus `rts.stand` — reine Anzeige.
+pub fn draw_rts(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let daten = ctx.call("rts.stand", json!({})).unwrap_or(Value::Null);
+    let schau = &daten["schau"];
+
+    let acts: Vec<(&str, &str, Value)> = vec![
+        ("rts.action.start", "rts.schau", json!({ "start": true })),
+        ("rts.action.stop", "rts.schau", json!({ "stop": true })),
+        ("rts.action.neu", "rts.aufbau", json!({})),
+    ];
+    let mut ax = body.x + pad;
+    let ay = body.y + pad;
+    for (key, cap, args) in &acts {
+        let label = theme.label(key);
+        let w = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+        if ax + w > body.right() - pad {
+            break;
+        }
+        if ui.button(key, Rect::new(ax, ay, w, row), label) {
+            match ctx.call(cap, args.clone()) {
+                Ok(v) => st.log(format!("{cap} → {}", summarize(&v))),
+                Err(e) => st.log(format!("{cap} FEHLER: {e}")),
+            }
+        }
+        ax += w + pad * 0.5;
+    }
+
+    // Statuszeilen: Takt, Auswahl und belegte Plaetze; dann die Schau-
+    // Uhr mit ihrem Schritt; dann die Ansicht der Kamera. Drei kurze
+    // Zeilen — eine lange wuerde am Rand des Panels abgeschnitten.
+    let takt = daten["takt"].as_u64().unwrap_or(0);
+    let waehl = daten["gewaehlt"].as_array().map(|a| a.len()).unwrap_or(0);
+    let gruppen = daten["gruppen"].as_array().map(|a| a.len()).unwrap_or(0);
+    let vortrag = match schau.as_object() {
+        Some(s) => format!(
+            "Schau {}/{} bei {:.1}s",
+            s["schritt"].as_u64().unwrap_or(0) + 1,
+            s["schritte"].as_u64().unwrap_or(0),
+            s["uhr"].as_f64().unwrap_or(0.0),
+        ),
+        None => "Schau aus".to_string(),
+    };
+    let ansicht = daten["ansicht"]["ansicht"].as_str().unwrap_or("?");
+    let zeilen = [
+        format!("Takt {takt} · Auswahl {waehl} · Gruppen {gruppen}"),
+        vortrag,
+        format!("Ansicht {ansicht}"),
+    ];
+    let mut y = ay + row + pad * 0.5;
+    for z in &zeilen {
+        ui.draw
+            .text(atlas, 0, z, body.x + pad, y, line_h, theme.colors.text_dim);
+        y += line_h + 1.0;
+    }
+
+    // Roster-Zeilen: Name, Platz, Weg — reine Anzeige; ein Stern
+    // markiert die Auswahl (gewaehlt wird durchs Viewport-Pick).
+    let gewaehlt: Vec<u64> = daten["gewaehlt"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|w| w.as_u64()).collect())
+        .unwrap_or_default();
+    y += pad * 0.5;
+    for e in daten["einheiten"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default()
+    {
+        if y + line_h > body.bottom() - pad {
+            break;
+        }
+        let id = e["id"].as_u64().unwrap_or(0);
+        let name = e["name"].as_str().unwrap_or("?");
+        let x = e["x"].as_f64().unwrap_or(0.0);
+        let z = e["z"].as_f64().unwrap_or(0.0);
+        let stern = if gewaehlt.contains(&id) { "*" } else { " " };
+        let weg = if e["unterwegs"].as_bool().unwrap_or(false) {
+            "unterwegs"
+        } else {
+            "steht"
+        };
+        let text = format!("{stern}#{id} {name} · ({x:.1}, {z:.1}) · {weg}");
+        ui.draw
+            .text(atlas, 0, &text, body.x + pad, y, line_h, theme.colors.text);
+        y += line_h + 1.0;
+    }
+
+    // Ereignis-Ring: die letzten Meldungen, neueste zuerst — derselbe
+    // Ring, den die Konsole und die Agentin durch `rts.stand` lesen.
+    y += pad * 0.5;
+    let meldungen = daten["ereignisse"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default();
+    if meldungen.is_empty() {
+        ui.draw.text(
+            atlas,
+            0,
+            theme.label("rts.empty"),
+            body.x + pad,
+            y,
+            line_h,
+            theme.colors.text_dim,
+        );
+        return;
+    }
+    for m in meldungen.iter().rev().take(6) {
+        if y + line_h > body.bottom() - pad {
+            break;
+        }
+        if let Some(t) = m.as_str() {
+            ui.draw
+                .text(atlas, 0, t, body.x + pad, y, line_h, theme.colors.text_dim);
+        }
+        y += line_h + 1.0;
+    }
+}
+
 /// Audio-Panel (Box Q): Demo, Misch- und Stop-Knopf, KI- und
 /// Sample-Zeile, dazu die Werkbank-Zeile und klickbare Ereignis- und
 /// Rezept-Zeilen (Kiste 4, zweiter Schlag) — jede Tat geht durch eine
@@ -3095,6 +3227,7 @@ pub fn draw_panel(
         "prof" => draw_prof(ui, pl, theme, atlas, ctx, st),
         "script" => draw_script(ui, pl, theme, atlas, input, ctx, st),
         "material" => draw_material(ui, pl, theme, atlas, ctx, st),
+        "rts" => draw_rts(ui, pl, theme, atlas, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
 }
