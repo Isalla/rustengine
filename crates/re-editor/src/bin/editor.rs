@@ -524,6 +524,64 @@ fn rts_klick(
     }
 }
 
+// ── RTS-Scheibe: das Gummiband des Zug-Kastens ─────────────────────────
+
+/// RTS-Scheibe: der Zug-Kasten als Gummiband — vom Druckpunkt zum
+/// Zeiger, sortiert und aufs Feld geclippt. Derselbe Weg wie beim
+/// Picken beim Loslassen: ein Zug von links oben nach rechts unten
+/// und derselbe Zug rueckwaerts ergeben haargenau dasselbe
+/// Boden-Rechteck. Keinen Kasten, wenn der Zug noch nicht ueber der
+/// Dreipixel-Schwelle ist oder das Band im Feld leer wird.
+fn zug_band(feld: (f32, f32), start: (f64, f64), zeiger: [f32; 2]) -> Option<re_render::ui::Rect> {
+    use re_render::ui::Rect;
+    let (breite, hoehe) = feld;
+    if breite <= 0.0 || hoehe <= 0.0 {
+        return None;
+    }
+    let (a, b) = (start.0 as f32, start.1 as f32);
+    let (x0, x1) = (a.min(zeiger[0]), a.max(zeiger[0]));
+    let (y0, y1) = (b.min(zeiger[1]), b.max(zeiger[1]));
+    let x0 = x0.clamp(0.0, breite);
+    let x1 = x1.clamp(0.0, breite);
+    let y0 = y0.clamp(0.0, hoehe);
+    let y1 = y1.clamp(0.0, hoehe);
+    if x1 - x0 < 3.0 || y1 - y0 < 3.0 {
+        return None;
+    }
+    Some(Rect::new(x0, y0, x1 - x0, y1 - y0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::zug_band;
+
+    #[test]
+    fn zug_ist_gleichgueltig_wohin_er_gezogen_wird() {
+        // Vorwaerts und rueckwaerts gezeichnet: derselbe Kasten.
+        let vor = zug_band((800.0, 600.0), (10.0, 20.0), [110.0, 220.0]).unwrap();
+        let zurueck = zug_band((800.0, 600.0), (110.0, 220.0), [10.0, 20.0]).unwrap();
+        assert_eq!((vor.x, vor.y, vor.w, vor.h), (10.0, 20.0, 100.0, 200.0));
+        assert_eq!(
+            (zurueck.x, zurueck.y, zurueck.w, zurueck.h),
+            (10.0, 20.0, 100.0, 200.0)
+        );
+    }
+
+    #[test]
+    fn zug_wird_geclippt_und_schweigt_unter_der_schwelle() {
+        // Ueber den Rand hinaus: das Band bleibt im Feld.
+        let kasten = zug_band((800.0, 600.0), (-50.0, 550.0), [900.0, 700.0]).unwrap();
+        assert_eq!(
+            (kasten.x, kasten.y, kasten.w, kasten.h),
+            (0.0, 550.0, 800.0, 50.0)
+        );
+        // Noch unter der Dreipixel-Schwelle (die Zug-Kante): keins.
+        assert!(zug_band((800.0, 600.0), (10.0, 10.0), [12.0, 11.0]).is_none());
+        // Und ohne Feld gar nichts.
+        assert!(zug_band((0.0, 600.0), (10.0, 10.0), [100.0, 100.0]).is_none());
+    }
+}
+
 // ── Box Z: Gizmo-Grundriss (Projektion + Griff-Treffer) ────────────────
 
 /// Achsen des Schiebe-Kreuzes: Welt-Richtung + Farbe (UE-Manier).
@@ -2391,6 +2449,27 @@ mod live {
                                     [1.0, 1.0, 1.0, 0.9],
                                 );
                                 dl.pop_clip();
+                            }
+                        }
+                    }
+                    // RTS-Scheibe: das Gummiband — solange der Zug laeuft,
+                    // sitzt der Kasten ueber dem Feld (cyan waehlen, rot
+                    // befehlen). Reine Overlay-Zeile: ohne Zug, ohne
+                    // Scheibe und in jedem Bild-Pin bleibt die Liste
+                    // unangetastet.
+                    if self.rts_faden && self.drueck_bewegt {
+                        let (feld, tab_h) = self.ui.viewport_feld();
+                        if let (Some(zeiger), Some(start)) = (self.ui_pointer, self.drueck_punkt) {
+                            if let Some(kasten) =
+                                zug_band((feld.w, feld.h - tab_h.max(0.0)), start, zeiger)
+                            {
+                                let farbe = if self.rts_befehl {
+                                    [0.95, 0.35, 0.30, 0.9]
+                                } else {
+                                    [0.35, 0.85, 1.0, 0.9]
+                                };
+                                dl.stroke(kasten, 1.5, farbe);
+                                dl.rect(kasten, [0.35, 0.85, 1.0, 0.08]);
                             }
                         }
                     }

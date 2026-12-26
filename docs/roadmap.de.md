@@ -1290,10 +1290,10 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
       Mit `rts.klick` ist die Maus gelandet: Viewport-Klicks und
       Zug-Kästen picken durch dieselbe Pixelstrahl-Tür, die auch die
       Agentin ruft; ein Rechtsklick (dasselbe Tor mit `modus`
-      `"befehl"`) befiehlt der Auswahl den Marsch, und die
-      Zifferntasten sind die Gruppenplätze — legen und rufen durch
-      `rts.gruppe`. Offen bleiben: das Gummiband-Overlay und ein
-      Spieler-Panel für die Schau.*
+      `"befehl"`) befiehlt der Auswahl den Marsch, die Zifferntasten
+      sind die Gruppenplätze — legen und rufen durch `rts.gruppe` —
+      und der Zug zeichnet sein Gummiband über den Viewport. Offen
+      bleibt: ein Spieler-Panel für die Schau.*
 
 ## Sicherheits- und Bug-Phase — das Tor vor der Inhalts-Ära ✅
 

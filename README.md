@@ -87,8 +87,8 @@ the same gates:
   signature — select, command, march, dive into a unit and back over
   the same world, byte-identical repeat runs, a scripted showcase
   (`rts.schau`) that plays the whole round trip itself, and mouse
-  and hotkeys (`rts.klick` picks, right-click commands, digits
-  recall groups) through the editor viewport
+  and hotkeys (`rts.klick` picks with a rubber-band, right-click
+  commands, digits recall groups) through the editor viewport
   ([docs/rts.md](docs/rts.md)).
 - **Golden stamps**: four render reference images and a nine-target
   console matrix must stay byte-identical under every change that can

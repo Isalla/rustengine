@@ -64,8 +64,11 @@ loop routes both buttons through this door while a slice lives — a
 left click or drag-box selects (the camera look holds still for the
 box's duration), a right click commands — and the digit keys are the
 group slots: with a selection they stash it via `rts.gruppe`, without
-one they recall the slot (`rufen`). Mouse and keys say exactly what
-the agent says to the world, through the same doors.
+one they recall the slot (`rufen`). While a drag runs, the box is
+drawn as a rubber-band over the viewport — cyan for a select drag,
+red for a command drag, clipped to the field, from the same corners
+the release will pick. Mouse and keys say exactly what the agent
+says to the world, through the same doors.
 
 ## Determinism
 
@@ -78,12 +81,10 @@ it never writes history, and a test guards that too.
 
 ## What is deliberately not here
 
-- **A rubber-band overlay** — the drag-box picks correctly, but the
-  box itself is not drawn while you drag; that is GUI polish.
-- **A player panel** — the mouse (left select, right command) and the
-  digit keys (group slots) reach the slice, but there is no panel to
-  pause the showcase or show the event ring; the showcase still runs
-  itself through the doors (`rts.schau`).
+- **A player panel** — the mouse (left select, right command, with
+  its rubber-band) and the digit keys (group slots) reach the slice,
+  but there is no panel to pause the showcase or show the event ring;
+  the showcase still runs itself through the doors (`rts.schau`).
 - **Combat, economy, fog** — the slice exercises the *round trip*,
   not genre balance. Speed is one shared constant.
 - **Ross games** — this spine lives in the editor crate; shipping it

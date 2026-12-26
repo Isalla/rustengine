@@ -67,8 +67,11 @@ Die Editor-Schleife leitet beide Tasten durch diese Tür, solange eine
 Scheibe lebt — Links-Klick und Zug-Kasten wählen (der Mausblick hält
 ruhig), Rechts-Klick befiehlt — und die Zifferntasten sind die
 Gruppenplätze: mit Auswahl legen sie sie per `rts.gruppe` ab, ohne
-Auswahl rufen sie den Platz (`rufen`). Maus und Tasten sagen der Welt
-haargenau dasselbe wie die Agentin — durch dieselben Türen.
+Auswahl rufen sie den Platz (`rufen`). Solange ein Zug laeuft, sitzt
+der Kasten als Gummiband ueber dem Viewport — cyan beim Waehlen, rot
+beim Befehlen, aufs Feld geclippt, aus denselben Ecken wie das Pick
+beim Loslassen. Maus und Tasten sagen der Welt haargenau dasselbe wie
+die Agentin — durch dieselben Türen.
 
 ## Determinismus
 
@@ -82,12 +85,11 @@ ebenfalls fest.
 
 ## Was bewusst nicht hier ist
 
-- **Ein Gummiband-Overlay** — der Zug-Kasten pickt richtig, aber er
-  wird beim Ziehen noch nicht gezeichnet; das ist GUI-Politur.
-- **Ein Spieler-Panel** — Maus (links wählen, rechts befehlen) und
-  Zifferntasten (Gruppenplätze) erreichen die Scheibe, aber es gibt
-  kein Panel, das die Schau pausiert oder den Ereignisring zeigt;
-  die Schau läuft sich weiter selbst durch die Türen (`rts.schau`).
+- **Ein Spieler-Panel** — Maus (links wählen, rechts befehlen, mit
+  Gummiband) und Zifferntasten (Gruppenplätze) erreichen die Scheibe,
+  aber es gibt kein Panel, das die Schau pausiert oder den
+  Ereignisring zeigt; die Schau läuft sich weiter selbst durch die
+  Türen (`rts.schau`).
 - **Kampf, Wirtschaft, Nebel** — die Vertikale übt den *Rundlauf*,
   nicht die Genres-Balance. Die Geschwindigkeit ist eine gemeinsame
   Konstante.

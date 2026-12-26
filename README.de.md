@@ -91,8 +91,8 @@ Push fährt dieselben Tore:
   auswählen, befehligen, marschieren, in eine Einheit eintauchen und
   zurück auf derselben Welt, bytegleiche Nachläufe, eine Skript-Schau
   (`rts.schau`), die den ganzen Rundlauf selbst spielt, und Maus wie
-  Tastatur (`rts.klick` pickt, Rechtsklick befiehlt, Ziffern rufen
-  Gruppen) durch den Editor-Viewport
+  Tastatur (`rts.klick` pickt mit Gummiband, Rechtsklick befiehlt,
+  Ziffern rufen Gruppen) durch den Editor-Viewport
   ([docs/rts.de.md](docs/rts.de.md)).
 - **Goldstempel:** vier Referenzbilder des Renderers und eine
   Konsolen-Matrix über neun Ziele müssen bei jeder bildfähigen
