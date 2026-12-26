@@ -94,6 +94,8 @@ hinter einem `Arc<Mutex<…>>` an die Registry — geteilt mit dem Editor:
 | `world.stats` | Zeit, Kamera, Zell-Budget, IO-Telemetrie, HLOD, Instanzanzahl |
 | `world.cells.resident` / `world.cell.state` | was wird wo gestreamt |
 | `world.hlod.list` | Fernfeld-Cluster |
+| `world.height` | Relief-Bodenhöhe an einer Weltkoordinate (x, z) |
+| `world.cell.at` | in welcher HLOD-Zelle ein Weltpunkt liegt, samt Sichtbarkeit |
 | `world.instances.list` / `.spawn` / `.move` / `.remove` | Szenen-Bearbeitung |
 | `world.camera.set` / `world.tick` | Standpunkt setzen, Simulation weitertreiben |
 

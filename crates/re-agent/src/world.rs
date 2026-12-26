@@ -56,6 +56,13 @@ fn arg_f32(args: &serde_json::Value, key: &str) -> Result<f32, String> {
         .ok_or_else(|| format!("Parameter '{key}' fehlt (Zahl erwartet)"))
 }
 
+/// Zahl-Parameter als `f64` (Relief rechnet in `f64`, Y-up-Welt).
+fn arg_f64(args: &serde_json::Value, key: &str) -> Result<f64, String> {
+    args.get(key)
+        .and_then(|v| v.as_f64())
+        .ok_or_else(|| format!("Parameter '{key}' fehlt (Zahl erwartet)"))
+}
+
 fn arg_usize(args: &serde_json::Value, key: &str) -> Result<usize, String> {
     args.get(key)
         .and_then(|v| v.as_u64())
@@ -247,6 +254,61 @@ where
         );
     }
 
+    // ── Relief- und Zell-Abfragen ───────────────────────────────────────
+    {
+        // Die Bodenhoehe ist eine reine Funktion der Weltkoordinate
+        // (re_world::relief, einziger Grund fuer scene.spawn auf_boden):
+        // kein Zugriff auf die Partition, kein Lock, keine Seitenspur.
+        reg.register(
+            ToolSpec::new(
+                "world.height",
+                "Relief-Bodenhoehe an einer Weltkoordinate (x, z); folgt dem aktuellen Weltgleichklang-Samen",
+                json!({ "typ": "object", "felder": { "x": { "typ": "number" }, "z": { "typ": "number" } } }),
+            ),
+            move |args| {
+                let x = arg_f64(&args, "x")?;
+                let z = arg_f64(&args, "z")?;
+                if !(x.is_finite() && z.is_finite()) {
+                    return Err("x und z muessen endliche Zahlen sein".into());
+                }
+                Ok(json!({
+                    "x": x,
+                    "z": z,
+                    "hoehe": re_world::relief::hoehe(x, z),
+                    "weltgleich": re_world::relief::weltgleich(),
+                }))
+            },
+        );
+    }
+    {
+        let w = Arc::clone(&world);
+        reg.register(
+            ToolSpec::new(
+                "world.cell.at",
+                "Welche HLOD-Zelle eine Weltkoordinate (x, z) traegt, samt Sichtbarkeit und Quellzellen",
+                json!({ "typ": "object", "felder": { "x": { "typ": "number" }, "z": { "typ": "number" } } }),
+            ),
+            move |args| {
+                let x = arg_f64(&args, "x")?;
+                let z = arg_f64(&args, "z")?;
+                if !(x.is_finite() && z.is_finite()) {
+                    return Err("x und z muessen endliche Zahlen sein".into());
+                }
+                let s = lock(&w)?;
+                let hl = s.partition.hlod();
+                let cell = hl.config().cell_at(Vec2::new(x as f32, z as f32));
+                Ok(json!({
+                    "x": x,
+                    "z": z,
+                    "zelle": { "x": cell.x, "y": cell.y },
+                    "cell_size": hl.config().cell_size,
+                    "sichtbar": hl.is_shown(cell),
+                    "quellzellen": hl.source_cells(cell).unwrap_or(0),
+                }))
+            },
+        );
+    }
+
     // ── Eingriffe ─────────────────────────────────────────────────────
     {
         let w = Arc::clone(&world);
@@ -401,6 +463,8 @@ mod tests {
             "world.cell.state",
             "world.hlod.list",
             "world.instances.list",
+            "world.height",
+            "world.cell.at",
             "world.camera.set",
             "world.tick",
             "world.instance.spawn",
@@ -476,6 +540,38 @@ mod tests {
             )
             .unwrap();
         assert_eq!(state["zustand"], json!("none"));
+    }
+
+    #[test]
+    fn relief_und_zelle_am_punkt() {
+        let reg = rig();
+        // Bodenhoehe ist deterministisch: derselbe Aufruf, dieselbe Zahl.
+        let h = reg
+            .call("world.height", json!({ "x": 120.0, "z": -80.0 }))
+            .unwrap();
+        assert!(h["hoehe"].as_f64().unwrap().is_finite());
+        let h2 = reg
+            .call("world.height", json!({ "x": 120.0, "z": -80.0 }))
+            .unwrap();
+        assert_eq!(h["hoehe"], h2["hoehe"]);
+        // Zellzuordnung: ein Punkt eine Zellbreite weiter rueckt den
+        // x-Index genau um eins (floor_div am Raster).
+        let c = reg
+            .call("world.cell.at", json!({ "x": 10.0, "z": 0.0 }))
+            .unwrap();
+        let size = c["cell_size"].as_f64().unwrap();
+        let c2 = reg
+            .call("world.cell.at", json!({ "x": 10.0 + size, "z": 0.0 }))
+            .unwrap();
+        assert_eq!(
+            c2["zelle"]["x"].as_i64().unwrap(),
+            c["zelle"]["x"].as_i64().unwrap() + 1
+        );
+        // Fehlender Parameter bzw. kein endliche Zahl → saubere Absage.
+        assert!(reg.call("world.height", json!({ "x": 1.0 })).is_err());
+        assert!(reg
+            .call("world.cell.at", json!({ "x": null, "z": 0.0 }))
+            .is_err());
     }
 
     #[test]

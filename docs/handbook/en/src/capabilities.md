@@ -90,6 +90,8 @@ registry behind an `Arc<Mutex<…>>` shared with the editor:
 | `world.stats` | time, camera, cell budget, IO telemetry, HLOD, instance count |
 | `world.cells.resident` / `world.cell.state` | what is streamed where |
 | `world.hlod.list` | far-field clusters |
+| `world.height` | relief ground height at a world coordinate (x, z) |
+| `world.cell.at` | which HLOD cell a world point falls in, with visibility |
 | `world.instances.list` / `.spawn` / `.move` / `.remove` | scene editing |
 | `world.camera.set` / `world.tick` | move the viewpoint, advance the simulation |
 
