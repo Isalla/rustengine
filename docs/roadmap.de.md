@@ -1039,7 +1039,7 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       noch nicht entworfen — und dass die Schiffswelle am Ufer bricht,
       ist als Amplitude an den Uferreihen bewiesen, ihr Brecher-Ereignis
       im Brandungs-Buch reist mit der M25-Küste)
-- [ ] Wetterintegration und Registry-Werkzeuge: M12-Wetterkarten
+- [x] Wetterintegration und Registry-Werkzeuge: M12-Wetterkarten
       treiben den Sturm-Parametersatz; Kurve authorn, Ufer ziehn,
       Sturm setzen sind Registry-Werkzeuge für Menschen und Agenten
       (M11-doppelte Adressierbarkeit) (die Brücke landed 2026-12-13
@@ -1056,7 +1056,15 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       geschlossener Form löst (Quadratwurzel, keine Iteration); die
       Box bleibt offen, weil es noch keine M12-Wetterkarte gibt —
       die beiden Folge-Boxen unten tragen, was die Brücke bewusst
-      nicht vorgetäuscht hat)
+      nicht vorgetäuscht hat. *geschlossen 2026-12-26 mit dem
+      Zweitschlag der Wetterkarten-Box: die M12-Wetterkarte
+      existiert — der `welt`-Block liest das Klima aus den
+      Feature-Regeln und der Karten-Herrschaft des Weltdokuments,
+      und die ganze Brücke reitet darauf; die Kurven-
+      (`wasser.kurve`), Ufer- (`wasser.carve`) und Sturm-Werkzeuge
+      (`meer.sturm`, `meer.wetter_sturm`) sitzen als Türen in der
+      Registry, der API-Browser adressiert sie für Menschen. Die
+      Gischt-/Nässe-Speisung reist als eigene Folge-Box.)
 - [x] Wetterkarte als Weltbeschreibung (M12-Erweiterung): regionale
       Wetteratlas aus den Feature-Regeln der Weltenzeugung speist die
       `meer.wetter*`-Brücke, damit Klima und Stürme aus der erzeugten

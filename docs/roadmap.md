@@ -951,7 +951,7 @@ stack once the media basics are through. Plan details:
       downgrade is not yet drafted, and breaking a ship wave at the
       bank is proven as amplitude at the shore rows, its breaker-ledger
       event rides with M25's terrain-linked coastline)
-- [ ] Weather integration and registry tools: M12 weather maps drive
+- [x] Weather integration and registry tools: M12 weather maps drive
       the storm parameter set; authoring a curve, carving a bank,
       setting a storm are registry tools for humans and agents (M11
       double addressability) (the bridge landed 2026-12-13 as the
@@ -966,7 +966,15 @@ stack once the media basics are through. Plan details:
       solves the gradient chain against the ambient wind in closed
       form (quadratic root, no iteration); the box stays open because
       no M12 weather map exists yet — the two follow-up boxes below
-      carry what the bridge deliberately did not fake)
+      carry what the bridge deliberately did not fake. *Closed
+      2026-12-26 with the second strike of the weather-map box:
+      the M12 weather map exists — the `welt` block reads the
+      climate from the world document's feature rules and card
+      authority, and the whole bridge rides on it; the curve
+      (`wasser.kurve`), bank (`wasser.carve`) and storm
+      (`meer.sturm`, `meer.wetter_sturm`) goods sit as doors in the
+      registry and the API browser addresses them for humans. The
+      spray/wetness feeding travels as its own follow-up box.)
 - [x] Weather map as world description (M12 extension): regional
       weather atlases derived from the world-gen feature rules feed
       the `meer.wetter*` bridge, so climate and storms read from the
