@@ -720,6 +720,19 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   repariert den kanonischen Neuner-Ring durch einen Heilkreis.
   Beide Kernpfade spiegeln in `re-wgpu::BelagGpu`, wortgetreu auf
   den Durchgriffen.
+ - **Windfelder (`feld.*`)** — der Strömungs-Kern aus M17, Assistent
+   wie Entwickler durch fünf zustandslose Türen erreichbar:
+   `feld.stapel` baut aus seinen Parametern (Ebenen, Zellenweite,
+   Takt, Wind, Turbulenz, Wirbelkraft, Same, Kamera) einen
+   Clipmap-Stapel, setzt Hindernisse, Wirbel und Schübe, taktet ihn
+   und meldet die Kennzahlen samt bitgenauer Geschwindigkeitsspur;
+   `feld.wirbel` und `feld.schub` zeigen, wie eine Wirkung die Spur
+   ändert (ein Wirbel dreht, ohne aufzublähen; ein Schub hebt die
+   Divergenz); `feld.abfrage` tastet Geschwindigkeit und Feststoff an
+   Weltkoordinaten ab; und `feld.paritaet` beweist, dass Serien- und
+   Parallel-Takt bitgleich gehen — die Paritäts-Doktrin von
+   `re-fields` als aufrufbare Fähigkeit. Dasselbe Feld zapfen Meer,
+   Wasser und Schwimmer schon an.
 - **Kino (`seq.*`, `cutscene.*`, `signal.*`)** — eine
   Sequenz-Bibliothek, ein Laufzeit-Spieler, der die Projekt-Intro
   bootet, Text→Zwischensequenz durch die Assistenten-Tür

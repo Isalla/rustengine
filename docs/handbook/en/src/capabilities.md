@@ -682,6 +682,18 @@ Four eras joined the registry after the basics above:
   expired throws honestly; and `belag.heilen` repairs the
   canonical nine-ring through a healing circle. Both core paths
   mirror in `re-wgpu::BelagGpu`, word-exact on the passthroughs.
+ - **Wind fields (`feld.*`)** — the M17 flow kernel, open to the
+   assistant and the developer through five stateless doors:
+   `feld.stapel` builds a clipmap stack from its parameters (levels,
+   cell, dt, wind, turbulence, vorticity, seed, camera), drops
+   obstacles, vortices and impulses and ticks it, reporting the
+   measures plus a bit-exact velocity trace; `feld.wirbel` and
+   `feld.schub` show one actuation changing the trace (a vortex turns
+   without inflating, a shove raises divergence); `feld.abfrage`
+   samples velocity and solidity at world points; and `feld.paritaet`
+   proves the serial and the pooled step agree bit-for-bit — the
+   parity doctrine of `re-fields` as a callable capability. The same
+   field sea, water and swimmers already tap.
 - **Cinema (`seq.*`, `cutscene.*`, `signal.*`)** — a sequence
   library, a runtime player that boots the project's intro,
   text→cutscene through the assistant door (`seq.ai.direct`),
