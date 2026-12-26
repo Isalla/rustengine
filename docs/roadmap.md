@@ -1052,16 +1052,23 @@ stack once the media basics are through. Plan details:
       `meer.befeuchtung`; parity gate: bit-identical report at the
       same wetness, a dry body stays bit-exact untouched (6 gates in
       `gischt.rs`; producer doors and gold stamps untouched).
-      Honest leftovers: the foam value is reported, not scattered,
-      the material effect still ends at the door (scene shading
-      hangs on viewport water), and the picture path must still
-      pick the spray particles up.
+      The material effect still ends at the door (scene shading
+      hangs on viewport water) and the picture path must still pick
+      the spray particles up.
       Since 2026-12-26 the scene matte (`felsfeuchte`) taps the body
       too: `felsfeuchte::abstreifen` lifts the cells inside a body's
       drip shadow by the wetness the untouched
       `schwimmen::benetzung` core reports — bit-identical parity, a
       dry body leaves the matte bit-exact untouched (5 gates in
-      `tests/felsfeuchte.rs`; gold stamps untouched)*
+      `tests/felsfeuchte.rs`; gold stamps untouched).
+      Also since 2026-12-26 the foam value is scattered: the new
+      `gischt.schaum` door reads the same `benetzung` core as
+      `gischt.wirkung` and drops `floor(schaum · körner)` grains into
+      the very same `re_vfx` world (Emit→Gravity→Drag, foam preset),
+      `gischt.stand` now keeps a foam book too; a foam-free spot
+      writes no burst, the budget cap reports `ueberlauf` honestly,
+      and twin fresh worlds stay bit-identical (6 gates in
+      `gischt.rs`; registry 361 → 362, gold stamps untouched)*
 - [x] Cloud deformation by wind (cloud box, registered 2026-12-23):
       wind direction and strength shape the cloud deck — the shell
       drags with the world clock, fresh gales roll it crosswind into

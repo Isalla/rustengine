@@ -19,18 +19,23 @@
 //!   sich als Materialwirkung aufs Kleid — derselbe
 //!   `re_render::benetzt`-Kern hinter `meer.befeuchtung`, bitgleiche
 //!   Parität (Tor); die trockene Welt (Benetzung 0) bleibt unbewegt.
+//! * **Schaum** (`gischt.schaum`): der Schaumwert der Lesetür wird
+//!   gestreut — so viele Körnchen, wie `schaum · korne` volllastig
+//!   trunciert, gehen als Burst in dieselbe Gischt-Welt (Kette
+//!   [`Emit → Gravity → Drag`](Module), Schaum-Preset: sanfter
+//!   Quell, längeres Leben); ein Ort ohne Schaum schreibt kein Bit
+//!   an die Welt und meldet `kein_schaum`.
 //!
 //! Takt-Doktrin wie im ganzen Haus: nur `+ - * /` und Literale, keine
 //! Transzendente; der Falter selbst ist die unveränderte
-//! `schwimmen::aufschlag`-Kernrechnung, die Nässe die unveränderte
-//! `schwimmen::benetzung`-Kernrechnung — der Verbraucher erfindet
-//! keine zweite Physik. Determinismus: gleiche Gaben, frische Welt ⇒
-//! bitgleiche Meldung (Tor). Ehrliche Reste, in die Roadmap
-//! geschrieben: der Schaumwert wird nur gemeldet, nicht gestreut; die
-//! Materialwirkung endet an der Tür — die Szenen-Matte (`felsfeuchte`)
-//! bleibt regengetrieben und zapft den Körper noch nicht, und der
+//! `schwimmen::aufschlag`-Kernrechnung, die Nässe und der Schaum die
+//! unveränderte `schwimmen::benetzung`-Kernrechnung — der Verbraucher
+//! erfindet keine zweite Physik. Determinismus: gleiche Gaben,
+//! frische Welt ⇒ bitgleiche Meldung (Tor). Ehrliche Reste, in die
+//! Roadmap geschrieben: die Materialwirkung endet an der Tür, und der
 //! Bildpfad malt die Gischt-Teilchen erst, wenn eine Ansicht sie
-//! abholt.
+//! abholt. (Die Szenen-Matte zapft den Körper seit der Folge-Box
+//! über [`crate::felsfeuchte::abstreifen`].)
 
 use re_agent::capability::ToolSpec;
 use re_plugin::{
@@ -67,6 +72,14 @@ pub struct GischtSammlung {
     verneint: u64,
     /// Höchste je gesehene lebende Teilchenzahl (über alle Stöße).
     gipfel: usize,
+    /// Schaum-Stöße (Takt der Streu-Tür).
+    schaum_stoesse: u64,
+    /// Summe der Körnchen, die die Schaumwerte meldeten.
+    schaum_koerner: u64,
+    /// Summe der Körnchen, die wirklich in der Welt landeten.
+    schaum_gesetzt: u64,
+    /// Schaum-Stöße an Orten ohne Schaum (kein Bit geschrieben).
+    schaum_verneint: u64,
 }
 
 impl Default for GischtSammlung {
@@ -78,11 +91,15 @@ impl Default for GischtSammlung {
             gesetzt: 0,
             verneint: 0,
             gipfel: 0,
+            schaum_stoesse: 0,
+            schaum_koerner: 0,
+            schaum_gesetzt: 0,
+            schaum_verneint: 0,
         }
     }
 }
 
-/// Die gemeinsam hinter den drei Türen lebende Sammlung.
+/// Die gemeinsam hinter den fünf Türen lebende Sammlung.
 pub type SharedGischt = Arc<Mutex<GischtSammlung>>;
 
 /// Prägung der Billboard-Charge: FNV-1a über die Teilchen-Bytes
@@ -109,13 +126,14 @@ pub fn gischt_descriptor() -> PluginDescriptor {
                   M8-Partikelpfad (Emit, Schwerkraft, Daempfung, Welt \
                   lebt in der Sammlung), die Nässe der Lesetür legt sich \
                   als Materialwirkung aufs Kleid (derselbe Benetzt-Kern \
-                  wie meer.befeuchtung, bitgleiche Parität) — gleiche \
-                  Gaben backen bitgleiche Meldung"
+                  wie meer.befeuchtung, bitgleiche Parität), und der \
+                  Schaumwert der Lesetür streut Koerner in dieselbe \
+                  Gischt-Welt — gleiche Gaben backen bitgleiche Meldung"
             .into(),
     }
 }
 
-/// Das Gischt-Plug-in: drei Türen an der Naht `gischt.`, dahinter die
+/// Das Gischt-Plug-in: fünf Türen an der Naht `gischt.`, dahinter die
 /// gemeinsame Sammlung (Gischt-Welt + Buch).
 pub struct GischtPlugin {
     desc: PluginDescriptor,
@@ -206,6 +224,29 @@ fn gischt_kette(end: &[f64; 3], durchtritt_v: f64, spreizung: f32, burst: u32) -
             spread: spreizung,
             speed: [lo as f32, hi as f32],
             life: [0.4, 1.1],
+            rate: 0.0,
+            burst,
+        }),
+        Module::Gravity { g: GISCHT_G },
+        Module::Drag {
+            per_step: GISCHT_ZUG,
+        },
+    ]
+}
+
+/// Die Schaum-Kette: Ursprung knapp ueber der stillen Linie an der
+/// Körperstelle, Achse senkrecht, sanfter Quell (Schaum steigt nicht,
+/// er steht auf) und längeres Leben als Spritzwasser. Die
+/// Kettenreihenfolge ist dieselbe wie in [`gischt_kette`] — `Emit` →
+/// `Gravity` → `Drag` —, nur das Preset ist ein anderes.
+fn schaum_kette(x: f64, z: f64, spreizung: f32, burst: u32) -> Vec<Module> {
+    vec![
+        Module::Emit(Emitter {
+            origin: [x as f32, 0.06, z as f32],
+            axis: [0.0, 1.0, 0.0],
+            spread: spreizung,
+            speed: [0.05, 0.35],
+            life: [0.8, 2.2],
             rate: 0.0,
             burst,
         }),
@@ -360,11 +401,11 @@ fn register_gischt_tools(seam: &mut Seam, sammlung: SharedGischt) {
     );
 
     // ── gischt.stand — das Buch ─────────────────────────────────────
-    let buch = sammlung;
+    let buch = sammlung.clone();
     seam.register(
         ToolSpec::new(
             "gischt.stand",
-            "Das Gischt-Buch, reine Lese-Tuer: stoesse, verneint (Faelte ohne Spritzwasser), splitter (Teilchen, die die Faelte meldeten), gesetzt_summe (die wirklich anzogen), lebendig, gipfel, prae_gung der Billboard-Charge und kappe (max Teilchen der Welt)",
+            "Das Gischt-Buch, reine Lese-Tuer: stoesse, verneint (Faelte ohne Spritzwasser), splitter (Teilchen, die die Faelte meldeten), gesetzt_summe (die wirklich anzogen), schaum_stoesse, schaum_verneint (Orte ohne Schaum), schaum_koerner und schaum_gesetzt (Schaum-Buch der Streu-Tuer), lebendig, gipfel, prae_gung der Billboard-Charge und kappe (max Teilchen der Welt)",
             json!({ "typ": "object", "felder": {} }),
         ),
         move |_args| {
@@ -376,6 +417,10 @@ fn register_gischt_tools(seam: &mut Seam, sammlung: SharedGischt) {
                 "verneint": s.verneint,
                 "splitter": s.splitter,
                 "gesetzt_summe": s.gesetzt,
+                "schaum_stoesse": s.schaum_stoesse,
+                "schaum_verneint": s.schaum_verneint,
+                "schaum_koerner": s.schaum_koerner,
+                "schaum_gesetzt": s.schaum_gesetzt,
                 "lebendig": s.welt.live_count(),
                 "gipfel": s.gipfel,
                 "prae_gung": hex16(praege(s.welt.charge_bytes())),
@@ -388,7 +433,7 @@ fn register_gischt_tools(seam: &mut Seam, sammlung: SharedGischt) {
     seam.register(
         ToolSpec::new(
             "gischt.wirkung",
-            "Die Nässe wird Material (M14-Nacharbeit): liest die Benetzung wie `schwimmen.naesse` (gleiche Gaben: 'kanten'/'laenge'/'wind_x'/'wind_z'/'staerke'/'samen'/'schub'/'zeit'/'x'/'z'/'y'/'tragmass'/'schwelle') und fuehrt sie dem Befeuchtungs-Kern aus M25 Kiste 5 zu — demselben `re_render::benetzt`, der hinter `meer.befeuchtung` sitzt (Material-Gaben wie dort: 'basis' Vorgabe Sand 0.62/0.55/0.42, 'saugkraft' 0.55, 'beimischung' 0.12, 'film_glanz' 0.4). Meldet benetzung, schaum_an_koerper und hoehe der Lesetuer, dazu feuchte (der Kern-Rundlauf), albedo, glanz, dunkel, kleid und wert_stempel — bitgleich zu `meer.befeuchtung` mit dieser Feuchte (Paritaets-Tor); ein trockener Koerper (Benetzung 0) laesst die Basis bitgenau liegen und meldet Glanz exakt null. Ehrlich: der Schaumwert wird nur gemeldet, nicht gestreut, und die Wirkung endet an der Tuer — die Szenen-Matte zapft den Koerper noch nicht",
+            "Die Nässe wird Material (M14-Nacharbeit): liest die Benetzung wie `schwimmen.naesse` (gleiche Gaben: 'kanten'/'laenge'/'wind_x'/'wind_z'/'staerke'/'samen'/'schub'/'zeit'/'x'/'z'/'y'/'tragmass'/'schwelle') und fuehrt sie dem Befeuchtungs-Kern aus M25 Kiste 5 zu — demselben `re_render::benetzt`, der hinter `meer.befeuchtung` sitzt (Material-Gaben wie dort: 'basis' Vorgabe Sand 0.62/0.55/0.42, 'saugkraft' 0.55, 'beimischung' 0.12, 'film_glanz' 0.4). Meldet benetzung, schaum_an_koerper und hoehe der Lesetuer, dazu feuchte (der Kern-Rundlauf), albedo, glanz, dunkel, kleid und wert_stempel — bitgleich zu `meer.befeuchtung` mit dieser Feuchte (Paritaets-Tor); ein trockener Koerper (Benetzung 0) laesst die Basis bitgenau liegen und meldet Glanz exakt null. Ehrlich: die Wirkung endet an der Tuer; der Schaumwert wird an der Tuer gischt.schaum gestreut, und die Szenen-Matte zapft den Koerper ueber felsfeuchte::abstreifen",
             json!({ "typ": "object", "felder": {
                 "kanten": { "typ": "number" },
                 "laenge": { "typ": "number" },
@@ -529,6 +574,183 @@ fn register_gischt_tools(seam: &mut Seam, sammlung: SharedGischt) {
                     b.glanz as f64,
                     b.dunkel as f64,
                 ])),
+            }))
+        },
+    );
+
+    // — gischt.schaum: der Schaumwert der Lesetuer wird gestreut —
+    let schaum_buch = sammlung.clone();
+    seam.register(
+        ToolSpec::new(
+            "gischt.schaum",
+            "Streut den Schaum der Lesetuer (M14-Nacharbeit): dieselben \
+             Gabeln wie gischt.wirkung (schwimmen.benetzung-Lesetuer), \
+             doch der gemeldete Schaumwert bleibt nicht Zahl — so viele \
+             Koerner, wie `schaum * korne` volllastig trunciert werden \
+             (kein Nachlassen, kein Zufall), gehen als Burst in dieselbe \
+             Gischt-Welt (Kette Emit, Schwerkraft, Daempfung; \
+             Schaum-Preset: sanfter Quell, laengeres Leben als \
+             Spritzwasser) und altern 'takte' Takte à 'dt'. Ein Ort ohne \
+             Schaum meldet kein_schaum=true und setzt keinen Burst; \
+             'ueberlauf' sagt ehrlich, wenn die Budget-Kappe der Welt \
+             griff. Zweimal gleiche Gaben in frischer Welt melden \
+             bitgleiche Prae_gung (Determinismus-Tor); ein \
+             Schaum-freier Ort laesst die Billboard-Charge bitgenau \
+             unbewegt, wie sie war",
+            json!({ "typ": "object", "felder": {
+                "kanten": { "typ": "number" },
+                "laenge": { "typ": "number" },
+                "wind_x": { "typ": "number" },
+                "wind_z": { "typ": "number" },
+                "staerke": { "typ": "number" },
+                "samen": { "typ": "integer" },
+                "schub": { "typ": "number" },
+                "zeit": { "typ": "number" },
+                "x": { "typ": "number" },
+                "z": { "typ": "number" },
+                "y": { "typ": "number" },
+                "tragmass": { "typ": "number" },
+                "schwelle": { "typ": "number" },
+                "korne": { "typ": "number" },
+                "spreizung": { "typ": "number" },
+                "takte": { "typ": "number" },
+                "dt": { "typ": "number" }
+            } }),
+        ),
+        move |args| {
+            let kanten = {
+                let k = ganzzahl(&args, "kanten", 32)?;
+                if !(2..=64).contains(&k) || (k & (k - 1)) != 0 {
+                    return Err("gischt: Kantenlaenge muss Zweierpotenz 2..=64 sein".into());
+                }
+                k as usize
+            };
+            let laenge = {
+                let l = zahl(&args, "laenge", 200.0)?;
+                if !(l.is_finite() && (10.0..=4096.0).contains(&l)) {
+                    return Err(
+                        "gischt: Kachel-laenge muss zwischen 10 und 4096 Metern liegen".into(),
+                    );
+                }
+                l
+            };
+            let wind_x = zahl(&args, "wind_x", 10.0)?;
+            let wind_z = zahl(&args, "wind_z", 0.0)?;
+            if !(wind_x.is_finite()
+                && wind_z.is_finite()
+                && wind_x.abs() <= 60.0
+                && wind_z.abs() <= 60.0)
+            {
+                return Err("gischt: Wind betragsmaessig bis 60 m/s".into());
+            }
+            let staerke = {
+                let s = zahl(&args, "staerke", 1.0)?;
+                if !(s.is_finite() && (0.0..=100.0).contains(&s)) {
+                    return Err("gischt: Staerke muss zwischen 0 und 100 liegen".into());
+                }
+                s
+            };
+            let samen = samen_aus(&args)?;
+            let schub = {
+                let s = zahl(&args, "schub", 0.0)?;
+                if !(s.is_finite() && (0.0..=60.0).contains(&s)) {
+                    return Err("gischt: Schub muss zwischen 0 und 60 m/s liegen".into());
+                }
+                s
+            };
+            let zeit = {
+                let z = zahl(&args, "zeit", 0.0)?;
+                if !(z.is_finite() && (0.0..=100_000.0).contains(&z)) {
+                    return Err("gischt: Zeit zwischen 0 und 100000 Sekunden".into());
+                }
+                z
+            };
+            // Die Gabeln bis hierhin sind bitgleich zu gischt.wirkung;
+            // der Kern prueft Weltstelle, Tragmass und Schwelle selbst.
+            let x = zahl(&args, "x", 0.0)?;
+            let z = zahl(&args, "z", 0.0)?;
+            let y = zahl(&args, "y", 0.0)?;
+            let tragmass = zahl(&args, "tragmass", 0.5)?;
+            let schwelle = zahl(&args, "schwelle", 0.3)?;
+            let korne = {
+                let k = ganzzahl(&args, "korne", 200)?;
+                if !(1..=4096).contains(&k) {
+                    return Err("gischt: Koerner muss zwischen 1 und 4096 liegen".into());
+                }
+                k as u32
+            };
+            let spreizung = {
+                let s = zahl(&args, "spreizung", 0.45)?;
+                if !(s.is_finite() && (0.05..=1.2).contains(&s)) {
+                    return Err("gischt: Spreizung zwischen 0.05 und 1.2".into());
+                }
+                s as f32
+            };
+            let (benetzt, schaum, hoehe) = benetzung(
+                kanten,
+                laenge,
+                (wind_x, wind_z),
+                staerke,
+                samen,
+                schub,
+                zeit,
+                x,
+                z,
+                y,
+                tragmass,
+                schwelle,
+            )
+            .map_err(|e| e.replace("schwimmen:", "gischt.schaum"))?;
+            let takte = takte_aus(&args, 6)?;
+            let dt = dt_aus(&args)?;
+            // Die stumpfe Volllast-Regel: der Schaumwert als Anteil der
+            // Koerner, abwaerts trunciert — kein Nachlassen, kein
+            // Zufall. Ohne Schaum: kein Burst, kein Bit an die Welt.
+            let koerner = (schaum * korne as f64) as u32;
+            let mut s = schaum_buch
+                .lock()
+                .map_err(|_| "gischt: Sammlung vergiftet".to_string())?;
+            s.schaum_stoesse += 1;
+            s.schaum_koerner = s.schaum_koerner.saturating_add(u64::from(koerner));
+            if koerner == 0 {
+                s.schaum_verneint += 1;
+                return Ok(json!({
+                    "benetzung": benetzt,
+                    "schaum_an_koerper": schaum,
+                    "hoehe": hoehe,
+                    "koerner_gemeldet": 0u64,
+                    "koerner_gesetzt": 0u64,
+                    "ueberlauf": false,
+                    "kein_schaum": true,
+                    "lebendig": s.welt.live_count(),
+                    "prae_gung": hex16(praege(s.welt.charge_bytes())),
+                }));
+            }
+            let budget = s.welt.cfg.max_particles - s.welt.live_count();
+            let gesetzt = koerner.min(budget as u32);
+            let ueberlauf = koerner as usize > budget;
+            if gesetzt > 0 {
+                s.welt.play(schaum_kette(x, z, spreizung, gesetzt));
+            }
+            s.schaum_gesetzt = s.schaum_gesetzt.saturating_add(u64::from(gesetzt));
+            let mut lebendig = s.welt.live_count();
+            s.gipfel = s.gipfel.max(lebendig);
+            for _ in 0..takte {
+                s.welt.step(dt);
+                lebendig = s.welt.live_count();
+                s.gipfel = s.gipfel.max(lebendig);
+            }
+            Ok(json!({
+                "benetzung": benetzt,
+                "schaum_an_koerper": schaum,
+                "hoehe": hoehe,
+                "koerner_gemeldet": koerner as u64,
+                "koerner_gesetzt": gesetzt as u64,
+                "ueberlauf": ueberlauf,
+                "kein_schaum": false,
+                "lebendig": lebendig,
+                "gipfel": s.gipfel,
+                "prae_gung": hex16(praege(s.welt.charge_bytes())),
             }))
         },
     );
@@ -724,5 +946,144 @@ mod tests {
             json!([(0.62_f32) as f64, (0.55_f32) as f64, (0.42_f32) as f64,])
         );
         assert_eq!(r["dunkel"].as_f64().unwrap(), 1.0);
+    }
+
+    // — gischt.schaum: der gemeldete Schaumwert wird zu Körnchen —
+
+    /// Der schäumende Beweisort: dieselbe Lesetür-Gabe, doch der
+    /// Schaumwert liegt hier hoch (≈0,94), sodass Streuen sichtbare
+    /// Körnchen gibt.
+    fn schaum_gaben(korne: i64, takte: i64) -> Value {
+        json!({
+            "kanten": 32, "laenge": 256.0, "staerke": 12.0, "schub": 2.0,
+            "zeit": 5.0, "x": 48.0, "z": 32.0, "y": 0.0,
+            "korne": korne, "takte": takte,
+        })
+    }
+
+    #[test]
+    fn der_schaum_streut_koerner() {
+        let ctx = welt("schaum-streu");
+        let r = ctx.call("gischt.schaum", schaum_gaben(500, 2)).unwrap();
+        let schaum = r["schaum_an_koerper"].as_f64().unwrap();
+        assert!(schaum > 0.5, "der Beweisort muss schäumen: {schaum}");
+        // Die stumpfe Volllast-Regel: abwärts truncierter Anteil.
+        let erwartet = (schaum * 500.0) as u64;
+        assert_eq!(r["koerner_gemeldet"].as_u64().unwrap(), erwartet);
+        assert_eq!(r["kein_schaum"], json!(false));
+        assert_eq!(r["ueberlauf"], json!(false));
+        assert_eq!(r["koerner_gesetzt"].as_u64().unwrap(), erwartet);
+        // Zwei Takte altern, aber keine Körnchen sterben (kürzestes
+        // Leben 0.8 s > 2·1/60 s) — die Welt trägt sie alle.
+        assert_eq!(r["lebendig"].as_u64().unwrap(), erwartet);
+        // Die Billboard-Charge ist gefüllt (step baute die Instanzen).
+        assert_ne!(
+            r["prae_gung"].as_str().unwrap(),
+            hex16(praege(&[])),
+            "ein Streu-Burst muss die Charge füllen"
+        );
+    }
+
+    #[test]
+    fn der_schaum_liest_die_selbe_tuer() {
+        // Paritäts-Tor: derselbe Schaumwert, den gischt.wirkung meldet —
+        // die Streu-Tür erfindet keine zweite Physiken.
+        let ctx = welt("schaum-paritaet");
+        let gaben = schaum_gaben(500, 0);
+        let gestreut = ctx.call("gischt.schaum", gaben.clone()).unwrap();
+        let gemeldet = ctx.call("gischt.wirkung", gaben.clone()).unwrap();
+        let gelesen = ctx.call("schwimmen.naesse", gaben).unwrap();
+        assert_eq!(gestreut["schaum_an_koerper"], gemeldet["schaum_an_koerper"]);
+        assert_eq!(gestreut["schaum_an_koerper"], gelesen["schaum_an_koerper"]);
+        let schaum = gestreut["schaum_an_koerper"].as_f64().unwrap();
+        assert_eq!(
+            gestreut["koerner_gemeldet"].as_u64().unwrap(),
+            (schaum * 500.0) as u64,
+        );
+    }
+
+    #[test]
+    fn ohne_schaum_bleibt_die_welt_unbewegt() {
+        // Ein windstiller Ort meldet Schaum 0 — kein Burst, kein Bit an
+        // die Charge, die Welt bleibt die leere.
+        let ctx = welt("schaum-leer");
+        let r = ctx
+            .call(
+                "gischt.schaum",
+                json!({
+                    "kanten": 32, "laenge": 256.0, "staerke": 8.0,
+                    "schub": 0.0, "zeit": 0.0, "x": 48.0, "z": 32.0,
+                    "y": 0.0, "korne": 500, "takte": 0,
+                }),
+            )
+            .unwrap();
+        assert_eq!(r["kein_schaum"], json!(true));
+        assert_eq!(r["koerner_gemeldet"].as_u64().unwrap(), 0);
+        assert_eq!(r["koerner_gesetzt"].as_u64().unwrap(), 0);
+        assert_eq!(r["lebendig"].as_u64().unwrap(), 0);
+        assert_eq!(
+            r["prae_gung"].as_str().unwrap(),
+            hex16(praege(&[])),
+            "ein Schaum-freier Ort rührt die Charge nicht an"
+        );
+        let stand = ctx.call("gischt.stand", json!({})).unwrap();
+        assert_eq!(stand["schaum_verneint"].as_u64().unwrap(), 1);
+        assert_eq!(stand["schaum_stoesse"].as_u64().unwrap(), 1);
+    }
+
+    #[test]
+    fn gleiche_schaum_gaben_bitgleich() {
+        // Determinismus: zwei frische Welten, gleiche Gabe — die
+        // Meldung ist Feld für Feld gleich.
+        let a = welt("schaum-det-a")
+            .call("gischt.schaum", schaum_gaben(500, 2))
+            .unwrap();
+        let b = welt("schaum-det-b")
+            .call("gischt.schaum", schaum_gaben(500, 2))
+            .unwrap();
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn die_schaum_kappe_meldet_ehrlich() {
+        // Volle Kappe 4096, Gabe 4096 Körner, kein Altern (takte 0):
+        // der erste Burst füllt fast ganz, der zweite meldet Überlauf
+        // und setzt nur den Rest, die Welt geht nie über die Kappe.
+        let ctx = welt("schaum-kappe");
+        let eins = ctx.call("gischt.schaum", schaum_gaben(4096, 0)).unwrap();
+        assert_eq!(eins["ueberlauf"], json!(false));
+        let voll = eins["koerner_gesetzt"].as_u64().unwrap();
+        assert!(voll > 0 && voll < 4096, "der erste Burst füllt: {voll}");
+        let zwei = ctx.call("gischt.schaum", schaum_gaben(4096, 0)).unwrap();
+        assert_eq!(zwei["ueberlauf"], json!(true), "die Kappe greift: {zwei}");
+        assert!(zwei["koerner_gesetzt"].as_u64().unwrap() < voll);
+        assert_eq!(zwei["lebendig"].as_u64().unwrap(), 4096);
+        let drei = ctx.call("gischt.schaum", schaum_gaben(4096, 0)).unwrap();
+        assert_eq!(drei["lebendig"].as_u64().unwrap(), 4096, "kein Stau drüber");
+        assert_eq!(drei["koerner_gesetzt"].as_u64().unwrap(), 0);
+    }
+
+    #[test]
+    fn das_schaum_buch_zaehlt() {
+        let ctx = welt("schaum-buch");
+        let streu = ctx.call("gischt.schaum", schaum_gaben(500, 0)).unwrap();
+        let gemeldet = streu["koerner_gemeldet"].as_u64().unwrap();
+        ctx.call(
+            "gischt.schaum",
+            json!({
+                "kanten": 32, "laenge": 256.0, "staerke": 8.0, "schub": 0.0,
+                "zeit": 0.0, "x": 48.0, "z": 32.0, "y": 0.0, "korne": 500,
+                "takte": 0,
+            }),
+        )
+        .unwrap();
+        let stand = ctx.call("gischt.stand", json!({})).unwrap();
+        assert_eq!(stand["schaum_stoesse"].as_u64().unwrap(), 2);
+        assert_eq!(stand["schaum_verneint"].as_u64().unwrap(), 1);
+        assert_eq!(stand["schaum_koerner"].as_u64().unwrap(), gemeldet);
+        assert_eq!(stand["schaum_gesetzt"].as_u64().unwrap(), gemeldet);
+        // Das Gischt-Buch (Stöße) bleibt unberührt — andere Tür.
+        assert_eq!(stand["stoesse"].as_u64().unwrap(), 0);
+        assert_eq!(stand["splitter"].as_u64().unwrap(), 0);
     }
 }

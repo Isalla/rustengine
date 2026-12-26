@@ -522,9 +522,13 @@ Four eras joined the registry after the basics above:
   reading doors of box 5c: `gischt.stoss` hands the impact fold's
   spray to the M8 particle path (a live effect world whose bursts
   stack, age through `gischt.rollt`, and keep a book in
-  `gischt.stand`), and `gischt.wirkung` leads the reading door's
+  `gischt.stand`), `gischt.wirkung` leads the reading door's
   wetness through the very core behind `meer.befeuchtung` —
-  bit-identical parity, and a dry body stays untouched. `meer.wetter*` drives the storm from a seeded
+  bit-identical parity, and a dry body stays untouched — and
+  `gischt.schaum` scatters the reading door's foam value into the
+  same world (`floor(foam · grains)` grains per call, the budget cap
+  reporting `ueberlauf` honestly; a foam-free spot writes no burst).
+  `meer.wetter*` drives the storm from a seeded
   synthetic pressure map — and with `meer.wetter_drift` it steers a
   floating body: wind read at the ship per interval, tile re-baked
   to match; give it a `segl` block and the ship sails on the wind

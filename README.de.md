@@ -43,7 +43,7 @@ ebenfalls durch — der deterministische Task-Kern mit fester
 Join-Reihenfolge und seine ersten drei Abnehmer: die
 Bake-Farm, die Feldlöser und die KTX2-Streaming-Dekompression,
 jeder bytegleich zu seinem sequentiellen Weg. Als nächstes
-folgt M21, der Spiel-Kreislauf-Kasten. Die maschinelle Prüfung steht auf **361 Registry-Tools / 19 Panels /
+folgt M21, der Spiel-Kreislauf-Kasten. Die maschinelle Prüfung steht auf **362 Registry-Tools / 19 Panels /
 null Probleme** — derselbe Bericht, den die CI als Tor nimmt. Die
 vorige Ära schloss als **v0.3.0** (2026-12-13); ihre volle
 Geschichte — jeder Meilenstein, die Sicherheits-Phase, der

@@ -1146,17 +1146,23 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       Kern wie `meer.befeuchtung` — Paritäts-Tor: bitgleiche
       Meldung bei derselben Feuchte, ein trockener Körper bleibt
       bitgenau unbewegt (6 Tore in `gischt.rs`; Producer-Türen und
-      Goldstempel unangetastet). Ehrliche Reste: der Schaumwert
-      wird nur gemeldet, nicht gestreut, die Materialwirkung endet
+      Goldstempel unangetastet). Die Materialwirkung endet
       weiter an der Tür (Szenen-Shading hängt am Wasser im
-      Viewport), und der Bildpfad muss die
-      Gischt-Teilchen erst abholen. Seit 2026-12-26 zapft auch die
-      Szenen-Matte (`felsfeuchte`) den Körper: `felsfeuchte::
-      abstreifen` hebt die Zellen im Tropfschatten eines Körpers um
-      die Benetzung, die der unveränderte `schwimmen::benetzung`-
-      Kern meldet — bitgleiche Parität, ein trockener Körper lässt
-      die Matte bitgenau unangetastet (5 Tore in
-      `tests/felsfeuchte.rs`; Goldstempel unangetastet))*
+      Viewport), und der Bildpfad muss die Gischt-Teilchen erst
+      abholen. Seit 2026-12-26 zapft auch die Szenen-Matte
+      (`felsfeuchte`) den Körper: `felsfeuchte::abstreifen` hebt die
+      Zellen im Tropfschatten eines Körpers um die Benetzung, die der
+      unveränderte `schwimmen::benetzung`-Kern meldet — bitgleiche
+      Parität, ein trockener Körper lässt die Matte bitgenau
+      unangetastet (5 Tore in `tests/felsfeuchte.rs`; Goldstempel
+      unangetastet). Seit ebendato wird der Schaumwert gestreut: die
+      neue Tür `gischt.schaum` liest denselben `benetzung`-Kern wie
+      `gischt.wirkung` und setzt `floor(schaum · körner)` Körnchen in
+      dieselbe `re_vfx`-Welt (Emit→Gravity→Drag, Schaum-Preset),
+      `gischt.stand` führt nun auch ein Schaum-Buch; ein Ort ohne
+      Schaum setzt keinen Burst, die Budget-Kappe meldet `ueberlauf`
+      ehrlich, und zwei frische Welten bleiben bitgleich (6 Tore in
+      `gischt.rs`; Registry 361 → 362, Goldstempel unangetastet))*
 - [x] Wolkenverformung durch Wind (Wolkenkasten, registriert
       2026-12-23): Windrichtung und -stärke formen die Wolkendecke —
       die Hülle zieht mit der Weltuhr, Raumwind walzt sie quer zu

@@ -553,9 +553,13 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   ab: `gischt.stoss` übergibt das Spritzwasser des Aufschlag-Falts
   an den M8-Partikelpfad (eine lebende Effektwelt, deren Bursts
   sich stapeln, über `gischt.rollt` altern und in `gischt.stand`
-  ein Buch führen), und `gischt.wirkung` führt die Nässe der
+  ein Buch führen), `gischt.wirkung` führt die Nässe der
   Lesetür durch denselben Kern wie `meer.befeuchtung` — bitgleiche
-  Parität, und ein trockener Körper bleibt unbewegt. `meer.wetter*`
+  Parität, und ein trockener Körper bleibt unbewegt — und
+  `gischt.schaum` streut den Schaumwert der Lesetür in dieselbe Welt
+  (`floor(schaum · körner)` Körnchen je Aufruf, die Budget-Kappe meldet
+  `ueberlauf` ehrlich; ein Ort ohne Schaum setzt keinen Burst).
+  `meer.wetter*`
   treibt den Sturm aus einer gesäten synthetischen Druckkarte — und
   mit `meer.wetter_drift` steuert es einen schwimmenden Körper: Wind
   je Intervall am Schiff gelesen, das Blatt dazu neu verbacken; mit
