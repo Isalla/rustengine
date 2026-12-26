@@ -18,9 +18,11 @@
 //! Verlangsamungen abfaengt — kein Wetzen um Prozente, das auf geteilten
 //! Lauf-Ordnern ohnehin keiner halten kann.
 //!
-//! Der Bildpfad bleibt davon verschont: Bild-Budgets haengen an
-//! Treibern und Software-Rasterierern und zaehlen lokal in der
-//! Pi-/devki-Kette (docs/ci.md), nicht in der maschinellen Matrix.
+//! Der Bildpfad bleibt aus der Matrix draußen: Bild-Budgets haengen an
+//! Treibern und Software-Rasterierern. Sie zaehlen lokal im Bild-Tor
+//! (`scripts/ci/bild-tore.sh` gegen `scripts/ci/bild-sollbild.txt`,
+//! docs/ci.md), das denselben Kalibrierungs-Zirkel benutzt — nur eben
+//! auf der Maschine, die die Stempel auch malt.
 
 use std::hint::black_box;
 use std::time::Instant;

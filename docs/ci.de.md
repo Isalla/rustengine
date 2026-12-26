@@ -74,7 +74,10 @@ trägt vier Extra-Lib-Tests, `wasm` zwei, zusammen sechs.
 - **Idle-md5 und die Headless-Bild-Pins** — bis auf das Byte
   deterministisch, aber an einen Rasteriser-Bau gebunden (hier: der
   Selbstbau-llvmpipe-Prefix). Ein Runner würde anders rendern und ohne
-  Anlass schreien.
+  Anlass schreien. Seit 2026-12-26 tragen sie auch ein Lauf-Budget:
+  das lokale Tor `scripts/ci/bild-tore.sh` misst die vier Schüsse
+  gegen denselben Kalibrierungs-Zirkel wie das CPU-Tor
+  (`scripts/ci/bild-sollbild.txt`) — erst der Stempel, dann die Zeit.
 - **GPU-Türen am echten Treiber** — die Vulkan-Beweise der
   Stabilitätsphase brauchen Hardware, keinen Software-Rasteriser.
 - **ARM-Paritäts-Zwillingsläufe** — der ganze Grund, dass es den Pi

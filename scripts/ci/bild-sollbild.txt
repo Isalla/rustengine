@@ -1,0 +1,21 @@
+# Sollbild des Bild-Tors — je Bild: name stempel grenze
+#
+# Die vier Bild-Tabus (docs/ci.md: "Was lokal bleibt") tragen hier ihr
+# Lauf-Budget. Gemaessen auf dem Build-Rechner (x86_64, rust 1.98.1,
+# debug-Binaere, Selbstbau-llvmpipe) am 2026-12-26 im Verhaeltnis
+# Schuss-Zeit zu Kalibrierungs-Zirkel (dasselbe Kalibrier wie das
+# CPU-Tor `perflauf`): idle 0.82, baseline 0.70, meer 1.25, schaum
+# 1.30. Die Grenzen sitzen beim Dreifachen — eine Reissleine, kein
+# Prozent-Wetzen.
+#
+# Stempel ist die haertere Haelfte des Tors: weicht er bei
+# unveraendertem Code ab, hat sich der Rasteriser bewegt (Mesa-Prefix
+# pruefen!) — das Tor bricht, statt die Zahl nachzuziehen. Die Zeit
+# haengt an Treiber und Maschine; darum haengt dieses Tor an der lokalen
+# Kette und nicht an der maschinellen Matrix.
+#
+# name              stempel                           grenze
+idle                d9f673bde2ab34f0aa5edaa452d562ab  2.50
+baseline            532b77796883b76646a311e0cea9e522  2.20
+meer                c506e973802826f2c34380283cd12d6a  4.00
+schaum              d0eebdd2688d95b0dc1e7b1fd871263b  4.00

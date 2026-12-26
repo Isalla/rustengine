@@ -48,6 +48,12 @@ urteilende Form.
 Bildpfad-Budgets (Rahmenzeiten der gerenderten Demo-Szenen) hängen am
 Treiber und gehören in die lokale Kette zu Idle-md5- und Pin-Beweisen —
 die Laufzeiten des Software-Rasterierers sind keine Zahl, auf die ein
-geteilter Runner ein Tor setzen sollte. Dieses Tor deckt die CPU-Hälfte,
-wo „langsam“ heißt „der Algorithmus wurde langsamer“, nicht „der
-Treiber hatte einen Tag“.
+geteilter Runner ein Tor setzen sollte. Seit 2026-12-26 ist die
+Bildhälfte darum doch nicht unbeobachtet: das lokale Tor
+`scripts/ci/bild-tore.sh` misst die vier Goldschüsse (bestes von drei)
+gegen denselben Kalibrierungs-Zirkel, mit stehenden Budgets in
+`scripts/ci/bild-sollbild.txt` beim Dreifachen des Gemessenen — und
+prüft zuerst den Stempel, denn ein bewegtes Bild bei unverändertem
+Code ist ein Befund, keine nachzuziehende Zahl. Dieses CI-Tor deckt
+die CPU-Hälfte ab, wo „langsam“ heißt „der Algorithmus wurde
+langsamer“, nicht „der Treiber hatte einen Tag“.

@@ -46,5 +46,11 @@ gated form.
 Image-path budgets (frame times of the rendered demo scenes) are
 driver-bound and belong to the local chain with the idle-md5 and pin
 proofs — the software rasterizer's timings are not a number a shared
-runner should stake a gate on. This gate covers the CPU half, where
-"slow" means "algorithm got slower", not "the driver had a day".
+runner should stake a gate on. Since 2026-12-26 the image half is not
+unwatched, though: the local gate `scripts/ci/bild-tore.sh` times the
+four gold shots (best of three) against the very same calibration
+loop, with standing budgets in `scripts/ci/bild-sollbild.txt` at 3×
+the measured ratio — and it checks each shot's stamp first, because a
+moved picture at unchanged code is a finding, not a number to chase.
+This CI gate covers the CPU half, where "slow" means "algorithm got
+slower", not "the driver had a day".

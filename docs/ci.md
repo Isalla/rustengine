@@ -70,7 +70,10 @@ tests, `wasm` two, both together six.
 - **Idle-md5 and the headless image pins** — deterministic to the
   byte, but tied to one rasteriser build (here: the self-built llvmpipe
   prefix). A runner would re-render differently and shout without
-  cause.
+  cause. Since 2026-12-26 they also carry a runtime budget: the local
+  gate `scripts/ci/bild-tore.sh` times the four shots against the same
+  calibration loop as the CPU gate (`scripts/ci/bild-sollbild.txt`),
+  stamp first, seconds second.
 - **GPU doors on the real driver** — the Vulkan evidence the security
   phase collected needs hardware, not a software rasteriser.
 - **ARM parity twin-runs** — the whole reason the Pi still exists.

@@ -1397,10 +1397,18 @@ als volle lokale Kette auf dem Pi.*
       darum hebt sich die Maschinenlänge auf, Bestes von fünf,
       begrenzt durch die dreifache stehende Grenze in
       `scripts/ci/lauf-sollbild.txt` im Job `perf-budgets`
-      ([docs/perf.de](perf.de.md)). Ehrliche Resten: Die
-      Bildpfad-Budgets bleiben in der lokalen Kette — Zeiten des
-      Software-Rasterierers sind keine Zahl für einen geteilten
-      Runner — und der Job beweist sich erst mit dem nächsten Push.*
+      ([docs/perf.de](perf.de.md)). Zweiter Schlag gelandet
+      2026-12-26: Die Bildhälfte hat ihr eigenes Tor im Repo —
+      `scripts/ci/bild-tore.sh` misst die vier Goldschüsse (bestes
+      von drei) gegen denselben Kalibrierungs-Zirkel und steht auf
+      den Budgets in `scripts/ci/bild-sollbild.txt`, erst der
+      Stempel, dann die Zeit (ein bewegtes Bild ist ein Befund,
+      keine nachzuziehende Zahl); es hat sich beide Wege bewiesen —
+      grün auf der lebenden Maschine, rot auf einem frisierten
+      Budget. Es reitet die lokale Kette, nicht die Matrix: Zeiten
+      des Software-Rasterierers sind keine Zahl für einen geteilten
+      Runner. Ehrliche Reste: Der CPU-Job beweist sich erst mit dem
+      nächsten Push.*
 - [ ] Windows-Desktop als stehendes CI-Tor: der winit-Weg existiert
       und baut — ihn zum zweiten Betriebssystem der Matrix machen —
       *das zweite Betriebssystem ist gelandet: ein `windows`-Job auf

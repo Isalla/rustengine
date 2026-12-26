@@ -1287,10 +1287,17 @@ day: the same gates run 0.4-2.5 min per job on the x86 CI runners,
       A*, cutscene interpreter), each timed as a ratio against a
       calibration loop so machine speed cancels out, best-of-five,
       gated by a 3× standing limit in `scripts/ci/lauf-sollbild.txt`
-      in the `perf-budgets` job ([docs/perf](perf.md)). Honest
-      leftovers: image-path budgets stay in the local chain —
-      software-rasterizer timings are no number for a shared runner —
-      and the job proves itself only on the next push.*
+      in the `perf-budgets` job ([docs/perf](perf.md)). Second
+      strike landed 2026-12-26: the image half got its own gate in
+      the repo — `scripts/ci/bild-tore.sh` times the four gold shots
+      (best-of-three) against the very same calibration loop and
+      stands on the budgets in `scripts/ci/bild-sollbild.txt`, stamp
+      first and seconds second (a moved picture is a finding, not a
+      number to chase); it proved both ways — green on the live
+      machine, red on a doctored budget. It rides the local chain,
+      not the matrix: software-rasterizer timings are no number for
+      a shared runner. Honest leftover: the CPU job proves itself
+      only on the next push.*
 - [ ] Windows desktop as a standing CI gate: the winit path exists
       and builds — make it a second OS in the matrix — *the second OS
       landed: a `windows` job on `windows-latest` builds and tests the
