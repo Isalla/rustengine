@@ -1174,9 +1174,12 @@ MMO. The RTS is the first test project; shooter and MMO follow.*
       (blend across a jump into the middle of a sequence). The
       sequence player and `seq.apply` share one sampler with
       `seq.bake`/`re-offline frames`, so old documents stay
-      byte-identical. Left open: the interactive timeline panel — a
-      GUI dopesheet with curve handles and drag-keying in the
-      viewport — and blend zones *between* sequences.*
+      byte-identical. Landed since: the interactive timeline panel as
+      a dopesheet — a press grabs a key, the drag moves it through
+      `anim.key.move` (the value travels with it, a crowded target
+      time honestly refuses, the playhead follows), all through the
+      doors. Left open: curve handles, drag-keying in the viewport
+      and blend zones *between* sequences.*
 - [x] First playable: RTS vertical slice exercising the full round trip
       ([rts](rts.md)) — *playable core landed: the `rts.` doors hold a
       CPU slice (nav grid, roster, selection by point/rect/ids/groups,

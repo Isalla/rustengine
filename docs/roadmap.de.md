@@ -1271,9 +1271,12 @@ ist das erste Testprojekt; Shooter und MMO folgen.*
       kennt `bis` (Schleifen-Bereich) sowie `schwebe` (Blende über
       einen Sprung in die Folgenmitte). Player und `seq.apply` teilen
       denselben Abtaster wie `seq.bake`/`re-offline frames`, deshalb
-      bleiben alte Dokumente bytegleich. Offen bleibt das
-      interaktive Timeline-Panel — ein GUI-Dopesheet mit
-      Kurvengriffen und Key-Ziehen im Viewport — und die
+      bleiben alte Dokumente bytegleich. Seitdem gelandet: das
+      interaktive Timeline-Panel als Dopesheet — ein Druck greift
+      eine Taste, der Zug schiebt sie durch `anim.key.move` (der
+      Wert wandert mit, eine besetzte Zielzeit sagt ehrlich ab, der
+      Spielkopf folgt), alles über die Türen. Offen bleiben die
+      Kurvengriffe, das Key-Ziehen im Viewport und die
       Blend-Zonen *zwischen* Folgen.*
 - [x] Erster spielbarer Rundflug: RTS-Vertikalschnitt durch alles
       ([rts](rts.de.md)) — *spielbarer Kern gelandet: die `rts.`-Türen

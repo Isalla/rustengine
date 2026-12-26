@@ -72,6 +72,24 @@ Schalter bleibt der Sprung ein bewusster Schnitt wie zuvor.
 `cutscene.status` und `cutscene.tick` melden die wirksame `range`,
 und `seq.get` nennt für Kamera-Spuren ihr `weich`.
 
+## Dopesheet-Zug (Timeline-Panel)
+
+Das `timeline`-Panel des Animations-Presets lässt sich mit der Maus
+bearbeiten: Jede Zeile nennt einen Kanal des aktiven Clips, seine
+Tasten stehen als Kästchen auf der Zeitskala. Ein Druck auf ein
+Kästchen wählt den Kanal, stellt den Spielkopf darauf und greift die
+Taste. Während des Ziehens folgt sie dem Zeiger — das Panel ruft Zug
+um Zug `anim.key.move` mit der alten und der neuen Zeit, der Wert der
+Taste wandert mit, und der Spielkopf zieht nach. Stößt die Taste gegen
+eine Nachbar-Taste, sagt die Tür ab, und die Taste hält ehrlich
+stehen, statt darüberzuspringen. Loslassen beendet den Zug. Die
+Kurven-Lane darunter sampelt weiterhin den Kern: Das Panel speichert
+keine eigenen Zwischenwerte, nur Türen — der Zug ist ein reiner Blick
+auf dasselbe Dokument, das auch die Agentin über die Registry
+bearbeitet. Offen bleiben die Kurvengriffe (Tangenten-Bearbeitung),
+das Key-Erzeugen durch Ziehen im Viewport und die Blend-Zonen zwischen
+Folgen.
+
 ## Im Spiel
 
 `re-cinema`-Player: Spiel pausiert Logik, Player übergibt Kontrolle,

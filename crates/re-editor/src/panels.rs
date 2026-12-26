@@ -52,6 +52,9 @@ pub struct PanelState {
     pub skript_bericht: Vec<String>,
     /// Eingabefeld des Assistant-Docks.
     pub assistant_line: String,
+    /// Gezogene Taste im Timeline-Panel: (Kanal-Index, aktuelle Zeit).
+    /// Solange sie lebt, folgt `anim.key.move` dem Zeiger Zug um Zug.
+    pub tl_zug: Option<(usize, f32)>,
     /// Geöffnetes Aufklapp-Menü (Menü-id) oder None.
     pub open_menu: Option<String>,
     /// Von einem Tab-Knopf angeforderte Aktivierung — die App setzt sie
@@ -2794,10 +2797,39 @@ pub fn draw_timeline(
     let pad = theme.metrics.pad;
     let row = theme.metrics.row_h;
     let line_h = atlas.measure(0, "Ag", 0.0)[1];
-    let data = ctx.call("anim.get", json!({})).unwrap_or(Value::Null);
-    let dauer = data["dauer"].as_f64().unwrap_or(0.0) as f32;
-    let zeit = data["time"].as_f64().unwrap_or(0.0) as f32;
+    // Spur-Geometrie steht fest, bevor Daten fließen — der Tast-Zug
+    // braucht sie, um die Zeiger-x in Zeit zu biegen.
+    let label_w = 120.0;
+    let lane_x = body.x + pad + label_w;
+    let lane_w = (body.right() - pad - lane_x).max(10.0);
+    let mut data = ctx.call("anim.get", json!({})).unwrap_or(Value::Null);
+    let mut dauer = data["dauer"].as_f64().unwrap_or(0.0) as f32;
+    let mut zeit = data["time"].as_f64().unwrap_or(0.0) as f32;
     let ausgewählt = data["selected"].as_u64().map(|v| v as usize);
+
+    // Dopesheet-Zug: eine gegriffene Taste folgt dem Zeiger — Zug um Zug
+    // durch die Tür `anim.key.move`, ihr Wert wandert mit, der Spielkopf
+    // folgt. Stoßt sie an eine Nachbar-Taste, bleibt sie ehrlich stehen.
+    if let Some((kanal, aktuell)) = st.tl_zug {
+        if input.released {
+            st.tl_zug = None;
+        } else if let Some(p) = input.pointer {
+            let ziel = ((p[0] - lane_x) / lane_w * dauer).clamp(0.0, dauer);
+            if (ziel - aktuell).abs() > 1e-4 {
+                let bewegt = ctx.call(
+                    "anim.key.move",
+                    json!({ "channel": kanal, "von": aktuell, "nach": ziel }),
+                );
+                if let Some(t) = bewegt.as_ref().ok().and_then(|v| v["t"].as_f64()) {
+                    let _ = ctx.call("anim.seek", json!({ "t": t }));
+                    st.tl_zug = Some((kanal, t as f32));
+                    data = ctx.call("anim.get", json!({})).unwrap_or(Value::Null);
+                    dauer = data["dauer"].as_f64().unwrap_or(0.0) as f32;
+                    zeit = data["time"].as_f64().unwrap_or(0.0) as f32;
+                }
+            }
+        }
+    }
 
     // ── Aktionen (Weg über die Registry, Label aus dem Theme) ─────────
     let mut acts: Vec<(&str, &str, Value)> = vec![
@@ -2970,9 +3002,6 @@ pub fn draw_timeline(
         );
         return;
     }
-    let label_w = 120.0;
-    let lane_x = body.x + pad + label_w;
-    let lane_w = (body.right() - pad - lane_x).max(10.0);
     let ruler_h = line_h + 6.0;
     let n = kanäle.len() as f32;
     let track_h = row * n;
@@ -3026,13 +3055,30 @@ pub fn draw_timeline(
         theme.colors.text,
     );
 
-    // Scrubben: Klick/Press im Lineal oder in den Spur-Lanes.
+    // Scrubben: Klick/Press im Lineal oder in den Spur-Lanes. Ein Press
+    // auf einem Tastpunkt greift stattdessen die Taste (Dopesheet-Zug).
     if input.pressed {
         if let Some(p) = input.pointer {
             let im_lineal = Rect::new(lane_x, ruler_y, lane_w, ruler_h).contains(p[0], p[1]);
             let in_lane =
                 Rect::new(lane_x, track_y, lane_w, track_h + pad + curve_h).contains(p[0], p[1]);
-            if im_lineal || in_lane {
+            let gegriffen = kanäle.iter().enumerate().find_map(|(i, k)| {
+                let zy = track_y + i as f32 * row + row * 0.5;
+                if (p[1] - zy).abs() > row * 0.5 {
+                    return None;
+                }
+                k["zeiten"]
+                    .as_array()?
+                    .iter()
+                    .filter_map(|v| v.as_f64())
+                    .map(|t| (i, t as f32))
+                    .find(|(_, t)| (p[0] - scale_x(*t)).abs() <= 4.0)
+            });
+            if let Some((i, t)) = gegriffen {
+                let _ = ctx.call("anim.select", json!({ "channel": i }));
+                let _ = ctx.call("anim.seek", json!({ "t": t }));
+                st.tl_zug = Some((i, t));
+            } else if im_lineal || in_lane {
                 let t = ((p[0] - lane_x) / lane_w * dauer).clamp(0.0, dauer);
                 let _ = ctx.call("anim.seek", json!({ "t": t }));
             }
@@ -3066,10 +3112,21 @@ pub fn draw_timeline(
         );
         for kt in k["zeiten"].as_array().map(|a| a.iter()).unwrap_or_default() {
             let Some(t) = kt.as_f64() else { continue };
-            let x = scale_x(t as f32) - 2.5;
+            // Die gezogene Taste tritt größer und heller heraus.
+            let gez = st.tl_zug == Some((i, t as f32));
+            let (seite, halb) = if gez { (9.0, 4.5) } else { (5.0, 2.5) };
             ui.draw.rect(
-                Rect::new(x, r.y + row * 0.5 - 2.5, 5.0, 5.0),
-                theme.colors.accent,
+                Rect::new(
+                    scale_x(t as f32) - halb,
+                    r.y + row * 0.5 - halb,
+                    seite,
+                    seite,
+                ),
+                if gez {
+                    theme.colors.accent_hover
+                } else {
+                    theme.colors.accent
+                },
             );
         }
         ui.draw.line(
@@ -3985,6 +4042,141 @@ mod tests {
             (zeit - 0.75).abs() < 0.05,
             "Lineal-Klick bei 3/4 muss scrubben, Zeit ist {zeit}"
         );
+    }
+
+    /// Dopesheet-Zug: ein Press auf einem Tastpunkt greift die Taste,
+    /// der Zug schiebt sie Zug um Zug durch `anim.key.move` — Wert und
+    /// Spielkopf wandern mit. Eine besetzte Zielzeit hält die Taste
+    /// ehrlich an, und Loslassen endet den Zug.
+    #[test]
+    fn timeline_zug_schiebt_taste_ueber_die_tuer() {
+        let preset = Preset::embedded("anim").expect("anim-Preset");
+        let ctx = EditorContext::new(Vec3::ZERO);
+        preset
+            .manifest
+            .validate_against(|c| ctx.has(c))
+            .expect("anim-Manifest-Bindings");
+        ctx.call("anim.demo", json!({})).unwrap();
+        ctx.call("anim.select", json!({ "clip": 1, "channel": 0 }))
+            .unwrap();
+        // Eine Zug-Taste bei 0.25 (y = 0.9) und eine Hinderer-Taste bei 0.6.
+        ctx.call(
+            "anim.key.set",
+            json!({ "channel": 0, "t": 0.25, "wert": [0.0, 0.9, 0.0] }),
+        )
+        .unwrap();
+        ctx.call(
+            "anim.key.set",
+            json!({ "channel": 0, "t": 0.6, "wert": [0.0, 0.2, 0.0] }),
+        )
+        .unwrap();
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let inp = input();
+        let chrome = theme.metrics.row_h * 2.0 + 4.0;
+        let dock = Rect::new(0.0, chrome, 1280.0, 720.0 - chrome - theme.metrics.row_h);
+        let placements = dock_layout(
+            &preset.manifest.dock,
+            dock,
+            theme.metrics.tab_h,
+            theme.metrics.splitter,
+        );
+        let tl = placements
+            .iter()
+            .find(|p| p.panel == "timeline")
+            .expect("Timeline-Panel im anim-Preset");
+        let mut malen = |ui_input: &UiInput, pst: &mut PanelState| {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, ui_input);
+            for pl in &placements {
+                draw_panel(&mut ui, pl, theme, &atlas, ui_input, &ctx, pst);
+            }
+            ui.end();
+        };
+        malen(&inp, &mut pst);
+        let probe = |t: f32| -> f32 {
+            let kurve = ctx
+                .call("anim.curve", json!({ "channel": 0, "samples": 21 }))
+                .unwrap();
+            kurve["kurve"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|z| (z[0].as_f64().unwrap() as f32 - t).abs() < 1e-3)
+                .map(|z| z[2].as_f64().unwrap() as f32)
+                .expect("Abtastpunkt")
+        };
+        let zeit = || {
+            ctx.call("anim.get", json!({})).unwrap()["time"]
+                .as_f64()
+                .unwrap() as f32
+        };
+        let pad = theme.metrics.pad;
+        let row = theme.metrics.row_h;
+        let line_h = atlas.measure(0, "Ag", 0.0)[1];
+        let body = Rect::new(
+            tl.rect.x,
+            tl.rect.y + row,
+            tl.rect.w,
+            (tl.rect.h - row).max(0.0),
+        );
+        let ruler_y = body.y + pad + row + pad * 0.5 + line_h + pad;
+        let track_y = ruler_y + line_h + 6.0;
+        let lane_x = body.x + pad + 120.0;
+        let lane_w = body.right() - pad - lane_x;
+        let dauer = ctx.call("anim.get", json!({})).unwrap()["dauer"]
+            .as_f64()
+            .unwrap() as f32;
+        let x_bei = |t: f32| lane_x + (t / dauer) * lane_w;
+        let reihe = track_y + row * 0.5;
+
+        // 1) Press auf die Taste bei 0.25: gegriffen, Kanal gewählt,
+        // die Nadel folgt dem Griff — gewandert ist noch nichts.
+        let mut press = input();
+        press.pressed = true;
+        press.pointer = Some([x_bei(0.25), reihe]);
+        malen(&press, &mut pst);
+        assert_eq!(
+            pst.tl_zug.map(|(k, _)| k),
+            Some(0),
+            "ein Press auf der Taste muss sie greifen"
+        );
+        assert!((pst.tl_zug.unwrap().1 - 0.25).abs() < 1e-4);
+        assert!((zeit() - 0.25).abs() < 1e-3, "die Nadel folgt dem Griff");
+        assert!((probe(0.25) - 0.9).abs() < 1e-4, "die Taste steht noch");
+
+        // 2) Zug nach 0.45 (freie Zielzeit): Taste wandert, Wert bleibt.
+        let mut zug = input();
+        zug.pointer = Some([x_bei(0.45), reihe]);
+        malen(&zug, &mut pst);
+        assert!((probe(0.45) - 0.9).abs() < 1e-4, "der Wert muss mitwandern");
+        assert!((pst.tl_zug.unwrap().1 - 0.45).abs() < 1e-3);
+        assert!((zeit() - 0.45).abs() < 1e-3, "die Nadel zieht mit");
+
+        // 3) Zug auf die besetzte Zielzeit 0.6: die Hinderer-Taste hält
+        // ehrlich auf — kein Überspringen.
+        let mut block = input();
+        block.pointer = Some([x_bei(0.6), reihe]);
+        malen(&block, &mut pst);
+        assert!(
+            (pst.tl_zug.unwrap().1 - 0.45).abs() < 1e-3,
+            "die Taste darf nicht durch die Nachbar-Taste springen"
+        );
+        assert!((probe(0.45) - 0.9).abs() < 1e-4);
+        assert!(
+            (probe(0.6) - 0.2).abs() < 1e-4,
+            "die Hinderer-Taste steht frei"
+        );
+
+        // 4) Loslassen: der Zug endet, die Taste bleibt stehen.
+        let mut loslass = input();
+        loslass.released = true;
+        loslass.pointer = Some([x_bei(0.6), reihe]);
+        malen(&loslass, &mut pst);
+        assert_eq!(pst.tl_zug, None, "Loslassen muss den Zug beenden");
+        assert!((probe(0.45) - 0.9).abs() < 1e-4);
     }
 
     /// M8 Editor-Häutung: Die Szenen-Zeile des `anim`-Presets zeigt die

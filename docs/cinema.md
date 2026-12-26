@@ -69,6 +69,22 @@ loop runs inside `[von, bis]` instead of over the whole sequence — and
 deliberate cut, as before. `cutscene.status` and `cutscene.tick`
 report the active `range`, and `seq.get` names a track's `weich`.
 
+## Dopesheet drag (timeline panel)
+
+The `timeline` panel of the animation preset works with the mouse.
+Every row lists the active clip's channels with their keys as squares
+on the time scale. A press on a square selects the channel, puts the
+playhead on the key and grabs it. While you drag, the key follows the
+pointer — the panel calls `anim.key.move` step by step with the old
+and the new time, the key's value travels with it and the playhead
+pulls along. If the key would land on a neighbour, the door says no
+and the key honestly stops instead of hopping over. Releasing ends
+the drag. The curve lane below keeps sampling the core: the panel
+stores no in-between values of its own, only doors, so the drag is a
+pure view on the very document an agent edits through the registry.
+Open remain curve handles (tangent editing), key creation by dragging
+in the viewport, and blend zones between sequences.
+
 ## In the game
 
 `re-cinema` player: the game pauses logic, the player hands over

@@ -372,6 +372,27 @@ impl AnimDoc {
         Ok(weg)
     }
 
+    /// Taste auf eine neue Zeit schieben — der Wert bleibt, die Taste
+    /// wandert (der Zug im Timeline-Panel ruft genau das). Trifft `von`
+    /// keine Taste oder steht bei `nach` schon eine, scheitert die Tür
+    /// ehrlich, statt still zu überschreiben.
+    pub fn key_move(&mut self, channel: usize, von: f32, nach: f32) -> Result<f32, String> {
+        let alt = self.biegen(von);
+        let ziel = self.biegen(nach);
+        let clip = self.clip_mut().ok_or("kein Clip aktiv")?;
+        let ch = clip.channels.get_mut(channel).ok_or("kein solcher kanal")?;
+        let Some(idx) = ch.keys.iter().position(|k| (k.time - alt).abs() < 1e-5) else {
+            return Err("keine taste bei dieser zeit".to_string());
+        };
+        if (ziel - alt).abs() >= 1e-5 && ch.keys.iter().any(|k| (k.time - ziel).abs() < 1e-5) {
+            return Err("bei der zielzeit steht schon eine taste".to_string());
+        }
+        let wert = ch.keys[idx].value;
+        ch.keys.remove(idx);
+        ch.set_key(ziel, wert);
+        Ok(ziel)
+    }
+
     /// Taste im aktuellen Zeitpunkt einfangen: der Kern probt den
     /// Kanal bei `time`, `set_key` schreibt exakt diesen Wert.
     pub fn key_capture(&mut self, channel: usize) -> Result<usize, String> {
@@ -865,6 +886,28 @@ pub fn register_anim_tools(
         let d = Arc::clone(&doc);
         seam.register(
             ToolSpec::new(
+                "anim.key.move",
+                "Taste in der Zeit schieben: 'channel', 'von', 'nach' (Wert bleibt)",
+                json!({ "typ": "object", "felder": {
+                    "channel": { "typ": "integer" }, "von": { "typ": "number" }, "nach": { "typ": "number" }
+                } }),
+            ),
+            move |args| {
+                let channel = args
+                    .get("channel")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("'channel' fehlt")? as usize;
+                let von = args_f32(&args, "von").ok_or("'von' fehlt")?;
+                let nach = args_f32(&args, "nach").ok_or("'nach' fehlt")?;
+                let ziel = lock(&d)?.key_move(channel, von, nach)?;
+                Ok(json!({ "ok": true, "t": ziel }))
+            },
+        );
+    }
+    {
+        let d = Arc::clone(&doc);
+        seam.register(
+            ToolSpec::new(
                 "anim.curve",
                 "Kanal gleichmäßig abtasten (Kurven-Lane malt den Kern)",
                 json!({ "typ": "object", "felder": {
@@ -992,6 +1035,7 @@ mod tests {
             "anim.key.set",
             "anim.key.capture",
             "anim.key.remove",
+            "anim.key.move",
             "anim.curve",
             "anim.save",
             "anim.load",
@@ -1097,6 +1141,72 @@ mod tests {
         assert_eq!(wieder, vorher, "Taste löschen stellte die Kurve nicht her");
         assert!(reg
             .call("anim.key.remove", json!({ "channel": 0, "t": 0.25 }))
+            .is_err());
+    }
+
+    /// Der Tastzug des Timeline-Panels: `anim.key.move` schiebt eine
+    /// Taste in der Zeit, ihr Wert wandert mit, und zwei Fälle wehrt
+    /// die Tür ehrlich ab (keine Taste gefunden, Zielzeit besetzt).
+    #[test]
+    fn taste_wandert_und_wehrt_sich_ehrlich() {
+        let (reg, _, _, _) = registry();
+        reg.call("anim.demo", json!({})).unwrap();
+        reg.call("anim.select", json!({ "clip": 1, "channel": 0 }))
+            .unwrap();
+        // Zwei Tasten mit kenntlichlem Wert: eine zum Ziehen, eine als Hinderer.
+        reg.call(
+            "anim.key.set",
+            json!({ "channel": 0, "t": 0.25, "wert": [0.0, 0.9, 0.0] }),
+        )
+        .unwrap();
+        reg.call(
+            "anim.key.set",
+            json!({ "channel": 0, "t": 0.6, "wert": [0.0, 0.2, 0.0] }),
+        )
+        .unwrap();
+        // Zielzeit schon besetzt: ehrliche Absage, die Kurve bleibt, wie sie ist.
+        let vorher = reg
+            .call("anim.curve", json!({ "channel": 0, "samples": 21 }))
+            .unwrap();
+        assert!(reg
+            .call(
+                "anim.key.move",
+                json!({ "channel": 0, "von": 0.25, "nach": 0.6 })
+            )
+            .is_err());
+        assert_eq!(
+            reg.call("anim.curve", json!({ "channel": 0, "samples": 21 }))
+                .unwrap(),
+            vorher,
+            "eine Absage darf nichts ändern"
+        );
+        // Der Zug von 0.25 nach 0.3: Wert wandert mit, alte Zeit wird frei.
+        reg.call(
+            "anim.key.move",
+            json!({ "channel": 0, "von": 0.25, "nach": 0.3 }),
+        )
+        .unwrap();
+        let kurve = reg
+            .call("anim.curve", json!({ "channel": 0, "samples": 21 }))
+            .unwrap();
+        let bei = |t: f32| {
+            kurve["kurve"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|z| (z[0].as_f64().unwrap() as f32 - t).abs() < 1e-3)
+        };
+        let höhe = bei(0.3).expect("Abtastpunkt bei 0.3")[2].as_f64().unwrap();
+        assert!(
+            (höhe - 0.9).abs() < 1e-4,
+            "der Wert muss mitwandern: {kurve}"
+        );
+        // Bei der alten Zeit steht keine Taste mehr: der nächste Zug sagt ehrlich ab.
+        assert!(reg
+            .call(
+                "anim.key.move",
+                json!({ "channel": 0, "von": 0.25, "nach": 0.45 })
+            )
             .is_err());
     }
 
