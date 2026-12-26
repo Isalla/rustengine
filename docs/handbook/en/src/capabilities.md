@@ -340,6 +340,16 @@ above the template relief at that spot (one shared truth in
 stand on the ground on every target. `scene.bewege` changes a node,
 `scene.despawn` removes it.
 
+The asset store itself is readable too. `re-pack` keeps content in
+addressed archives (mounted as an overlay), and four stateless read
+doors expose that library on the same registry: `db.liste` lists every
+path across the given archive(s), `db.suche` filters those paths by a
+case-insensitive substring, `db.eintrag` reports one path's presence,
+SHA-256 fingerprint and byte size without ever reading its content, and
+`db.pruefe` re-reads each entry against its stored hash and lists the
+broken ones. All four are pure reads — nothing is written, extracted,
+created or signed; integrity is checked, never healed.
+
 `vorlage.kur {pfad}` stitches those doors into one cut: a manifest
 (a JSON file with `modelle` and `instanzen`) describes where which
 asset stands at which scale, and instances tagged `ab_ziel` appear

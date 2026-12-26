@@ -2909,6 +2909,7 @@ dependencies = [
  "re-ecs",
  "re-fields",
  "re-io",
+ "re-pack",
  "re-physics",
  "re-platform",
  "re-plugin",

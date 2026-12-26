@@ -975,6 +975,7 @@ impl EditorContext {
                 .with_plugin(crate::film::FilmPlugin::new())
                 .with_plugin(crate::belag::BelagPlugin::new())
                 .with_plugin(crate::feld::FeldPlugin::new())
+                .with_plugin(crate::packdb::PackDbPlugin::new())
                 .with_plugin(crate::weltuhr::WeltuhrPlugin::new())
                 .with_plugin(crate::schwimmen::SchwimmPlugin::new())
                 .with_plugin(crate::gischt::GischtPlugin::mit_sammlung(gischt.clone()))

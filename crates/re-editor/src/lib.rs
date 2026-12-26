@@ -45,6 +45,7 @@ pub mod mikro;
 pub mod nav;
 pub mod nebel;
 pub mod outliner;
+pub mod packdb;
 pub mod panels;
 pub mod partitur;
 pub mod pcg;

@@ -364,6 +364,18 @@ Wahrheit in `re_world::relief`, aus dem Rezept des Blatts gesät),
 darum stehen kurierte Attrappen auf jedem Ziel auf dem Boden.
 `scene.bewege` verändert einen Knoten, `scene.despawn` nimmt ihn weg.
 
+Auch der Asset-Speicher ist lesbar. `re-pack` hält den Inhalt in
+adressierten Archiven (als Überlagerung eingehängt), und vier
+zustandslose Lese-Türen erschließen diese Bibliothek über dieselbe
+Registry: `db.liste` listet jeden Pfad über die angegebenen Archive,
+`db.suche` filtert diese Pfade nach einem in Groß-/Kleinschreibung
+gleichen Teiltext, `db.eintrag` meldet zu einem Pfad Vorhandensein,
+SHA-256-Fingerabdruck und Bytegröße, ohne je den Inhalt zu lesen, und
+`db.pruefe` liest jeden Eintrag gegen seinen gespeicherten Hash neu und
+meldet die fehlerhaften. Alle vier sind reine Lesezugriffe — nichts wird
+geschrieben, ausgepackt, erzeugt oder signiert; die Integrität wird
+geprüft, nicht geheilt.
+
 `vorlage.kur {pfad}` fügt diese Türen zu einem Schnitt: ein Manifest
 (JSON mit `modelle` und `instanzen`) beschreibt, welches Asset wo in
 welcher Skala steht, und Instanzen mit `ab_ziel` erscheinen nur auf
