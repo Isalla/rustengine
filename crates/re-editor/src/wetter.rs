@@ -28,7 +28,12 @@
 //! Klima aus der Feature-Regel der Weltenzeugung — demselben
 //! Rauschfeld `pcg::feld`, das die Schichtsait aus dem Weltdokument
 //! koellt — statt aus gesaeter Synthetik; die vier `meer.wetter*`-
-//! Tueren speisen sich davon ohne weitere Umwege. Die Gischt-/
+//! Tueren speisen sich davon ohne weitere Umwege. Seit dem zweiten
+//! Schlag ist der Atlas mehrschichtig (`welt.schichten`: Regeln mit
+//! eigenem Keim und Klima-Gewicht) und die echte M12-Kartenregel hat
+//! Autoritaet: referenziert eine Schichtregel eine Karte, herrscht
+//! ihre Zelle innerhalb des Kartenumfangs; draußen und ohne Karte
+//! weiter das Rauschfeld. Die Gischt-/
 //! Naesse-Speisung aus 5b/5c-Daten bleibt als Nachfolge-Kasten
 //! registriert.
 //!
@@ -105,6 +110,13 @@ pub const ATLAS_OKAVEN: u32 = 4;
 /// Vorgabe-Anteil des driftenden Synthetik-Wetters, das auf dem
 /// Klima reitet (0..=1) — 0 meint reine Welt, 1 das Feld von jeher.
 pub const ATLAS_RUHE: f64 = 0.35;
+/// Deckel der Schichtzahl im Mehrschicht-Atlas (zweiter Schlag der
+/// DAUER-Box) — Autorenzahl, nicht Naturgesetz.
+pub const ATLAS_MAX_SCHICHTEN: usize = 8;
+/// Betrag-Kappe des Klima-Gewichts einer Atlas-Schicht — wie
+/// `MAX_FAKTOR` der Dichte-Rezepte darf ein Autor maessig nachhelfen,
+/// nicht umdekreten; negativ kehrt das Vorzeichen (Schicht als Hoch).
+pub const ATLAS_GEWEICHT_MAX: f64 = 8.0;
 /// Kraftfaktor der Segelfläche: `kraft = SEGEL_FAKTOR·flaeche·aw²·pol`
 /// (≈ ½·ρ_Luft·C, als Hausfaktor zusammengefasst, dokumentierte
 /// Mittel-Regel ohne aufwendige Aerodynamik).
@@ -253,7 +265,7 @@ fn wert_rauschen(x: f64, z: f64, raster: f64, samen: u64) -> f64 {
 /// Weltenzeugung statt aus gesaeter Synthetik (DAUER-Box „Wetterkarte
 /// als Weltbeschreibung"); `None` laesst jede Zahl bitgleich zum
 /// Stand vor dem Atlas.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Rahmen {
     pub kanten: usize,
     pub laenge: f64,
@@ -264,24 +276,121 @@ pub struct Rahmen {
     pub welt: Option<WeltAtlas>,
 }
 
-/// Der Regional-Atlas (DAUER-Box „Wetterkarte als Weltbeschreibung"):
-/// der Klima-Beitrag zum Druckfeld kommt aus der Feature-Regel der
-/// Weltenzeugung — demselben Rauschfeld [`crate::pcg::feld`], das die
-/// generierte Welt liest, dessen Keim [`crate::pcg::schicht_keim`] aus
-/// dem Weltdokument ableitet. Das Feld steht weltenfest (es driftet
-/// nicht); die driftende Synthetik reitet mit dem Anteil `ruhe` darauf.
-/// Bewusste Vereinfachung der Klimaregel: Feature-Feld hoch (= Gebirge)
-/// vertieft den Druck bis `K_KLIMA` Pa, niedrig (= Meer) hoeht ihn —
-/// eine Mittelwert-Naeherung (thermisches/orographisches Tief), keine
-/// Atmosphaerendynamik.
-#[derive(Clone, Copy, Debug)]
-pub struct WeltAtlas {
+/// Die Karten-Herrschaft (zweiter Schlag der DAUER-Box „Wetterkarte
+/// als Weltbeschreibung"): referenziert eine Schichtregel im Weltdoku
+/// eine Steuerkarte (`karte`), so herrscht die Karte ueber das
+/// Rauschfeld — innerhalb ihres Umfangs gilt ihr Zellwert, normiert
+/// auf das Feldband [-0.5, 0.5] (derselbe Abtastweg wie das
+/// Dichte-Rezept der Streusaat: naechste Zelle, scharfe Grenze).
+/// Außerhalb des Umfangs liest weiter das Rauschfeld — die Karte
+/// herrscht, wo sie Daten traegt, nicht ueber ihre Rander hinaus.
+#[derive(Clone, Debug)]
+pub struct KartenHerrschaft {
+    leser: crate::pcg::KartenLeser,
+    /// Normierungs-Spanne der Kartenwerte — Vorgabe: der eigene
+    /// Wertevorrat der Karte; `norm` im Weltblock ueberschreibt.
+    lo: f64,
+    hi: f64,
+}
+
+impl KartenHerrschaft {
+    /// Der normierte Wert an der Weltstelle — `None` außerhalb des
+    /// Umfangs. Eine flache Karte (Spanne leer) meldet neutral 0.0:
+    /// wo nichts zu unterscheiden ist, richtet die Schicht nichts aus.
+    fn wert(&self, x: f64, z: f64) -> Option<f64> {
+        let w = self.leser.abtast(x, z)? as f64;
+        // Beide Randwerte sind endlich (Pruefung beim Aufbau) — eine
+        // leere Spanne (flache Karte) richtet nichts aus: neutral 0.0.
+        if self.hi <= self.lo {
+            return Some(0.0);
+        }
+        Some(((w - self.lo) / (self.hi - self.lo) - 0.5).clamp(-0.5, 0.5))
+    }
+    /// Herrscht die Karte an dieser Stelle (liegt sie in ihrem Umfang)?
+    fn herrscht(&self, x: f64, z: f64) -> bool {
+        self.leser.abtast(x, z).is_some()
+    }
+}
+
+/// Eine Schicht des Regional-Atlas: der Schicht-Keim der Weltenzeugung
+/// mit eigenem Klima-Gewicht, und — wo die Schichtregel eine Karte
+/// referenziert — die Karten-Herrschaft anstelle des Rauschfelds.
+#[derive(Clone, Debug)]
+pub struct AtlasSchicht {
+    /// Der Schichtname im Weltdokument.
+    pub name: String,
     /// Der Schicht-Keim der Weltenzeugung (`pcg::schicht_keim`).
     pub keim: u64,
     /// Oktaven des Feature-Felds (1..=6).
     pub okaven: u32,
+    /// Beitrag des Feldwerts zur Klima-Summe (-8..=8); negativ kehrt
+    /// das Vorzeichen — eine Schicht, die das Hoch baut statt des Tiefs.
+    pub gewicht: f64,
+    /// Die Karten-Herrschaft, wenn die Schichtregel eine Karte
+    /// referenziert und die Autoritaet nicht abgeschaltet ist.
+    pub karte: Option<KartenHerrschaft>,
+}
+
+impl AtlasSchicht {
+    /// Der Feldwert der Schicht an der Weltstelle in [-0.5, 0.5]:
+    /// innerhalb des Kartenumfangs aus der Karte, sonst aus dem
+    /// Rauschfeld derselben Saat-Ableitung wie beim ersten Schlag.
+    pub fn feld_wert(&self, x: f64, z: f64) -> Result<f64, String> {
+        if let Some(h) = &self.karte {
+            if let Some(v) = h.wert(x, z) {
+                return Ok(v);
+            }
+        }
+        feld(self.keim, self.okaven, x, z)
+    }
+}
+
+/// Der Regional-Atlas (DAUER-Box „Wetterkarte als Weltbeschreibung"):
+/// der Klima-Beitrag zum Druckfeld kommt aus den Feature-Regeln der
+/// Weltenzeugung — demselben Rauschfeld [`crate::pcg::feld`], das die
+/// generierte Welt liest, dessen Keim [`crate::pcg::schicht_keim`] aus
+/// dem Weltdokument abgeleitet wird. Seit dem zweiten Schlag traegt der
+/// Atlas eine Liste von Schichten (jeweils eigener Keim und Gewichte)
+/// und laesst die echten M12-Kartenregeln herrschen. Das Feld steht
+/// weltenfest (es driftet nicht); die driftende Synthetik reitet mit
+/// dem Anteil `ruhe` darauf. Bewusste Vereinfachung der Klimaregel:
+/// Feldwert hoch (= Gebirge) vertieft den Druck bis `K_KLIMA` Pa,
+/// niedrig (= Meer) hoeht ihn — eine Mittelwert-Naeherung
+/// (thermisches/orographisches Tief), keine Atmosphaerendynamik.
+#[derive(Clone, Debug)]
+pub struct WeltAtlas {
+    /// Die Schichten des Atlas (1..=`ATLAS_MAX_SCHICHTEN`) — die
+    /// Klima-Summe liest sie in Listenreihenfolge.
+    pub schichten: Vec<AtlasSchicht>,
     /// Anteil des driftenden Synthetik-Wetters obenauf (0..=1).
     pub ruhe: f64,
+}
+
+impl WeltAtlas {
+    /// Der Ein-Schicht-Atlas der alten Form — gewicht 1, keine
+    /// Karten-Herrschaft, jede Zahl bitgleich zum ersten Schlag.
+    pub fn eine_schicht(keim: u64, okaven: u32, ruhe: f64) -> Self {
+        WeltAtlas {
+            schichten: vec![AtlasSchicht {
+                name: ATLAS_SCHICHT.to_string(),
+                keim,
+                okaven,
+                gewicht: 1.0,
+                karte: None,
+            }],
+            ruhe,
+        }
+    }
+    /// Die Klima-Summe an der Weltstelle: die gewichteten Feldwerte der
+    /// Schichten in Listenreihenfolge — bei einer Schicht vom Gewicht 1
+    /// bitgleich zum Wert des ersten Schlags.
+    pub fn klima(&self, x: f64, z: f64) -> Result<f64, String> {
+        let mut summe = 0.0;
+        for s in &self.schichten {
+            summe += s.gewicht * s.feld_wert(x, z)?;
+        }
+        Ok(summe)
+    }
 }
 
 /// Eine Tiefdruckzelle: Mittelpunkt und Amplitude (Pa) — die Glocke
@@ -339,8 +448,10 @@ fn druck_voll(
 /// Hintergrund-Rauschen, optionalem Klima-Beitrag des Weltatlas und
 /// optionalem Tiefdruck-Beitrag. Mit Atlas traegt die Synthetik nur
 /// ihren Anteil `ruhe` bei (bei 0 faellt der Rauschterm ganz weg und
-/// das Feld wird weltenfest); die Klima-Summe steht zuletzt vor der
-/// Autoren-Zelle, damit der Weg ohne Atlas bitgleich zum alten bleibt.
+/// das Feld wird weltenfest); die Klima-Summe der Atlas-Schichten
+/// (innerhalb eines Kartenumfangs herrscht die Karte) steht zuletzt
+/// vor der Autoren-Zelle, damit der Weg ohne Atlas bitgleich zum alten
+/// bleibt.
 fn probe(x: f64, z: f64, zeit_s: f64, r: &Rahmen, zelle: Option<&Zelle>) -> Result<f64, String> {
     let xs = x - r.zug * zeit_s;
     let masche = r.laenge / r.kanten as f64;
@@ -354,7 +465,7 @@ fn probe(x: f64, z: f64, zeit_s: f64, r: &Rahmen, zelle: Option<&Zelle>) -> Resu
             }
         };
     if let Some(a) = &r.welt {
-        wert -= 2.0 * K_KLIMA * feld(a.keim, a.okaven, x, z)?;
+        wert -= 2.0 * K_KLIMA * a.klima(x, z)?;
     }
     if let Some(t) = zelle {
         wert += zellen_beitrag(x, z, t)?;
@@ -729,11 +840,18 @@ fn karten_laenge(args: &Value) -> Result<f64, String> {
 }
 
 /// Der optionale `welt`-Block der Tueren: Regional-Atlas aus der
-/// Weltenzeugung. `dok` (Weltdokument) ist Pflicht, `schicht` (Vorgabe
-/// „gelaende"), `zaehler` (Vorgabe 0), `okaven` (1..=6, Vorgabe 4) und
-/// `ruhe` (0..=1, Vorgabe 0.35) sind Gueter; der Keim wird ehrlich
-/// durch dieselbe Saat-Ableitung der Weltenzeugung gewuerfelt
-/// (`pcg::schicht_keim`), die auch die Kapitel der Generateurin traegt.
+/// Weltenzeugung. `dok` (Weltdokument) ist Pflicht, `ruhe` (0..=1,
+/// Vorgabe 0.35) ist Guete; der Keim wird ehrlich durch dieselbe
+/// Saat-Ableitung gewuerfelt (`pcg::schicht_keim`), die auch die
+/// Kapitel der Generateurin traegt. Die alte Ein-Schicht-Form
+/// (`schicht` Vorgabe „gelaende", `zaehler` Vorgabe 0, `okaven` 1..=6
+/// Vorgabe 4) bleibt bitgleich; `schichten` (Liste 1..=8 von
+/// `{'schicht', 'zaehler', 'okaven', 'gewicht' -8..=8 Vorgabe 1,
+/// 'norm' [lo,hi] optional}) ersetzt sie durch den Mehrschicht-Atlas.
+/// Wo eine Schichtregel im Dokument eine Karte (`karte`) referenziert,
+/// herrscht die Karte ueber das Rauschfeld — `karte_herrscht: false`
+/// schaltet die Autoritaet ab; eine krumme oder fehlende Karte sagt
+/// ehrlich ab, bevor der erste Druckwert gelesen wird.
 fn atlas_aus(args: &Value) -> Result<Option<WeltAtlas>, String> {
     let Some(w) = args.get("welt") else {
         return Ok(None);
@@ -744,31 +862,183 @@ fn atlas_aus(args: &Value) -> Result<Option<WeltAtlas>, String> {
     let Some(dok) = w.get("dok") else {
         return Err("wetter: 'welt' braucht 'dok' (das Weltdokument)".into());
     };
-    let schicht = match w.get("schicht") {
-        None => ATLAS_SCHICHT.to_string(),
-        Some(v) => v
-            .as_str()
-            .ok_or("wetter: 'welt.schicht' ist keine Zeichenkette")?
-            .to_string(),
-    };
-    let zaehler = ganzzahl(w, "zaehler", 0)?;
-    if zaehler < 0 {
-        return Err("wetter: 'welt.zaehler' ist kleiner als 0".into());
-    }
-    let okaven = ganzzahl(w, "okaven", ATLAS_OKAVEN as i64)?;
-    if !(1..=6).contains(&okaven) {
-        return Err("wetter: 'welt.okaven' muss zwischen 1 und 6 liegen".into());
-    }
     let ruhe = zahl(w, "ruhe", ATLAS_RUHE)?;
     if !(ruhe.is_finite() && (0.0..=1.0).contains(&ruhe)) {
         return Err("wetter: 'welt.ruhe' muss zwischen 0 und 1 liegen".into());
     }
-    let keim = schicht_keim(dok, &schicht, zaehler as u64)?;
-    Ok(Some(WeltAtlas {
+    let herrscht = match w.get("karte_herrscht") {
+        None | Some(Value::Null) => true,
+        Some(v) => v
+            .as_bool()
+            .ok_or("wetter: 'welt.karte_herrscht' ist kein boolescher Wert")?,
+    };
+    let schichten = match w.get("schichten") {
+        None | Some(Value::Null) => {
+            let schicht = match w.get("schicht") {
+                None => ATLAS_SCHICHT.to_string(),
+                Some(v) => v
+                    .as_str()
+                    .ok_or("wetter: 'welt.schicht' ist keine Zeichenkette")?
+                    .to_string(),
+            };
+            let zaehler = ganzzahl(w, "zaehler", 0)?;
+            if zaehler < 0 {
+                return Err("wetter: 'welt.zaehler' ist kleiner als 0".into());
+            }
+            let okaven = ganzzahl(w, "okaven", ATLAS_OKAVEN as i64)?;
+            if !(1..=6).contains(&okaven) {
+                return Err("wetter: 'welt.okaven' muss zwischen 1 und 6 liegen".into());
+            }
+            let norm = norm_aus(w.get("norm"))?;
+            vec![atlas_schicht(
+                dok,
+                &schicht,
+                zaehler as u64,
+                okaven as u32,
+                1.0,
+                norm,
+                herrscht,
+            )?]
+        }
+        Some(liste) => {
+            let eintraege = liste
+                .as_array()
+                .ok_or("wetter: 'welt.schichten' muss eine Liste von Objekten sein")?;
+            if eintraege.is_empty() || eintraege.len() > ATLAS_MAX_SCHICHTEN {
+                return Err(format!(
+                    "wetter: 'welt.schichten' traegt {} Schichten (erlaubt 1..={})",
+                    eintraege.len(),
+                    ATLAS_MAX_SCHICHTEN
+                ));
+            }
+            let mut bauen: Vec<AtlasSchicht> = Vec::with_capacity(eintraege.len());
+            let mut namen: Vec<String> = Vec::with_capacity(eintraege.len());
+            for e in eintraege {
+                let name = e
+                    .get("schicht")
+                    .and_then(|v| v.as_str())
+                    .ok_or("wetter: 'welt.schichten[]' braucht 'schicht' (Name)")?;
+                if namen.iter().any(|n| n == name) {
+                    return Err(format!("wetter: 'welt.schichten' fuehrt '{name}' zweimal"));
+                }
+                let zaehler = ganzzahl(e, "zaehler", 0)?;
+                if zaehler < 0 {
+                    return Err(format!(
+                        "wetter: 'welt.schichten[].zaehler' ({name}) ist kleiner als 0"
+                    ));
+                }
+                let okaven = ganzzahl(e, "okaven", ATLAS_OKAVEN as i64)?;
+                if !(1..=6).contains(&okaven) {
+                    return Err(format!(
+                        "wetter: 'welt.schichten[].okaven' ({name}) muss zwischen 1 und 6 liegen"
+                    ));
+                }
+                let gewicht = zahl(e, "gewicht", 1.0)?;
+                if !(gewicht.is_finite() && gewicht.abs() <= ATLAS_GEWEICHT_MAX) {
+                    return Err(format!(
+                        "wetter: 'welt.schichten[].gewicht' ({name}) muss zwischen -{} und {} liegen",
+                        ATLAS_GEWEICHT_MAX, ATLAS_GEWEICHT_MAX
+                    ));
+                }
+                let norm = norm_aus(e.get("norm"))?;
+                bauen.push(atlas_schicht(
+                    dok,
+                    name,
+                    zaehler as u64,
+                    okaven as u32,
+                    gewicht,
+                    norm,
+                    herrscht,
+                )?);
+                namen.push(name.to_string());
+            }
+            bauen
+        }
+    };
+    Ok(Some(WeltAtlas { schichten, ruhe }))
+}
+
+/// Die optionale Normierungs-Spanne `[lo, hi]` einer Schicht — zwei
+/// endliche Zahlen mit lo <= hi.
+fn norm_aus(v: Option<&Value>) -> Result<Option<(f64, f64)>, String> {
+    let Some(v) = v else {
+        return Ok(None);
+    };
+    if v.is_null() {
+        return Ok(None);
+    }
+    let a = v
+        .as_array()
+        .filter(|a| a.len() == 2)
+        .ok_or("wetter: 'norm' muss [lo, hi] sein")?;
+    let lo = a[0]
+        .as_f64()
+        .filter(|v| v.is_finite())
+        .ok_or("wetter: 'norm[0]' muss eine endliche Zahl sein")?;
+    let hi = a[1]
+        .as_f64()
+        .filter(|v| v.is_finite())
+        .ok_or("wetter: 'norm[1]' muss eine endliche Zahl sein")?;
+    if lo > hi {
+        return Err("wetter: 'norm' braucht lo <= hi".into());
+    }
+    Ok(Some((lo, hi)))
+}
+
+/// Eine Atlas-Schicht aufbauen: Keim aus der Saat-Ableitung, und wo
+/// die Schichtregel im Dokument eine Karte referenziert und die
+/// Autoritaet gilt, deren Herrschaft — eine krumme oder fehlende Karte
+/// sagt ehrlich ab, bevor der erste Druckwert gelesen wird. Ein
+/// `norm` ohne Kartenreferenz ist ein Fehler, keine Verzierung.
+fn atlas_schicht(
+    dok: &Value,
+    name: &str,
+    zaehler: u64,
+    okaven: u32,
+    gewicht: f64,
+    norm: Option<(f64, f64)>,
+    herrscht: bool,
+) -> Result<AtlasSchicht, String> {
+    let keim = schicht_keim(dok, name, zaehler)?;
+    let referenz = dok
+        .get(name)
+        .and_then(|reg| reg.get("karte"))
+        .filter(|v| !v.is_null());
+    let karte = match (herrscht, referenz) {
+        (true, Some(v)) => {
+            let kname = v.as_str().ok_or(format!(
+                "wetter: Schichtregel '{name}' 'karte' ist keine Zeichenkette"
+            ))?;
+            let leser = crate::pcg::KartenLeser::lesen(dok, kname)?;
+            let (lo, hi) = match norm {
+                Some(n) => n,
+                None => {
+                    let (a, b) = leser.wertebereich();
+                    (a as f64, b as f64)
+                }
+            };
+            Some(KartenHerrschaft { leser, lo, hi })
+        }
+        (false, Some(_)) if norm.is_some() => {
+            return Err(format!(
+            "wetter: 'norm' ({name}) braucht eine herrschende Karte — 'karte_herrscht' ist false"
+        ))
+        }
+        (_, Some(_)) => None,
+        (_, None) if norm.is_some() => {
+            return Err(format!(
+                "wetter: 'norm' ({name}) braucht eine Kartenreferenz in der Schichtregel"
+            ))
+        }
+        (_, None) => None,
+    };
+    Ok(AtlasSchicht {
+        name: name.to_string(),
         keim,
-        okaven: okaven as u32,
-        ruhe,
-    }))
+        okaven,
+        gewicht,
+        karte,
+    })
 }
 
 /// Der Kartenrahmen aus den Tür-Parametern (Raster, Saat, Drift,
@@ -822,7 +1092,7 @@ pub fn register_wetter_tools(seam: &mut Seam) {
     seam.register(
         ToolSpec::new(
             "meer.wetterkarte",
-            "Die synthetische Wetterkarte (Kiste 5d, die Bruecke): zwei Oktaven Wert-Rauschen als Luftdruckfeld ('kanten' Zweierpotenz 8..=64 Vorgabe 16, 'laenge' 256..=8192 m Vorgabe 2048, 'samen' Vorgabe 0x5ea1, Hex erlaubt), driftend mit 'zug' m/s in −x (Vorgabe −8, Mitte-Breiten-Doktrin); an der Weltstelle 'x'/'z' zur 'zeit' (Tage, 0..=366) meldet sie 'druck' (Pa), 'wind_x'/'wind_z' aus der geostrophischen Kurzfassung (−K·rot4(grad), Vorzeichen 'halbkugel' +1/−1) mit Kappungsmeldung bei 40 m/s, die Ziel-Hs (Phillips ∝ u²/g) UND den geschlossenen Sturm-Satz an DIESER Stelle: 'staerke' und 'hs_gemessen' aus dem bestehenden Sturm-Kern — die Bruecke von der Karte zum Meer! Dazu 'karten_stempel' ueber das gesampelte Feld und 'feld_hs_min'/'feld_hs_max' ueber die Karte — zweimal gleiche Parameter, zweimal bitgleiche Karte. Optional 'welt' (Regional-Atlas, DAUER-Box „Wetterkarte als Weltbeschreibung“): {'dok': Weltdokument, 'schicht' Vorgabe 'gelaende', 'zaehler' Vorgabe 0, 'okaven' 1..=6 Vorgabe 4, 'ruhe' 0..=1 Vorgabe 0.35} — das Klima kommt dann aus der Feature-Regel der Weltenzeugung (dasselbe Rauschfeld, dessen Keim dieselbe Saat-Ableitung wuerfelt), die Synthetik reitet mit 'ruhe' darauf; die Tuer meldet 'atlas' (Keim-Hex, okaven, ruhe, feld_wert) statt null",
+            "Die synthetische Wetterkarte (Kiste 5d, die Bruecke): zwei Oktaven Wert-Rauschen als Luftdruckfeld ('kanten' Zweierpotenz 8..=64 Vorgabe 16, 'laenge' 256..=8192 m Vorgabe 2048, 'samen' Vorgabe 0x5ea1, Hex erlaubt), driftend mit 'zug' m/s in -x (Vorgabe -8, Mitte-Breiten-Doktrin); an der Weltstelle 'x'/'z' zur 'zeit' (Tage, 0..=366) meldet sie 'druck' (Pa), 'wind_x'/'wind_z' aus der geostrophischen Kurzfassung (-K·rot4(grad), Vorzeichen 'halbkugel' +1/-1) mit Kappungsmeldung bei 40 m/s, die Ziel-Hs (Phillips ∝ u²/g) UND den geschlossenen Sturm-Satz an DIESER Stelle: 'staerke' und 'hs_gemessen' aus dem bestehenden Sturm-Kern — die Bruecke von der Karte zum Meer! Dazu 'karten_stempel' ueber das gesampelte Feld und 'feld_hs_min'/'feld_hs_max' ueber die Karte — zweimal gleiche Parameter, zweimal bitgleiche Karte. Optional 'welt' (Regional-Atlas, DAUER-Box „Wetterkarte als Weltbeschreibung“): {'dok': Weltdokument, 'schicht' Vorgabe 'gelaende', 'zaehler' Vorgabe 0, 'okaven' 1..=6 Vorgabe 4, 'ruhe' 0..=1 Vorgabe 0.35} — das Klima kommt dann aus der Feature-Regel der Weltenzeugung (dasselbe Rauschfeld, dessen Keim dieselbe Saat-Ableitung wuerfelt), die Synthetik reitet mit 'ruhe' darauf; die Tuer meldet 'atlas' (Keim-Hex, okaven, ruhe, feld_wert) statt null. Ab dem zweiten Schlag mehrschichtig: 'schichten' (Liste 1..=8 von {'schicht' Name, 'zaehler' Vorgabe 0, 'okaven' 1..=6 Vorgabe 4, 'gewicht' -8..=8 Vorgabe 1 (negativ: die Schicht baut das Hoch), 'norm' [lo,hi] optional}) ersetzt 'schicht'/'zaehler'/'okaven'; wo eine Schichtregel im Dokument eine Steuerkarte ('karte') referenziert, herrscht die Karte innerhalb ihres Umfangs — ihre Zellwerte normiert aufs Feldband (Vorgabe-Norm: der eigene Wertevorrat der Karte, 'norm' ueberschreibt), draußen liest weiter das Rauschfeld; 'karte_herrscht': false schaltet die Karten-Autoritaet ab. 'atlas' meldet dann 'schichten' (Name, Keim-Hex, okaven, gewicht, quelle 'karte'/'feld', feld_wert je Schicht) und 'feld_wert' als Klima-Summe; die alte Ein-Schicht-Form meldet Keim, okaven und feld_wert bitgleich wie bisher",
             json!({ "typ": "object", "felder": {
                 "kanten": { "typ": "number" },
                 "laenge": { "typ": "number" },
@@ -862,12 +1132,37 @@ pub fn register_wetter_tools(seam: &mut Seam) {
             }
             let atlas_echo = match &r.welt {
                 None => Value::Null,
-                Some(a) => json!({
-                    "keim": hex16(a.keim),
-                    "okaven": a.okaven,
-                    "ruhe": a.ruhe,
-                    "feld_wert": feld(a.keim, a.okaven, x, z)?,
-                }),
+                Some(a) => {
+                    let schichten: Vec<Value> = a
+                        .schichten
+                        .iter()
+                        .map(|s| -> Result<Value, String> {
+                            Ok(json!({
+                                "schicht": s.name,
+                                "keim": hex16(s.keim),
+                                "okaven": s.okaven,
+                                "gewicht": s.gewicht,
+                                "quelle": match &s.karte {
+                                    Some(h) if h.herrscht(x, z) => "karte",
+                                    _ => "feld",
+                                },
+                                "karte": s.karte.as_ref().map(|h| h.leser.name()),
+                                "feld_wert": s.feld_wert(x, z)?,
+                            }))
+                        })
+                        .collect::<Result<_, String>>()?;
+                    let mut echo = json!({
+                        "ruhe": a.ruhe,
+                        "feld_wert": a.klima(x, z)?,
+                        "schichten": schichten,
+                    });
+                    if a.schichten.len() == 1 && a.schichten[0].gewicht == 1.0 {
+                        // Die alte Ein-Schicht-Meldung bleibt sitzen.
+                        echo["keim"] = json!(hex16(a.schichten[0].keim));
+                        echo["okaven"] = json!(a.schichten[0].okaven);
+                    }
+                    echo
+                }
             };
             Ok(json!({
                 "druck": wert,
@@ -2572,11 +2867,7 @@ mod tests {
             samen: 0x5ea1,
             zug: -8.0,
             halbkugel: 1.0,
-            welt: Some(WeltAtlas {
-                keim,
-                okaven: 4,
-                ruhe,
-            }),
+            welt: Some(WeltAtlas::eine_schicht(keim, 4, ruhe)),
         }
     }
 
@@ -2619,7 +2910,7 @@ mod tests {
         // quellt (Feldwert hoch), steht der Druck tiefer — ueber dem
         // ganzen Raster, Synthetik aus (ruhe 0).
         let r = atlas_rahmen(0.0);
-        let keim = r.welt.unwrap().keim;
+        let keim = r.welt.as_ref().unwrap().schichten[0].keim;
         let mut hoechster = (f64::MIN, 0.0, 0.0); // (Feldwert, x, z)
         let mut tiefster = (f64::MAX, 0.0, 0.0);
         for iz in 0..16 {
@@ -2683,11 +2974,7 @@ mod tests {
         assert_ne!(keim0, keim1);
         let f0 = |x: f64| druck(x, 100.0, 0.0, &atlas_rahmen(0.0)).unwrap();
         let r1 = Rahmen {
-            welt: Some(WeltAtlas {
-                keim: keim1,
-                okaven: 4,
-                ruhe: 0.0,
-            }),
+            welt: Some(WeltAtlas::eine_schicht(keim1, 4, 0.0)),
             ..atlas_rahmen(0.0)
         };
         let f1 = |x: f64| druck(x, 100.0, 0.0, &r1).unwrap();
@@ -2787,6 +3074,364 @@ mod tests {
             .call("meer.wetterkarte", json!({ "welt": Value::Null }))
             .unwrap();
         assert_eq!(v["atlas"], Value::Null);
+    }
+
+    // ── Mehrschicht-Atlas und Karten-Herrschaft (zweiter Schlag) ────────
+
+    /// Weltdokument mit echter M12-Kartenregel: die Schicht „gelaende"
+    /// referenziert die Karte „relief" (4×4 Zellen à 128 m, Werte 0..=15,
+    /// Ursprung im Welt-Nullpunkt) — dieselbe Kartenform, die auch die
+    /// Streusaat herrschen lässt.
+    fn atlas_karten_dok() -> Value {
+        json!({
+            "gelaende": { "amplitude": 40.0, "wellen": 3, "karte": "relief" },
+            "karten": { "relief": {
+                "ursprung": [0.0, 0.0], "zelle": 128.0,
+                "breite": 4, "hoehe": 4,
+                "werte": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+            } },
+        })
+    }
+
+    /// Karten-Tuer mit Weltblock von Hand (Rest bei Vorgaben).
+    fn atlas_mehr_args(welt: Value, x: f64, z: f64) -> Value {
+        json!({ "kanten": 16, "laenge": 2048.0, "samen": "5ea1", "zug": -8.0,
+                "halbkugel": 1.0, "zeit": 0.0, "x": x, "z": z, "welt": welt })
+    }
+
+    #[test]
+    fn atlas_liste_ist_bitgleich_zur_altform() {
+        // Der Kern der Abwaerts-Kompatibilitaet: ein Listen-Eintrag mit
+        // Vorgaben meldet dasselbe JSON wie die alte Ein-Schicht-Form —
+        // Tuer-Ausgabe bitgleich, nicht nur sinngleich.
+        let ctx = welt("atlas-liste-alt");
+        let alt = ctx
+            .call("meer.wetterkarte", atlas_args(0.35, 250.0, -600.0, 4.5))
+            .unwrap();
+        let neu = ctx
+            .call(
+                "meer.wetterkarte",
+                json!({ "kanten": 16, "laenge": 2048.0, "samen": "5ea1", "zug": -8.0,
+                        "halbkugel": 1.0, "zeit": 4.5, "x": 250.0, "z": -600.0,
+                        "welt": { "dok": atlas_dok(), "ruhe": 0.35,
+                                  "schichten": [{ "schicht": "gelaende" }] } }),
+            )
+            .unwrap();
+        assert_eq!(alt, neu, "die Liste muss auf die alte Form zurueckfallen");
+    }
+
+    #[test]
+    fn atlas_mehrschicht_summiert_gewichte() {
+        // Zwei Karten-lose Schichten mit eigenen Gewichten: die Klima-
+        // Summe ist die gewichtete Summe der Feldwerte — bitgenaue
+        // Handablesung derselben Regeln.
+        let dok = json!({
+            "gelaende": { "amplitude": 40.0, "wellen": 3 },
+            "bewaldung": { "dichte": 0.002 },
+        });
+        let ctx = welt("atlas-mehr-paritaet");
+        let (x, z) = (250.0, -600.0);
+        let v = ctx
+            .call(
+                "meer.wetterkarte",
+                atlas_mehr_args(
+                    json!({ "dok": dok, "ruhe": 0.0, "schichten": [
+                        { "schicht": "gelaende", "okaven": 4 },
+                        { "schicht": "bewaldung", "okaven": 3, "gewicht": -0.5 },
+                    ] }),
+                    x,
+                    z,
+                ),
+            )
+            .unwrap();
+        let kg = schicht_keim(&dok, "gelaende", 0).unwrap();
+        let kb = schicht_keim(&dok, "bewaldung", 0).unwrap();
+        let mut summe = 0.0;
+        summe += 1.0 * feld(kg, 4, x, z).unwrap();
+        summe += -0.5 * feld(kb, 3, x, z).unwrap();
+        assert_eq!(v["atlas"]["feld_wert"].as_f64().unwrap(), summe);
+        assert_eq!(
+            v["druck"].as_f64().unwrap(),
+            DRUCK_GRUND - 2.0 * K_KLIMA * summe
+        );
+        let s = &v["atlas"]["schichten"];
+        assert_eq!(s[0]["schicht"], json!("gelaende"));
+        assert_eq!(s[0]["keim"], json!(hex16(kg)));
+        assert_eq!(s[1]["gewicht"], json!(-0.5));
+        assert_eq!(s[1]["quelle"], json!("feld"));
+        assert_eq!(s[1]["karte"], Value::Null);
+        // Die alte Ein-Schicht-Meldung sitzt nur bei einer Schicht.
+        assert_eq!(v["atlas"]["keim"], Value::Null);
+    }
+
+    #[test]
+    fn atlas_karte_herrscht_innerhalb_ihres_umfangs() {
+        // Die echte M12-Regel spricht: innerhalb der Karte gilt ihr
+        // Zellwert (normiert aufs Feldband), draußen weiter das
+        // Rauschfeld — und die Tuer meldet, woher der Wert kam.
+        let ctx = welt("atlas-karte-herrscht");
+        let dok = atlas_karten_dok();
+        let keim = schicht_keim(&dok, "gelaende", 0).unwrap();
+        let welt_b = json!({ "dok": dok, "ruhe": 0.0 });
+        // Zelle (0,0): Kartenwert 0 von 0..=15 → -0.5, gleichgueltig,
+        // was das Rauschfeld dort will — die Karte hat das Wort.
+        let innen = ctx
+            .call(
+                "meer.wetterkarte",
+                atlas_mehr_args(welt_b.clone(), 64.0, 64.0),
+            )
+            .unwrap();
+        assert_eq!(innen["atlas"]["schichten"][0]["quelle"], json!("karte"));
+        assert_eq!(innen["atlas"]["schichten"][0]["karte"], json!("relief"));
+        assert_eq!(innen["atlas"]["feld_wert"].as_f64().unwrap(), -0.5);
+        assert_eq!(
+            innen["druck"].as_f64().unwrap(),
+            DRUCK_GRUND - 2.0 * K_KLIMA * -0.5
+        );
+        // Zelle (3,3): Wert 15 → +0.5 — das Hoch am andern Rand.
+        let oben = ctx
+            .call(
+                "meer.wetterkarte",
+                atlas_mehr_args(welt_b.clone(), 448.0, 448.0),
+            )
+            .unwrap();
+        assert_eq!(oben["atlas"]["feld_wert"].as_f64().unwrap(), 0.5);
+        // Außerhalb des Umfangs (Karte endet bei 512 m) liest das Feld.
+        let aussen = ctx
+            .call("meer.wetterkarte", atlas_mehr_args(welt_b, 600.0, 600.0))
+            .unwrap();
+        assert_eq!(aussen["atlas"]["schichten"][0]["quelle"], json!("feld"));
+        assert_eq!(
+            aussen["atlas"]["feld_wert"].as_f64().unwrap(),
+            feld(keim, 4, 600.0, 600.0).unwrap()
+        );
+    }
+
+    #[test]
+    fn atlas_karte_mischt_mit_dem_feld() {
+        // Eine Karten-Schicht und eine Feld-Schicht in einem Atlas:
+        // die Summe folgt den Quellen je Schicht — bitgenaue Handprobe.
+        let ctx = welt("atlas-karte-mischt");
+        let mut dok = atlas_karten_dok();
+        dok["bewaldung"] = json!({ "dichte": 0.002 });
+        let kb = schicht_keim(&dok, "bewaldung", 0).unwrap();
+        let v = ctx
+            .call(
+                "meer.wetterkarte",
+                atlas_mehr_args(
+                    json!({ "dok": dok, "ruhe": 0.0, "schichten": [
+                        { "schicht": "gelaende" },
+                        { "schicht": "bewaldung", "okaven": 2, "gewicht": 0.25 },
+                    ] }),
+                    64.0,
+                    64.0,
+                ),
+            )
+            .unwrap();
+        let mut summe = 0.0;
+        summe += 1.0 * -0.5; // Karte herrscht in Zelle (0,0).
+        summe += 0.25 * feld(kb, 2, 64.0, 64.0).unwrap();
+        assert_eq!(v["atlas"]["feld_wert"].as_f64().unwrap(), summe);
+        assert_eq!(v["atlas"]["schichten"][0]["quelle"], json!("karte"));
+        assert_eq!(v["atlas"]["schichten"][1]["quelle"], json!("feld"));
+    }
+
+    #[test]
+    fn atlas_karte_norm_und_flach_karte_neutral() {
+        // 'norm' ueberschreibt die Spanne und klemmt ehrlich; eine flache
+        // Karte (ein einziger Wert) richtet nichts aus — Beitrag 0.
+        let ctx = welt("atlas-karte-norm");
+        let dok = atlas_karten_dok();
+        // Zelle (1,1) haelt Wert 5: Vorgabe-Norm [0,15] → -0.166…;
+        // explizite Norm [0,30] → exakt ein Drittel unter Mitte.
+        let vorgabe = ctx
+            .call(
+                "meer.wetterkarte",
+                atlas_mehr_args(json!({ "dok": dok.clone(), "ruhe": 0.0 }), 192.0, 192.0),
+            )
+            .unwrap();
+        assert_eq!(
+            vorgabe["atlas"]["feld_wert"].as_f64().unwrap(),
+            5.0 / 15.0 - 0.5
+        );
+        let eng = ctx
+            .call(
+                "meer.wetterkarte",
+                atlas_mehr_args(
+                    json!({ "dok": dok.clone(), "ruhe": 0.0, "schichten": [
+                        { "schicht": "gelaende", "norm": [0.0, 30.0] },
+                    ] }),
+                    192.0,
+                    192.0,
+                ),
+            )
+            .unwrap();
+        assert_eq!(
+            eng["atlas"]["feld_wert"].as_f64().unwrap(),
+            5.0 / 30.0 - 0.5
+        );
+        // Klemmung: Norm [4,10] — Wert 0 liegt unter der Spanne und
+        // wird auf -0.5 geklemmt (ruhe 0.5: die Nachbarschaft ist
+        // unter dieser Spanne flach, die Synthetik haelt den Wind offen).
+        let geklemmt = ctx
+            .call(
+                "meer.wetterkarte",
+                atlas_mehr_args(
+                    json!({ "dok": dok.clone(), "ruhe": 0.5, "schichten": [
+                        { "schicht": "gelaende", "norm": [4.0, 10.0] },
+                    ] }),
+                    64.0,
+                    64.0,
+                ),
+            )
+            .unwrap();
+        assert_eq!(geklemmt["atlas"]["feld_wert"].as_f64().unwrap(), -0.5);
+        // Flache Karte: alle Zellen 5 → Spanne leer → neutral 0.0.
+        // Die Synthetik (ruhe 0.5) haelt den Wind uber Null — eine
+        // vollig flaechen Karte mit ruhe 0 meldete ehrlich Wind 0 ab.
+        let mut flach = atlas_karten_dok();
+        flach["karten"]["relief"]["werte"] = json!(vec![5i64; 16]);
+        let (x, z) = (64.0, 64.0);
+        let neutral = ctx
+            .call(
+                "meer.wetterkarte",
+                atlas_mehr_args(json!({ "dok": flach, "ruhe": 0.5 }), x, z),
+            )
+            .unwrap();
+        assert_eq!(neutral["atlas"]["feld_wert"].as_f64().unwrap(), 0.0);
+        assert_eq!(neutral["atlas"]["schichten"][0]["quelle"], json!("karte"));
+        let masche = 2048.0 / 16.0;
+        let n0 = wert_rauschen(x, z, masche * 8.0, 0x5ea1);
+        let n1 = wert_rauschen(x, z, masche, 0x5ea1 ^ SAAT_FEIN);
+        let erwartet = DRUCK_GRUND
+            + 0.5 * DRUCK_AMPL * (n0 + OKAW_FEIN_GEWEICHT * n1) / (1.0 + OKAW_FEIN_GEWEICHT);
+        assert_eq!(neutral["druck"].as_f64().unwrap(), erwartet);
+    }
+
+    #[test]
+    fn atlas_karten_herrschaft_abschaltbar() {
+        // 'karte_herrscht': false — die Karte wirkt nur noch als Keim-
+        // Zutat (wie vor dem zweiten Schlag): bitgleich zur Handablesung
+        // des Rauschfelds, innerhalb wie außerhalb des Umfangs.
+        let ctx = welt("atlas-karte-aus");
+        let dok = atlas_karten_dok();
+        let keim = schicht_keim(&dok, "gelaende", 0).unwrap();
+        let welt_b = json!({ "dok": dok, "ruhe": 0.0, "karte_herrscht": false });
+        for (x, z) in [(64.0, 64.0), (448.0, 448.0), (600.0, 600.0)] {
+            let v = ctx
+                .call("meer.wetterkarte", atlas_mehr_args(welt_b.clone(), x, z))
+                .unwrap();
+            assert_eq!(v["atlas"]["schichten"][0]["quelle"], json!("feld"));
+            assert_eq!(v["atlas"]["schichten"][0]["karte"], Value::Null);
+            assert_eq!(
+                v["atlas"]["feld_wert"].as_f64().unwrap(),
+                feld(keim, 4, x, z).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn atlas_mehrschicht_gueter_wachsam() {
+        let ctx = welt("atlas-mehr-gueter");
+        let dok = atlas_karten_dok();
+        let karte = |welt: Value| ctx.call("meer.wetterkarte", json!({ "welt": welt }));
+        // Form der Liste.
+        assert!(karte(json!({ "dok": dok, "schichten": [] })).is_err());
+        assert!(karte(json!({ "dok": dok, "schichten": "gelaende" })).is_err());
+        let neun: Vec<Value> = (0..9).map(|_| json!({ "schicht": "gelaende" })).collect();
+        assert!(karte(json!({ "dok": dok.clone(), "schichten": neun })).is_err());
+        assert!(karte(json!({ "dok": dok.clone(), "schichten": [
+            { "schicht": "gelaende" }, { "schicht": "gelaende" }] }))
+        .is_err());
+        assert!(karte(json!({ "dok": dok.clone(), "schichten": [{ "okaven": 3 }] })).is_err());
+        // Gueter je Eintrag.
+        assert!(karte(json!({ "dok": dok.clone(), "schichten": [
+            { "schicht": "gelaende", "gewicht": 9.0 }] }))
+        .is_err());
+        assert!(karte(json!({ "dok": dok.clone(), "schichten": [
+            { "schicht": "gelaende", "okaven": 7 }] }))
+        .is_err());
+        assert!(karte(json!({ "dok": dok.clone(), "schichten": [
+            { "schicht": "gelaende", "zaehler": -1 }] }))
+        .is_err());
+        // Unbekannte Schicht — die Saat-Ableitung sagt ehrlich ab.
+        assert!(karte(json!({ "dok": dok.clone(), "schichten": [
+            { "schicht": "fehlend" }] }))
+        .is_err());
+        // 'norm' braucht eine herrschende Kartenreferenz und ordentliche Rander.
+        assert!(karte(json!({ "dok": atlas_dok(), "schichten": [
+            { "schicht": "gelaende", "norm": [0.0, 1.0] }] }))
+        .is_err());
+        assert!(karte(json!({ "dok": dok.clone(), "schichten": [
+            { "schicht": "gelaende", "norm": [5.0, 1.0] }] }))
+        .is_err());
+        assert!(karte(json!({ "dok": dok.clone(), "schichten": [
+            { "schicht": "gelaende", "norm": [1.0] }] }))
+        .is_err());
+        assert!(karte(
+            json!({ "dok": dok.clone(), "karte_herrscht": false, "schichten": [
+            { "schicht": "gelaende", "norm": [0.0, 1.0] }] })
+        )
+        .is_err());
+        // 'karte_herrscht' muss ein Boolean sein.
+        assert!(karte(json!({ "dok": dok.clone(), "karte_herrscht": "ja" })).is_err());
+        // Krumme oder fehlende referenzierte Karte: Absage vor dem
+        // ersten Druckwert.
+        let mut kaputt = dok.clone();
+        kaputt["karten"]["relief"]["werte"] = json!([1, 2]);
+        assert!(karte(json!({ "dok": kaputt })).is_err());
+        assert!(karte(json!({ "dok": json!({
+            "gelaende": { "amplitude": 40.0, "karte": "nirgends" } }) }))
+        .is_err());
+    }
+
+    #[test]
+    fn atlas_mehrschicht_goldstempel() {
+        // Festgenagelt aus dem ersten ehrlichen Lauf dieser Maschine
+        // (2026-12-26, x86_64): Mehrschicht-Atlas mit Karten-Herrschaft
+        // durch die Bruecke — bitfur alle Zeiten.
+        let ctx = welt("atlas-mehr-gold");
+        let mut dok = atlas_karten_dok();
+        dok["bewaldung"] = json!({ "dichte": 0.002 });
+        let args = |zeit: f64| {
+            json!({ "kanten": 16, "laenge": 2048.0, "samen": "5ea1",
+                "zug": -8.0, "halbkugel": 1.0, "zeit": zeit, "x": 64.0, "z": 64.0,
+                "welt": { "dok": dok.clone(), "ruhe": 0.5, "schichten": [
+                    { "schicht": "gelaende" },
+                    { "schicht": "bewaldung", "okaven": 3, "gewicht": -0.25 },
+                ] } })
+        };
+        let v = ctx.call("meer.wetterkarte", args(4.5)).unwrap();
+        assert_eq!(v["druck"].as_f64().unwrap(), 102358.4630569913);
+        assert_eq!(v["wind_x"].as_f64().unwrap(), 10.370458982528215);
+        assert_eq!(v["wind_z"].as_f64().unwrap(), -3.473356309660571);
+        assert_eq!(v["karten_stempel"], json!("c2d0a3a59c33048b"));
+        assert_eq!(
+            v["atlas"]["feld_wert"].as_f64().unwrap(),
+            -0.5691646188497543
+        );
+        assert_eq!(
+            v["atlas"]["schichten"][1]["feld_wert"].as_f64().unwrap(),
+            0.27665847539901733
+        );
+        assert_eq!(v["atlas"]["schichten"][0]["quelle"], json!("karte"));
+        assert_eq!(v["atlas"]["schichten"][1]["quelle"], json!("feld"));
+        let d = ctx
+            .call("meer.wetter_drift", {
+                let mut a = kette_args();
+                a["welt"] = json!({ "dok": dok.clone(), "ruhe": 0.5, "schichten": [
+                        { "schicht": "gelaende" },
+                        { "schicht": "bewaldung", "okaven": 3, "gewicht": -0.25 },
+                    ] });
+                a
+            })
+            .unwrap();
+        assert_eq!(d["spur_stempel"], json!("120adedab0740b22"));
+        assert_eq!(d["stufen_stempel"], json!("38b5f23a0eac4455"));
+        assert_eq!(d["end"][0].as_f64().unwrap(), 299.9679870605469);
+        assert_eq!(d["end"][1].as_f64().unwrap(), 0.05797744169831276);
+        assert_eq!(d["end"][2].as_f64().unwrap(), -499.7925109863281);
+        assert_eq!(d["mittlere_drift"].as_f64().unwrap(), 0.10492483308574761);
     }
 
     // ── Segelkette (Folge-Box 5d: das Schiff fährt aus dem Wind) ──

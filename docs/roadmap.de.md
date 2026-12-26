@@ -961,7 +961,9 @@ Kein Seed-Glücksspiel.*
 geschlossen. Ehrlicher Rest, als Folge-Boxen am Ende dieses
 Abschnitts registriert: die M12-Wetterkarte als Weltbeschreibung und
 die Gischt-/Nässe-Speisung für M8. (Die Karte→Schiff-Driftkette
-landete am 2026-12-23 als Tür `meer.wetter_drift`.)*
+landete am 2026-12-23 als Tür `meer.wetter_drift`; die
+Wetterkarte als Weltbeschreibung schloss am 2026-12-26 mit dem
+zweiten Schlag — Mehrschicht-Atlas und Karten-Autorität.)*
 
 *Reihenfolge: spielbarer Inhalt kommt zuerst, damit die Engine früh anfassbar ist. (Der frühere Abschluss-Kasten M13 wurde am 2026-12-09 zurückgezogen — siehe sein Eintrag.)*
 
@@ -1055,7 +1057,7 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       Box bleibt offen, weil es noch keine M12-Wetterkarte gibt —
       die beiden Folge-Boxen unten tragen, was die Brücke bewusst
       nicht vorgetäuscht hat)
-- [ ] Wetterkarte als Weltbeschreibung (M12-Erweiterung): regionale
+- [x] Wetterkarte als Weltbeschreibung (M12-Erweiterung): regionale
       Wetteratlas aus den Feature-Regeln der Weltenzeugung speist die
       `meer.wetter*`-Brücke, damit Klima und Stürme aus der erzeugten
       Welt gelesen werden statt aus einer gesäten Synthetik
@@ -1068,8 +1070,24 @@ sobald die Medien-Grundlagen durch sind. Plan details:
       driftende Synthetik reitet mit `ruhe` darauf, bei `ruhe` 0
       steht das Feld weltenfest; Goldstempel, Parität gegen die
       Handablesung derselben Regel und Zwei-Welten-Test bewachen
-      den Atlas. Ehrlicher Rest: regionale Mehrschicht-Atlas und
-      Autorität der echten M12-Kartenregeln)
+      den Atlas. *Zweiter Schlag gelandet 2026-12-26:* der Atlas ist
+      mehrschichtig — `welt.schichten` listet 1..=8 Regeln mit
+      eigenem Keim, Oktaven und Klima-Gewicht (negatives Gewicht
+      kehrt die Schicht zum Hoch) — und die echten M12-Kartenregeln
+      haben Autorität: referenziert eine Schichtregel eine
+      Steuerkarte, herrscht ihre Zelle innerhalb des Kartenumfangs
+      (normiert aufs Feldband, Vorgabe-Norm der eigene
+      Wertevorrat, `norm` überschreibt; derselbe Nächste-Zellen-
+      Abtastweg wie das Dichte-Rezept der Streusaat), draußen liest
+      weiter das Rauschfeld; `karte_herrscht: false` schaltet die
+      Autorität ab, und die alte Ein-Schicht-Form bleibt bitgleich —
+      Listen-Eintrag und Altform antworten mit demselben JSON. Der
+      neue öffentliche `pcg::KartenLeser` hält die Karten-Formhoheit
+      in pcg; ein Mehrschicht-Goldstempel, die Bitgleichheits-Pforte
+      zur Altform sowie Karten-Herrschafts-, Normierungs-,
+      Flachkarten- und Abschalt-Tests bewachen den Schlag. Die
+      Gischt-/Nässe-Speisung aus 5b/5c-Daten bleibt als
+      Folge-Box registriert.)
 - [x] Karte→Schiff-Driftkette: `see_schwimmen` mit zeitveränderlichem
       Wind — die Wettergeschichte steuert die Lesestufe je Intervall,
       das braucht Blatt-Neuverbereitung je Intervall (registriert

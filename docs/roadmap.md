@@ -879,7 +879,9 @@ way around. No seed lottery.*
 remainder, registered as follow-up boxes at the end of this section:
 the M12 weather map as world description and the M8 spray/wetness
 feeds. (The map→ship drift chain landed 2026-12-23 as the
-`meer.wetter_drift` door.)*
+`meer.wetter_drift` door; the weather map as world description
+closed 2026-12-26 with its second strike — multi-layer atlases and
+card authority.)*
 
 *Work order: playable content comes first, so the engine can be explored early. (The former closer M13 was withdrawn 2026-12-09 — see its entry.)*
 
@@ -965,7 +967,7 @@ stack once the media basics are through. Plan details:
       form (quadratic root, no iteration); the box stays open because
       no M12 weather map exists yet — the two follow-up boxes below
       carry what the bridge deliberately did not fake)
-- [ ] Weather map as world description (M12 extension): regional
+- [x] Weather map as world description (M12 extension): regional
       weather atlases derived from the world-gen feature rules feed
       the `meer.wetter*` bridge, so climate and storms read from the
       generated world instead of a seeded synth (registered 2026-12-13
@@ -977,8 +979,23 @@ stack once the media basics are through. Plan details:
       "gelaende"), the drifting synth rides on top at weight `ruhe`,
       and at `ruhe` 0 the field stands world-fixed; a golden pin,
       parity against a hand readout of the same rule, and a
-      two-worlds test guard the atlas. Honest remainder: regional
-      multi-layer atlases and the authority of real M12 card rules)
+      two-worlds test guard the atlas. *Second strike landed
+      2026-12-26:* the atlas is multi-layer — `welt.schichten` lists
+      1..=8 rules with own keim, okaven and climate weight (negative
+      weights flip the layer into a high) — and the real M12 card
+      rules have authority: where a layer's rule references a
+      Steuerkarte, its cell value rules inside the card's extent
+      (normalized onto the field band, the card's own value range by
+      default, `norm` overrides; the very nearest-cell readout the
+      streusaat density recipe uses), while the noise field continues
+      outside; `karte_herrscht: false` opts out and the legacy
+      single-layer form stays bit-identical — list entry and legacy
+      form answer the same JSON. The new public `pcg::KartenLeser`
+      keeps card-form authority inside pcg; a multi-layer golden
+      stamp, the legacy-form parity gate and card authority,
+      normalization, flat-card and opt-out tests guard the strike.
+      The spray/wetness feeding from 5b/5c data stays registered as
+      the follow-up box.)
 - [x] Map→ship drift chain: `see_schwimmen` with time-varying wind —
       the weather history steers the read tier per interval, which
       needs per-interval tile re-baking (registered 2026-12-13 at the

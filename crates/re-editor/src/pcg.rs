@@ -281,7 +281,7 @@ const MAX_KARTEN_WERT: i64 = 1_000_000;
 const MAX_FAKTOR: f64 = 8.0;
 
 /// Nach erfolgreicher Prüfung: Maße und Daten einer Karte.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct KartenMass {
     ux: f64,
     uz: f64,
@@ -361,6 +361,59 @@ fn karten_auslesen(dok: &Value, name: &str) -> Result<KartenMass, String> {
         hoehe,
         werte,
     })
+}
+
+/// Der Karten-Leser (zweiter Schlag der DAUER-Box „Wetterkarte als
+/// Weltbeschreibung"): liest Maße und Werte einer Karte ein einziges
+/// Mal und tastet sie an jeder Stelle ab — derselbe Rechenweg wie das
+/// Dichte-Rezept der Streusaat (nächste Zelle vom Ursprung, scharfe
+/// Grenze, außerhalb ehrlich `None` statt geraten). Eine fehlende oder
+/// krumme Karte weist [`KartenLeser::lesen`] ehrlich ab, bevor der
+/// erste Punkt gelesen wird; was außerhalb gilt, entscheidet der
+/// Aufrufer.
+#[derive(Clone, Debug)]
+pub struct KartenLeser {
+    name: String,
+    m: KartenMass,
+}
+
+impl KartenLeser {
+    /// Liest und prüft eine Karte aus dem Dokument — Form vor Breite,
+    /// wie alle Kartenwege der Generateurin.
+    pub fn lesen(dok: &Value, name: &str) -> Result<Self, String> {
+        let m = karten_auslesen(dok, name)?;
+        Ok(Self {
+            name: name.to_string(),
+            m,
+        })
+    }
+    /// Der Name der Karte.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    /// Der Zellwert an einer Weltstelle — `None` außerhalb des Umfangs
+    /// und bei nicht endlichen Koordinaten.
+    pub fn abtast(&self, x: f64, z: f64) -> Option<i64> {
+        if !x.is_finite() || !z.is_finite() {
+            return None;
+        }
+        let (ix, iz) = zellen_index(&self.m, x, z);
+        let innen =
+            ix >= 0 && iz >= 0 && (ix as usize) < self.m.breite && (iz as usize) < self.m.hoehe;
+        if innen {
+            Some(self.m.werte[iz as usize * self.m.breite + ix as usize])
+        } else {
+            None
+        }
+    }
+    /// Der Wertevorrat der Karte (kleinster und größter Zellwert) —
+    /// die natürliche Normierungs-Spanne für Leser, die Kartenwerte als
+    /// Größen benutzen.
+    pub fn wertebereich(&self) -> (i64, i64) {
+        let lo = *self.m.werte.iter().min().unwrap_or(&0);
+        let hi = *self.m.werte.iter().max().unwrap_or(&0);
+        (lo, hi)
+    }
 }
 
 /// Die Kartennamen des Dokuments, sortiert — ehrliche Reportliste.
@@ -3188,6 +3241,39 @@ mod tests {
         let aussen = karten_abtasten(&dok, "biom", -1.0, 5.0).unwrap();
         assert_eq!(aussen["innerhalb"], json!(false));
         assert_eq!(aussen["wert"], Value::Null);
+    }
+
+    #[test]
+    fn karten_leser_stichproben_und_wertebereich() {
+        // Der Leser (Schlag zwei „Wetterkarte als Weltbeschreibung"):
+        // Stichproben wie die Abtast-Tuer, Wertevorrat ehrlich abgelesen,
+        // krumme Karte abgesagt — alles vor der ersten Klima-Zelle.
+        let werte: Vec<i64> = (0..16).map(|i| (i % 3) + 1).collect();
+        let dok = biom_karte(werte.clone());
+        let leser = KartenLeser::lesen(&dok, "biom").unwrap();
+        assert_eq!(leser.name(), "biom");
+        assert_eq!(leser.abtast(130.0, 5.0), Some(werte[1]));
+        assert_eq!(leser.abtast(0.0, 0.0), Some(werte[0]));
+        assert_eq!(leser.abtast(511.9, 511.9), Some(werte[15]));
+        assert_eq!(
+            leser.abtast(-1.0, 5.0),
+            None,
+            "ausserhalb raet der Leser nicht"
+        );
+        assert_eq!(leser.abtast(512.0, 5.0), None, "scharfe Grenze");
+        assert_eq!(leser.abtast(f64::NAN, 0.0), None);
+        assert_eq!(leser.wertebereich(), (1, 3));
+        // Flache Karte: Bereich oben == unten.
+        let flach = biom_karte(vec![5; 16]);
+        assert_eq!(
+            KartenLeser::lesen(&flach, "biom").unwrap().wertebereich(),
+            (5, 5)
+        );
+        // Krumme oder fehlende Karte: ehrliche Absage.
+        assert!(KartenLeser::lesen(&dok, "fehlend").is_err());
+        let mut krumm = dok.clone();
+        krumm["karten"]["biom"]["werte"] = json!([1, 2]);
+        assert!(KartenLeser::lesen(&krumm, "biom").is_err());
     }
 
     #[test]

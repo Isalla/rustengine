@@ -220,7 +220,7 @@ fn zwillinge_segeln_bitgleich() {
         zelle: None,
     };
     let (mut wa, mut wb) = (
-        SzenenWind::new(sc, [32.0, 32.0], 0.0).expect("Wind a"),
+        SzenenWind::new(sc.clone(), [32.0, 32.0], 0.0).expect("Wind a"),
         SzenenWind::new(sc, [32.0, 32.0], 0.0).expect("Wind b"),
     );
     let (mut pa, mut pb) = (

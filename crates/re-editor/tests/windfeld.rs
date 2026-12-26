@@ -196,7 +196,7 @@ fn zwillingslauf_bitgenau() {
         rahmen: rahmen(),
         zelle: None,
     };
-    let mut a = SzenenWind::new(cfg, [10.0, 20.0], 100.0).expect("Kartenwind a");
+    let mut a = SzenenWind::new(cfg.clone(), [10.0, 20.0], 100.0).expect("Kartenwind a");
     let mut b = SzenenWind::new(cfg, [10.0, 20.0], 100.0).expect("Kartenwind b");
     for t in 0..150u64 {
         let zeit = 100.0 + t as f64 / 15.0;

@@ -45,10 +45,10 @@ fn stapel_cfg() -> StackCfg {
 }
 
 /// Szenenwind über der Matte (16 Zellen à 4 m, Anker im Ursprung).
-fn wind_ueber(rahmen: Rahmen) -> SzenenWind {
+fn wind_ueber(rahmen: &Rahmen) -> SzenenWind {
     let sc = SzenenCfg {
         stapel: stapel_cfg(),
-        rahmen,
+        rahmen: rahmen.clone(),
         zelle: None,
     };
     SzenenWind::new(sc, [32.0, 32.0], 0.0).expect("Szenenwind")
@@ -90,7 +90,7 @@ fn trockenzeit_tastet_nichts_an() {
     let rahmen = karte();
     let deckel = glocke(-30_000.0);
     let mut m = matte();
-    let mut wind = wind_ueber(rahmen);
+    let mut wind = wind_ueber(&rahmen);
     // Nichtstun-Beweis nur, wenn die Karte wirklich nicht regnet.
     for z in 0..16 {
         for x in 0..16 {
@@ -134,7 +134,7 @@ fn regenflut_steigt_und_klemmt() {
     let rahmen = karte();
     let flut = glocke(30_000.0);
     let mut m = matte();
-    let mut wind = wind_ueber(rahmen);
+    let mut wind = wind_ueber(&rahmen);
     for z in 0..16 {
         for x in 0..16 {
             let r = wetter::regen(
@@ -180,7 +180,7 @@ fn sturm_trocknet_schneller_als_flaute() {
         ..karte()
     };
     let deckel = glocke(-30_000.0);
-    let (mut ws, mut wf) = (wind_ueber(sturm), wind_ueber(flaute));
+    let (mut ws, mut wf) = (wind_ueber(&sturm), wind_ueber(&flaute));
     let (mut ms, mut mf) = (matte(), matte());
     // Beide Felder einschwingen — der Karte nacheilen.
     for takt in 0..120 {
@@ -238,7 +238,7 @@ fn zwillingsfels_bleibt_bitgleich() {
     let rahmen = karte();
     let (flut, deckel) = (glocke(30_000.0), glocke(-30_000.0));
     let fahrt = |i: u64| [32.0 + (i % 7) as f32 * 3.0, 32.0 - (i % 5) as f32 * 2.0];
-    let (mut wa, mut wb) = (wind_ueber(rahmen), wind_ueber(rahmen));
+    let (mut wa, mut wb) = (wind_ueber(&rahmen), wind_ueber(&rahmen));
     let (mut ma, mut mb) = (matte(), matte());
     for takt in 0..90u64 {
         let zeit = takt as f64;

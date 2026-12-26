@@ -20,7 +20,7 @@ use re_fields::{FieldStack, StackCfg};
 
 /// Wetterbau der Szene: Bauvorschrift des Stapels und Rahmen der
 /// Karte (optional mit Autoren-Tiefdruckzelle) reisen zusammen.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct SzenenCfg {
     /// Bauvorschrift des Clipmap-Stapels (Ebenen, Gitter, Kräfte).
     pub stapel: StackCfg,
