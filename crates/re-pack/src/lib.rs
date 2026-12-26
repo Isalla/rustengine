@@ -21,7 +21,8 @@
 //! Manifest. Das Ketten-Buch ([`kette`]) hält die Landkarte, welcher
 //! Patch auf welchen Stand (Ketten-Hash) zieht. Die Ross-Seite ([`ross`]) exportiert dieselbe Auslage
 //! als `.rpp`-Install-Paket im Format des Betriebssystems Ross
-//! (`rossmod::container`, RPP1) — Krypto-Haken wie dort, Platzhalter
+//! (`rossmod::container`, RPP1; ABI `ross/1` flach, `ross/2` mit
+//! Datei-Zweck-Verzeichnis) — Krypto-Haken wie dort, Platzhalter
 //! bis zur Krypto-Freigabe. Die Executable-Seite ([`rex`]) fertigt
 //! daraus die startbare `.rex` (ELF64 + Signatursatz, Ross §17).
 

@@ -41,9 +41,60 @@ Sektionen `[id] [iface] [role] [grant]` aus dem Zielbild (docs/00 §3)
 sind künftige Ross-Stufen; sie zu schreiben versiegelte heute ein Bild,
 das Ross ablehnt. Darum prüft `Manifest` jedes Feld gegen Ross' exakte
 Regeln (umgekehrte Punkt-Notation klein, `x.y.z` ohne führende Nullen,
-`abi = "ross/1"`, Capability-Zeichen) und `to_toml` schreibt, was Ross
-*heute* annimmt. `manifest_parse` spiegelt dieselbe Grammatik in der
-Leserichtung.
+Capability-Zeichen) und `to_toml` schreibt, was Ross *heute* annimmt.
+`manifest_parse` spiegelt dieselbe Grammatik in der Leserichtung. Zwei
+ABIs sind bekannt: das Grund-ABI `SUPPORTED_ABI = "ross/1"` (die fünf
+flachen Felder) und `ABI_DATEIZWECK = "ross/2"`, das darunter das
+Datei-Verzeichnis einführt.
+
+## Datei-Zweck (`ross/2`, Ross M12)
+
+Ross-Stufe M12 (docs/29/30) führte ein signiertes **Datei-Verzeichnis**
+ein: jede Datei eines Pakets erklärt im Manifest ihren **Zweck**, und
+ein Spiel lädt nach Zweck — nie nach Endung geraten (die §17-Lehre, der
+`bild.pdf.rex`-Trick). `re_pack::ross` spiegelt diese ganze Schicht:
+
+* `Dateizweck` spiegelt `rosslib::Dateizweck` (elf Varianten —
+  `Einstieg`, `Bibliothek`, `Ressource`, `Modell`, `Shader`,
+  `Konfiguration`, `Uebersetzung`, `Icon`, `Lizenz`, `Daten`,
+  `Sonstiges`) mit `as_str` / `aus_kennung` / `ist_ausfuehrbar`. Nur die
+  bekannte Kleinschreibung parst; sonst `None`, damit ein unbekannter
+  Zweck nie still als harmlos gilt.
+* `Manifest` wächst um `einstieg: Option<String>` und
+  `dateien: Vec<Datei>` (`Datei { pfad, zweck, sha256 }`). `to_toml`
+  schreibt die Top-Level-Felder vor den wiederholten `[[datei]]`-Blöcken
+  — genau die Ordnung, die Ross' Parser verlangt — und `manifest_parse`
+  liest sie zum Fixpunkt zurück. Strenge ABI-Trennung: die Zweck-Felder
+  gehören nur zu `ross/2`; ein `ross/1`-Manifest mit ihnen wird
+  abgelehnt (`FeldNichtInAbi`), und `ross/2` ohne `einstieg` oder ohne
+  jedes `[[datei]]` ebenfalls. Pfade bleiben im Paket (kein `/`, `..`,
+  `\`, `//`), sha256 ist 64-stelliger Kleinbuchstaben-Hex, und kein Pfad
+  darf zweimal deklariert sein.
+* `DateiKatalog::aus_manifest` ist die Laufzeit-Leseansicht:
+  `was_ist(pfad)`, `dateien_mit_zweck(zweck)`, `einstieg()`,
+  `ist_ausfuehrbar(pfad)`, `alle()`. Sie baut nur aus dem signierten
+  Manifest, nie aus dem Dateisystem — darum bleiben nicht deklarierte
+  Reste unsichtbar und nie ausführbar. Ein Zweck erteilt kein Recht
+  (das bleiben `capabilities` + Konsent); `ist_ausfuehrbar` meldet genau
+  den deklarierten `Einstieg` und sonst nichts.
+* `pruefe_verzeichnis(manifest, container_pfade)` ist die fail-closed-
+  Prüfung über die Manifest-Grenze (M12-2): genau ein `Einstieg`-Eintrag,
+  das Feld `einstieg` zeigt auf denselben Pfad, der Pfad ist als echte
+  Datei im Container, und Deckung nach beiden Seiten — kein Geisterpfad,
+  keine blind mitgeführte Datei. Jeder Verstoß gibt einen `ZweckFehler`
+  und lehnt das Paket ab. `ross/1` geht unverändert durch, damit ältere
+  Pakete bitgenau weiter funktionieren.
+
+`export` läuft diese Prüfung vor dem Verpacken: ein `ross/2`-Manifest
+wird nur geschrieben, wenn sein deklariertes Verzeichnis den
+Auslage-Baum exakt deckt.
+
+Ehrlicher Rand: die CLI `re-pack ross` schreibt weiterhin `ross/1`. Ein
+Zweck-Verzeichnis per Kommandozeile zu entwerfen, darf Zwecke nicht aus
+Dateiendungen raten — das bräche §17 —, darum hält die CLI das flache
+Manifest; `ross/2` entsteht über die Bibliothek (des Editors Exportpfad
+setzt `einstieg`/`dateien` bewusst).
+
 
 ## Verleger-Beglaubigung
 
@@ -150,7 +201,14 @@ unbeglaubigt oder fehlt (nach Prüfung aller übergebenen Dateien). Ohne
 gebautes `RPP1`-Goldbild (Feldbreiten und -reihenfolge können nicht
 fortlaufen), schickt ein gezerrtes Byte durch die Abwehrkette und
 prüft die Manifest-Grammatik gegen Ross' Annahme- und
-Ablehnungsfälle. `crates/re-pack/tests/rex.rs` tut dasselbe für
+Ablehnungsfälle. Die `ross/2`-Datei-Verzeichnis-Schicht ist ebenso
+genagelt: der `to_toml`/`manifest_parse`-Fixpunkt, die strenge
+ABI-Trennung (Zweck-Felder unter `ross/1` abgelehnt), der §17-Katalog-
+Lesung (eine `.rex`-*Bibliothek* ist nie ausführbar), die fail-closed-
+`pruefe_verzeichnis` (Geisterpfad, blinde Datei, mehrdeutiger oder
+zwieträchtiger Einstieg) und ein `ross/2`-End-zu-End-Export, dessen
+deklarierte Zwecke den Auslage-Baum decken müssen.
+`crates/re-pack/tests/rex.rs` tut dasselbe für
 `.rex`: Goldbild des Schweifs, die volle Form-Ablehnungskette
 (32-Bit, Big-Endian, falsche Version, `ET_REL`, `ET_CORE`, fremde
 Maschine, ragende Programmtabelle) und der lebende Rundlauf am

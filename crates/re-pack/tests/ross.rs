@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use re_pack::ross::{
-    self, Class, Contents, DevSigner, DevVerifier, Manifest, PublisherList, PublisherVerifier,
-    MAGIC, SUPPORTED_ABI,
+    self, Class, Contents, Datei, DateiKatalog, Dateizweck, DevSigner, DevVerifier, Manifest,
+    PublisherList, PublisherVerifier, ZweckFehler, ABI_DATEIZWECK, MAGIC, SUPPORTED_ABI,
 };
 
 fn probe(tag: &str) -> PathBuf {
@@ -25,6 +25,8 @@ fn manifest() -> Manifest {
         class: Class::Optional,
         abi: SUPPORTED_ABI.into(),
         capabilities: vec!["display".into(), "audio".into()],
+        einstieg: None,
+        dateien: Vec::new(),
     }
 }
 
@@ -498,4 +500,307 @@ fn verleger_pruefung_geht_der_signatur_voran() {
         2,
         "beglaubigter Schlüssel erreicht Backend"
     );
+}
+
+// ---------- ross/2: Datei-Zweck-Verzeichnis (Ross M12, Downstream-Handoff) ----------
+
+/// Der kanonische Zweck-Durchstich: Kennung ↔ Zweck ist bijektiv und streng.
+#[test]
+fn zweck_kennungen_sind_umkehrbar_und_streng() {
+    for z in [
+        Dateizweck::Einstieg,
+        Dateizweck::Bibliothek,
+        Dateizweck::Ressource,
+        Dateizweck::Modell,
+        Dateizweck::Shader,
+        Dateizweck::Konfiguration,
+        Dateizweck::Uebersetzung,
+        Dateizweck::Icon,
+        Dateizweck::Lizenz,
+        Dateizweck::Daten,
+        Dateizweck::Sonstiges,
+    ] {
+        assert_eq!(Dateizweck::aus_kennung(z.as_str()), Some(z), "{z:?}");
+    }
+    // Großschreibung, Leerzeichen, Erfundenes: nichts darf still als harmlos gelten.
+    for k in ["Einstieg", "einstieg ", "ausfuehrbar", "", "executable"] {
+        assert_eq!(Dateizweck::aus_kennung(k), None, "{k:?}");
+    }
+    // §17: Nur der Einstieg wird ausgeführt.
+    assert!(Dateizweck::Einstieg.ist_ausfuehrbar());
+    assert!(!Dateizweck::Bibliothek.ist_ausfuehrbar());
+    assert!(!Dateizweck::Ressource.ist_ausfuehrbar());
+}
+
+/// Ein vollständiges `ross/2`-Manifest, wie Ross es schreibt.
+fn v2_manifest() -> Manifest {
+    let sha = "a".repeat(64);
+    Manifest {
+        name: "spiele.raider".into(),
+        version: "0.2.1".into(),
+        class: Class::Optional,
+        abi: ABI_DATEIZWECK.into(),
+        capabilities: vec!["display".into()],
+        einstieg: Some("raider.rex".into()),
+        dateien: vec![
+            Datei {
+                pfad: "raider.rex".into(),
+                zweck: Dateizweck::Einstieg,
+                sha256: None,
+            },
+            Datei {
+                pfad: "daten/held.png".into(),
+                zweck: Dateizweck::Ressource,
+                sha256: Some(sha),
+            },
+            Datei {
+                pfad: "lib/physik.rex".into(),
+                zweck: Dateizweck::Bibliothek,
+                sha256: None,
+            },
+        ],
+    }
+}
+
+/// Schreiben → Lesen → Schreiben ist ein Fixpunkt, und die Top-Level-Felder
+/// stehen vor den `[[datei]]`-Blöcken (Ross' Parser verlangt genau diese Ordnung).
+#[test]
+fn ross2_manifest_runderlauf_ist_fixpunkt() {
+    let m = v2_manifest();
+    let text = m.to_toml();
+    // Ordnung: einstieg vor den Blöcken; jeder Block pfad/zweck[/sha256].
+    let ei = text.find("einstieg =").unwrap();
+    let block = text.find("[[datei]]").unwrap();
+    assert!(ei < block, "Top-Level-Feld vor dem ersten Block");
+    // Der Rückweg ist bitgleich (kein Feld geht verloren, keines erfindet sich).
+    let zurueck = ross::manifest_parse(&text).expect("Ross-gültig");
+    assert_eq!(zurueck, m);
+    assert_eq!(zurueck.to_toml(), text, "Schreiben ist ein Fixpunkt");
+}
+
+/// Die Grammatik lehnt ab, was Ross ablehnt — fail-closed, nie ratend.
+#[test]
+fn ross2_grammatik_lehnt_ab_wie_ross() {
+    // ross/2 ohne Einstieg-Feld.
+    assert!(ross::manifest_parse(
+        "name = \"game.x\"\nversion = \"1.0.0\"\nclass = \"optional\"\nabi = \"ross/2\"\n\n[[datei]]\npfad = \"a.rex\"\nzweck = \"einstieg\"\n"
+    )
+    .is_err());
+    // ross/2 ohne jedes [[datei]].
+    assert!(ross::manifest_parse(
+        "name = \"game.x\"\nversion = \"1.0.0\"\nclass = \"optional\"\nabi = \"ross/2\"\neinstieg = \"a.rex\"\n"
+    )
+    .is_err());
+    // Zweck-Felder im Grund-ABI (`ross/1`): nicht interpretierbar, darum abgelehnt.
+    assert!(ross::manifest_parse(
+        "name = \"game.x\"\nversion = \"1.0.0\"\nclass = \"optional\"\nabi = \"ross/1\"\neinstieg = \"a.rex\"\n"
+    )
+    .is_err());
+    assert!(ross::manifest_parse(
+        "name = \"game.x\"\nversion = \"1.0.0\"\nclass = \"optional\"\nabi = \"ross/1\"\n\n[[datei]]\npfad = \"a.rex\"\nzweck = \"daten\"\n"
+    )
+    .is_err());
+    // Ein [[datei]]-Block ohne Zweck (oder ohne Pfad) ist unvollständig.
+    assert!(ross::manifest_parse(
+        "name = \"game.x\"\nversion = \"1.0.0\"\nclass = \"optional\"\nabi = \"ross/2\"\neinstieg = \"a.rex\"\n\n[[datei]]\npfad = \"a.rex\"\n"
+    )
+    .is_err());
+    // Unbekannter Zweck, ausbrechender Pfad, Nicht-Hex-Hash, Doppelung.
+    assert!(ross::manifest_parse(
+        "name = \"game.x\"\nversion = \"1.0.0\"\nclass = \"optional\"\nabi = \"ross/2\"\neinstieg = \"a.rex\"\n\n[[datei]]\npfad = \"a.rex\"\nzweck = \"ausfuehrbar\"\n"
+    )
+    .is_err());
+    assert!(ross::manifest_parse(
+        "name = \"game.x\"\nversion = \"1.0.0\"\nclass = \"optional\"\nabi = \"ross/2\"\neinstieg = \"../../etc/passwd\"\n\n[[datei]]\npfad = \"a.rex\"\nzweck = \"einstieg\"\n"
+    )
+    .is_err());
+    assert!(ross::manifest_parse(
+        "name = \"game.x\"\nversion = \"1.0.0\"\nclass = \"optional\"\nabi = \"ross/2\"\neinstieg = \"a.rex\"\n\n[[datei]]\npfad = \"a.rex\"\nzweck = \"einstieg\"\nsha256 = \"keinhex\"\n"
+    )
+    .is_err());
+    assert!(ross::manifest_parse(
+        "name = \"game.x\"\nversion = \"1.0.0\"\nclass = \"optional\"\nabi = \"ross/2\"\neinstieg = \"a.rex\"\n\n[[datei]]\npfad = \"a.rex\"\nzweck = \"einstieg\"\n\n[[datei]]\npfad = \"a.rex\"\nzweck = \"daten\"\n"
+    )
+    .is_err());
+    // Block-Feld außerhalb eines Blocks ist Syntaxfehler.
+    assert!(ross::manifest_parse(
+        "name = \"game.x\"\nversion = \"1.0.0\"\nclass = \"optional\"\nabi = \"ross/2\"\neinstieg = \"a.rex\"\npfad = \"a.rex\"\n\n[[datei]]\npfad = \"a.rex\"\nzweck = \"einstieg\"\n"
+    )
+    .is_err());
+}
+
+/// Der Katalog ist die Leseansicht: lädt nach Zweck, rät nie nach Endung (§17).
+#[test]
+fn katalog_liest_nach_zweck_nicht_nach_endung() {
+    let k = DateiKatalog::aus_manifest(&v2_manifest());
+    assert_eq!(k.anzahl(), 3);
+    assert_eq!(k.einstieg(), Some("raider.rex"));
+    // Eine `.rex`-Bibliothek ist Daten, nicht Start — die Endung lügt.
+    assert!(k.ist_ausfuehrbar("raider.rex"));
+    assert!(!k.ist_ausfuehrbar("lib/physik.rex"));
+    assert!(!k.ist_ausfuehrbar("daten/held.png"));
+    // Nur deklarierte Dateien haben einen Zweck; erfundene sind unsichtbar.
+    assert_eq!(k.was_ist("scratch/rest.dat"), None);
+    let mut res = k.dateien_mit_zweck(Dateizweck::Ressource);
+    res.sort_unstable();
+    assert_eq!(res, vec!["daten/held.png"]);
+    assert_eq!(
+        k.dateien_mit_zweck(Dateizweck::Einstieg),
+        vec!["raider.rex"]
+    );
+    assert_eq!(k.alle().count(), 3);
+    // ross/1 hat keinen Zweck — der Katalog ist leer, ohne dass das ein Fehler wäre.
+    let leer = DateiKatalog::aus_manifest(
+        &ross::manifest_parse(
+            "name = \"shell.ross\"\nversion = \"1.0.0\"\nclass = \"system\"\nabi = \"ross/1\"\n",
+        )
+        .unwrap(),
+    );
+    assert_eq!(leer.anzahl(), 0);
+    assert_eq!(leer.einstieg(), None);
+    assert!(!leer.ist_ausfuehrbar("irgendwas"));
+}
+
+/// Die Verzeichnis-Prüfung ist fail-closed über Manifest-Grenzen hinweg.
+#[test]
+fn verzeichnis_pruefung_deckt_realitaet() {
+    let container = || {
+        vec![
+            "raider.rex".to_string(),
+            "daten/held.png".into(),
+            "lib/physik.rex".into(),
+        ]
+    };
+    assert_eq!(
+        ross::pruefe_verzeichnis(&v2_manifest(), &container()),
+        Ok(())
+    );
+
+    // ross/1 geht ungeprüft durch, egal welche Dateien mitlaufen.
+    let alt = Manifest {
+        abi: SUPPORTED_ABI.into(),
+        ..v2_als_ross1()
+    };
+    assert_eq!(ross::pruefe_verzeichnis(&alt, &container()), Ok(()));
+
+    // Geisterpfad: deklariert, aber keine Datei im Container.
+    let mut m = v2_manifest();
+    m.dateien.push(Datei {
+        pfad: "daten/fehlt.bin".into(),
+        zweck: Dateizweck::Daten,
+        sha256: None,
+    });
+    assert_eq!(
+        ross::pruefe_verzeichnis(&m, &container()),
+        Err(ZweckFehler::DateiFehlt("daten/fehlt.bin".into()))
+    );
+
+    // Blinde Datei: im Container, aber ohne deklarierten Zweck.
+    let mut blind = container();
+    blind.push("daten/uebersehen.bin".into());
+    assert_eq!(
+        ross::pruefe_verzeichnis(&v2_manifest(), &blind),
+        Err(ZweckFehler::ZweckFehlt("daten/uebersehen.bin".into()))
+    );
+
+    // Mehrdeutiger Einstieg: zwei Dateien mit Zweck Einstieg.
+    let mut zwei = v2_manifest();
+    zwei.dateien.push(Datei {
+        pfad: "lib/physik.rex".into(),
+        zweck: Dateizweck::Einstieg,
+        sha256: None,
+    });
+    assert_eq!(
+        ross::pruefe_verzeichnis(&zwei, &container()),
+        Err(ZweckFehler::MehrdeutigerEinstieg)
+    );
+
+    // Zwist: Feld zeigt auf einen anderen Pfad als der einzige Einstieg.
+    let mut zwist = v2_manifest();
+    zwist.einstieg = Some("daten/held.png".into());
+    assert_eq!(
+        ross::pruefe_verzeichnis(&zwist, &container()),
+        Err(ZweckFehler::EinstiegZwist {
+            feld: "daten/held.png".into(),
+            verzeichnis: "raider.rex".into(),
+        })
+    );
+}
+
+/// Ein `ross/1`-Manifest ohne Zweck-Felder (als Ausgang für obige Prüfreihenfolge).
+fn v2_als_ross1() -> Manifest {
+    Manifest {
+        name: "shell.ross".into(),
+        version: "1.0.0".into(),
+        class: Class::System,
+        abi: SUPPORTED_ABI.into(),
+        capabilities: Vec::new(),
+        einstieg: None,
+        dateien: Vec::new(),
+    }
+}
+
+/// Der ganze Weg: ein Spielbaum wird `ross/2` verpackt, Ross-lesbar inspiziert,
+/// und die Engine lädt ihre Assets nach Zweck — nie nach Endung.
+#[test]
+fn export_ross2_legt_zweck_verzeichnis_ab() {
+    let welt = probe("rpp2");
+    let baum = welt.join("auslage");
+    std::fs::create_dir_all(baum.join("daten")).unwrap();
+    std::fs::create_dir_all(baum.join("lib")).unwrap();
+    std::fs::write(baum.join("raider.rex"), b"LAST").unwrap();
+    std::fs::write(baum.join("daten").join("held.png"), b"PNG").unwrap();
+    std::fs::write(baum.join("lib").join("physik.rex"), b"LIB").unwrap();
+
+    let ausgang = welt.join("spiel.rpp");
+    let n = ross::export(
+        &baum,
+        &v2_manifest(),
+        &ausgang,
+        &ross::Sha256,
+        &DevSigner::new("re-pack-dev"),
+    )
+    .expect("Ross/2-Export");
+    assert_eq!(n, 3);
+
+    let bytes = std::fs::read(&ausgang).unwrap();
+    let inhalt: Contents = ross::inspect(&bytes).expect("Ross-lesbar");
+    let m = ross::manifest_parse(std::str::from_utf8(&inhalt.manifest).unwrap()).unwrap();
+    assert_eq!(m.abi, ABI_DATEIZWECK);
+    // Der Katalog liest aus dem inspizierten Manifest — dieselbe Leseansicht wie zur Laufzeit.
+    let katalog = DateiKatalog::aus_manifest(&m);
+    assert!(katalog.ist_ausfuehrbar("raider.rex"));
+    assert!(
+        !katalog.ist_ausfuehrbar("lib/physik.rex"),
+        "eine .rex-Bibliothek ist kein Start"
+    );
+    assert_eq!(
+        katalog.dateien_mit_zweck(Dateizweck::Ressource),
+        vec!["daten/held.png"]
+    );
+
+    // Deterministisch: derselbe Baum, nochmal verpackt, bitgleich.
+    let zweiter = welt.join("s2.rpp");
+    ross::export(
+        &baum,
+        &v2_manifest(),
+        &zweiter,
+        &ross::Sha256,
+        &DevSigner::new("re-pack-dev"),
+    )
+    .unwrap();
+    assert_eq!(bytes, std::fs::read(&zweiter).unwrap());
+
+    // Ein blinder Baum: eine nicht deklarierte Datei im Baum macht den Export zunichte.
+    std::fs::write(baum.join("lib").join("uebersehen.bin"), b"x").unwrap();
+    let err = ross::export(
+        &baum,
+        &v2_manifest(),
+        &welt.join("p2.rpp"),
+        &ross::Sha256,
+        &DevSigner::new("re-pack-dev"),
+    )
+    .expect_err("blinde Datei wird abgelehnt");
+    assert!(err.to_string().contains("ZweckFehlt"), "{err}");
+    std::fs::remove_dir_all(&welt).unwrap();
 }

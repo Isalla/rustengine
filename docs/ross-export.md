@@ -40,9 +40,56 @@ no unknown keys, no duplicates. The `[id] [iface] [role] [grant]`
 sections from the target picture (docs/00 §3) are future Ross stages;
 writing them today would seal a package Ross rejects. So `Manifest`
 validates every field against Ross' exact rules (reverse-dotted
-lowercase names, `x.y.z` without leading zeros, `abi = "ross/1"`,
-capability charset) and `to_toml` writes what Ross accepts *today*.
-`manifest_parse` mirrors the same grammar in the reading direction.
+lowercase names, `x.y.z` without leading zeros, capability charset) and
+`to_toml` writes what Ross accepts *today*. `manifest_parse` mirrors the
+same grammar in the reading direction. Two ABIs are known: the base
+`SUPPORTED_ABI = "ross/1"` (the five flat fields) and
+`ABI_DATEIZWECK = "ross/2"`, which adds the file directory below.
+
+## File purposes (`ross/2`, Ross M12)
+
+Ross milestone M12 (docs/29/30) introduced a signed **file directory**:
+each file in a package declares its **purpose** in the manifest, and a
+game loads by purpose — never by guessing the extension (the §17 lesson,
+`bild.pdf.rex` trick). `re_pack::ross` mirrors this whole layer:
+
+* `Dateizweck` mirrors `rosslib::Dateizweck` (eleven variants —
+  `Einstieg`, `Bibliothek`, `Ressource`, `Modell`, `Shader`,
+  `Konfiguration`, `Uebersetzung`, `Icon`, `Lizenz`, `Daten`,
+  `Sonstiges`) with `as_str` / `aus_kennung` / `ist_ausfuehrbar`. Only
+  the lowercase known spellings parse; anything else is `None`, so an
+  unknown purpose never silently counts as harmless.
+* `Manifest` grows `einstieg: Option<String>` and `dateien: Vec<Datei>`
+  (`Datei { pfad, zweck, sha256 }`). `to_toml` writes the top-level
+  fields before the repeated `[[datei]]` blocks — the order Ross' parser
+  requires — and `manifest_parse` reads them back to a fix point. Strict
+  ABI split: the purpose fields belong only to `ross/2`; a `ross/1`
+  manifest carrying them is rejected (`FeldNichtInAbi`), and `ross/2`
+  without `einstieg` or without any `[[datei]]` is rejected too. Paths
+  must stay inside the package (no `/`, `..`, `\`, `//`), sha256 must be
+  64 lowercase hex, and no path may be declared twice.
+* `DateiKatalog::aus_manifest` is the runtime read view: `was_ist(pfad)`,
+  `dateien_mit_zweck(zweck)`, `einstieg()`, `ist_ausfuehrbar(pfad)`,
+  `alle()`. It is built from the signed manifest only, never from the
+  filesystem — so undeclared leftovers stay invisible and are never
+  executable. A purpose grants no right (`capabilities` + consent still
+  do); `ist_ausfuehrbar` reports the declared `Einstieg` and nothing else.
+* `pruefe_verzeichnis(manifest, container_paths)` is the fail-closed
+  directory check across the manifest boundary (M12-2): exactly one
+  `Einstieg` entry, the `einstieg` field pointing at that same path, that
+  path present as a real file, and coverage in both directions — no
+  ghost path, no blindly carried file. Any breach returns a
+  `ZweckFehler`, which rejects the package. `ross/1` passes through
+  unchanged, so older packages keep working bit-exactly.
+
+`export` runs this check before packing: a `ross/2` manifest is only
+written if its declared directory covers the staging tree exactly.
+
+Honest edge: the `re-pack ross` **CLI** still writes `ross/1`. Authoring
+a purpose catalog from the command line cannot guess purposes from file
+extensions without breaking §17, so the CLI keeps emitting the flat
+manifest; `ross/2` is authored through the library (the editor's export
+path sets `einstieg`/`dateien` deliberately).
 
 ## Publisher certification
 
@@ -142,7 +189,13 @@ command exit with status 1 (after checking all supplied files). Without
 `crates/re-pack/tests/ross.rs` pins the layout against a hand-built
 `RPP1` golden image (field widths and order cannot drift), sends a
 tampered byte through the rejection path and parses the manifest
-grammar against Ross' acceptance and refusal cases.
+grammar against Ross' acceptance and refusal cases. The `ross/2` file
+directory is pinned the same way: the `to_toml`/`manifest_parse` fix
+point, the strict ABI split (purpose fields rejected under `ross/1`),
+the §17 catalog read (a `.rex` *library* is never executable), the
+fail-closed `pruefe_verzeichnis` (ghost path, blind file, ambiguous or
+quarrelling entry), and an end-to-end `ross/2` export whose declared
+purposes must cover the staging tree.
 `crates/re-pack/tests/rex.rs` does the same for `.rex`: golden trailer
 bytes, the full form-rejection chain (32-bit, big-endian, wrong
 version, `ET_REL`, `ET_CORE`, wrong machine, escaping program headers)

@@ -29,6 +29,13 @@
 //! herum — manifest.toml plus die Dateien der Auslage (Rpakete,
 //! ausführbare Last, Icon). Ein Spiel für Ross exportieren heißt:
 //! die `assemble`-Auslage durch [`export`] in ein `.rpp` legen.
+//!
+//! Zwei ABIs kennt das Modul: das Grund-ABI `ross/1` (die fünf flachen
+//! Felder) und `ross/2` (Ross M12) mit dem signierten **Datei-Verzeichnis**
+//! — [`Dateizweck`], [`Datei`]-Einträge, Top-Level-Feld `einstieg`. Eine
+//! Engine lädt dann **nach Zweck**, nie nach Endung (§17). [`DateiKatalog`]
+//! ist die Laufzeit-Leseansicht, [`pruefe_verzeichnis`] die fail-closed-
+//! Prüfung der Deklaration gegen den echten Container.
 
 use std::path::Path;
 
@@ -46,8 +53,12 @@ const MAX_MANIFEST: usize = 1 << 20; // 1 MiB
 const MAX_FILES: usize = 10_000;
 const MAX_SIG_BLOCK: usize = 4096;
 
-/// Das einzige ABI, das Ross M1 versteht.
+/// Das Grund-ABI, das Ross M1 versteht (nur die fünf flachen Felder).
 pub const SUPPORTED_ABI: &str = "ross/1";
+/// Das Datei-/Zweck-ABI (Ross M12): einführt `einstieg` und `[[datei]]`.
+/// Ein `ross/1`-Leser lehnt diese Felder ab — darum schreibt der Export sie
+/// nur, wenn das Manifest sich selbst über `abi = "ross/2"` erklärt.
+pub const ABI_DATEIZWECK: &str = "ross/2";
 
 // ---------- Krypto-Haken (Spiegel der Ross-Traits) ----------
 
@@ -558,6 +569,116 @@ pub fn valid_capability(s: &str) -> bool {
         })
 }
 
+// ---------- Datei-Zweck (Spiegel von `rosslib::Dateizweck`, Ross M12) ----------
+
+/// Der deklarierte **Zweck** einer Datei im Paket (Ross `rosslib::Dateizweck`).
+/// Er **ersetzt das Raten nach Endung** und erbt so die §17-Lehre: einer Datei
+/// wird nie aufgrund ihres Namens vertraut, sondern nur aufgrund des im
+/// signierten Manifests deklarierten Zwecks. Die Kleinschreibungs-Kennungen
+/// sind die Manifest-Syntax (Spiegel zu `Dateizweck::as_str`/`aus_kennung`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dateizweck {
+    /// Die startbare Datei (die `.rex`). Die einzige, die ausgeführt wird.
+    Einstieg,
+    /// Mitgeführte Bibliothek — wird geladen, nicht direkt gestartet.
+    Bibliothek,
+    /// Asset (Bild, Ton, Mesh, Textur).
+    Ressource,
+    /// KI-Modell-Gewichte.
+    Modell,
+    /// GPU-Programm (nur über die Grafik-Pipeline).
+    Shader,
+    /// Vorgaben des Pakets.
+    Konfiguration,
+    /// Locale-/Übersetzungstexte.
+    Uebersetzung,
+    /// Anzeigebild für Desktop/Raster.
+    Icon,
+    /// Rechts-/Quellennachweis.
+    Lizenz,
+    /// Spielstand-/Cache-Schema, Datendatei.
+    Daten,
+    /// Deklariert, aber ohne Sonderbehandlung.
+    Sonstiges,
+}
+
+impl Dateizweck {
+    /// Kanonische Kleinschreibungs-Kennung (Manifest-Wert).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Dateizweck::Einstieg => "einstieg",
+            Dateizweck::Bibliothek => "bibliothek",
+            Dateizweck::Ressource => "ressource",
+            Dateizweck::Modell => "modell",
+            Dateizweck::Shader => "shader",
+            Dateizweck::Konfiguration => "konfiguration",
+            Dateizweck::Uebersetzung => "uebersetzung",
+            Dateizweck::Icon => "icon",
+            Dateizweck::Lizenz => "lizenz",
+            Dateizweck::Daten => "daten",
+            Dateizweck::Sonstiges => "sonstiges",
+        }
+    }
+
+    /// Kennung → Zweck. Streng: nur die bekannte Kleinschreibung, sonst `None`
+    /// (ein unbekannter Zweck darf nie stillschweigend als harmlos gelten).
+    pub fn aus_kennung(s: &str) -> Option<Dateizweck> {
+        Some(match s {
+            "einstieg" => Dateizweck::Einstieg,
+            "bibliothek" => Dateizweck::Bibliothek,
+            "ressource" => Dateizweck::Ressource,
+            "modell" => Dateizweck::Modell,
+            "shader" => Dateizweck::Shader,
+            "konfiguration" => Dateizweck::Konfiguration,
+            "uebersetzung" => Dateizweck::Uebersetzung,
+            "icon" => Dateizweck::Icon,
+            "lizenz" => Dateizweck::Lizenz,
+            "daten" => Dateizweck::Daten,
+            "sonstiges" => Dateizweck::Sonstiges,
+            _ => return None,
+        })
+    }
+
+    /// §17 / Grundregel: Nur der Einstieg wird ausgeführt.
+    pub fn ist_ausfuehrbar(self) -> bool {
+        matches!(self, Dateizweck::Einstieg)
+    }
+}
+
+/// Ein Datei-Eintrag des Verzeichnisses (`ross/2`): Pfad + Zweck + optionaler
+/// Einzel-Hash (Spiegel zu `rossmod::manifest::Datei`). Der Hash ist erst mit
+/// der Krypto-Wurzel real; Pflicht ist er nicht — der Parser erkennt nur die Form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Datei {
+    pub pfad: String,
+    pub zweck: Dateizweck,
+    pub sha256: Option<String>,
+}
+
+/// Pfadregel **innerhalb** eines Pakets (Spiegel zu Ross `valid_path`, M12):
+/// druckbares ASCII + Leerzeichen, relativer POSIX-Pfad, keine Flucht nach
+/// außen (kein führendes/endendes `/`, kein `.`/`..`-Segment, kein `\`, keine
+/// Doppelslash), höchstens 256 Byte. Ein Pfad, der den Paktkontext verlässt,
+/// darf nie deklariert werden.
+fn manifest_pfad_ok(p: &str) -> bool {
+    if p.is_empty() || p.len() > 256 || !p.is_ascii() {
+        return false;
+    }
+    if p.starts_with('/') || p.ends_with('/') || p.contains("//") || p.contains('\\') {
+        return false;
+    }
+    p.split('/')
+        .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+        && p.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
+}
+
+/// 64-stelliger Hex-Wert in Kleinschreibung (SHA-256), Spiegel zu Ross.
+fn ist_sha256(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 /// Ein Export-Manifest: die vier Pflichtfelder plus die (optionalen)
 /// Capability-Bitten. Die Zielbild-Sektionen `[iface] [role] [grant]`
 /// (abi-Versionierung, Scope, Identität) parsen erst künftige
@@ -570,11 +691,16 @@ pub struct Manifest {
     pub class: Class,
     pub abi: String,
     pub capabilities: Vec<String>,
+    /// Der deklarierte Starteinstieg (nur `ross/2`); sonst `None`.
+    pub einstieg: Option<String>,
+    /// Das Datei-Verzeichnis (nur `ross/2`); sonst leer.
+    pub dateien: Vec<Datei>,
 }
 
 impl Manifest {
     /// Frisches Spiele-Manifest: `class = optional` — nachinstalliert,
-    /// im Nutzerordner, die Ross-Klasse für Spiele (§5).
+    /// im Nutzerordner, die Ross-Klasse für Spiele (§5). Zwecklos (`ross/1`):
+    /// ohne deklarierten Einstieg und ohne Datei-Verzeichnis.
     pub fn new(name: &str, version: &str) -> Self {
         Self {
             name: name.to_string(),
@@ -582,11 +708,16 @@ impl Manifest {
             class: Class::Optional,
             abi: SUPPORTED_ABI.to_string(),
             capabilities: Vec::new(),
+            einstieg: None,
+            dateien: Vec::new(),
         }
     }
 
     /// Prüft jedes Feld gegen die Ross-Regeln — der Export scheitert
-    /// lieber hier als vor der Verlegerliste.
+    /// lieber hier als vor der Verlegerliste. Für `ross/2` gilt zusätzlich die
+    /// Strenge von Ross' `manifest::parse`: Einstieg vorhanden, Verzeichnis
+    /// nicht leer, jeder Pfad paket-gültig; die Zweck-Felder sind im Grund-ABI
+    /// (`ross/1`) verboten (`FeldNichtInAbi`).
     pub fn validate(&self) -> Result<()> {
         if !valid_name(&self.name) {
             bail!(
@@ -600,9 +731,10 @@ impl Manifest {
                 self.version
             );
         }
-        if self.abi != SUPPORTED_ABI {
+        let ist_v2 = self.abi == ABI_DATEIZWECK;
+        if self.abi != SUPPORTED_ABI && !ist_v2 {
             bail!(
-                "rpp: ABI {:?} — Ross M1 kennt nur {SUPPORTED_ABI:?}",
+                "rpp: ABI {:?} — Ross kennt nur {SUPPORTED_ABI:?} und {ABI_DATEIZWECK:?}",
                 self.abi
             );
         }
@@ -611,12 +743,50 @@ impl Manifest {
                 bail!("rpp: Capability {c:?} unzulässig");
             }
         }
+        if !ist_v2 {
+            if self.einstieg.is_some() || !self.dateien.is_empty() {
+                bail!("rpp: Zweck-Felder (einstieg/[[datei]]) gehören nur zu {ABI_DATEIZWECK:?}");
+            }
+            return Ok(());
+        }
+        let einstieg = self
+            .einstieg
+            .as_deref()
+            .ok_or_else(|| anyhow!("rpp: {ABI_DATEIZWECK:?} ohne Feld \"einstieg\""))?;
+        if !manifest_pfad_ok(einstieg) {
+            bail!("rpp: Einstiegs-Pfad {einstieg:?} verlässt den Paktkontext");
+        }
+        if self.dateien.is_empty() {
+            bail!("rpp: {ABI_DATEIZWECK:?} ohne [[datei]]-Verzeichnis");
+        }
+        let mut pfade: Vec<&str> = self.dateien.iter().map(|d| d.pfad.as_str()).collect();
+        for d in &self.dateien {
+            if !manifest_pfad_ok(&d.pfad) {
+                bail!(
+                    "rpp: deklarierter Pfad {:?} verlässt den Paktkontext",
+                    d.pfad
+                );
+            }
+            if let Some(h) = &d.sha256 {
+                if !ist_sha256(h) {
+                    bail!("rpp: sha256 {h:?} kein 64-stelliger Kleinbuchstaben-Hex");
+                }
+            }
+        }
+        pfade.sort_unstable();
+        if pfade.windows(2).any(|w| w[0] == w[1]) {
+            bail!("rpp: doppelter [[datei]]-Pfad im Manifest");
+        }
         Ok(())
     }
 
     /// Schreibt das Manifest als Zeilen, die Ross' `manifest::parse`
     /// abnimmt: flache Schlüssel, keine Sektionen, keine unbekannten
     /// Felder. Die capabilities-Zeile fällt weg, wenn die Liste leer ist.
+    /// Für `ross/2` folgen nach den Grundfeldern das `einstieg`-Feld und die
+    /// wiederholten `[[datei]]`-Abschnitte — Top-Level-Felder vor den Blöcken,
+    /// wie es Ross' Parser verlangt (nach dem ersten Blockheader gelten
+    /// Schlüssel als Blockfelder).
     pub fn to_toml(&self) -> String {
         let mut out = String::new();
         out.push_str(&format!("name = \"{}\"\n", self.name));
@@ -631,6 +801,17 @@ impl Manifest {
                 .collect();
             out.push_str(&format!("capabilities = [{}]\n", liste.join(", ")));
         }
+        if let Some(e) = &self.einstieg {
+            out.push_str(&format!("einstieg = \"{e}\"\n"));
+        }
+        for d in &self.dateien {
+            out.push_str("\n[[datei]]\n");
+            out.push_str(&format!("pfad = \"{}\"\n", d.pfad));
+            out.push_str(&format!("zweck = \"{}\"\n", d.zweck.as_str()));
+            if let Some(h) = &d.sha256 {
+                out.push_str(&format!("sha256 = \"{h}\"\n"));
+            }
+        }
         out
     }
 }
@@ -640,15 +821,47 @@ impl Manifest {
 /// erlaubt, unbekannte Schlüssel und Sektionen verboten, Doppelungen
 /// verboten, Pflichtfelder name/version/class/abi.
 pub fn manifest_parse(input: &str) -> Result<Manifest> {
+    /// Sammelbehälter für den gerade offenen `[[datei]]`-Block (Spiegel zu Ross).
+    #[derive(Default)]
+    struct Block {
+        pfad: Option<String>,
+        zweck: Option<Dateizweck>,
+        sha256: Option<String>,
+    }
+    impl Block {
+        fn finish(self) -> Result<Datei> {
+            Ok(Datei {
+                pfad: self
+                    .pfad
+                    .ok_or_else(|| anyhow!("rpp: Manifest: [[datei]]-Block lässt \"pfad\" aus"))?,
+                zweck: self
+                    .zweck
+                    .ok_or_else(|| anyhow!("rpp: Manifest: [[datei]]-Block lässt \"zweck\" aus"))?,
+                sha256: self.sha256,
+            })
+        }
+    }
+
     let mut name: Option<String> = None;
     let mut version: Option<String> = None;
     let mut class: Option<Class> = None;
     let mut abi: Option<String> = None;
     let mut capabilities: Option<Vec<String>> = None;
+    let mut einstieg: Option<String> = None;
+    let mut dateien: Vec<Datei> = Vec::new();
+    let mut cur: Option<Block> = None;
 
     for (i, raw) in input.lines().enumerate() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        // Abschnitts-Header: schließt den offenen Block und eröffnet einen neuen.
+        if line == "[[datei]]" {
+            if let Some(b) = cur.take() {
+                dateien.push(b.finish()?);
+            }
+            cur = Some(Block::default());
             continue;
         }
         let Some((k, v)) = line.split_once('=') else {
@@ -659,6 +872,45 @@ pub fn manifest_parse(input: &str) -> Result<Manifest> {
         };
         let k = k.trim();
         let v = v.trim();
+
+        // Innerhalb eines offenen Blocks: nur pfad/zweck/sha256 erlaubt.
+        if let Some(b) = cur.as_mut() {
+            match k {
+                "pfad" => {
+                    if b.pfad.is_some() {
+                        bail!("rpp: Manifest: doppelter Schlüssel \"pfad\" im Block");
+                    }
+                    let s = quoted(v, i + 1)?;
+                    if !manifest_pfad_ok(s) {
+                        bail!("rpp: Manifest: Pfad {s:?} verlässt den Paktkontext");
+                    }
+                    b.pfad = Some(s.to_string());
+                }
+                "zweck" => {
+                    if b.zweck.is_some() {
+                        bail!("rpp: Manifest: doppelter Schlüssel \"zweck\" im Block");
+                    }
+                    let s = quoted(v, i + 1)?;
+                    let Some(z) = Dateizweck::aus_kennung(s) else {
+                        bail!("rpp: Manifest: unbekannter Zweck {s:?}");
+                    };
+                    b.zweck = Some(z);
+                }
+                "sha256" => {
+                    if b.sha256.is_some() {
+                        bail!("rpp: Manifest: doppelter Schlüssel \"sha256\" im Block");
+                    }
+                    let s = quoted(v, i + 1)?;
+                    if !ist_sha256(s) {
+                        bail!("rpp: Manifest: sha256 {s:?} kein 64-stelliger Kleinbuchstaben-Hex");
+                    }
+                    b.sha256 = Some(s.to_string());
+                }
+                other => bail!("rpp: Manifest: Block-Feld {other:?} unbekannt"),
+            }
+            continue;
+        }
+
         match k {
             "name" => {
                 if name.is_some() {
@@ -691,8 +943,10 @@ pub fn manifest_parse(input: &str) -> Result<Manifest> {
                     bail!("rpp: Manifest: doppelter Schlüssel \"abi\"");
                 }
                 let s = quoted(v, i + 1)?;
-                if s != SUPPORTED_ABI {
-                    bail!("rpp: Manifest: ABI {s:?} — Ross M1 kennt nur {SUPPORTED_ABI}");
+                if s != SUPPORTED_ABI && s != ABI_DATEIZWECK {
+                    bail!(
+                        "rpp: Manifest: ABI {s:?} — Ross kennt nur {SUPPORTED_ABI} und {ABI_DATEIZWECK}"
+                    );
                 }
                 abi = Some(s.to_string());
             }
@@ -708,15 +962,56 @@ pub fn manifest_parse(input: &str) -> Result<Manifest> {
                 }
                 capabilities = Some(list);
             }
+            "einstieg" => {
+                if einstieg.is_some() {
+                    bail!("rpp: Manifest: doppelter Schlüssel \"einstieg\"");
+                }
+                let s = quoted(v, i + 1)?;
+                if !manifest_pfad_ok(s) {
+                    bail!("rpp: Manifest: Einstiegs-Pfad {s:?} verlässt den Paktkontext");
+                }
+                einstieg = Some(s.to_string());
+            }
             other => bail!("rpp: Manifest: unbekannter Schlüssel {other:?}"),
         }
     }
+    // Möglichst offenen Block am Dateiende schließen.
+    if let Some(b) = cur.take() {
+        dateien.push(b.finish()?);
+    }
+
+    let abi = abi.ok_or_else(|| anyhow!("rpp: Manifest: Feld \"abi\" fehlt"))?;
+    let ist_v2 = abi == ABI_DATEIZWECK;
+    // Strenge ABI-Trennung: Zweck-Felder kennt nur `ross/2` — was das Grund-ABI
+    // nicht interpretiert, darf nicht stillschweigend mitlaufen (V1).
+    if !ist_v2 && (einstieg.is_some() || !dateien.is_empty()) {
+        bail!("rpp: Manifest: Zweck-Felder (einstieg/[[datei]]) gehören nicht zu {SUPPORTED_ABI}");
+    }
+    if ist_v2 {
+        if einstieg.is_none() {
+            bail!("rpp: Manifest: {ABI_DATEIZWECK} ohne Feld \"einstieg\"");
+        }
+        if dateien.is_empty() {
+            bail!("rpp: Manifest: {ABI_DATEIZWECK} ohne [[datei]]-Verzeichnis");
+        }
+    }
+    // Dasselbe Ziel zweimal deklarieren ist immer ein Fehler.
+    {
+        let mut pfade: Vec<&str> = dateien.iter().map(|d| d.pfad.as_str()).collect();
+        pfade.sort_unstable();
+        if pfade.windows(2).any(|w| w[0] == w[1]) {
+            bail!("rpp: Manifest: doppelter [[datei]]-Pfad");
+        }
+    }
+
     Ok(Manifest {
         name: name.ok_or_else(|| anyhow!("rpp: Manifest: Feld \"name\" fehlt"))?,
         version: version.ok_or_else(|| anyhow!("rpp: Manifest: Feld \"version\" fehlt"))?,
         class: class.ok_or_else(|| anyhow!("rpp: Manifest: Feld \"class\" fehlt"))?,
-        abi: abi.ok_or_else(|| anyhow!("rpp: Manifest: Feld \"abi\" fehlt"))?,
+        abi,
         capabilities: capabilities.unwrap_or_default(),
+        einstieg,
+        dateien,
     })
 }
 
@@ -744,6 +1039,166 @@ fn string_list(v: &str, line: usize) -> Result<Vec<String>> {
         .collect()
 }
 
+// ---------- Datei-Katalog zur Laufzeit (Spiegel zu `rossmod::katalog`, M12-3) ----------
+
+/// Leseansicht auf die deklarierten Dateien eines Pakets (in Manifest-Reihenfolge).
+///
+/// Baut ausschließlich aus dem geparsten Manifest — nie aus dem Dateisystem.
+/// Damit gilt die Regel „registriert vs. nur auf Platte": Nur deklarierte
+/// Dateien erscheinen; Scratch-Reste und Nutzerdateien haben **keinen** Zweck
+/// und sind hier unsichtbar. Die Ansicht ist **keine neue Pforte**, die ein
+/// Gast seitlich erreicht — sie zeigt stets nur das eigene, geprüfte Paket.
+///
+/// Zweck ist **kein Recht**: [`DateiKatalog::ist_ausfuehrbar`] sagt nur, welche
+/// Datei der deklarierte Einstieg ist; die Erlaubnis zu handeln bleibt bei
+/// `capabilities` + Konsent (docs/29 §2.6).
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct DateiKatalog {
+    dateien: Vec<(String, Dateizweck)>,
+    einstieg: Option<String>,
+}
+
+impl DateiKatalog {
+    /// Baut den Katalog aus einem geparsten Manifest. Für `ross/1` (und jedes
+    /// ABI ohne Datei-Semantik) ist der Katalog leer — das bedeutet korrekt
+    /// „keine deklarierten Zwecke", ohne dass das ein Fehler wäre.
+    pub fn aus_manifest(m: &Manifest) -> DateiKatalog {
+        DateiKatalog {
+            dateien: m
+                .dateien
+                .iter()
+                .map(|d| (d.pfad.clone(), d.zweck))
+                .collect(),
+            einstieg: m.einstieg.clone(),
+        }
+    }
+
+    /// Der deklarierte Starteinstieg, falls das Paket einen trägt.
+    pub fn einstieg(&self) -> Option<&str> {
+        self.einstieg.as_deref()
+    }
+
+    /// Welchen Zweck hat `pfad`? `None` für jede nicht deklarierte Datei
+    /// (Scratch, Nutzerreste, erfundene Pfade) — „nur auf Platte ist nicht
+    /// registriert".
+    pub fn was_ist(&self, pfad: &str) -> Option<Dateizweck> {
+        self.dateien
+            .iter()
+            .find(|(p, _)| p == pfad)
+            .map(|(_, z)| *z)
+    }
+
+    /// Alle deklarierten Pfade mit dem gesuchten Zweck — so lädt eine Engine
+    /// Assets nach Bedeutung, statt Pfade nach Endung zu raten (§17).
+    pub fn dateien_mit_zweck(&self, zweck: Dateizweck) -> Vec<&str> {
+        self.dateien
+            .iter()
+            .filter(|(_, z)| *z == zweck)
+            .map(|(p, _)| p.as_str())
+            .collect()
+    }
+
+    /// Durchsetzungskern (M12-4): ausführbar ist genau die Datei mit Zweck
+    /// [`Dateizweck::Einstieg`]. Alles andere — auch eine gültige `.rex` — ist
+    /// Daten und wird nicht gestartet (nie nach Endung, nie nach Rat).
+    pub fn ist_ausfuehrbar(&self, pfad: &str) -> bool {
+        matches!(self.was_ist(pfad), Some(Dateizweck::Einstieg))
+    }
+
+    /// Anzahl der deklarierten Dateien.
+    pub fn anzahl(&self) -> usize {
+        self.dateien.len()
+    }
+
+    /// Leseiterator über alle `(pfad, zweck)`-Paare in Manifest-Reihenfolge.
+    pub fn alle(&self) -> impl Iterator<Item = (&str, Dateizweck)> {
+        self.dateien.iter().map(|(p, z)| (p.as_str(), *z))
+    }
+}
+
+// ---------- Verzeichnis-Prüfung (Spiegel zu `rossmod::zweckpruefung`, M12-2) ----------
+
+/// Ein Verstoß gegen die Verzeichnis-Semantik (fail-closed). Jeder Fall
+/// bedeutet: Paket **ablehnen**, nie weiter starten — das System rät nie,
+/// welche Datei die Startdatei sein könnte (Grundregel 1, §17).
+#[derive(PartialEq, Eq, Debug)]
+pub enum ZweckFehler {
+    /// `ross/2` ohne Einstieg: kein `Einstieg`-Eintrag (oder kein `einstieg`-Feld).
+    KeinEinstieg,
+    /// Mehr als ein Eintrag trägt Zweck `Einstieg` — zwei Startdateien sind Streit.
+    MehrdeutigerEinstieg,
+    /// `einstieg`-Feld und der einzige `Einstieg`-Eintrag zeigen auf verschiedene Pfade.
+    EinstiegZwist { feld: String, verzeichnis: String },
+    /// Der deklarierte Einstiegs-Pfad fehlt als Datei im Container.
+    EinstiegFehlt(String),
+    /// Ein deklarierter Pfad hat keine Datei im Container (Geisterpfad).
+    DateiFehlt(String),
+    /// Eine Container-Datei hat keinen deklarierten Zweck (blind mitgeführt).
+    ZweckFehlt(String),
+}
+
+/// Prüft, ob das deklarierte Datei-Verzeichnis eines Manifests den **tatsächlichen
+/// Container-Inhalt** (`container` = die relativen Pfade der verpackten Dateien)
+/// deckt — fail-closed, bevor ein Paket als Angebot gilt.
+///
+/// Für ABI `ross/1` (oder jedes ABI ohne Datei-Semantik) ist die Prüfung leer:
+/// die Funktion kehrt sofort `Ok(())` zurück, damit ältere Pakete bitgenau
+/// weiter funktionieren. Anders als Ross führt der Engine-Container (`.rpp`)
+/// sein Manifest als Header-Blob, nicht als Datei-Eintrag — darum bleibt hier
+/// kein Manifest-Pfad von der Deckung auszunehmen.
+pub fn pruefe_verzeichnis(m: &Manifest, container: &[String]) -> Result<(), ZweckFehler> {
+    if m.abi != ABI_DATEIZWECK {
+        return Ok(());
+    }
+    let hat = |pfad: &str| container.iter().any(|c| c == pfad);
+
+    // (1) Genau ein Zweck-`Einstieg`-Eintrag.
+    let einstiege: Vec<&Datei> = m
+        .dateien
+        .iter()
+        .filter(|d| d.zweck == Dateizweck::Einstieg)
+        .collect();
+    let einzig = match einstiege.len() {
+        0 => return Err(ZweckFehler::KeinEinstieg),
+        1 => einstiege[0],
+        _ => return Err(ZweckFehler::MehrdeutigerEinstieg),
+    };
+
+    // (2) Das Feld `einstieg` und der Verzeichnis-Eintrag sagen dasselbe.
+    match m.einstieg.as_deref() {
+        Some(feld) if feld == einzig.pfad.as_str() => {}
+        Some(feld) => {
+            return Err(ZweckFehler::EinstiegZwist {
+                feld: feld.to_string(),
+                verzeichnis: einzig.pfad.clone(),
+            })
+        }
+        None => return Err(ZweckFehler::KeinEinstieg),
+    }
+
+    // (3) Der Einstieg ist eine echte Datei im Container.
+    if !hat(&einzig.pfad) {
+        return Err(ZweckFehler::EinstiegFehlt(einzig.pfad.clone()));
+    }
+
+    // (4a) Kein Geisterpfad: jeder deklarierte Pfad hat eine Datei
+    // (Duplikate im Verzeichnis verbietet schon [`manifest_parse`]).
+    for d in &m.dateien {
+        if !hat(&d.pfad) {
+            return Err(ZweckFehler::DateiFehlt(d.pfad.clone()));
+        }
+    }
+
+    // (4b) Keine blinde Datei: jede Container-Datei hat einen deklarierten Zweck.
+    for c in container {
+        if !m.dateien.iter().any(|d| &d.pfad == c) {
+            return Err(ZweckFehler::ZweckFehlt(c.clone()));
+        }
+    }
+
+    Ok(())
+}
+
 // ---------- Export ----------
 
 /// Legt den Datei-Baum `baum` als signiertes `.rpp`-Install-Paket unter
@@ -769,6 +1224,14 @@ pub fn export(
         let daten = std::fs::read(&quelle)
             .with_context(|| format!("rpp: Datei {} lesen", quelle.display()))?;
         entries.push((rel, daten));
+    }
+    // Ein `ross/2`-Manifest verspricht ein Datei-Verzeichnis: die Deklaration
+    // muss den tatsaechlichen Baum decken, sonst ist das Paket kein Angebot
+    // (fail-closed, M12-2). Fuer `ross/1` ist die Pruefung leer.
+    {
+        let pfade: Vec<String> = entries.iter().map(|(p, _)| p.clone()).collect();
+        pruefe_verzeichnis(manifest, &pfade)
+            .map_err(|e| anyhow!("rpp: Verzeichnis deckt den Baum nicht: {e:?}"))?;
     }
     let blob = pack(&manifest.to_toml().into_bytes(), &entries, digester, signer)?;
     std::fs::write(ausgabe, &blob)
