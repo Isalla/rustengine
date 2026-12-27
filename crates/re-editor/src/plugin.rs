@@ -120,11 +120,21 @@ pub fn builtin_panels() -> Vec<PanelSpec> {
         default_visible: true,
     };
     vec![
-        spec("outliner", "Outliner", &["ecs.entities", "ecs.entity.get"]),
+        spec(
+            "outliner",
+            "Outliner",
+            &[
+                "ecs.entities",
+                "ecs.entity.get",
+                "ecs.entity.set",
+                "ecs.component.add",
+                "editor.selection.set",
+            ],
+        ),
         spec(
             "inspector",
             "Inspektor",
-            &["ecs.entity.get", "ecs.entity.set"],
+            &["ecs.entity.get", "ecs.entity.set", "ecs.component.default"],
         ),
         spec("console", "Konsole", &["editor.registry.audit"]),
         spec("assistant", "KI-Assistent", &["editor.stats"]),

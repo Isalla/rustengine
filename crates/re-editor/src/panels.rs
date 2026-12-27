@@ -854,6 +854,33 @@ pub fn draw_inspector(
     let line_h = atlas.measure(0, "Ag", 0.0)[1];
     let mut y = body.y + pad * 0.5;
     ui.draw.push_clip(body);
+    // Kopfzeile (Kiste UE3): Entity-Name fett, dahinter die Zahl der
+    // Komponenten — wie die Klassenzeile über den UE-Details.
+    {
+        let titel = entity_name(ctx, e);
+        let ty = y;
+        ui.draw.text(
+            atlas,
+            1,
+            &titel,
+            body.x + pad,
+            ty,
+            line_h,
+            theme.colors.text,
+        );
+        let nam_w = atlas.measure(1, &titel, 0.0)[0];
+        let hinweis = format!("{} Komponenten", comps.len());
+        ui.draw.text(
+            atlas,
+            0,
+            &hinweis,
+            body.x + pad + nam_w + 8.0,
+            ty,
+            line_h,
+            theme.colors.text_dim,
+        );
+        y += line_h + pad * 0.5;
+    }
     for comp in &comps {
         if y > body.bottom() {
             break;
@@ -869,6 +896,12 @@ pub fn draw_inspector(
             .ok()
             .and_then(|v| v.get("wert").cloned());
         let Some(wert) = wert else { continue };
+        // Die Vorgabe des Typs (Kiste UE3): Ziel der Reset-Pfeile —
+        // geholt durch dieselbe Tür, die auch die Agentin sähe.
+        let def: Option<Value> = ctx
+            .call("ecs.component.default", json!({ "component": comp }))
+            .ok()
+            .and_then(|v| v.get("wert").cloned());
         if comp == "Name" {
             // Editierbares Namensfeld — Commit pro Änderung über die
             // Capability (kein direkter Welt-Zugriff).
@@ -904,6 +937,7 @@ pub fn draw_inspector(
                             Value::Number(n) => {
                                 y = number_row(
                                     ui,
+                                    atlas,
                                     body,
                                     y,
                                     label_w,
@@ -912,18 +946,44 @@ pub fn draw_inspector(
                                     e,
                                     comp,
                                     k,
+                                    k,
+                                    None,
                                     &Value::Number(n.clone()),
                                     &wert,
+                                    def.as_ref(),
                                     ctx,
                                     st,
                                 );
                             }
                             Value::Array(a) if !a.is_empty() && a.iter().all(Value::is_number) => {
+                                // Drei Zahlen = ein Vektor: UE-Zeilen mit
+                                // gefärbtem Achsenbuchstaben X/Y/Z.
+                                let achsen: [Option<char>; 3] = [Some('X'), Some('Y'), Some('Z')];
                                 for (i, n) in a.iter().enumerate() {
                                     let path = format!("{k}[{i}]");
+                                    let achse = if a.len() == 3 {
+                                        achsen.get(i).copied().flatten()
+                                    } else {
+                                        None
+                                    };
                                     y = number_row(
-                                        ui, body, y, label_w, row, pad, e, comp, &path, n, &wert,
-                                        ctx, st,
+                                        ui,
+                                        atlas,
+                                        body,
+                                        y,
+                                        label_w,
+                                        row,
+                                        pad,
+                                        e,
+                                        comp,
+                                        &path,
+                                        k,
+                                        achse,
+                                        n,
+                                        &wert,
+                                        def.as_ref(),
+                                        ctx,
+                                        st,
                                     );
                                 }
                             }
@@ -948,6 +1008,7 @@ pub fn draw_inspector(
                     let label_w = (body.w * 0.45).max(70.0);
                     y = number_row(
                         ui,
+                        atlas,
                         body,
                         y,
                         label_w,
@@ -956,8 +1017,11 @@ pub fn draw_inspector(
                         e,
                         comp,
                         "value",
+                        comp,
+                        None,
                         &Value::Number(n.clone()),
                         &wert,
+                        def.as_ref(),
                         ctx,
                         st,
                     );
@@ -983,11 +1047,17 @@ pub fn draw_inspector(
     ui.draw.pop_clip();
 }
 
-/// Eine editierbare Zahlenzeile: Name links (Zieh-Fläche), Eingabefeld
-/// rechts. Gibt die neue y-Position zurück.
+/// Eine direkt editierbare Zahlenzeile (Kiste UE3, nach dem Vorbild der
+/// UE-Details): sichtbares Label links (Vektoren mit gefärbtem
+/// Achsenbuchstabe X/Y/Z), ein Reset-Pfeil zwischen Label und Feld,
+/// sobald der Wert von der Vorgabe des Typs abweicht, rechts das
+/// Eingabefeld. Ziehen am Label scrubbt horizontal (Shift = ×10 schnell,
+/// Strg = ×10 fein). Geschrieben wird ausschließlich über
+/// `ecs.entity.set`.
 #[allow(clippy::too_many_arguments)]
 fn number_row(
     ui: &mut Ui,
+    atlas: &FontAtlas,
     body: Rect,
     y: f32,
     label_w: f32,
@@ -996,15 +1066,65 @@ fn number_row(
     e: u32,
     comp: &str,
     path: &str,
+    k_anz: &str,
+    achse: Option<char>,
     leaf: &Value,
     wert: &Value,
+    def: Option<&Value>,
     ctx: &EditorContext,
     st: &mut PanelState,
 ) -> f32 {
+    let theme = ui.theme;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
     let is_int = leaf.is_i64() || leaf.is_u64();
     let step = if is_int { 0.05 } else { scrub_step(comp, path) };
-    let lr = Rect::new(body.x + 4.0, y, (label_w - 6.0).max(30.0), row);
+    // Vorgabe-Blatt für diesen Pfad: Abweichung zeigt den Reset-Pfeil.
+    let soll = def
+        .and_then(|d| default_leaf(d, path))
+        .filter(|d| number_abweichung(leaf, d));
+    let reset_breite = if soll.is_some() { 20.0 } else { 0.0 };
+    let lr = Rect::new(
+        body.x + 4.0,
+        y,
+        (label_w - 6.0 - reset_breite).max(30.0),
+        row,
+    );
     let s = ui.scrub(&format!("scrub/{e}/{comp}/{path}"), lr, step);
+    // Label: Achsenbuchstabe in Achsenfarbe, dann der Eigenschaftsname
+    // gedimmt (UE: Location-Zeilen mit X/Y/Z).
+    let ty = y + ((row - line_h) * 0.5).max(0.0);
+    let mut tx = lr.x + pad * 0.5;
+    if let Some(a) = achse {
+        let buchstabe = a.to_string();
+        ui.draw
+            .text(atlas, 0, &buchstabe, tx, ty, line_h, achsen_farbe(a));
+        tx += atlas.measure(0, &buchstabe, 0.0)[0] + 5.0;
+    }
+    ui.draw
+        .text(atlas, 0, k_anz, tx, ty, line_h, theme.colors.text_dim);
+    // Reset-Pfeil: Klick schreibt das Vorgabe-Blatt durch dieselbe Tür.
+    if let Some(soll) = &soll {
+        let side = (row * 0.72).min(14.0);
+        let ar = Rect::new(lr.right() + 3.0, y + (row - side) * 0.5, side, side);
+        let (hovered, geklickt) = ui.clickable(&format!("insp/reset/{e}/{comp}/{path}"), ar);
+        let farbe = if hovered {
+            theme.colors.text
+        } else {
+            theme.colors.text_dim
+        };
+        reset_pfeil(ui, ar, farbe);
+        if geklickt {
+            let int_ziel = soll.is_i64() || soll.is_u64();
+            let text = leaf_text(soll);
+            let _ = ctx.call(
+                "ecs.entity.set",
+                json!({ "entity": e, "component": comp,
+                    "wert": patched_value(wert, path, &text, int_ziel) }),
+            );
+            // Puffer verwerfen: nächste Zeile liest den neuen Blattwert.
+            st.edits.remove(&format!("{e}/{comp}/{path}"));
+        }
+    }
     let key = format!("{e}/{comp}/{path}");
     if !st.edits.contains_key(&key) {
         st.edits.insert(key.clone(), leaf_text(leaf));
@@ -1028,12 +1148,8 @@ fn number_row(
     } else if s.ended {
         st.scrub = None;
     }
-    let fr = Rect::new(
-        lr.right() + 2.0,
-        y,
-        (body.right() - pad - lr.right()).max(40.0),
-        row,
-    );
+    let fx = lr.right() + reset_breite + 4.0;
+    let fr = Rect::new(fx, y, (body.right() - pad - fx).max(40.0), row);
     let mut shown = if s.dragging { vorher } else { buf.clone() };
     if ui.text_field(&format!("insp/{e}/{comp}/{path}"), fr, &mut shown) {
         touched = true;
@@ -1047,6 +1163,68 @@ fn number_row(
     }
     st.edits.insert(key, buf);
     y + row + 2.0
+}
+
+/// Farbcodierung der Achsen wie in UE: X rot, Y grün, Z blau.
+fn achsen_farbe(a: char) -> Rgba {
+    match a {
+        'X' => [0.86, 0.35, 0.35, 1.0],
+        'Y' => [0.45, 0.78, 0.42, 1.0],
+        _ => [0.42, 0.56, 0.92, 1.0],
+    }
+}
+
+/// Vorgabe-Blatt für einen Zeilenpfad — dieselbe Zerlegung wie
+/// `patched_value`, nur lesend auf der Vorgabe.
+fn default_leaf(def: &Value, path: &str) -> Option<Value> {
+    let (k, idx) = split_leaf(path);
+    match (def, idx) {
+        (Value::Object(o), None) => o.get(k).cloned(),
+        (Value::Object(o), Some(i)) => o.get(k)?.as_array()?.get(i).cloned(),
+        (Value::Number(_), _) => Some(def.clone()),
+        _ => None,
+    }
+}
+
+/// Weicht ein Zahlenblatt von der Vorgabe ab (kleine Toleranz)?
+fn number_abweichung(ist: &Value, soll: &Value) -> bool {
+    match (ist.as_f64(), soll.as_f64()) {
+        (Some(a), Some(b)) => (a - b).abs() > 1e-6,
+        _ => false,
+    }
+}
+
+/// Der kleine Kreis-pfeil hinter dem Label (UE: „Wert zurücksetzen") —
+/// als Linienzug: offener Kreis mit Kopf.
+fn reset_pfeil(ui: &mut Ui, r: Rect, farbe: Rgba) {
+    let (cx, cy) = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+    let rad = (r.w.min(r.h) * 0.36).max(3.0);
+    // Kreis in acht Achteln, das obere rechte bleibt offen (Pfeil-Ende).
+    let pkt = |a: f32| [cx + rad * a.cos(), cy + rad * a.sin()];
+    let mut vorher = pkt(std::f32::consts::PI * 0.25);
+    for i in 1..8 {
+        let p = pkt(std::f32::consts::PI * 0.25 + i as f32 * std::f32::consts::FRAC_PI_4);
+        ui.draw.line(vorher[0], vorher[1], p[0], p[1], 1.0, farbe);
+        vorher = p;
+    }
+    // Pfeilkopf am offenen Ende: zwei kurze Schenkel nach innen.
+    let spitz = pkt(std::f32::consts::PI * 0.25);
+    ui.draw.line(
+        spitz[0],
+        spitz[1],
+        spitz[0] - 3.5,
+        spitz[1] - 2.0,
+        1.0,
+        farbe,
+    );
+    ui.draw.line(
+        spitz[0],
+        spitz[1],
+        spitz[0] + 1.5,
+        spitz[1] - 3.5,
+        1.0,
+        farbe,
+    );
 }
 
 /// Scrub-Tempo je Eigenschaftsfamilie (Welt-Einheiten pro Pixel).
@@ -5584,6 +5762,7 @@ mod tests {
         let t = Theme::default();
         let row = t.metrics.row_h;
         let pad = t.metrics.pad;
+        let line_h = a.measure(0, "Ag", 0.0)[1];
         let pl = PanelPlacement {
             panel: "inspector".into(),
             rect: Rect::new(0.0, 0.0, 300.0, 400.0),
@@ -5594,9 +5773,13 @@ mod tests {
             selected: Some(id),
             ..Default::default()
         };
-        // body = unten am Titelstreifen; erste Wertzeile sitzt eine
-        // Kopfzeile unter body-Anfang.
-        let first_leaf_y = row + pad * 0.5 + row + row * 0.5; // Mitte der ersten Blattzeile
+        // body = unten am Titelstreifen; über den Komponenten sitzt die
+        // Entity-Kopfzeile (Kiste UE3), dann der offene Komponenten-Header.
+        // Die Blätter laufen in JSON-Schlüsselreihenfolge (sortiert):
+        // rotation(4), scale(3), translation(3) — translation[0] ist
+        // die 8. Zeile.
+        let zeilen_start = row + pad + line_h + row;
+        let ziel_y = zeilen_start + 7.0 * (row + 2.0) + row * 0.5;
         let frame = |pointer: Option<[f32; 2]>,
                      pressed: bool,
                      released: bool,
@@ -5614,19 +5797,16 @@ mod tests {
         };
         // Komponenten-Header sind offen per Vorgabe — direkt ans Blatt.
         // Ziehen am Namen des ersten Zahlenblatts: 30 px nach rechts.
-        frame(Some([40.0, first_leaf_y]), true, false, &mut st, &mut pst);
-        frame(Some([60.0, first_leaf_y]), false, false, &mut st, &mut pst);
-        frame(Some([70.0, first_leaf_y]), false, false, &mut st, &mut pst);
+        frame(Some([40.0, ziel_y]), true, false, &mut st, &mut pst);
+        frame(Some([60.0, ziel_y]), false, false, &mut st, &mut pst);
+        frame(Some([70.0, ziel_y]), false, false, &mut st, &mut pst);
         let (chip, anker) = pst.scrub.clone().expect("Wert-Kästchen läuft mit");
-        assert!(
-            anker[1] > first_leaf_y,
-            "Kästchen-Anker sitzt unter der Zeile"
-        );
+        assert!(anker[1] > ziel_y, "Kästchen-Anker sitzt unter der Zeile");
         assert!(
             chip.trim().parse::<f64>().is_ok(),
             "Kästchen zeigt eine Zahl: {chip}"
         );
-        frame(Some([70.0, first_leaf_y]), false, true, &mut st, &mut pst);
+        frame(Some([70.0, ziel_y]), false, true, &mut st, &mut pst);
 
         let nachher = ctx
             .call(
@@ -5640,6 +5820,25 @@ mod tests {
             "Scrubben muss die Welt über die Capability ändern"
         );
         assert!(pst.scrub.is_none(), "nach dem Loslass kein Chip mehr");
+
+        // Kiste UE3: Weicht der Wert von der Vorgabe ab, sitzt rechts
+        // vom Label der Reset-Pfeil — ein Klick schreibt das Blatt über
+        // dieselbe Tür zurück, die auch die Agentin nähme.
+        let label_w = (300.0f32 * 0.45).max(70.0);
+        let pfeil_x = 4.0 + (label_w - 6.0 - 20.0).max(30.0) + 3.0 + 7.0;
+        frame(Some([pfeil_x, ziel_y]), true, true, &mut st, &mut pst);
+        let nach_reset = ctx
+            .call(
+                "ecs.entity.get",
+                json!({ "entity": id, "component": "Transform" }),
+            )
+            .unwrap()["wert"]["translation"][0]
+            .clone();
+        assert_eq!(
+            nach_reset,
+            json!(0.0),
+            "Reset-Pfeil schreibt die Vorgabe zurück"
+        );
     }
 
     /// VFX-Preset (M8 Box C): Manifest bindet an `vfx.*`, das Panel

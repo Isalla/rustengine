@@ -215,6 +215,19 @@ impl ComponentRegistry {
         }
     }
 
+    /// Vorgabe-Wert eines Component-Typs als JSON (Kiste UE3: die
+    /// Reset-Pfeile im Inspektor fragen hier nach, ohne die echte Welt
+    /// anzufassen — erzeugt wird auf einer Kratz-Entity in einer
+    /// Wegwerf-Welt). `None` für Typen ohne `Default`.
+    pub fn default_json(&self, name: &str) -> Option<Value> {
+        let e = self.entries.get(name)?;
+        let make = e.make_default.as_ref()?;
+        let mut w = World::new();
+        let ent = w.spawn();
+        make(&mut w, ent);
+        (e.to_json)(&w, ent)
+    }
+
     pub fn type_of(&self, type_id: TypeId) -> Option<&'static str> {
         self.entries
             .values()
@@ -438,6 +451,32 @@ pub fn register_outliner_tools(
             },
         );
     }
+    {
+        let r = registry.clone();
+        reg.register(
+            ToolSpec::new(
+                "ecs.component.default",
+                "Vorgabe-Wert eines Component-Typs als JSON (Reset-Ziel fuer den Inspektor)",
+                json!({ "typ": "object", "felder": { "component": { "typ": "string" } } }),
+            ),
+            move |args| {
+                let comp = args
+                    .get("component")
+                    .and_then(|v| v.as_str())
+                    .ok_or("Parameter 'component' fehlt")?;
+                if !r.has_type(comp) {
+                    return Err(format!("unbekannte Component: {comp}"));
+                }
+                r.default_json(comp)
+                    .map(|v| json!({ "component": comp, "wert": v }))
+                    .ok_or_else(|| {
+                        format!(
+                            "Component '{comp}' hat keine Vorgabe: nutze ecs.entity.set mit 'wert'"
+                        )
+                    })
+            },
+        );
+    }
 }
 
 #[cfg(test)]
@@ -485,6 +524,39 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&json!("Name")));
+    }
+
+    #[test]
+    fn component_default_liefert_vorgabe_ohne_die_welt_anzufassen() {
+        // Kiste UE3: Die Reset-Pfeile des Inspektors fragen die Vorgabe
+        // über diese Tür ab — die echte Welt bleibt dabei unbetroffen.
+        let (w, r) = world_with_entities();
+        let mut reg = CapabilityRegistry::new();
+        register_outliner_tools(&mut reg, w.clone(), r.clone());
+        let out = reg
+            .call("ecs.component.default", json!({ "component": "Transform" }))
+            .unwrap();
+        assert_eq!(out["wert"]["translation"], json!([0.0, 0.0, 0.0]));
+        assert_eq!(out["wert"]["scale"], json!([1.0, 1.0, 1.0]));
+        let tf = reg
+            .call(
+                "ecs.entity.get",
+                json!({ "entity": 1, "component": "Transform" }),
+            )
+            .unwrap();
+        assert_eq!(tf["wert"]["translation"], json!([1.0, 2.0, 3.0]));
+        // Typen ohne Vorgabe werden mit Hinweis abgelehnt, unbekannte
+        // erst recht.
+        let e = reg
+            .call("ecs.component.default", json!({ "component": "Name" }))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("keine Vorgabe"), "{e}");
+        let u = reg
+            .call("ecs.component.default", json!({ "component": "Quatsch" }))
+            .unwrap_err()
+            .to_string();
+        assert!(u.contains("unbekannte"), "{u}");
     }
 
     #[test]

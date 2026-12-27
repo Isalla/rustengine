@@ -125,12 +125,18 @@ group forward just like the mouse. The outliner follows the UE model
 too: a live search field filters the rows by name, and an eye per row
 toggles the `Visible` component through the same `ecs.*` doors — a
 hidden entity drops out of the pick pass (`level.pick`) just like it
-dims in the list.
+dims in the list. The inspector now reads like the UE Details view: an
+entity header with the component count, vector rows with colour-coded
+X/Y/Z axis letters, and a reset arrow on every number that deviates
+from its type default — the arrow writes the default back through the
+same `ecs.entity.set` door, and the default itself comes from the new
+`ecs.component.default`, so an agent can read and restore exactly what
+the mouse shows.
 
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice and the assistant — every button a door, every door
-auditable (`editor.registry.audit`: 394 tools / 19 panels / zero
+auditable (`editor.registry.audit`: 395 tools / 19 panels / zero
 problems, December 2026). The editor even boots its own intro: when
 the project's sequence library names a sequence, the cutscene player
 drives the first frames — and stays silent when none is set.
