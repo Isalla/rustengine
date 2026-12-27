@@ -15,7 +15,10 @@
 # Kette und nicht an der maschinellen Matrix.
 #
 # name              stempel                           grenze
-idle                d9f673bde2ab34f0aa5edaa452d562ab  2.50
+# idle 2026-12-28 nachgezogen: die UE-Serie (Kisten UE2/UE5/UE7) brachte
+# Suchfeld, Statusleiste und Preset-Paritaet auch ins Default-Bild —
+# Befund vom 27.12., vom Benutzer bestätigt. Die drei anderen Tabus blieben bitgleich.
+idle                7d53a7947513e1f968cb4214775638d0  2.50
 baseline            532b77796883b76646a311e0cea9e522  2.20
 meer                c506e973802826f2c34380283cd12d6a  4.00
 schaum              d0eebdd2688d95b0dc1e7b1fd871263b  4.00
