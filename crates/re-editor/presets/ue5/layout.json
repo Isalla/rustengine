@@ -610,6 +610,18 @@
             "field": "sichtbar",
             "enthalten": "api"
           }
+        },
+        {
+          "id": "fenster.weltuhr",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "weltuhr"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "weltuhr"
+          }
         }
       ]
     },

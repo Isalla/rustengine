@@ -159,10 +159,28 @@ Wächterprüfung (`presets_binden_die_gleiche_funktionsflaeche`) hält
 beide Manifeste auf genau eine Mengenbindung; Aussehen und Anordnung
 dürfen bleiben, der Umfang darf nicht mehr auseinanderlaufen.
 
+Ein weiterer Durchgang (Kiste UE8) fragte, ob die Presets *jede*
+Engine-Funktion nutzbar machen — und die ehrliche Antwort bestimmte die
+Arbeit. Die meisten «Look»-Familien (`film.*`, `nebel.*`, `vsm.*`,
+`glanz.*`, `meer.*`) sind zustandslose Referenz-Spiegel: sie berechnen
+ein CPU-Echo eines Shaders, um ihn Bit für Bit zu beweisen, speichern
+aber keine aktuelle Einstellung und rühren den Viewport nicht — Regler
+darauf wären eine Fassade. Die einzige Look-Steuerung, die das Bild
+wirklich bewegt, ist die **Weltuhr** (`weltuhr.stellung`): Der Host
+liest sie nach wenigen Takten und fährt daraus Sonnenrichtung und
+Himmelsfarbe. Das neue Panel **Welt & Licht** (`weltuhr`) gibt genau
+diesem Hebel ein Gesicht — sechs Zahlenfelder (Tageslänge, Tage im Jahr,
+Breite, Neigung, Startzeit, Zeitfaktor), eine lebige Sonnen-/Himmel-
+Vorschau über `weltuhr.abfrage` und die Knöpfe Anwenden / Vorgabe / Uhr
+aus, die die Einstellung über dieselben `project.cfg.*`-Türen schreiben
+und löschen wie die Agentin. Es wurde keine neue Tür angelegt; das Panel
+nutzt nur den lebigen Pfad, darum bleibt das Audit ehrlich und die
+Idle-Bildstempel bleiben unberührt.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen und die Assistentin — jeder Knopf eine Tür, jede Tür
-prüfbar (`editor.registry.audit`: 398 Tools / 21 Panels / null
+prüfbar (`editor.registry.audit`: 398 Tools / 22 Panels / null
 Probleme, Dezember 2026). Der Editor bootet sogar seine eigene Intro:
 nennt die Sequenz-Bibliothek des Projekts eine Folge, spielt der
 Zwischensequenz-Spieler die ersten Frames — und bleibt sonst stumm.

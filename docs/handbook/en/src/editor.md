@@ -155,10 +155,27 @@ the same 33 chrome doors in either look. A guard test
 bound to exactly one capability set; appearance and layout remain the
 only legitimate difference.
 
+A follow-up pass (Kiste UE8) asked whether the presets expose *every*
+engine feature, and the honest answer shaped the work. Most of the
+"look" families — `film.*`, `nebel.*`, `vsm.*`, `glanz.*`, `meer.*` —
+are stateless reference mirrors: they compute a CPU echo of a shader to
+prove it bit-for-bit, but store no current setting and never touch the
+viewport, so sliders over them would be a facade. The one look control
+that genuinely moves the picture is the **world clock**
+(`weltuhr.stellung`): the host reads it every few frames and drives the
+sun direction and sky color from it. The new **World & Light** panel
+(`weltuhr`) puts a face on exactly that lever — six number fields (day
+length, days per year, latitude, tilt, start time, time factor), a live
+sun/sky preview through `weltuhr.abfrage`, and Apply / Defaults / Clock
+off buttons that write and clear the setting through the same
+`project.cfg.*` doors the agent uses. No new door was added; the panel
+reuses the live path only, so the audit stays honest and the idle image
+pins are untouched.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice and the assistant — every button a door, every door
-auditable (`editor.registry.audit`: 398 tools / 21 panels / zero
+auditable (`editor.registry.audit`: 398 tools / 22 panels / zero
 problems, December 2026). The editor even boots its own intro: when
 the project's sequence library names a sequence, the cutscene player
 drives the first frames — and stays silent when none is set.

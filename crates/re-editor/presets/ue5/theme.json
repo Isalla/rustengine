@@ -251,6 +251,17 @@
     "fenster.script": "Script",
     "fenster.voice": "Voice",
     "fenster.prof": "Profiler",
-    "fenster.api": "API"
+    "fenster.api": "API",
+    "panel.weltuhr": "Welt & Licht",
+    "fenster.weltuhr": "Welt & Licht",
+    "weltuhr.f.tag_s": "Tag (s)",
+    "weltuhr.f.jahres_tage": "Jahr (Tage)",
+    "weltuhr.f.breite": "Breite",
+    "weltuhr.f.neigung": "Neigung",
+    "weltuhr.f.start_s": "Startzeit (s)",
+    "weltuhr.f.faktor": "Zeitfaktor",
+    "weltuhr.action.anwenden": "Anwenden",
+    "weltuhr.action.vorgabe": "Vorgabe",
+    "weltuhr.action.aus": "Uhr aus"
   }
 }

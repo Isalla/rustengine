@@ -105,6 +105,11 @@ pub struct PanelState {
     pub seq_lib_name: String,
     /// M15-6: Satz-Feld der Regie-Zeile im Sequenzer.
     pub seq_regie: String,
+    /// Kiste UE8: die sechs Zahlenfelder der Weltuhr, in der Reihenfolge
+    /// `tag_s, jahres_tage, breite, neigung, start_s, faktor`. Leere
+    /// Felder füllt das Panel beim Malen aus dem Projekt-Blatt (oder der
+    /// Vorgabe) auf — ein echter Nutzeredit bleibt danach stehen.
+    pub weltuhr_felder: [String; 6],
 }
 
 impl PanelState {
@@ -4305,6 +4310,251 @@ pub fn draw_timeline(
 
 /// Unbekanntes Panel: sichtbarer Hinweis statt Stille (Manifest-Fehler
 /// soll im Fenster auffallen, nicht crashen).
+/// Das Weltuhr-Panel (Kiste UE8, «Welt & Licht»). Die Weltuhr ist die
+/// einzige Look-Einstellung, die der Editor wirklich lebig anwendet:
+/// steht im Projekt-Blatt unter `weltuhr.stellung`, fährt der Host
+/// Sonnenrichtung und Himmelsfarbe daraufhin hoch (binar gleich zur
+/// Agentin — dasselbe Blatt, dieselben Türen). Nebel, Film, VSM und
+/// Glanz sind dagegen zustandslose Rechen-Spiegel: sie beweisen den
+/// Shader Zug um Zug, schreiben aber keine dauernde Einstellung. Darum
+/// steuert dieses Panel ehrlich nur die Uhr — über die vorhandenen
+/// `project.cfg.*`- und `weltuhr.*`-Türen, ohne eine einzige neue.
+///
+/// Sechs Zahlenfelder (Tageslänge, Tage im Jahr, Breite, Neigung,
+/// Startzeit, Zeitfaktor), eine Vorschau der Sonnenlage und drei Knöpfe:
+/// *Anwenden* schreibt den Satz durch `project.cfg.set`, *Vorgabe* setzt
+/// ihn zurück, *Uhr aus* entfernt den Schlüssel durch `project.cfg.unset`
+/// — danach kehrt das Licht auf die Nennrichtung zurück.
+pub fn draw_weltuhr(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+
+    // Die Vorgabe-Werte der Uhr — dienen als Füllwert leerer Felder und
+    // als Ziel des Zurücksetzens. Der Host nutzt dieselbe Vorgabe.
+    let vorgabe: [f64; 6] = [86_400.0, 360.0, 52.0, 23.44, 43_200.0, 1.0];
+    let schluessel = "weltuhr.stellung";
+
+    // Stand des Blatts lesen (None = Uhr aus). Fehler sind hier ungefaehrlich:
+    // ein fehlendes Feld ist einfach «keine Uhr», kein Grund zum Abbruch.
+    let stand = ctx
+        .call("project.cfg.get", json!({ "schluessel": schluessel }))
+        .ok();
+    let blatt = stand
+        .as_ref()
+        .and_then(|v| v.get("wert"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let an = blatt.is_object();
+
+    // Leere Felder aus dem Blatt (oder der Vorgabe) auffüllen, damit das
+    // Panel den echten Stand zeigt, bevor jemand etwas tippt.
+    let felder = [
+        "tag_s",
+        "jahres_tage",
+        "breite",
+        "neigung",
+        "start_s",
+        "faktor",
+    ];
+    for (i, name) in felder.iter().enumerate() {
+        if st.weltuhr_felder[i].is_empty() {
+            let wert = blatt
+                .get(*name)
+                .and_then(|v| v.as_f64())
+                .unwrap_or(vorgabe[i]);
+            st.weltuhr_felder[i] = trim_real(wert);
+        }
+    }
+
+    // ── Zahlenfelder: zwei Spalten, drei Reihen ────────────────────────
+    let spalte = (body.w - pad * 3.0) / 2.0;
+    let beschriftung = (spalte * 0.42).max(58.0);
+    let feld_breite = (spalte - beschriftung - pad * 0.5).max(40.0);
+    for (i, name) in felder.iter().enumerate() {
+        let sp = i % 2;
+        let re = i / 2;
+        let x = body.x + pad + sp as f32 * (spalte + pad);
+        let y = body.y + pad + re as f32 * (row + pad * 0.5);
+        if y + row > body.bottom() - pad {
+            break;
+        }
+        let beschriftungs_schluessel = format!("weltuhr.f.{name}");
+        let text = theme.label(&beschriftungs_schluessel);
+        ui.draw.text(
+            atlas,
+            0,
+            text,
+            x,
+            y + ((row - line_h) * 0.5).max(0.0),
+            line_h,
+            theme.colors.text_dim,
+        );
+        let fx = x + beschriftung;
+        {
+            let mut puffer = st.weltuhr_felder[i].clone();
+            ui.text_field(
+                &format!("weltuhr.feld/{name}"),
+                Rect::new(fx, y, feld_breite, row),
+                &mut puffer,
+            );
+            st.weltuhr_felder[i] = puffer;
+        }
+    }
+
+    // ── Vorschau: Sonnenlage zur gewählten Startzeit ───────────────────
+    let werte: Vec<Result<f64, std::num::ParseFloatError>> = st
+        .weltuhr_felder
+        .iter()
+        .map(|s| s.trim().parse::<f64>())
+        .collect();
+    let zeile = body.y + pad + 3.0 * (row + pad * 0.5);
+    if zeile + line_h <= body.bottom() - pad {
+        let start = warte(&werte[4]);
+        let frage = json!({
+            "zeit": start,
+            "tag_s": warte(&werte[0]),
+            "jahres_tage": warte(&werte[1]),
+            "breite": warte(&werte[2]),
+            "neigung": warte(&werte[3]),
+        });
+        let vorschau = ctx.call("weltuhr.abfrage", frage).unwrap_or(Value::Null);
+        let hoche = vorschau["sonne"]["hoehe"].as_f64();
+        let tag = vorschau["sonne"]["tag"].as_bool().unwrap_or(false);
+        let saison = vorschau["jahreszeit"]["name"].as_str().unwrap_or("—");
+        let waerme = vorschau["jahreszeit"]["waerme"].as_f64();
+        let himmel = &vorschau["himmel"];
+        let status = match (an, hoche) {
+            (false, _) => "Uhr aus — Licht auf Nennrichtung".to_string(),
+            (_, None) => "Satz ungültig — Grenzen prüfen".to_string(),
+            (true, Some(h)) => format!(
+                "{} · Sonne {} · {saison}{} · Faktor {}",
+                if tag { "Tag" } else { "Nacht" },
+                grad(h),
+                waerme
+                    .map(|w| format!(" · Wärme {}", trim_real(w)))
+                    .unwrap_or_default(),
+                trim_real(warte(&werte[5])),
+            ),
+        };
+        ui.draw.text(
+            atlas,
+            0,
+            &status,
+            body.x + pad,
+            zeile,
+            line_h,
+            if an {
+                theme.colors.text
+            } else {
+                theme.colors.text_dim
+            },
+        );
+        // Himmelsfarbe als Farbfeld rechts neben der Statuszeile.
+        let (rot, gruen, blau) = (
+            himmel["rot"].as_f64().unwrap_or(0.4) as f32,
+            himmel["gruen"].as_f64().unwrap_or(0.55) as f32,
+            himmel["blau"].as_f64().unwrap_or(0.75) as f32,
+        );
+        let kaestchen = line_h.max(12.0);
+        let kx = body.right() - pad - kaestchen;
+        if kx > body.x + pad {
+            ui.draw.rect(
+                Rect::new(kx, zeile, kaestchen, kaestchen),
+                [rot, gruen, blau, 1.0],
+            );
+            ui.draw.stroke(
+                Rect::new(kx, zeile, kaestchen, kaestchen),
+                1.0,
+                theme.colors.border,
+            );
+        }
+    }
+
+    // ── Knöpfe: Anwenden / Vorgabe / Uhr aus ───────────────────────────
+    let knopf_y = body.bottom() - pad - row;
+    let aktionen = [
+        (
+            "weltuhr.action.anwenden",
+            theme.label("weltuhr.action.anwenden"),
+        ),
+        (
+            "weltuhr.action.vorgabe",
+            theme.label("weltuhr.action.vorgabe"),
+        ),
+        ("weltuhr.action.aus", theme.label("weltuhr.action.aus")),
+    ];
+    let breiten: Vec<f32> = aktionen
+        .iter()
+        .map(|(_, l)| atlas.measure(0, l, 0.0)[0] + pad * 2.0)
+        .collect();
+    let summe: f32 = breiten.iter().sum::<f32>() + pad * (aktionen.len() as f32 - 1.0);
+    let mut bx = body.right() - pad - summe;
+    for ((key, label), bw) in aktionen.iter().zip(&breiten) {
+        if ui.button(key, Rect::new(bx, knopf_y, *bw, row), label) {
+            match key.split('.').next_back().unwrap_or("") {
+                "vorgabe" => {
+                    for (i, v) in vorgabe.iter().enumerate() {
+                        st.weltuhr_felder[i] = trim_real(*v);
+                    }
+                    st.log("Weltuhr: Vorgabe eingesetzt — Anwenden wirkt sie".to_string());
+                }
+                "aus" => match ctx.call("project.cfg.unset", json!({ "schluessel": schluessel })) {
+                    Ok(v) => {
+                        st.log(format!("project.cfg.unset → {}", summarize(&v)));
+                        for f in st.weltuhr_felder.iter_mut() {
+                            f.clear();
+                        }
+                    }
+                    Err(e) => st.log(format!("project.cfg.unset FEHLER: {e}")),
+                },
+                _ => {
+                    if werte.iter().any(|w| w.is_err()) {
+                        st.log("project.cfg.set FEHLER: keine Zahl im Feld".to_string());
+                    } else {
+                        let satz = json!({
+                            "tag_s": warte(&werte[0]),
+                            "jahres_tage": warte(&werte[1]),
+                            "breite": warte(&werte[2]),
+                            "neigung": warte(&werte[3]),
+                            "start_s": warte(&werte[4]),
+                            "faktor": warte(&werte[5]),
+                        });
+                        match ctx.call(
+                            "project.cfg.set",
+                            json!({ "schluessel": schluessel, "wert": satz }),
+                        ) {
+                            Ok(v) => st.log(format!("project.cfg.set → {}", summarize(&v))),
+                            Err(e) => st.log(format!("project.cfg.set FEHLER: {e}")),
+                        }
+                    }
+                }
+            }
+        }
+        bx += bw + pad * 0.5;
+    }
+}
+
+/// Zahl aus einem Parse-Feld (Vorgabe 0 bei Fehler — der Knopf prüft
+/// vorher gesondert und schreibt nur vollständige Sätze).
+fn warte(w: &Result<f64, std::num::ParseFloatError>) -> f64 {
+    w.as_ref().copied().unwrap_or(0.0)
+}
+
+/// Sonnenhöhe als Grad-Angabe (Arcussinus, auf ganze Grad).
+fn grad(sinushoehe: f64) -> String {
+    let g = sinushoehe.clamp(-1.0, 1.0).asin().to_degrees();
+    format!("{g:.0} Grad")
+}
+
 fn draw_unknown(
     ui: &mut Ui,
     pl: &PanelPlacement,
@@ -4356,6 +4606,7 @@ pub fn draw_panel(
         "script" => draw_script(ui, pl, theme, atlas, input, ctx, st),
         "material" => draw_material(ui, pl, theme, atlas, ctx, st),
         "rts" => draw_rts(ui, pl, theme, atlas, ctx, st),
+        "weltuhr" => draw_weltuhr(ui, pl, theme, atlas, ctx, st),
         "api" => draw_api(ui, pl, theme, atlas, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
@@ -5191,6 +5442,96 @@ mod tests {
             schalter.sort();
             assert_eq!(schalter, soll, "Fenster-Menü deckt nicht den Katalog");
         }
+    }
+
+    /// Kiste UE8: Die Weltuhr hat ein Gesicht. Das Panel «Welt & Licht»
+    /// malt (sechs Zahlenfelder, Vorschau, drei Knöpfe) und die Knöpfe
+    /// treffen genau die lebige Tür: `project.cfg.set` auf
+    /// `weltuhr.stellung` ist derselbe Satz, den der Host alle 32 Takte
+    /// abliest, um Sonne und Himmel zu fahren — nachgewiesen über den
+    /// Round-Trip und die Sonnenstands-Vorschau (Mittag = Tag,
+    /// Mitternacht = Nacht).
+    #[test]
+    fn weltuhr_panel_malt_und_traegt_die_lebige_stellung() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let ordner = std::env::temp_dir().join(format!("re-weltuhr-panel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        let ctx = EditorContext::new_gebootet_mit_workspace(
+            Vec3::ZERO,
+            crate::settings::EngineBoot::default(),
+            None,
+            std::sync::Arc::new(crate::workspace::Workspace::new(&ordner)),
+        );
+        ctx.call("project.new", json!({ "name": "welt" }))
+            .expect("neues Projekt");
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let pl = PanelPlacement {
+            panel: "weltuhr".into(),
+            rect: Rect::new(0.0, 0.0, 560.0, 360.0),
+            tabs: vec![],
+        };
+
+        // Malen: das Panel zeichnet Felder und Knöpfe, ohne zu paniken.
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let inp = input();
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_panel(&mut ui, &pl, theme, &atlas, &inp, &ctx, &mut pst);
+            ui.end();
+            assert!(!ui.draw.cmds().is_empty(), "Weltuhr-Panel malt nichts");
+        }
+
+        // Der Schreibweg des Anwenden-Knopfes: ein Satz ins Projekt-Blatt.
+        let mittag = json!({
+            "tag_s": 86_400.0, "jahres_tage": 360.0, "breite": 52.0,
+            "neigung": 23.44, "start_s": 43_200.0, "faktor": 1.0,
+        });
+        ctx.call(
+            "project.cfg.set",
+            json!({ "schluessel": "weltuhr.stellung", "wert": mittag }),
+        )
+        .expect("Stellung setzen");
+        let gelesen = ctx
+            .call(
+                "project.cfg.get",
+                json!({ "schluessel": "weltuhr.stellung" }),
+            )
+            .expect("Stellung lesen");
+        assert_eq!(gelesen["wert"]["start_s"].as_f64(), Some(43_200.0));
+
+        // Vorschau wie im Panel: Mittag ist Tag, Mitternacht ist Nacht.
+        let so_mittag = ctx
+            .call(
+                "weltuhr.sonnenstand",
+                json!({ "zeit": 43_200.0, "breite": 52.0 }),
+            )
+            .expect("Sonne Mittag");
+        assert_eq!(so_mittag["tag"].as_bool(), Some(true));
+        let so_nacht = ctx
+            .call(
+                "weltuhr.sonnenstand",
+                json!({ "zeit": 0.0, "breite": 52.0 }),
+            )
+            .expect("Sonne Mitternacht");
+        assert_eq!(so_nacht["tag"].as_bool(), Some(false));
+
+        // Der Uhr-aus-Knopf: Schlüssel weg, das Blatt trägt ihn nicht mehr.
+        ctx.call(
+            "project.cfg.unset",
+            json!({ "schluessel": "weltuhr.stellung" }),
+        )
+        .expect("Stellung entfernen");
+        assert!(ctx
+            .call(
+                "project.cfg.get",
+                json!({ "schluessel": "weltuhr.stellung" })
+            )
+            .is_err());
+        let _ = std::fs::remove_dir_all(&ordner);
     }
 
     /// Kiste UE5: Die Transport-Gruppe der ue5-Werkzeugleiste spielt

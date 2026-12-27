@@ -30,7 +30,7 @@
 
 use re_agent::capability::ToolSpec;
 use re_plugin::{
-    EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
+    EnginePlugin, PanelSpec, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
 };
 use serde_json::{json, Value};
 
@@ -604,10 +604,28 @@ impl EnginePlugin for WeltuhrPlugin {
     fn register(&self, host: &mut PluginHost<'_>) -> Result<(), PluginError> {
         let PluginHost {
             capabilities,
-            panels: _,
+            panels,
         } = host;
         let mut seam = Seam::new(*capabilities, self.desc.clone());
         register_weltuhr_tools(&mut seam);
+        // Kiste UE8: die Weltuhr bekommt ein Gesicht. Sie ist die einzige
+        // lebig wirkende Look-Einstellung (Himmelsfarbe + Sonnenrichtung),
+        // erreichbar über dieselben Türen wie die Agentin — keine neue Tür,
+        // kein zweiter Wahrheitsweg (ADR-0001, ADR-0007).
+        panels.add_panel(
+            &self.desc,
+            PanelSpec {
+                id: "weltuhr".into(),
+                title: "Welt & Licht".into(),
+                capabilities: vec![
+                    "project.cfg.get".into(),
+                    "project.cfg.set".into(),
+                    "project.cfg.unset".into(),
+                    "weltuhr.abfrage".into(),
+                ],
+                default_visible: false,
+            },
+        )?;
         Ok(())
     }
 }
