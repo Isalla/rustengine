@@ -126,10 +126,28 @@ pub struct EditorContext {
     /// der Rahmen im nächsten Takt in den Dock-Baum umsetzt — damit
     /// auch die Agentin Fenstergruppen holen kann, nicht nur die Maus.
     pub tab_wunsch: SharedTabWunsch,
+    /// Dock-Kompass (Kiste UE6): Umschalt-Wünsche (Panel, sichtbar)
+    /// legt jede Hand in `anfragen`, der Rahmen nimmt sie beim nächsten
+    /// Takt an und meldet in `sichtbar`, welche Flächen er zeigt.
+    pub dock: SharedDockZustand,
 }
 
 /// Eine angeforderte Tab-Aktivierung: die Panel-Id oder None.
 pub type SharedTabWunsch = Arc<Mutex<Option<String>>>;
+
+/// Der geteilte Dock-Zustand (Kiste UE6) — eine Zelle für Maus und
+/// Agentin, nach dem Muster der Fenster-Flaggen.
+#[derive(Clone, Debug, Default)]
+pub struct DockZustand {
+    /// Offene Umschalt-Wünsche: (Panel-Id, soll sichtbar sein).
+    pub anfragen: Vec<(String, bool)>,
+    /// Was der Rahmen gerade zeigt — vom Rahmen gemeldet, für Türen
+    /// und Menümarken dieselbe Wahrheit.
+    pub sichtbar: Vec<String>,
+}
+
+/// Die Dock-Zelle (Arc — Türen, Menümarken und Rahmen teilen sie).
+pub type SharedDockZustand = Arc<Mutex<DockZustand>>;
 
 /// Die zentrale Provider-Einstellung (Box AG): genau ein Ort gilt
 /// fuer alle — Panels und Fenster lesen dieselbe Zelle, `agent.run`
@@ -433,6 +451,7 @@ impl EditorContext {
         let fenster: crate::settings::SharedFenster =
             Arc::new(Mutex::new(crate::settings::FensterFlagge::default()));
         let tab_wunsch: SharedTabWunsch = Arc::new(Mutex::new(None));
+        let dock: SharedDockZustand = Arc::new(Mutex::new(DockZustand::default()));
         if let Some(konfig) = boot.provider {
             let mut zelle = agent_cfg.lock().expect("Agent-Konfiguration-Sperre");
             zelle.konfig = Some(konfig);
@@ -831,6 +850,65 @@ impl EditorContext {
             );
         }
         {
+            // Kiste UE6: der Dock-Kompass — zwei Türen, eine Zelle.
+            // Die Lesetür meldet Katalog und Dock-Stand; die Schalttür
+            // nimmt Wünsche an, der Rahmen wirkt sie im nächsten Takt.
+            let zelle = dock.clone();
+            let katalog = panels.clone();
+            capabilities.register(
+                ToolSpec::simple(
+                    "editor.panels",
+                    "Dock-Kompass: melden, welche Flaechen das Dock zeigt ('sichtbar') und welche der Katalog kennt ('alle') — reine Lektuere",
+                ),
+                move |_| {
+                    let z = zelle.lock().map_err(|_| "Dock-Zellen-Sperre vergiftet".to_string())?;
+                    let alle: Vec<String> = katalog
+                        .lock()
+                        .map_err(|_| "Panel-Katalog-Sperre vergiftet".to_string())?
+                        .iter()
+                        .map(|p| p.id.clone())
+                        .collect();
+                    Ok(serde_json::json!({ "sichtbar": z.sichtbar, "alle": alle }))
+                },
+            );
+        }
+        {
+            let zelle = dock.clone();
+            let katalog = panels.clone();
+            capabilities.register(
+                ToolSpec::new(
+                    "editor.panels.sicht",
+                    "Flaeche im Dock zeigen oder verbergen: 'panel' (Id aus dem Katalog), 'sichtbar' (fehlt: umschalten); der Rahmen setzt den Wunsch im naechsten Takt um",
+                    serde_json::json!({ "typ": "object", "felder": {
+                        "panel": { "typ": "string" },
+                        "sichtbar": { "typ": "boolean" }
+                    } }),
+                ),
+                move |args| {
+                    let panel = args
+                        .get("panel")
+                        .and_then(|v| v.as_str())
+                        .ok_or("'panel' fehlt - eine Id aus dem Panel-Katalog")?;
+                    let bekannt = katalog
+                        .lock()
+                        .map_err(|_| "Panel-Katalog-Sperre vergiftet".to_string())?
+                        .iter()
+                        .any(|p| p.id == panel);
+                    if !bekannt {
+                        return Err(format!("Panel '{panel}' ist nicht angemeldet"));
+                    }
+                    let mut z =
+                        zelle.lock().map_err(|_| "Dock-Zellen-Sperre vergiftet".to_string())?;
+                    let soll = match args.get("sichtbar").and_then(|v| v.as_bool()) {
+                        Some(b) => b,
+                        None => !z.sichtbar.iter().any(|p| p == panel),
+                    };
+                    z.anfragen.push((panel.to_string(), soll));
+                    Ok(serde_json::json!({ "angefordert": panel, "sichtbar": soll }))
+                },
+            );
+        }
+        {
             let cfg = agent_cfg.clone();
             // Die Registry-Klemme zeigt auf dieselbe Tafel — der
             // Agent-Loop ruft Werkzeuge durch dieselben Tueren.
@@ -1192,6 +1270,7 @@ impl EditorContext {
             engine_datei,
             fenster,
             tab_wunsch,
+            dock,
         }
     }
 
@@ -1930,6 +2009,48 @@ mod tests {
             .unwrap_err();
         assert!(fremd.contains("nicht angemeldet"), "{fremd}");
         let leer = ctx.call("editor.tab.aktivieren", json!({})).unwrap_err();
+        assert!(leer.contains("'panel' fehlt"), "{leer}");
+    }
+
+    /// Kiste UE6: Der Dock-Kompass ist eine Zelle für zwei Hände —
+    /// die Lesetür meldet Katalog und Dock-Stand, die Schalttür legt
+    /// Wünsche ab; der Rahmen (hier der Test) nimmt sie an und meldet
+    /// den neuen Stand zurück.
+    #[test]
+    fn dock_kompass_eine_zelle_fuer_maus_und_agentin() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        // Lesehand: Katalog vorhanden, Dock meldet noch nichts.
+        let report = ctx.call("editor.panels", json!({})).unwrap();
+        assert!(report["alle"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p == "outliner"));
+        assert!(report["sichtbar"].as_array().unwrap().is_empty());
+        // Schalttür ohne 'sichtbar' schaltet um: unsichtbar -> zeigen.
+        let an = ctx
+            .call("editor.panels.sicht", json!({ "panel": "outliner" }))
+            .unwrap();
+        assert_eq!(an["sichtbar"], json!(true));
+        // Der Rahmen (hier der Test) nimmt den Wunsch an und meldet.
+        {
+            let mut z = ctx.dock.lock().unwrap();
+            assert_eq!(z.anfragen, vec![("outliner".to_string(), true)]);
+            z.anfragen.clear();
+            z.sichtbar = vec!["outliner".into()];
+        }
+        // Und wieder um: sichtbar -> verbergen, per Wunsch gemeldet.
+        let aus = ctx
+            .call("editor.panels.sicht", json!({ "panel": "outliner" }))
+            .unwrap();
+        assert_eq!(aus["sichtbar"], json!(false));
+        assert!(!ctx.dock.lock().unwrap().anfragen[0].1);
+        // Ehrliche Schranken: unbekanntes Panel, fehlende Id.
+        let fremd = ctx
+            .call("editor.panels.sicht", json!({ "panel": "win95" }))
+            .unwrap_err();
+        assert!(fremd.contains("nicht angemeldet"), "{fremd}");
+        let leer = ctx.call("editor.panels.sicht", json!({})).unwrap_err();
         assert!(leer.contains("'panel' fehlt"), "{leer}");
     }
 

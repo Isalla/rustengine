@@ -412,6 +412,34 @@ pub fn dock_panel_count(node: &DockNode) -> usize {
     }
 }
 
+/// Alle Panel-Namen des Baums, in Baumreihenfolge, ohne Doppelte
+/// (Kiste UE6: der Dock-Kompass meldet dem Kontext, was gezeigt wird).
+pub fn dock_flatten(node: &DockNode) -> Vec<String> {
+    fn geh(n: &DockNode, out: &mut Vec<String>) {
+        match n {
+            DockNode::Leaf { panel } => {
+                if !out.contains(panel) {
+                    out.push(panel.clone());
+                }
+            }
+            DockNode::Tabs { panels, .. } => {
+                for p in panels {
+                    if !out.contains(p) {
+                        out.push(p.clone());
+                    }
+                }
+            }
+            DockNode::Split { first, second, .. } => {
+                geh(first, out);
+                geh(second, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    geh(node, &mut out);
+    out
+}
+
 /// Löist das Panel aus dem Baum: Tabs-Einträge verschwinden (eine Gruppe
 /// mit einem Rest wird Leaf, eine leere Gruppe kollabiert), ein Leaf
 /// löst sich selbst; die freie Split-Hälfte übernimmt die andere.
@@ -1180,6 +1208,37 @@ mod tests {
         assert_eq!(p.len(), 2);
         assert_eq!(p[0].rect, r(0.0, 0.0, 248.0, 600.0)); // 250 - halber Splitter
         assert_eq!(p[1].rect, r(252.0, 0.0, 748.0, 600.0));
+    }
+
+    #[test]
+    fn dock_flatten_meldet_baumreihenfolge_ohne_doppelte() {
+        // Kiste UE6: Der Dock-Kompass meldet durch diese Lesereise,
+        // welche Flächen der Baum zeigt — Tabs zählen als eigene.
+        let mut baum = DockNode::Split {
+            vertical: true,
+            ratio: 0.8,
+            first: Box::new(DockNode::Leaf {
+                panel: "viewport".into(),
+            }),
+            second: Box::new(DockNode::Tabs {
+                active: 0,
+                panels: vec!["content".into(), "place".into()],
+            }),
+        };
+        assert_eq!(
+            dock_flatten(&baum),
+            vec![
+                "viewport".to_string(),
+                "content".to_string(),
+                "place".to_string()
+            ]
+        );
+        dock_take(&mut baum, "content");
+        assert_eq!(
+            dock_flatten(&baum),
+            vec!["viewport".to_string(), "place".to_string()],
+            "versteckte Flächen fehlen im Bericht"
+        );
     }
 
     #[test]

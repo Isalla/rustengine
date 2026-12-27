@@ -230,6 +230,13 @@
     "panel.script": "Skript",
     "transport.play": "Play",
     "transport.stop": "Stop",
-    "transport.skip": "Zum Ende"
+    "transport.skip": "Zum Ende",
+    "fenster.viewport": "Viewport",
+    "fenster.outliner": "Outliner",
+    "fenster.inspector": "Details",
+    "fenster.console": "Konsole",
+    "fenster.assistant": "KI-Assistent",
+    "fenster.place": "Place Actors",
+    "fenster.content": "Content Browser"
   }
 }

@@ -1,9 +1,11 @@
 # Sollbild der Registry-Audits — je Profil: werkzeuge panels probleme
 #
 # Gemessen auf dem Build-Rechner (x86_64, rust 1.98.1), zuletzt
-# nachgezogen am 2026-12-27 mit der Bibliotheks-Tuer (`asset.liste`)
-# und den Kerntafeln `place` und `content` (Kiste UE4 der UE-UI-Serie,
-# +1 Werkzeuge und +2 Panels in jedem Profil). Davor am selben Tag
+# nachgezogen am 2026-12-27 mit den Dock-Kompass-Tueren
+# (`editor.panels`, `editor.panels.sicht`, Kiste UE6 der UE-UI-Serie,
+# +2 Werkzeuge in jedem Profil). Davor am selben Tag die
+# Bibliotheks-Tuer (`asset.liste`) und die Kerntafeln `place` und
+# `content` (Kiste UE4, +1 Werkzeug und +2 Panels),
 # die Vorgabe-Tuer (`ecs.component.default`, Kiste UE3, +1),
 # die Tab-Aktivierungs-Tuer (`editor.tab.aktivieren`, Kiste UE1) und die
 # Draht-Stufe (`draht.*`, Kiste G) sowie die ganze Registry-Luecken-Serie
@@ -26,11 +28,11 @@
 # rechnet, spricht nie).
 #
 # profil              werkzeuge panels probleme
-default 396       21     0
-sound 396       21     0
-dynamic 398       21     0
-dynamic+hello 399       21     0
-wasm 396       21     0
-wasm+gast 396       21     0
-dynamic+wasm 398       21     0
-dynamic+wasm+voll 399       21     0
+default 398       21     0
+sound 398       21     0
+dynamic 400       21     0
+dynamic+hello 401       21     0
+wasm 398       21     0
+wasm+gast 398       21     0
+dynamic+wasm 400       21     0
+dynamic+wasm+voll 401       21     0

@@ -34,6 +34,35 @@ pub struct Command {
     /// öffnet das Flyout statt aufzurufen.
     #[serde(default)]
     pub submenu: Vec<Command>,
+    /// Status-Bindung (Kiste UE6): das Menü erfragt den Zustand durch
+    /// eine Tür und malt Häkchen oder Funk — dieselbe Tür, die auch
+    /// die Agentin läse.
+    #[serde(default)]
+    pub check: Option<CommandCheck>,
+}
+
+/// Status-Bindung eines Menüeintrags (Kiste UE6, nach dem UE-Vorbild
+/// der Häkchen- und Radio-Spalte). Der Rahmen ruft `capability` mit
+/// `{}` auf, folgt `field` als Punkt-Pfad in der Antwort und markiert
+/// den Eintrag: bei `equals` bei Gleichstand, bei `enthalten` wenn die
+/// Liste genau diesen Namen trägt, sonst bei Wahrheit des Felds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CommandCheck {
+    /// Die Tür, die den Zustand meldet (read-only; kein Seiteneffekt).
+    pub capability: String,
+    /// Punkt-Pfad in der Antwort (leer: die Antwort selbst).
+    #[serde(default)]
+    pub field: String,
+    /// Marke bei exaktem Gleichstand mit diesem Wert.
+    #[serde(default)]
+    pub equals: Option<Value>,
+    /// Marke, wenn das Feld (eine Liste) genau diesen Namen enthält.
+    #[serde(default)]
+    pub enthalten: Option<String>,
+    /// Radiomarke (Funk) statt Häkchen — für Gruppen mit genau einem
+    /// aktiven Eintrag (rastern, Modi).
+    #[serde(default)]
+    pub funk: bool,
 }
 
 impl Command {
@@ -42,6 +71,9 @@ impl Command {
     fn collect_bound<'a>(&'a self, out: &mut Vec<&'a str>) {
         if !self.capability.is_empty() {
             out.push(self.capability.as_str());
+        }
+        if let Some(c) = &self.check {
+            out.push(c.capability.as_str());
         }
         for c in &self.submenu {
             c.collect_bound(out);
@@ -397,6 +429,7 @@ mod tests {
                     args: Value::Null,
                     separator: false,
                     submenu: Vec::new(),
+                    check: None,
                 }],
             }],
             toolbar: Vec::new(),

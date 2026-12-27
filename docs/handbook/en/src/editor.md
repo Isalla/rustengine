@@ -140,12 +140,17 @@ and the agent stay side by side. The toolbar finally carries a
 transport group — play, stop, jump-to-end, followed by the live
 sequence clock read from `cutscene.status` — and the bottom line
 reports the camera position beside the project and selection state,
-again through existing doors only.
+again through existing doors only. The last box brought menu status
+marks — entries bind to a reporting door (`level.snap.get` shows the
+radio dot on the active grid step, `editor.panels` the check marks of
+the dock compass) — and the window menu can now hide and recall every
+core panel through `editor.panels.sicht`, with the frame applying the
+wish on its next pass.
 
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice and the assistant — every button a door, every door
-auditable (`editor.registry.audit`: 396 tools / 21 panels / zero
+auditable (`editor.registry.audit`: 398 tools / 21 panels / zero
 problems, December 2026). The editor even boots its own intro: when
 the project's sequence library names a sequence, the cutscene player
 drives the first frames — and stays silent when none is set.

@@ -30,8 +30,8 @@ use re_core::mesh::Mesh;
 use re_editor::{activate_tab, EditorCamera, EditorContext, LayoutManifest, PanelState, Preset};
 use re_render::ui::widgets::{Ui, UiInput, UiState};
 use re_render::ui::{
-    dock_layout, dock_put, dock_set_ratio, dock_splitters, dock_take, DockEdge, DockNode, DrawList,
-    FontAtlas, PanelPlacement, Rect, Theme,
+    dock_contains, dock_flatten, dock_layout, dock_put, dock_set_ratio, dock_splitters, dock_take,
+    DockEdge, DockNode, DrawList, FontAtlas, PanelPlacement, Rect, Theme,
 };
 use re_render::{DrawBatch, GfxBackend};
 use re_world::{
@@ -274,6 +274,35 @@ impl EditorUi {
         let toolbar = Rect::new(0.0, row, w, row);
         let status = Rect::new(0.0, (h - row).max(0.0), w, row);
         let dock = Rect::new(0.0, row * 2.0, w, (h - row * 3.0).max(0.0));
+        // Kiste UE6: Dock-Kompass — Umschalt-Wünsche (Maus wie Agentin
+        // über `editor.panels.sicht`) vor dem Layout annehmen und melden,
+        // was der Baum zeigt; eine versteckte Fläche wird beim Verbergen
+        // aus dem Baum gelöst, beim Zeigen in die Bodenleiste geholt.
+        {
+            let wuensche: Vec<(String, bool)> = {
+                let mut z = self.ctx.dock.lock().expect("Dock-Zellen-Sperre");
+                std::mem::take(&mut z.anfragen)
+            };
+            for (panel, soll) in wuensche {
+                if !soll {
+                    dock_take(&mut self.dock, &panel);
+                } else if !dock_contains(&self.dock, &panel) {
+                    let ziel = if dock_contains(&self.dock, "content") {
+                        "content"
+                    } else if dock_contains(&self.dock, "viewport") {
+                        "viewport"
+                    } else {
+                        continue;
+                    };
+                    dock_put(&mut self.dock, &panel, ziel, DockEdge::Center);
+                }
+            }
+            let gemeldet = dock_flatten(&self.dock);
+            let mut z = self.ctx.dock.lock().expect("Dock-Zellen-Sperre");
+            if z.sichtbar != gemeldet {
+                z.sichtbar = gemeldet;
+            }
+        }
         // M15-3: verlangt der Spieler das Verbergen, raeumen Dock,
         // Werkzeug- und Statusleiste dem Viewport den Platz — die
         // Menueleiste bleibt als Ausweg (durch die Tuer halt eh alles).
@@ -449,7 +478,9 @@ impl EditorUi {
             activate_tab(&mut self.dock, &id);
         }
         // Kiste UE1: dasselbe recht die Tuer `editor.tab.aktivieren` —
-        // auch ein KI-Anruf holt eine Tab-Gruppe nach vorne.
+        // auch ein KI-Anruf holt eine Tab-Gruppe nach vorne. Kiste UE6:
+        // liegt die Flaeche im Dock-Kompass versteckt, holt der Wunsch
+        // sie zuerst zurück in den Baum.
         if let Some(id) = self
             .ctx
             .tab_wunsch
@@ -457,6 +488,18 @@ impl EditorUi {
             .expect("Tab-Wunsch-Sperre")
             .take()
         {
+            if !dock_contains(&self.dock, &id) {
+                let ziel = if dock_contains(&self.dock, "content") {
+                    "content"
+                } else if dock_contains(&self.dock, "viewport") {
+                    "viewport"
+                } else {
+                    ""
+                };
+                if !ziel.is_empty() {
+                    dock_put(&mut self.dock, &id, ziel, DockEdge::Center);
+                }
+            }
             activate_tab(&mut self.dock, &id);
         }
         ui.draw
@@ -1408,6 +1451,7 @@ mod live {
                     args: s.args.clone(),
                     separator: false,
                     submenu: Vec::new(),
+                    check: None,
                 })
         }
 

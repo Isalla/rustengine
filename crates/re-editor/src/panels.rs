@@ -14,7 +14,7 @@ use re_render::ui::{DockEdge, FontAtlas, PanelPlacement, Rect, Rgba, Theme};
 use crate::context::EditorContext;
 use std::collections::HashMap;
 
-use crate::layout::{Command, Menu, Shortcut};
+use crate::layout::{Command, CommandCheck, Menu, Shortcut};
 
 /// Obergrenze des Konsolen-Puffers.
 const LOG_CAP: usize = 200;
@@ -216,6 +216,68 @@ fn kurzzel_text(s: &Shortcut) -> String {
     t
 }
 
+/// Prüft eine Status-Bindung (Kiste UE6): ruft die gemeldete Tür und
+/// vergleicht das Feld am Punkt-Pfad der Antwort. `equals` markiert bei
+/// Gleichstand, `enthalten` bei Liste-Treffer, sonst gilt die Wahrheit
+/// des Felds. Eine fehlende oder fehlerhafte Antwort markiert nicht —
+/// Stillstand schlägt Fehlmarkierung.
+pub fn check_aktiv(check: &CommandCheck, ctx: &EditorContext) -> bool {
+    let Ok(antwort) = ctx.call(&check.capability, json!({})) else {
+        return false;
+    };
+    let mut feld = &antwort;
+    for teil in check.field.split('.').filter(|t| !t.is_empty()) {
+        match feld {
+            Value::Object(o) => match o.get(teil) {
+                Some(v) => feld = v,
+                None => return false,
+            },
+            _ => return false,
+        }
+    }
+    if let Some(e) = &check.equals {
+        return feld == e;
+    }
+    if let Some(name) = &check.enthalten {
+        return feld
+            .as_array()
+            .map(|a| a.iter().any(|v| v.as_str() == Some(name.as_str())))
+            .unwrap_or(false);
+    }
+    match feld {
+        Value::Bool(b) => *b,
+        Value::Null => false,
+        _ => true,
+    }
+}
+
+/// Häkchen- oder Funk-Marke in der Statusspalte einer Menüzeile
+/// (Kiste UE6). Als Form gemalt, damit kein Schriftglyph fehlen kann:
+/// das Häkchen aus zwei Linienzügen, der Funk als kleiner Punkt.
+fn draw_marke(ui: &mut Ui, funk: bool, x: f32, zeilen_y: f32, farbe: Rgba) {
+    if funk {
+        ui.draw
+            .rect(Rect::new(x + 3.0, zeilen_y + 8.0, 5.0, 5.0), farbe);
+    } else {
+        ui.draw.line(
+            x + 2.0,
+            zeilen_y + 10.0,
+            x + 5.0,
+            zeilen_y + 13.0,
+            1.5,
+            farbe,
+        );
+        ui.draw.line(
+            x + 5.0,
+            zeilen_y + 13.0,
+            x + 10.5,
+            zeilen_y + 6.0,
+            1.5,
+            farbe,
+        );
+    }
+}
+
 /// Popup des offenen Menüs — als Overlay nach allen Panels gemalt,
 /// damit es über dem Inhalt liegt. Klick auf einen Punkt: Command
 /// ausführen, Menü schließen. Einträge mit Unterknöpfen öffnen beim
@@ -256,6 +318,18 @@ pub fn draw_menu_popup(
 
     let row = theme.metrics.row_h;
     let pad = theme.metrics.pad;
+    // Statusspalte (Kiste UE6): hat dieser Menübaum Status-Bindungen,
+    // rückt eine Marke-Gasse nach links — Häkchen und Funk malt der
+    // Rahmen als Formen, damit kein Schriftglyph fehlen kann.
+    let spalte = menu
+        .items
+        .iter()
+        .any(|i| i.check.is_some() || i.submenu.iter().any(|s| s.check.is_some()));
+    let marke_breite = if spalte {
+        atlas.measure(0, "  ", 0.0)[0]
+    } else {
+        0.0
+    };
     // Breite: weitester Eintrag + weiteste Kürzel-Spalte + Pfeil-Zugabe.
     let kurz_breite = |c: &str| -> f32 {
         kurz.get(c)
@@ -277,7 +351,7 @@ pub fn draw_menu_popup(
         } else {
             0.0
         };
-        let w = (breit.ceil() + kurzel.ceil() + pfeil + pad * 6.0).max(180.0);
+        let w = (breit.ceil() + kurzel.ceil() + pfeil + marke_breite + pad * 6.0).max(180.0);
         (w, menu.items.len() as f32 * row + 2.0)
     };
     let pop = Rect::new(a.x, bar.bottom(), w, h);
@@ -306,11 +380,21 @@ pub fn draw_menu_popup(
         if item.separator {
             ui.separator(r);
         } else {
-            let label = theme.label(&item.id).to_string();
+            let roh = theme.label(&item.id);
+            let label = if spalte {
+                format!("  {roh}")
+            } else {
+                roh.to_string()
+            };
             if ui.selectable(&format!("menu/{open_id}/{i}"), r, &label, false)
                 && item.submenu.is_empty()
             {
                 fired = Some(item.clone());
+            }
+            if let Some(c) = &item.check {
+                if check_aktiv(c, ctx) {
+                    draw_marke(ui, c.funk, r.x + pad * 0.5, r.y, theme.colors.accent);
+                }
             }
             if let Some(k) = kurz.get(item.capability.as_str()) {
                 let kw = atlas.measure(0, k, 0.0)[0];
@@ -348,6 +432,12 @@ pub fn draw_menu_popup(
     if let Some(fi) = st.flyout {
         if let Some(item) = menu.items.get(fi).filter(|it| !it.submenu.is_empty()) {
             let fy = pop.y + 1.0 + fi as f32 * row;
+            let spalte_f = item.submenu.iter().any(|s| s.check.is_some());
+            let marke_f = if spalte_f {
+                atlas.measure(0, "  ", 0.0)[0]
+            } else {
+                0.0
+            };
             let fw = {
                 let mut breit = 0.0f32;
                 let mut kurzel = 0.0f32;
@@ -355,7 +445,7 @@ pub fn draw_menu_popup(
                     breit = breit.max(atlas.measure(0, theme.label(&s.id), 0.0)[0]);
                     kurzel = kurzel.max(kurz_breite(&s.capability));
                 }
-                (breit.ceil() + kurzel.ceil() + pad * 6.0).max(160.0)
+                (breit.ceil() + kurzel.ceil() + marke_f + pad * 6.0).max(160.0)
             };
             let fh = item.submenu.len() as f32 * row + 2.0;
             let f = Rect::new(pop.right(), fy, fw, fh);
@@ -368,9 +458,19 @@ pub fn draw_menu_popup(
                 if sub.separator {
                     ui.separator(sr);
                 } else {
-                    let label = theme.label(&sub.id).to_string();
+                    let roh = theme.label(&sub.id);
+                    let label = if spalte_f {
+                        format!("  {roh}")
+                    } else {
+                        roh.to_string()
+                    };
                     if ui.selectable(&format!("menu/{open_id}/{fi}/{j}"), sr, &label, false) {
                         fired = Some(sub.clone());
+                    }
+                    if let Some(c) = &sub.check {
+                        if check_aktiv(c, ctx) {
+                            draw_marke(ui, c.funk, sr.x + pad * 0.5, sr.y, theme.colors.accent);
+                        }
                     }
                     if let Some(k) = kurz.get(sub.capability.as_str()) {
                         let kw = atlas.measure(0, k, 0.0)[0];
@@ -1672,6 +1772,7 @@ fn exec_line(ctx: &EditorContext, st: &mut PanelState, line: &str) {
             args,
             separator: false,
             submenu: Vec::new(),
+            check: None,
         },
     );
 }
@@ -5113,6 +5214,129 @@ mod tests {
         assert!(!laeuft(), "Stop-Klick hält über cutscene.stop");
     }
 
+    /// Kiste UE6: Status-Bindungen prüfen gegen echte Türen. Die
+    /// Raster-Marke trifft genau die Klasse, deren Wert der Raster
+    /// gerade meldet — gelesen durch `level.snap.get`, dieselbe Tür,
+    /// die auch die Agentin läse.
+    #[test]
+    fn check_aktiv_liest_status_uber_turen() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let binde = |wert: f64| CommandCheck {
+            capability: "level.snap.get".into(),
+            field: "snap_pos".into(),
+            equals: Some(json!(wert)),
+            enthalten: None,
+            funk: true,
+        };
+        ctx.call("level.snap.set", json!({ "pos": 0.5, "rot": 0 }))
+            .expect("snap");
+        assert!(!check_aktiv(&binde(0.0), &ctx));
+        assert!(check_aktiv(&binde(0.5), &ctx));
+        assert!(!check_aktiv(&binde(1.0), &ctx));
+        // membership: die Dock-Zelle meldet Listen-Treffer.
+        {
+            let mut z = ctx.dock.lock().unwrap();
+            z.sichtbar = vec!["outliner".into(), "viewport".into()];
+        }
+        let zeiger = CommandCheck {
+            capability: "editor.panels".into(),
+            field: "sichtbar".into(),
+            equals: None,
+            enthalten: Some("outliner".into()),
+            funk: false,
+        };
+        let fremd = CommandCheck {
+            enthalten: Some("geist".into()),
+            ..zeiger.clone()
+        };
+        assert!(check_aktiv(&zeiger, &ctx));
+        assert!(!check_aktiv(&fremd, &ctx));
+        // Fehlerhafte Bindung: keine Marke, kein Panic.
+        let kaputt = CommandCheck {
+            capability: "gibt.es.nicht".into(),
+            field: String::new(),
+            equals: None,
+            enthalten: None,
+            funk: false,
+        };
+        assert!(!check_aktiv(&kaputt, &ctx));
+    }
+
+    /// Kiste UE6: Das Fenster-Menü malt die Dock-Marken — sind Flächen
+    /// sichtbar, liegen mehr Draw-Befehle an als im Leerstand; das
+    /// Raster-Flyout setzt genau einen Funk auf die treffende Klasse.
+    #[test]
+    fn menue_marken_fuer_dock_und_raster() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let bar = Rect::new(0.0, 0.0, 1280.0, theme.metrics.row_h);
+        let inp = input();
+        let malen = |menu: &str, flyout: Option<usize>, st: &mut UiState, pst: &mut PanelState| {
+            pst.open_menu = Some(menu.into());
+            pst.flyout = flyout;
+            let mut ui = Ui::new(area, theme, &atlas, None, st, &inp);
+            draw_menu_popup(
+                &mut ui,
+                &preset.manifest.menu_bar,
+                &preset.manifest.shortcuts,
+                theme,
+                &atlas,
+                bar,
+                &ctx,
+                pst,
+            );
+            ui.end();
+            // Nicht Batch-Zahl, sondern Vertex-Menge zählen: Marken
+            // können mit Nachbarn batchen, ihre Fläche fehlt nie.
+            ui.draw
+                .cmds()
+                .iter()
+                .map(|c| c.vertices.len())
+                .sum::<usize>()
+        };
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+
+        // Dock-Kompass: sieben Kerntafeln, sieben Marken mehr als leer.
+        {
+            let mut z = ctx.dock.lock().unwrap();
+            z.sichtbar = vec![];
+        }
+        let leer = malen("menu.window", None, &mut state, &mut pst);
+        {
+            let mut z = ctx.dock.lock().unwrap();
+            z.sichtbar = vec![
+                "viewport".into(),
+                "outliner".into(),
+                "inspector".into(),
+                "console".into(),
+                "assistant".into(),
+                "place".into(),
+                "content".into(),
+            ];
+        }
+        let voll = malen("menu.window", None, &mut state, &mut pst);
+        assert!(
+            voll >= leer + 7 * 6,
+            "Dock-Marken fehlen: {voll} Vertex gegen {leer}"
+        );
+
+        // Raster-Flyout: bei 0,5 steht genau ein Funk, bei 0,7 keiner.
+        ctx.call("level.snap.set", json!({ "pos": 0.5, "rot": 0 }))
+            .expect("snap");
+        let treffer = malen("menu.actor", Some(0), &mut state, &mut pst);
+        ctx.call("level.snap.set", json!({ "pos": 0.7, "rot": 0 }))
+            .expect("snap");
+        let keiner = malen("menu.actor", Some(0), &mut state, &mut pst);
+        assert!(
+            treffer == keiner + 6,
+            "genau ein Funk (6 Vertex) darf stehen: {treffer} gegen {keiner}"
+        );
+    }
+
     /// Kiste UE2: Der Outliner filtert live am Suchtext und das Auge
     /// schaltet die `Visible`-Component — beides ausschließlich über
     /// die ecs-Türen (ADR-0007: Panel und Agentin teilen dieselbe Welt).
@@ -6043,6 +6267,7 @@ mod tests {
                 capability: "gibt.es.nicht".into(),
                 args: json!({}),
                 submenu: Vec::new(),
+                check: None,
                 separator: false,
             },
         );

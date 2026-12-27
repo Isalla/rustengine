@@ -357,6 +357,93 @@
       "id": "menu.window",
       "items": [
         {
+          "separator": true
+        },
+        {
+          "id": "fenster.viewport",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "viewport"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "viewport"
+          }
+        },
+        {
+          "id": "fenster.outliner",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "outliner"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "outliner"
+          }
+        },
+        {
+          "id": "fenster.inspector",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "inspector"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "inspector"
+          }
+        },
+        {
+          "id": "fenster.console",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "console"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "console"
+          }
+        },
+        {
+          "id": "fenster.assistant",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "assistant"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "assistant"
+          }
+        },
+        {
+          "id": "fenster.place",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "place"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "place"
+          }
+        },
+        {
+          "id": "fenster.content",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "content"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "content"
+          }
+        },
+        {
           "id": "panel.console",
           "capability": "editor.tab.aktivieren",
           "args": {
@@ -461,6 +548,12 @@
               "args": {
                 "pos": 0,
                 "rot": 0
+              },
+              "check": {
+                "capability": "level.snap.get",
+                "field": "snap_pos",
+                "equals": 0.0,
+                "funk": true
               }
             },
             {
@@ -469,6 +562,12 @@
               "args": {
                 "pos": 0.5,
                 "rot": 0
+              },
+              "check": {
+                "capability": "level.snap.get",
+                "field": "snap_pos",
+                "equals": 0.5,
+                "funk": true
               }
             },
             {
@@ -477,6 +576,12 @@
               "args": {
                 "pos": 1,
                 "rot": 0
+              },
+              "check": {
+                "capability": "level.snap.get",
+                "field": "snap_pos",
+                "equals": 1.0,
+                "funk": true
               }
             }
           ]

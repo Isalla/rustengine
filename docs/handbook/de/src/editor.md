@@ -143,12 +143,17 @@ und Agentin bleiben Seite an Seite. Die Werkzeugleiste trägt
 schließlich eine Transport-Gruppe — Play, Stopp, Zum Ende, dahinter
 Uhr und Folgenname, live aus `cutscene.status` gelesen — und die
 unterste Zeile meldet den Kamera-Stand neben Projekt- und
-Selektionsstand, beides wieder nur über vorhandene Türen.
+Selektionsstand, beides wieder nur über vorhandene Türen. Die letzte
+Kiste brachte die Status-Marken im Menü — Einträge binden an eine
+melkende Tür (`level.snap.get` setzt den Funk auf die aktive
+Rasterstufe, `editor.panels` die Häkchen des Dock-Kompasses) — und das
+Fenster-Menü verbirgt und holt damit jede Kerntafel über
+`editor.panels.sicht`; der Rahmen wirkt den Wunsch im nächsten Takt.
 
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen und die Assistentin — jeder Knopf eine Tür, jede Tür
-prüfbar (`editor.registry.audit`: 396 Tools / 21 Panels / null
+prüfbar (`editor.registry.audit`: 398 Tools / 21 Panels / null
 Probleme, Dezember 2026). Der Editor bootet sogar seine eigene Intro:
 nennt die Sequenz-Bibliothek des Projekts eine Folge, spielt der
 Zwischensequenz-Spieler die ersten Frames — und bleibt sonst stumm.
