@@ -172,6 +172,20 @@ off buttons that write and clear the setting through the same
 reuses the live path only, so the audit stays honest and the idle image
 pins are untouched.
 
+A later box (Kiste UE9) turned the **Terrain** panel from a viewer into
+a workshop bench. The height brush and the paint brush now accept an
+optional `bereich` mask — a rectangle (`von`/`bis`) or a free polygon
+(from three support points up) — so one stroke only lifts the marked
+area, and without a mask it keeps computing bit-for-bit. The panel
+shows the whole toolset: a mode row (raise / lower / smooth) with
+number fields, a paint target layer, one row per layer with a visibility
+check mark, Clear and Remove buttons (clicking the name sets the paint
+target) and the mask picker — rectangle corners and polygon points are
+placed by clicking the minimap, which draws the area as an overlay.
+Every deed still goes through an existing `terrain.*` door; the mask
+travels as a computed value in each call rather than as editor state,
+so no new door appeared and the registry stays at 398 tools.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice and the assistant — every button a door, every door

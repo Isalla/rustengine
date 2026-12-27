@@ -406,6 +406,13 @@ impl<'a> Ui<'a> {
         self.sem_last(|n| n.value = Some(value));
     }
 
+    /// Tuer meldet sich als benannter Bereich mit Id — fuer Karten,
+    /// Miniaturnetze und Namensspalten, die keine Standard-Steuerklasse
+    /// haben, aber per `clickable` Trefferflaechen besitzen.
+    pub fn sem_region(&mut self, id: &str, r: Rect, name: &str) {
+        self.sem(SemRole::Group, id, name, snap(r));
+    }
+
     // ── Fluss ────────────────────────────────────────────────────────
 
     /// Nächste Fluss-Zeile über die volle Breite (eingeschnappt).

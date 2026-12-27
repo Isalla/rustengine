@@ -110,6 +110,20 @@ pub struct PanelState {
     /// Felder füllt das Panel beim Malen aus dem Projekt-Blatt (oder der
     /// Vorgabe) auf — ein echter Nutzeredit bleibt danach stehen.
     pub weltuhr_felder: [String; 6],
+    /// Kiste UE9: Terrain-Werkzeuge. Pinsel-Modus (0 anheben, 1 absenken,
+    /// 2 gleichen) und die Zahlenfelder x, z, radius, staerke.
+    pub terrain_pinzel_modus: usize,
+    pub terrain_pinzel: [String; 4],
+    /// Terrain-Malen: Ziel-Layer, x, z, radius, staerke.
+    pub terrain_malen: [String; 5],
+    /// Bereichs-Maske: Modus (0 aus, 1 Rechteck, 2 Polygon), die vier
+    /// Eckzahlen x0, z0, x1, z1 und die Polygonpunkte aus Karten-Klicks.
+    pub terrain_maske_modus: usize,
+    pub terrain_rechteck: [String; 4],
+    pub terrain_polygon: Vec<[u32; 2]>,
+    /// Zählt die Rechteck-Klicks auf der Karte: 0 keins, 1 erste Ecke,
+    /// 2 beide Ecken — ein dritter Klick beginnt von vorn.
+    pub terrain_rechteck_klick: usize,
 }
 
 impl PanelState {
@@ -2612,6 +2626,106 @@ pub fn draw_prof(
 /// und Miniaturprofil der Höhentabelle — jede Tat geht durch eine
 /// `terrain.*`-Capability, dieselbe Tür wie für die Agentin
 /// (ADR-0001, ADR-0007).
+/// Ein beschriftetes Zahlenfeld der Terrain-Werkzeuge (Kiste UE9):
+/// Beschriftung links, Textfeld rechts; gibt die verbrauchte Breite
+/// zurück. `id` hält die Felder als eigene Focus-Targets getrennt.
+fn terrain_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    id: &str,
+    bes: &str,
+    wert: &mut String,
+) -> f32 {
+    let theme = ui.theme;
+    let row = theme.metrics.row_h;
+    let pad = theme.metrics.pad;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let bes_breite = atlas.measure(0, bes, 0.0)[0];
+    ui.draw.text(
+        atlas,
+        0,
+        bes,
+        x,
+        y + ((row - line_h) * 0.5).max(0.0),
+        line_h,
+        theme.colors.text_dim,
+    );
+    let feld_w = 46.0f32;
+    let fx = x + bes_breite + pad * 0.5;
+    let mut puffer = wert.clone();
+    ui.text_field(id, Rect::new(fx, y, feld_w, row), &mut puffer);
+    *wert = puffer;
+    fx + feld_w - x
+}
+
+/// Baut aus dem Panelzustand den optionalen `bereich`-Wert für Pinsel und
+/// Farb-Pinsel: `None` = offenes Raster, sonst Rechteck oder Polygon
+/// (erst ab drei Punkten gültig). Genau die Form, die `terrain.brush`
+/// und `terrain.paint` als Maske verstehen.
+fn terrain_bereich(st: &PanelState) -> Option<Value> {
+    match st.terrain_maske_modus {
+        1 => {
+            let v: Vec<Option<f64>> = st
+                .terrain_rechteck
+                .iter()
+                .map(|s| s.trim().parse::<f64>().ok())
+                .collect();
+            if v.iter().all(Option::is_some) {
+                Some(json!({
+                    "typ": "rechteck",
+                    "von": [v[0].unwrap(), v[1].unwrap()],
+                    "bis": [v[2].unwrap(), v[3].unwrap()],
+                }))
+            } else {
+                None
+            }
+        }
+        2 => {
+            if st.terrain_polygon.len() >= 3 {
+                Some(json!({
+                    "typ": "polygon",
+                    "punkte": st
+                        .terrain_polygon
+                        .iter()
+                        .map(|[x, z]| json!([*x, *z]))
+                        .collect::<Vec<Value>>(),
+                }))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Punktliste aus Text: je Token `x,z`, getrennt durch Leerraum oder
+/// Semikolon. Negative oder unvollständige Angaben fallen weg.
+fn polygon_aus_text(t: &str) -> Vec<[u32; 2]> {
+    t.split([' ', ';'])
+        .filter(|s| !s.trim().is_empty())
+        .filter_map(|token| {
+            let mut it = token.split(',');
+            let x = it.next()?.trim().parse::<f64>().ok()?;
+            let z = it.next()?.trim().parse::<f64>().ok()?;
+            if x.is_finite() && z.is_finite() && x >= 0.0 && z >= 0.0 {
+                Some([x as u32, z as u32])
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Die Punktliste als editierbaren Text (`x,z x,z …`).
+fn polygon_text(p: &[[u32; 2]]) -> String {
+    p.iter()
+        .map(|[x, z]| format!("{x},{z}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 pub fn draw_terrain(
     ui: &mut Ui,
     pl: &PanelPlacement,
@@ -2723,32 +2837,262 @@ pub fn draw_terrain(
         "Relief {seiten}² · Masche {masche:.1} · Seed {seed} · Höhe {min:.1} … {max:.1} \
          · Schichten {schichten} · Punkte {streu}"
     );
-    let stats_y = roh_y + row + pad * 0.5;
-    ui.draw.text(
-        atlas,
-        0,
-        &stats,
-        body.x + pad,
-        stats_y,
-        line_h,
-        theme.colors.text_dim,
-    );
+    // ── Kiste UE9: Werkzeuge (Pinsel · Malen · Maske) und Schichten ─────
+    // Ein laufender Cursor; jeder Block prüft den Restraum und lässt sich
+    // aus, wenn das Panel zu niedrig ist. Jede Tat geht durch eine
+    // vorhandene `terrain.*`-Tür — dieselbe wie für die Agentin.
+    let mut y = roh_y + row + pad * 0.5;
+    let modus_namen = ["anheben", "absenken", "gleichen"];
+    let modus_labels = [
+        "terrain.modus.anheben",
+        "terrain.modus.absenken",
+        "terrain.modus.gleichen",
+    ];
 
-    // Farbsteifen: eine Bahn je Layer in seiner Farbe, Breite nach
-    // Deckungsgrad — reine Anzeige aus terrain.get, kein eigener Zustand.
-    let streifen_y = stats_y + line_h + pad * 0.5;
-    let streifen_h = (line_h * 0.8).max(6.0);
+    // Frische Felder mit brauchbaren Vorgaben füllen (Mitte des Rasters).
+    if seiten > 0 {
+        let mitte = (seiten / 2).to_string();
+        if st.terrain_pinzel.iter().all(|s| s.is_empty()) {
+            st.terrain_pinzel = [mitte.clone(), mitte.clone(), "3".into(), "2".into()];
+        }
+        if st.terrain_malen[1..].iter().all(|s| s.is_empty()) {
+            st.terrain_malen[1] = mitte.clone();
+            st.terrain_malen[2] = mitte;
+            st.terrain_malen[3] = "3".into();
+            st.terrain_malen[4] = "0.6".into();
+        }
+        if st.terrain_malen[0].is_empty() {
+            if let Some(s) = data["schichten"]
+                .as_array()
+                .and_then(|a| a.first())
+                .and_then(|s| s["name"].as_str())
+            {
+                st.terrain_malen[0] = s.to_string();
+            }
+        }
+    }
+
+    // Pinsel: Modus-Reihe + Zug-Knopf, darunter die vier Zahlenfelder.
+    if y + row <= body.bottom() - pad {
+        let mut mx = body.x + pad;
+        for (i, lid) in modus_labels.iter().enumerate() {
+            let label = theme.label(lid);
+            let w = atlas.measure(0, label, 0.0)[0] + pad * 1.5;
+            let id = format!("terrain.pinzel.modus/{i}");
+            if ui.selectable(
+                &id,
+                Rect::new(mx, y, w, row),
+                label,
+                st.terrain_pinzel_modus == i,
+            ) {
+                st.terrain_pinzel_modus = i;
+            }
+            mx += w + pad * 0.5;
+        }
+        let bl = theme.label("terrain.action.pinzel");
+        let bw = atlas.measure(0, bl, 0.0)[0] + pad * 2.0;
+        let bx = (body.right() - pad - bw).max(mx);
+        if ui.button("terrain.action.pinzel", Rect::new(bx, y, bw, row), bl) {
+            let x = st.terrain_pinzel[0].trim().parse::<u32>();
+            let z = st.terrain_pinzel[1].trim().parse::<u32>();
+            let radius = st.terrain_pinzel[2].trim().parse::<u32>().unwrap_or(3);
+            let staerke = st.terrain_pinzel[3].trim().parse::<f64>();
+            match (x, z, staerke) {
+                (Ok(x), Ok(z), Ok(s)) => {
+                    let mut args = json!({
+                        "modus": modus_namen[st.terrain_pinzel_modus.min(2)],
+                        "x": x, "z": z, "radius": radius, "staerke": s,
+                    });
+                    if let Some(b) = terrain_bereich(st) {
+                        args["bereich"] = b;
+                    }
+                    match ctx.call("terrain.brush", args) {
+                        Ok(v) => st.log(format!("terrain.brush → {}", summarize(&v))),
+                        Err(e) => st.log(format!("terrain.brush FEHLER: {e}")),
+                    }
+                }
+                _ => st.log("terrain.brush FEHLER: x, z und staerke brauchen Zahlen"),
+            }
+        }
+        y += row + pad * 0.5;
+    }
+    if y + row <= body.bottom() - pad {
+        let labels = ["x", "z", "R", "S"];
+        let mut fx = body.x + pad;
+        for (i, label) in labels.iter().enumerate() {
+            let id = format!("terrain.pinzel.feld/{i}");
+            let used = terrain_feld(ui, atlas, fx, y, &id, label, &mut st.terrain_pinzel[i]);
+            fx += used + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+
+    // Malen: Layer-Ziel + Zug-Knopf, darunter die vier Zahlenfelder.
+    if y + row <= body.bottom() - pad {
+        let fx = body.x + pad;
+        let mut puffer = st.terrain_malen[0].clone();
+        ui.text_field(
+            "terrain.malen.layer",
+            Rect::new(fx, y, 130.0, row),
+            &mut puffer,
+        );
+        st.terrain_malen[0] = puffer;
+        let bl = theme.label("terrain.action.malen");
+        let bw = atlas.measure(0, bl, 0.0)[0] + pad * 2.0;
+        let bx = (body.right() - pad - bw).max(fx + 140.0);
+        if ui.button("terrain.action.malen", Rect::new(bx, y, bw, row), bl) {
+            let name = st.terrain_malen[0].trim().to_string();
+            let x = st.terrain_malen[1].trim().parse::<u32>();
+            let z = st.terrain_malen[2].trim().parse::<u32>();
+            let radius = st.terrain_malen[3].trim().parse::<u32>().unwrap_or(3);
+            let staerke = st.terrain_malen[4].trim().parse::<f64>();
+            if name.is_empty() {
+                st.log("terrain.paint FEHLER: kein Layer gewählt");
+            } else {
+                match (x, z, staerke) {
+                    (Ok(x), Ok(z), Ok(s)) => {
+                        let mut args = json!({
+                            "name": name, "x": x, "z": z, "radius": radius, "staerke": s,
+                        });
+                        if let Some(b) = terrain_bereich(st) {
+                            args["bereich"] = b;
+                        }
+                        match ctx.call("terrain.paint", args) {
+                            Ok(v) => st.log(format!("terrain.paint → {}", summarize(&v))),
+                            Err(e) => st.log(format!("terrain.paint FEHLER: {e}")),
+                        }
+                    }
+                    _ => st.log("terrain.paint FEHLER: x, z und staerke brauchen Zahlen"),
+                }
+            }
+        }
+        y += row + pad * 0.5;
+    }
+    if y + row <= body.bottom() - pad {
+        let labels = ["x", "z", "R", "S"];
+        let mut fx = body.x + pad;
+        for (j, label) in labels.iter().enumerate() {
+            let idx = j + 1;
+            let id = format!("terrain.malen.feld/{idx}");
+            let used = terrain_feld(ui, atlas, fx, y, &id, label, &mut st.terrain_malen[idx]);
+            fx += used + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+
+    // Maske: Aus / Rechteck / Polygon — schränkt jeden Zug auf eine Fläche.
+    if y + row <= body.bottom() - pad {
+        let titel = theme.label("terrain.maske.titel");
+        let mut mx = body.x + pad;
+        ui.draw.text(
+            atlas,
+            0,
+            titel,
+            mx,
+            y + ((row - line_h) * 0.5).max(0.0),
+            line_h,
+            theme.colors.text,
+        );
+        mx += atlas.measure(0, titel, 0.0)[0] + pad;
+        let masken = [
+            ("terrain.maske.aus", 0usize),
+            ("terrain.maske.rechteck", 1),
+            ("terrain.maske.polygon", 2),
+        ];
+        for (lid, idx) in masken {
+            let label = theme.label(lid);
+            let w = atlas.measure(0, label, 0.0)[0] + pad * 1.5;
+            let id = format!("terrain.maske/{idx}");
+            if ui.selectable(
+                &id,
+                Rect::new(mx, y, w, row),
+                label,
+                st.terrain_maske_modus == idx,
+            ) {
+                if st.terrain_maske_modus != idx {
+                    st.terrain_rechteck_klick = 0;
+                }
+                st.terrain_maske_modus = idx;
+            }
+            mx += w + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    if st.terrain_maske_modus == 1 && y + row <= body.bottom() - pad {
+        let labels = ["x0", "z0", "x1", "z1"];
+        let mut fx = body.x + pad;
+        for (i, label) in labels.iter().enumerate() {
+            let id = format!("terrain.rechteck.feld/{i}");
+            let used = terrain_feld(ui, atlas, fx, y, &id, label, &mut st.terrain_rechteck[i]);
+            fx += used + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    if st.terrain_maske_modus == 2 {
+        if y + row <= body.bottom() - pad {
+            let mut bx = body.x + pad;
+            for (lid, aktion) in [
+                ("terrain.action.zurueck", 0usize),
+                ("terrain.action.leeren2", 1),
+            ] {
+                let label = theme.label(lid);
+                let w = atlas.measure(0, label, 0.0)[0] + pad * 2.0;
+                let id = format!("terrain.polygon.{aktion}");
+                if ui.button(&id, Rect::new(bx, y, w, row), label) {
+                    if aktion == 0 {
+                        st.terrain_polygon.pop();
+                    } else {
+                        st.terrain_polygon.clear();
+                    }
+                }
+                bx += w + pad * 0.5;
+            }
+            let anzahl = format!("{} Pkt", st.terrain_polygon.len());
+            ui.draw.text(
+                atlas,
+                0,
+                &anzahl,
+                bx,
+                y + ((row - line_h) * 0.5).max(0.0),
+                line_h,
+                theme.colors.text_dim,
+            );
+            y += row + pad * 0.5;
+        }
+        if y + row <= body.bottom() - pad {
+            let mut txt = polygon_text(&st.terrain_polygon);
+            let feld = Rect::new(body.x + pad, y, body.w - pad * 2.0, row);
+            if ui.text_field("terrain.polygon.text", feld, &mut txt) {
+                st.terrain_polygon = polygon_aus_text(&txt);
+            }
+            y += row + pad * 0.5;
+        }
+    }
+
+    // Schichten: eine Zeile je Layer — Sichtbarkeit, Farbe, Deckung,
+    // Leeren und Entfernen; Klick auf den Namen macht ihn zum Mal-Ziel.
     let schichten_liste = data["schichten"]
         .as_array()
         .map(|a| a.as_slice())
         .unwrap_or_default();
-    if !schichten_liste.is_empty() {
-        let breite = ((body.w - pad * 2.0) / schichten_liste.len() as f32).min(160.0);
-        for (i, schicht) in schichten_liste.iter().enumerate() {
-            let x = body.x + pad + i as f32 * (breite + pad * 0.5);
-            if x + breite > body.right() - pad {
+    if !schichten_liste.is_empty() && y + row <= body.bottom() - pad {
+        let titel = theme.label("terrain.schichten.titel");
+        ui.draw.text(
+            atlas,
+            0,
+            titel,
+            body.x + pad,
+            y + ((row - line_h) * 0.5).max(0.0),
+            line_h,
+            theme.colors.text,
+        );
+        y += row;
+        for schicht in schichten_liste.iter() {
+            if y + row > body.bottom() - pad {
                 break;
             }
+            let name = schicht["name"].as_str().unwrap_or("?").to_string();
+            let sichtbar = schicht["sichtbar"].as_bool().unwrap_or(true);
             let farbe = schicht["farbe"]
                 .as_array()
                 .map_or([0.8, 0.8, 0.8, 1.0], |a| {
@@ -2760,63 +3104,130 @@ pub fn draw_terrain(
                     ]
                 });
             let deckung = schicht["deckung"].as_f64().unwrap_or(0.0) as f32;
-            ui.draw
-                .rect(Rect::new(x, streifen_y, breite, streifen_h), farbe);
-            if !schicht["sichtbar"].as_bool().unwrap_or(true) {
-                // Geblendeter Layer: Schraffur-Band darüber.
-                ui.draw.rect(
-                    Rect::new(x, streifen_y, breite, streifen_h),
-                    [0.1, 0.1, 0.1, 0.6],
-                );
+            let rx = body.x + pad;
+            let cb = Rect::new(rx, y, line_h + pad, row);
+            if ui.checkbox(&format!("terrain.schicht.sicht/{name}"), cb, sichtbar, "") {
+                match ctx.call(
+                    "terrain.layer.show",
+                    json!({ "name": name.clone(), "sichtbar": !sichtbar }),
+                ) {
+                    Ok(v) => st.log(format!("terrain.layer.show → {}", summarize(&v))),
+                    Err(e) => st.log(format!("terrain.layer.show FEHLER: {e}")),
+                }
             }
-            ui.draw.stroke(
-                Rect::new(x, streifen_y, breite, streifen_h),
-                1.0,
-                theme.colors.border,
+            let sx = rx + line_h + pad;
+            ui.draw.rect(
+                Rect::new(
+                    sx,
+                    y + (row - line_h) * 0.5 + 1.0,
+                    line_h - 2.0,
+                    line_h - 2.0,
+                ),
+                farbe,
             );
-            let titel = format!(
-                "{} · {:.0}%",
-                schicht["name"].as_str().unwrap_or("?"),
-                deckung * 100.0
+            let nx = sx + line_h + pad * 0.5;
+            let nw = (body.right() - pad - nx - 170.0).max(48.0);
+            ui.sem_region(
+                &format!("terrain.schicht.name/{name}"),
+                Rect::new(nx, y, nw, row),
+                &name,
             );
+            let (hover, traf) = ui.clickable(
+                &format!("terrain.schicht.name/{name}"),
+                Rect::new(nx, y, nw, row),
+            );
+            if traf {
+                st.terrain_malen[0] = name.clone();
+            }
+            let anzeige = format!("{} · {:.0}%", name, deckung * 100.0);
+            let ist_ziel = st.terrain_malen[0] == name;
+            let farbe_text = if ist_ziel || hover {
+                theme.colors.text
+            } else {
+                theme.colors.text_dim
+            };
             ui.draw.text(
                 atlas,
                 0,
-                &titel,
-                x,
-                streifen_y + streifen_h + 2.0,
-                line_h * 0.8,
-                theme.colors.text_dim,
+                &anzeige,
+                nx + 2.0,
+                y + ((row - line_h) * 0.5).max(0.0),
+                line_h,
+                farbe_text,
             );
+            if ist_ziel {
+                ui.draw
+                    .stroke(Rect::new(nx, y, nw, row), 1.0, theme.colors.accent);
+            }
+            let ll = theme.label("terrain.action.schicht_leeren");
+            let lw = atlas.measure(0, ll, 0.0)[0] + pad;
+            let lx = body.right() - pad - lw;
+            if ui.button(
+                &format!("terrain.schicht.leeren/{name}"),
+                Rect::new(lx, y, lw, row),
+                ll,
+            ) {
+                match ctx.call("terrain.layer.clear", json!({ "name": name.clone() })) {
+                    Ok(v) => st.log(format!("terrain.layer.clear → {}", summarize(&v))),
+                    Err(e) => st.log(format!("terrain.layer.clear FEHLER: {e}")),
+                }
+            }
+            let el = theme.label("terrain.action.schicht_weg");
+            let ew = atlas.measure(0, el, 0.0)[0] + pad;
+            let ex = lx - pad * 0.5 - ew;
+            if ui.button(
+                &format!("terrain.schicht.weg/{name}"),
+                Rect::new(ex, y, ew, row),
+                el,
+            ) {
+                match ctx.call("terrain.layer.remove", json!({ "name": name.clone() })) {
+                    Ok(v) => st.log(format!("terrain.layer.remove → {}", summarize(&v))),
+                    Err(e) => st.log(format!("terrain.layer.remove FEHLER: {e}")),
+                }
+            }
+            y += row;
         }
     }
 
-    // Miniaturprofil: unter Null blau (tiefer = dunkler), darüber grün
-    // zu felsgrau. Reine Anzeige — die Daten kommen nur aus `terrain.get`.
-    let map_y = streifen_y
-        + if schichten_liste.is_empty() {
-            0.0
-        } else {
-            streifen_h + line_h * 0.8 + pad * 0.5
-        };
-    let map_h = body.bottom() - pad - map_y;
+    // Statuszeile: Raster, Masche, Seed, Höhenspanne, Layer und Streuung.
+    if y + line_h <= body.bottom() - pad {
+        ui.draw.text(
+            atlas,
+            0,
+            &stats,
+            body.x + pad,
+            y,
+            line_h,
+            theme.colors.text_dim,
+        );
+        y += line_h + pad * 0.5;
+    }
+
+    // Miniaturprofil: unter Null blau, darüber grün zu felsgrau — plus
+    // Overlay des aktiven Bereichs und Klick-Fang zum Setzen von Punkten.
     let zeilen = data["raster"]
         .as_array()
         .map(|a| a.as_slice())
         .unwrap_or_default();
-    let breite = zeilen
+    let spalten = zeilen
         .first()
         .and_then(|r| r.as_array())
         .map_or(0, |r| r.len());
-    if zeilen.is_empty() || breite == 0 || map_h <= 4.0 {
+    if zeilen.is_empty() || spalten == 0 {
         return;
     }
     let n_rows = zeilen.len();
-    let s = (((body.w - pad * 2.0) / breite as f32).min(map_h / n_rows as f32)).clamp(1.0, 10.0);
-    ui.draw.rect(
-        Rect::new(body.x + pad, map_y, s * breite as f32, s * n_rows as f32),
-        theme.colors.input,
-    );
+    let verfuegbar = body.bottom() - pad - y;
+    if verfuegbar <= 4.0 {
+        return;
+    }
+    let s =
+        (((body.w - pad * 2.0) / spalten as f32).min(verfuegbar / n_rows as f32)).clamp(1.0, 10.0);
+    let mx = body.x + pad;
+    let my = y;
+    let mw = s * spalten as f32;
+    let mh = s * n_rows as f32;
+    ui.draw.rect(Rect::new(mx, my, mw, mh), theme.colors.input);
     for (j, zeile) in zeilen.iter().enumerate() {
         let Some(werte) = zeile.as_array() else {
             continue;
@@ -2830,10 +3241,89 @@ pub fn draw_terrain(
                 let t = h.clamp(0.0, 1.0);
                 [0.24 + 0.60 * t, 0.46 + 0.40 * t, 0.24 + 0.60 * t, 1.0]
             };
-            ui.draw.rect(
-                Rect::new(body.x + pad + i as f32 * s, map_y + j as f32 * s, s, s),
-                farbe,
-            );
+            ui.draw
+                .rect(Rect::new(mx + i as f32 * s, my + j as f32 * s, s, s), farbe);
+        }
+    }
+
+    // Klick auf die Karte setzt Bereichspunkte (Rechteck: zwei Ecken,
+    // Polygon: ein Punkt je Klick). Ohne Maske bleibt die Karte reine Anzeige.
+    ui.sem_region("terrain.map", Rect::new(mx, my, mw, mh), "terrain.map");
+    let (_hover_map, map_klick) = ui.clickable("terrain.map", Rect::new(mx, my, mw, mh));
+    if map_klick && seiten > 0 {
+        if let Some(p) = ui.pointer() {
+            let seitenf = seiten as f32;
+            let gx = ((p[0] - mx) / mw * seitenf).clamp(0.0, seitenf - 1.0) as u32;
+            let gz = ((p[1] - my) / mh * seitenf).clamp(0.0, seitenf - 1.0) as u32;
+            match st.terrain_maske_modus {
+                2 => st.terrain_polygon.push([gx, gz]),
+                1 => match st.terrain_rechteck_klick {
+                    0 => {
+                        st.terrain_rechteck[0] = gx.to_string();
+                        st.terrain_rechteck[1] = gz.to_string();
+                        st.terrain_rechteck_klick = 1;
+                    }
+                    1 => {
+                        st.terrain_rechteck[2] = gx.to_string();
+                        st.terrain_rechteck[3] = gz.to_string();
+                        st.terrain_rechteck_klick = 2;
+                    }
+                    _ => {
+                        st.terrain_rechteck[0] = gx.to_string();
+                        st.terrain_rechteck[1] = gz.to_string();
+                        st.terrain_rechteck_klick = 1;
+                    }
+                },
+                _ => {}
+            }
+        }
+    }
+
+    // Overlay des aktiven Bereichs über der Karte (Stützpunkt → Pixel).
+    if seiten > 0 {
+        let seitenf = seiten as f32;
+        let px = |x: f32| mx + (x / seitenf).clamp(0.0, 1.0) * mw;
+        let pz = |z: f32| my + (z / seitenf).clamp(0.0, 1.0) * mh;
+        let rand = [1.0, 0.75, 0.20, 1.0];
+        if st.terrain_maske_modus == 1 {
+            let e: Vec<Option<f32>> = st
+                .terrain_rechteck
+                .iter()
+                .map(|s| s.trim().parse::<f32>().ok())
+                .collect();
+            if e.iter().all(|x| x.is_some()) {
+                let (x0, z0, x1, z1) = (e[0].unwrap(), e[1].unwrap(), e[2].unwrap(), e[3].unwrap());
+                let r = Rect::new(
+                    px(x0.min(x1)),
+                    pz(z0.min(z1)),
+                    (px(x1.max(x0)) - px(x0.min(x1))).max(1.0),
+                    (pz(z1.max(z0)) - pz(z0.min(z1))).max(1.0),
+                );
+                ui.draw.stroke(r, 1.5, rand);
+            }
+        } else if st.terrain_maske_modus == 2 && !st.terrain_polygon.is_empty() {
+            let pts: Vec<[f32; 2]> = st
+                .terrain_polygon
+                .iter()
+                .map(|[x, z]| [px(*x as f32), pz(*z as f32)])
+                .collect();
+            if pts.len() >= 2 {
+                for i in 0..pts.len() {
+                    let j = if pts.len() >= 3 {
+                        (i + 1) % pts.len()
+                    } else {
+                        i + 1
+                    };
+                    if j < pts.len() || pts.len() >= 3 {
+                        ui.draw
+                            .line(pts[i][0], pts[i][1], pts[j][0], pts[j][1], 1.5, rand);
+                    }
+                }
+            }
+            for p in &pts {
+                ui.draw
+                    .rect(Rect::new(p[0] - 2.0, p[1] - 2.0, 4.0, 4.0), rand);
+            }
         }
     }
 }
@@ -5531,6 +6021,192 @@ mod tests {
                 json!({ "schluessel": "weltuhr.stellung" })
             )
             .is_err());
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE9: Das Terrain-Panel arbeitet durch die vorhandenen Türen.
+    /// Der Pinsen-Knopf hebt im offenen Raster; die Bereichs-Maske — als
+    /// Rechteck aus den Feldern, als Polygon aus Karten-Klicks — hält
+    /// Punkte außerhalb ruhig; die Schichtzeile schaltet Sichtbarkeit
+    /// und macht per Namens-Klick das Mal-Ziel.
+    #[test]
+    fn terrain_panel_werkzeuge_und_maske_wirken() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let ordner = std::env::temp_dir().join(format!("re-terrain-panel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        let ctx = EditorContext::new_gebootet_mit_workspace(
+            Vec3::ZERO,
+            crate::settings::EngineBoot::default(),
+            None,
+            std::sync::Arc::new(crate::workspace::Workspace::new(&ordner)),
+        );
+        ctx.call("project.new", json!({ "name": "welt" }))
+            .expect("neues Projekt");
+        ctx.call(
+            "terrain.new",
+            json!({ "seiten": 16, "masche": 1.0, "seed": 9, "okaven": 3, "hoehe": 4.0 }),
+        )
+        .expect("neues Relief");
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let pl = PanelPlacement {
+            panel: "terrain".into(),
+            rect: Rect::new(0.0, 0.0, 560.0, 640.0),
+            tabs: vec![],
+        };
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+
+        // Ein Frame, der die Semantic-Türen meldet; gibt das Mittel eines
+        // Knotens zurück (dasselbe Lesegerät-Protokoll wie der api-Browser).
+        let knoten = |pst: &mut PanelState, state: &mut UiState, id: &str| -> Option<[f32; 2]> {
+            let inp = input();
+            let mut ui = Ui::new(area, theme, &atlas, None, state, &inp);
+            ui.track_semantics(true);
+            draw_panel(&mut ui, &pl, theme, &atlas, &inp, &ctx, pst);
+            ui.end();
+            ui.take_semantics()
+                .into_iter()
+                .find(|n| n.id == id)
+                .map(|n| [n.rect.x + n.rect.w * 0.5, n.rect.y + n.rect.h * 0.5])
+        };
+        let rechteck_von = |pst: &mut PanelState, state: &mut UiState, id: &str| -> Option<Rect> {
+            let inp = input();
+            let mut ui = Ui::new(area, theme, &atlas, None, state, &inp);
+            ui.track_semantics(true);
+            draw_panel(&mut ui, &pl, theme, &atlas, &inp, &ctx, pst);
+            ui.end();
+            ui.take_semantics()
+                .into_iter()
+                .find(|n| n.id == id)
+                .map(|n| n.rect)
+        };
+        let klick = |punkt: [f32; 2], pst: &mut PanelState, state: &mut UiState| {
+            let inp = UiInput {
+                pointer: Some(punkt),
+                pressed: true,
+                released: true,
+                ..input()
+            };
+            let mut ui = Ui::new(area, theme, &atlas, None, state, &inp);
+            draw_panel(&mut ui, &pl, theme, &atlas, &inp, &ctx, pst);
+            ui.end();
+        };
+        let hoehe = |ctx: &EditorContext, x: f64, z: f64| {
+            ctx.call("terrain.height", json!({ "punkt": [x, z] }))
+                .unwrap()["hoehe"]
+                .as_f64()
+                .unwrap()
+        };
+        let protokoll_endet_mit =
+            |st: &PanelState, t: &str| -> bool { st.log.iter().any(|l| l.starts_with(t)) };
+
+        // Der Pinsen-Knopf und die Pinsel-Felder sind da; das erste Malen
+        // füllt die leeren Felder mit der Raster-Mitte.
+        let pinsel_kopf = knoten(&mut pst, &mut state, "terrain.action.pinzel");
+        assert!(pinsel_kopf.is_some(), "Pinsen-Knopf fehlt im Panel");
+        assert!(knoten(&mut pst, &mut state, "terrain.pinzel.feld/0").is_some());
+        assert_eq!(pst.terrain_pinzel[0], "8", "Feld folgt der Raster-Mitte");
+
+        // Offener Zug: hebt (3,3) und alles im Radius.
+        pst.terrain_pinzel = ["3".into(), "3".into(), "4".into(), "3".into()];
+        let vor_33 = hoehe(&ctx, 3.0, 3.0);
+        klick(pinsel_kopf.unwrap(), &mut pst, &mut state);
+        assert!(
+            protokoll_endet_mit(&pst, "terrain.brush →"),
+            "{:?}",
+            pst.log
+        );
+        assert!(hoehe(&ctx, 3.0, 3.0) > vor_33);
+        ctx.call("editor.undo", json!({})).unwrap();
+
+        // Rechteck-Maske [0..2]²: derselbe Zug hebt innerhalb, lässt (3,3)
+        // — mitten im Radius, aber außerhalb der Maske — unberührt.
+        let maske_kopf = knoten(&mut pst, &mut state, "terrain.maske/1");
+        assert!(maske_kopf.is_some(), "Maske-Umschalter fehlen");
+        klick(maske_kopf.unwrap(), &mut pst, &mut state);
+        assert_eq!(pst.terrain_maske_modus, 1);
+        pst.terrain_rechteck = ["0".into(), "0".into(), "2".into(), "2".into()];
+        let (vor_22, vor_33) = (hoehe(&ctx, 2.0, 2.0), hoehe(&ctx, 3.0, 3.0));
+        klick(pinsel_kopf.unwrap(), &mut pst, &mut state);
+        assert!(hoehe(&ctx, 2.0, 2.0) > vor_22 + 2.0, "innerhalb der Maske");
+        assert_eq!(hoehe(&ctx, 3.0, 3.0), vor_33, "außerhalb bleibt ruhig");
+        ctx.call("editor.undo", json!({})).unwrap();
+
+        // Polygon aus drei Karten-Klicks: Klicks setzen Stützpunkte,
+        // der Zug wirkt nur im Dreieck (0,0)-(12,0)-(0,12).
+        klick(
+            knoten(&mut pst, &mut state, "terrain.maske/2").unwrap(),
+            &mut pst,
+            &mut state,
+        );
+        let karte = rechteck_von(&mut pst, &mut state, "terrain.map").expect("Karten-Rechteck");
+        let zelle = |i: u32, j: u32| {
+            [
+                karte.x + (i as f32 + 0.5) / 16.0 * karte.w,
+                karte.y + (j as f32 + 0.5) / 16.0 * karte.h,
+            ]
+        };
+        for punkt in [(0u32, 0u32), (12, 0), (0, 12)] {
+            klick(zelle(punkt.0, punkt.1), &mut pst, &mut state);
+        }
+        assert_eq!(pst.terrain_polygon, vec![[0, 0], [12, 0], [0, 12]]);
+        pst.terrain_pinzel = ["5".into(), "5".into(), "4".into(), "2".into()];
+        let (vor_innen, vor_aussen) = (hoehe(&ctx, 3.0, 3.0), hoehe(&ctx, 8.0, 8.0));
+        klick(pinsel_kopf.unwrap(), &mut pst, &mut state);
+        assert!(hoehe(&ctx, 3.0, 3.0) > vor_innen, "im Polygon gehoben");
+        assert_eq!(hoehe(&ctx, 8.0, 8.0), vor_aussen, "vor dem Polygon ruhig");
+        assert_eq!(pst.terrain_maske_modus, 2, "Modus bleibt stehen");
+
+        // „Punkte löschen“ leert das Feld — die Maske ist damit aus.
+        klick(
+            knoten(&mut pst, &mut state, "terrain.polygon.1").unwrap(),
+            &mut pst,
+            &mut state,
+        );
+        assert!(pst.terrain_polygon.is_empty(), "Polygon-Feld ist geleert");
+
+        // Schichtzeile: Häkchen blendet über terrain.layer.show, Klick auf
+        // den Namen macht die Schicht zum Mal-Ziel.
+        ctx.call("terrain.layer.add", json!({ "name": "Test" }))
+            .expect("Schicht adds");
+        let name = ctx.call("terrain.get", json!({})).unwrap()["schichten"][0]["name"]
+            .as_str()
+            .expect("erste Schicht")
+            .to_string();
+        klick(
+            knoten(
+                &mut pst,
+                &mut state,
+                &format!("terrain.schicht.sicht/{name}"),
+            )
+            .unwrap(),
+            &mut pst,
+            &mut state,
+        );
+        let nach = ctx.call("terrain.get", json!({})).unwrap();
+        assert_eq!(
+            nach["schichten"][0]["sichtbar"].as_bool(),
+            Some(false),
+            "Häkchen blendet über die Tür"
+        );
+        pst.terrain_malen[0] = String::new();
+        klick(
+            knoten(
+                &mut pst,
+                &mut state,
+                &format!("terrain.schicht.name/{name}"),
+            )
+            .unwrap(),
+            &mut pst,
+            &mut state,
+        );
+        assert_eq!(
+            pst.terrain_malen[0], name,
+            "Namens-Klick setzt das Mal-Ziel"
+        );
         let _ = std::fs::remove_dir_all(&ordner);
     }
 

@@ -177,6 +177,21 @@ und löschen wie die Agentin. Es wurde keine neue Tür angelegt; das Panel
 nutzt nur den lebigen Pfad, darum bleibt das Audit ehrlich und die
 Idle-Bildstempel bleiben unberührt.
 
+Ein späterer Durchgang (Kiste UE9) machte aus dem **Terrain**-Panel
+einen Werkstatttisch statt eines Betrachters. Höhen-Pinsel und
+Farb-Pinsel nehmen jetzt eine optionale `bereich`-Maske entgegen — ein
+Rechteck (`von`/`bis`) oder ein freies Polygon (ab drei Stützpunkten) —
+darum hebt ein Zug nur die markierte Fläche, und ohne Maske rechnet er
+bitgleich weiter. Das Panel zeigt den ganzen Werkzeugkasten: eine
+Modus-Reihe (Heben / Senken / Glätten) mit Zahlenfeldern, ein
+Mal-Ziel-Layer, je Schicht eine Zeile mit Sichtbarkeits-Häkchen,
+Leeren- und Entfernen-Knopf (Klick auf den Namen setzt das Mal-Ziel)
+sowie die Masken-Wahl — Rechteck-Ecken und Polygon-Punkte setzt man per
+Klick auf die Minikarte, die das Gebiet als Overlay zeichnet. Jede Tat
+geht weiter durch eine vorhandene `terrain.*`-Tür; die Maske reist als
+errechneter Wert in jedem Zug mit, nicht als Auswahl-Zustand des Kerns,
+darum entstand keine neue Tür und das Register bleibt bei 398 Tools.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen und die Assistentin — jeder Knopf eine Tür, jede Tür

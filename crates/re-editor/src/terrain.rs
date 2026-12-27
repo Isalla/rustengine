@@ -739,15 +739,15 @@ fn demo_doc() -> TerrainDoc {
         dichte: vec![0.0; raster],
         sichtbar: true,
     });
-    let _ = farbpinsel(&mut doc, 0, 16, 20, 8, 0.8);
-    let _ = farbpinsel(&mut doc, 0, 40, 44, 10, 0.6);
+    let _ = farbpinsel(&mut doc, 0, 16, 20, 8, 0.8, None);
+    let _ = farbpinsel(&mut doc, 0, 40, 44, 10, 0.6, None);
     doc.farblayer.push(FarbLayer {
         name: "Fels".into(),
         farbe: [0.50, 0.50, 0.55, 1.0],
         dichte: vec![0.0; raster],
         sichtbar: true,
     });
-    let _ = farbpinsel(&mut doc, 1, 32, 10, 6, 1.0);
+    let _ = farbpinsel(&mut doc, 1, 32, 10, 6, 1.0, None);
     doc.regeln.push(StreuRegel {
         name: "Fichte".into(),
         same: 777,
@@ -761,9 +761,119 @@ fn demo_doc() -> TerrainDoc {
     doc
 }
 
+// ── Kiste UE9: Bereichs-Maske (Rechteck und freies Polygon) ───────────
+//
+// Ein Pinsel (Hoehe wie Farbe) kann auf eine Flaeche beschraenkt werden.
+// Ohne Maske (`None`) wirken die Pinsel exakt wie vorher — die Rechenpfade
+// bleiben bitgleich, nur mit Maske wird zusaetzlich je Stuetzpunkt
+// gehalten, was innerhalb der Flaeche liegt. Die Maske ist reiner
+// Rechenwert, den das Panel mit jedem Zug mitgibt; der Kern holt sich
+// keinen dauernden Auswahl-Zustand (kein Zustand = keine neue Wahrheit).
+
+/// Eine beschraenkte Flaeche in Stuetzpunkt-Koordinaten (ganzzahliges
+/// Raster `0..seiten`). Beide Formen schliessen ihren Rand mit ein.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Bereich {
+    /// Achsengleiches Rechteck, inklusive beider Ecken.
+    Rechteck { von: [u32; 2], bis: [u32; 2] },
+    /// Frei gewaehlte Flaeche: mindestens drei Punkte, geschlossen ueber
+    /// den letzten zum ersten (Even-Odd-Strahltest).
+    Polygon { punkte: Vec<[f32; 2]> },
+}
+
+impl Bereich {
+    /// Liegt der Stuetzpunkt (`x`, `z`) innerhalb dieser Flaeche?
+    pub fn liegt_in(&self, x: u32, z: u32) -> bool {
+        match self {
+            Bereich::Rechteck { von, bis } => {
+                let (x0, x1) = (von[0].min(bis[0]), von[0].max(bis[0]));
+                let (z0, z1) = (von[1].min(bis[1]), von[1].max(bis[1]));
+                (x0..=x1).contains(&x) && (z0..=z1).contains(&z)
+            }
+            Bereich::Polygon { punkte } => polygon_enthalt(punkte, x as f32, z as f32),
+        }
+    }
+}
+
+/// Even-Odd-Strahltest (Strahl nach +x): zaehlt die Kreuzungen einer
+/// geschlossenen Punktfolge. Unter drei Punkten liegt nichts im Innern.
+fn polygon_enthalt(punkte: &[[f32; 2]], px: f32, pz: f32) -> bool {
+    let n = punkte.len();
+    if n < 3 {
+        return false;
+    }
+    let mut innen = false;
+    let mut j = n - 1;
+    for i in 0..n {
+        let [xi, zi] = punkte[i];
+        let [xj, zj] = punkte[j];
+        let ueberquert = (zi > pz) != (zj > pz);
+        if ueberquert {
+            let x_schnitt = (xj - xi) * (pz - zi) / (zj - zi) + xi;
+            if px < x_schnitt {
+                innen = !innen;
+            }
+        }
+        j = i;
+    }
+    innen
+}
+
+/// Liest den optionalen Parameter `bereich` aus einem Werkzeug-Satz.
+/// Fehlt er, ist die Flaeche offen (`Ok(None)` — wie bisher). Erlaubt:
+/// `{"typ":"rechteck","von":[x,z],"bis":[x,z]}` und
+/// `{"typ":"polygon","punkte":[[x,z],…]}` (mind. 3 Punkte).
+fn bereich_aus(args: &Value) -> Result<Option<Bereich>, String> {
+    let Some(b) = args.get("bereich") else {
+        return Ok(None);
+    };
+    if b.is_null() {
+        return Ok(None);
+    }
+    let punkt = |v: &Value| -> Result<[f32; 2], String> {
+        let a = v
+            .as_array()
+            .filter(|a| a.len() == 2)
+            .ok_or("bereich: Punkt erwartet als [x, z]")?;
+        let x = a[0].as_f64().ok_or("bereich: 'x' keine Zahl")? as f32;
+        let z = a[1].as_f64().ok_or("bereich: 'z' keine Zahl")? as f32;
+        if !x.is_finite() || !z.is_finite() {
+            return Err("bereich: Punkt nicht endlich".into());
+        }
+        Ok([x, z])
+    };
+    match b.get("typ").and_then(|v| v.as_str()) {
+        Some("rechteck") => {
+            let von = punkt(b.get("von").ok_or("bereich.rechteck: 'von' fehlt")?)?;
+            let bis = punkt(b.get("bis").ok_or("bereich.rechteck: 'bis' fehlt")?)?;
+            Ok(Some(Bereich::Rechteck {
+                von: [von[0].max(0.0) as u32, von[1].max(0.0) as u32],
+                bis: [bis[0].max(0.0) as u32, bis[1].max(0.0) as u32],
+            }))
+        }
+        Some("polygon") => {
+            let rohe = b
+                .get("punkte")
+                .and_then(|v| v.as_array())
+                .ok_or("bereich.polygon: 'punkte' fehlt")?;
+            if rohe.len() < 3 {
+                return Err("bereich.polygon: mindestens drei Punkte".into());
+            }
+            let punkte: Result<Vec<[f32; 2]>, String> = rohe.iter().map(punkt).collect();
+            Ok(Some(Bereich::Polygon { punkte: punkte? }))
+        }
+        other => Err(format!(
+            "bereich: unbekannter Typ {:?} (rechteck|polygon)",
+            other
+        )),
+    }
+}
+
 /// Farb-Pinsel auf einen Layer: quadratischer Falloff (Tschebycheff,
 /// kein sqrt — plattformstabil), Dichte waechst um staerke * falloff
 /// und bleibt in 0..=1. Liefert die Zahl der beruehrten Stuetzpunkte.
+/// Eine optionale Maske (`bereich`) beschraenkt die Wirkung auf eine
+/// Flaeche; ohne Maske bleibt der Rechenweg bitgleich zu vorher.
 fn farbpinsel(
     doc: &mut TerrainDoc,
     layer: usize,
@@ -771,6 +881,7 @@ fn farbpinsel(
     z: u32,
     radius: u32,
     staerke: f32,
+    bereich: Option<&Bereich>,
 ) -> Result<usize, String> {
     let n = doc.seiten;
     if n == 0 {
@@ -790,6 +901,11 @@ fn farbpinsel(
             let tz = z as i64 + dz;
             if tx < 0 || tz < 0 || tx >= n as i64 || tz >= n as i64 {
                 continue;
+            }
+            if let Some(b) = bereich {
+                if !b.liegt_in(tx as u32, tz as u32) {
+                    continue;
+                }
             }
             let falloff = 1.0 - (dx.abs().max(dz.abs())) as f32 / r as f32;
             if falloff <= 0.0 {
@@ -813,6 +929,7 @@ fn pinsel(
     cz: u32,
     radius: u32,
     staerke: f32,
+    bereich: Option<&Bereich>,
 ) -> Result<usize, String> {
     if doc.seiten == 0 {
         return Err("kein Relief — erst terrain.new oder terrain.demo".into());
@@ -841,6 +958,11 @@ fn pinsel(
             let rand = radius as f32;
             if (dx * dx + dz * dz).sqrt() > rand {
                 continue;
+            }
+            if let Some(b) = bereich {
+                if !b.liegt_in(x, z) {
+                    continue;
+                }
             }
             let i = (z * n + x) as usize;
             match modus {
@@ -1357,13 +1479,17 @@ pub fn register_terrain_tools(
         seam.register(
             ToolSpec::new(
                 "terrain.brush",
-                "Pinsel: 'modus' (anheben|absenken|gleichen), 'x', 'z', 'radius', 'staerke'",
+                "Pinsel: 'modus' (anheben|absenken|gleichen), 'x', 'z', 'radius', 'staerke'; \
+                 optional 'bereich' beschraenkt die Wirkung auf eine Flaeche \
+                 ({'typ':'rechteck','von':[x,z],'bis':[x,z]} oder \
+                 {'typ':'polygon','punkte':[[x,z],…]}), sonst offenes Raster",
                 json!({ "typ": "object", "felder": {
                     "modus": { "typ": "string" },
                     "x": { "typ": "integer" },
                     "z": { "typ": "integer" },
                     "radius": { "typ": "integer" },
-                    "staerke": { "typ": "number" }
+                    "staerke": { "typ": "number" },
+                    "bereich": { "typ": "object" }
                 } }),
             ),
             move |args| {
@@ -1388,8 +1514,10 @@ pub fn register_terrain_tools(
                     ));
                 }
                 let modus_kopie = modus.clone();
+                let bereich = bereich_aus(&args)?;
                 edit(&d, &st, &k, &format!("Pinsel {modus}"), move |doc| {
-                    let beruehrt = pinsel(doc, &modus_kopie, x, z, radius, staerke)?;
+                    let beruehrt =
+                        pinsel(doc, &modus_kopie, x, z, radius, staerke, bereich.as_ref())?;
                     let (min, max, mittel) = doc.statistiken();
                     Ok(json!({
                         "beruehrte_punkte": beruehrt,
@@ -1857,13 +1985,15 @@ pub fn register_terrain_tools(
                 "terrain.paint",
                 "Farb-Pinsel auf einen Layer: 'name', 'x', 'z' (Stuetzpunkt), \
                  'radius' (Default 3), 'staerke' (Default 0.5); quadratischer \
-                 Falloff, Dichte klemmt auf 0..=1",
+                 Falloff, Dichte klemmt auf 0..=1; optional 'bereich' \
+                 beschraenkt den Zug auf eine Flaeche (siehe terrain.brush)",
                 json!({ "typ": "object", "felder": {
                     "name": { "typ": "string" },
                     "x": { "typ": "integer" },
                     "z": { "typ": "integer" },
                     "radius": { "typ": "integer" },
-                    "staerke": { "typ": "number" }
+                    "staerke": { "typ": "number" },
+                    "bereich": { "typ": "object" }
                 } }),
             ),
             move |args| {
@@ -1886,6 +2016,7 @@ pub fn register_terrain_tools(
                     return Err(format!("'staerke'={staerke} ausserhalb von 0..=1"));
                 }
                 let name_anzeige = name.clone();
+                let bereich = bereich_aus(&args)?;
                 edit(
                     &d,
                     &st,
@@ -1893,7 +2024,7 @@ pub fn register_terrain_tools(
                     &format!("Farb-Pinsel '{name_anzeige}'"),
                     move |doc| {
                         let i = doc.layer_index(&name)?;
-                        let beruehrt = farbpinsel(doc, i, x, z, radius, staerke)?;
+                        let beruehrt = farbpinsel(doc, i, x, z, radius, staerke, bereich.as_ref())?;
                         Ok(json!({ "beruehrte_punkte": beruehrt }))
                     },
                 )
@@ -2260,6 +2391,80 @@ mod tests {
         ctx.call("editor.undo", json!({})).unwrap();
         let nach = ctx.call("terrain.get", json!({})).unwrap();
         assert_eq!(vorher["max"], nach["max"]);
+    }
+
+    #[test]
+    fn bereich_maske_beschraenkt_pinselflaeche() {
+        let ctx = ctx();
+        ctx.call(
+            "terrain.new",
+            json!({ "seiten": 16, "masche": 1.0, "seed": 9, "okaven": 3, "hoehe": 4.0 }),
+        )
+        .unwrap();
+        let hoehe = |x: f64, z: f64| {
+            ctx.call("terrain.height", json!({ "punkt": [x, z] }))
+                .unwrap()["hoehe"]
+                .as_f64()
+                .unwrap()
+        };
+        // Rechteck [0..2]x[0..2]: ein Zug um (3,3) darf (2,2) heben,
+        // aber (3,3) — ausserhalb des Rechtecks — unberuehrt lassen.
+        let (vor_22, vor_33) = (hoehe(2.0, 2.0), hoehe(3.0, 3.0));
+        let rechteck = json!({"typ": "rechteck", "von": [0, 0], "bis": [2, 2]});
+        let out = ctx
+            .call(
+                "terrain.brush",
+                json!({
+                    "modus": "anheben", "x": 3, "z": 3, "radius": 4,
+                    "staerke": 3.0, "bereich": rechteck
+                }),
+            )
+            .unwrap();
+        assert!(out["beruehrte_punkte"].as_u64().unwrap() > 0, "{out}");
+        assert!(
+            hoehe(2.0, 2.0) > vor_22 + 2.0,
+            "innhalb des Rechtecks gehoben"
+        );
+        assert_eq!(hoehe(3.0, 3.0), vor_33, "ausserhalb des Rechtecks ruhig");
+        ctx.call("editor.undo", json!({})).unwrap();
+        assert_eq!(hoehe(2.0, 2.0), vor_22, "Undo hebt die Maske mit zurück");
+
+        // Polygon (Dreieck [0,0]-[8,0]-[0,8]): Zug mit grossem Radius hebt
+        // einen Punkt im Innern, nicht aber einen ausserhalb.
+        let polygon = json!({"typ": "polygon", "punkte": [[0, 0], [8, 0], [0, 8]]});
+        let (vor_innen, vor_aussen) = (hoehe(2.0, 2.0), hoehe(6.0, 6.0));
+        let out = ctx
+            .call(
+                "terrain.brush",
+                json!({
+                    "modus": "anheben", "x": 4, "z": 4, "radius": 6,
+                    "staerke": 2.0, "bereich": polygon
+                }),
+            )
+            .unwrap();
+        assert!(out["beruehrte_punkte"].as_u64().unwrap() > 0, "{out}");
+        assert!(hoehe(2.0, 2.0) > vor_innen, "im Polygon gehoben");
+        assert_eq!(hoehe(6.0, 6.0), vor_aussen, "ausserhalb des Polygons ruhig");
+
+        // Unwerte Maske: ehrlicher Fehler, keine Historie.
+        let hist_vor = ctx.call("editor.history", json!({})).unwrap()["anzahl"]
+            .as_u64()
+            .unwrap();
+        let schlecht = ctx.call(
+            "terrain.brush",
+            json!({
+                "modus": "anheben", "x": 4, "z": 4, "radius": 3,
+                "staerke": 1.0, "bereich": {"typ": "polygon", "punkte": [[1, 1], [2, 2]]}
+            }),
+        );
+        assert!(schlecht.is_err(), "Polygon unter drei Punkten meckert");
+        assert_eq!(
+            ctx.call("editor.history", json!({})).unwrap()["anzahl"]
+                .as_u64()
+                .unwrap(),
+            hist_vor,
+            "fehlgeschlagene Maske schreibt keine Historie"
+        );
     }
 
     #[test]
