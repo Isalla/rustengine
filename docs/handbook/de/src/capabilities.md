@@ -774,6 +774,19 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   scrollende Listen, das Rahmen-Malen — ist Zeichnen hinter einem
   Schrift-Atlas und einem Fenster, nicht Lesen, und bleibt darum
   bewusst außerhalb der Registry.
+- **Raum-Akustik (`schall.*`)** — die Mathematik *unter* dem Mischer von
+  `re-audio`, über fünf zustandslose Türen geöffnet: `schall.ort` meldet
+  Pan, Kanalgewichte, hörer-relative Richtung, Abstand und quadratische
+  Abstandsdämpfung, die der Live-Mischer pro Stimme anwendet
+  (`spatial::pan_of`, `pan_weights`, `attenuate`); `schall.lage` bündelt
+  das `raumklang`-Regal — Zonen-Hall, Wandverdeckung, Tauch-Mix — zu
+  einer Akustik-Lage für Hörer und Quelle; `schall.betten` nennt die
+  vier Ausgabebasen (stereo, binaural, surround51, foa2d) und
+  `schall.bett` zerlegt eine Richtung nach den Gesetzen des Mixers in
+  ein Bett (VBAP-Gewichte, FOA-Kodierung und -Rückgewinnung, das
+  Binaural-Gesetz); `schall.hall` zeigt die drei EAX-Presets und wohin
+  die Hall-Weiche sie schickt (EAX-Senke gegen offene Kette). Durchweg
+  reine Lektüre: kein Gerät öffnet sich, nichts spielt, nichts mischt.
 - **Kino (`seq.*`, `cutscene.*`, `signal.*`)** — eine
   Sequenz-Bibliothek, ein Laufzeit-Spieler, der die Projekt-Intro
   bootet, Text→Zwischensequenz durch die Assistenten-Tür

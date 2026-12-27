@@ -82,7 +82,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 
 | Fähigkeit | Marke | Wo / Anmerkung |
 |---|---|---|
-| Mischpult-Kern: Schienen, Dämpfung, Effekte-Naht | ✅ | `re-audio` |
+| Mischpult-Kern: Schienen, Dämpfung, Effekte-Naht | ✅ | `re-audio`; die Mathematik darunter ist eine geteilte Lese-Tür `schall.*` (`schall.ort`, `schall.lage`, `schall.betten`, `schall.bett`, `schall.hall` — Kiste F) |
 | SFX-Ereigniswesen, räumlicher Ausgang (mehrere Muster) | ✅ | M8 |
 | KI-Stimmen-Strom; Mikrofon-Aufnahme | ✅ | `VoiceStream`, `mikro` |
 | **Hall-/Verdeckungszonen** | 🔜 | M25 — Raum und Tauch-Mix; `route_reverb` (M8) ist die Naht |

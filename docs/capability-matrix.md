@@ -82,7 +82,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 
 | Capability | Status | Where / note |
 |---|---|---|
-| Mixer core: buses, ducking, effects seam | ✅ | `re-audio` |
+| Mixer core: buses, ducking, effects seam | ✅ | `re-audio`; the spatial/acoustic math underneath is a shared read door `schall.*` (`schall.ort`, `schall.lage`, `schall.betten`, `schall.bett`, `schall.hall` — box F) |
 | SFX event system, spatial output (multi-layout) | ✅ | M8 |
 | AI-voice streaming source; microphone capture | ✅ | `VoiceStream`, `mikro` |
 | **Reverb / occlusion zones** | 🔜 | M25 — room and submerged mix; `route_reverb` (M8) is the seam |

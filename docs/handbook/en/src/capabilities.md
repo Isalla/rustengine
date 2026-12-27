@@ -731,6 +731,19 @@ Four eras joined the registry after the basics above:
   — progress bars, scrollable lists, per-frame drawing — is painting
   behind a font atlas and a window, not reading, so it stays out of the
   registry on purpose.
+- **Room acoustics (`schall.*`)** — the math *under* the `re-audio`
+  mixer, open through five stateless doors: `schall.ort` reports the
+  pan, channel weights, listener-relative direction, distance and
+  quadratic attenuation the live mixer applies to every voice
+  (`spatial::pan_of`, `pan_weights`, `attenuate`); `schall.lage` bundles
+  the `raumklang` shelf — reverb zones, wall occlusion, submerged mix —
+  into one acoustic reading for a listener and a source; `schall.betten`
+  names the four output beds (stereo, binaural, surround51, foa2d) and
+  `schall.bett` splits a direction into a bed with the mixer's own laws
+  (VBAP weights, FOA encode/decode, the binaural law); `schall.hall`
+  lists the three EAX presets and shows which branch the reverb route
+  takes (EAX sink vs. open chain). Pure reading throughout: no device
+  opens, nothing plays, nothing mixes.
 - **Cinema (`seq.*`, `cutscene.*`, `signal.*`)** — a sequence
   library, a runtime player that boots the project's intro,
   text→cutscene through the assistant door (`seq.ai.direct`),

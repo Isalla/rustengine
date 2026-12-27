@@ -1011,6 +1011,10 @@ impl EditorContext {
                     workspace.clone(),
                     agent_cfg.clone(),
                 ))
+                // Raum-Akustik (Kiste F): die reinen Gesetze von `re-audio`
+                // (Ort, Lage, Betten, Hall-Weiche) als zustandslose Lese-Türen
+                // neben den Wiedergabe-Türen `audio.*`/`voice.*`/`mikro.*`.
+                .with_plugin(crate::schall::SchallPlugin::new())
                 // Wasm-Sandkiste (ADR-0007 Stufe 3): die plugin.wasm.*-Türen
                 // stehen immer — ohne Feature `wasm` sagen sie ehrlich ab,
                 // mit ihm treiben sie den Sandkasten. Die Zelle lebt im

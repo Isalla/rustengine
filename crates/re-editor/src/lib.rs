@@ -57,6 +57,7 @@ pub mod profile;
 pub mod project;
 pub mod rts;
 pub mod scene_view;
+pub mod schall;
 pub mod schwimmen;
 pub mod script;
 pub mod seq;
