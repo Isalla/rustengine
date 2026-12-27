@@ -34,7 +34,7 @@ use re_plugin::{
     EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
 };
 use re_render::belag::{
-    abziehen, deckung_karte, fuellen, heilen, kanonwand, stufe_fuer, treffende, vergehen, gewicht,
+    abziehen, deckung_karte, fuellen, gewicht, heilen, kanonwand, stufe_fuer, treffende, vergehen,
     Abdruck, Art, Wand,
 };
 use re_render::film::luma;
@@ -61,7 +61,9 @@ fn ganzzahl(args: &Value, name: &str, vorgabe: f64, lo: f64, hi: f64) -> Result<
 fn bereich(args: &Value, name: &str, vorgabe: f64, lo: f64, hi: f64) -> Result<f64, String> {
     let v = zahl(args, name, vorgabe)?;
     if !v.is_finite() || v < lo || v > hi {
-        return Err(format!("belag: '{name}' muss zwischen {lo} und {hi} liegen"));
+        return Err(format!(
+            "belag: '{name}' muss zwischen {lo} und {hi} liegen"
+        ));
     }
     Ok(v)
 }
@@ -88,7 +90,11 @@ fn energie(w: &Wand) -> f64 {
 
 /// Wie viele Albedo-Texel bitgleich blieben?
 fn heilig(a: &Wand, b: &Wand) -> usize {
-    a.albedo.iter().zip(&b.albedo).filter(|(x, y)| x == y).count()
+    a.albedo
+        .iter()
+        .zip(&b.albedo)
+        .filter(|(x, y)| x == y)
+        .count()
 }
 
 /// Der kanonische Neuner-Ring (für Alter und Heilen).
@@ -123,7 +129,10 @@ fn stufe_werk(args: &Value) -> Result<Value, String> {
     let w = kanonwand();
     let grund = Abdruck::kanon(Art::Spray);
     let hundert: Vec<Abdruck> = (0..100)
-        .map(|i| Abdruck { mittelpunkt: (4 + (i % 40) as u32, 4 + (i / 40) as u32), ..grund })
+        .map(|i| Abdruck {
+            mittelpunkt: (4 + (i % 40) as u32, 4 + (i / 40) as u32),
+            ..grund
+        })
         .collect();
     let (_, kap_d) = fuellen(&w, &hundert, 1.0, &stufe_fuer(false))?;
     let (_, kap_b) = fuellen(&w, &hundert, 1.0, &stufe_fuer(true))?;
@@ -152,7 +161,13 @@ fn kanne_werk(args: &Value) -> Result<Value, String> {
     let tiefe = bereich(args, "tiefe", 0.5, 0.0, 1.0)? as f32;
     let teilung = ganzzahl(args, "teilung", 1.0, 1.0, 4.0)?;
     let w = kanonwand();
-    let d = Abdruck { art, rand, saat, tiefe, ..Abdruck::kanon(art) };
+    let d = Abdruck {
+        art,
+        rand,
+        saat,
+        tiefe,
+        ..Abdruck::kanon(art)
+    };
     let k = deckung_karte(&w, &d, teilung)?;
     let hoechste = k.iter().fold(0.0f32, |a, &b| a.max(b));
     // Lokalität: kein Texel außerhalb der Box darf Deckung tragen.
@@ -195,7 +210,11 @@ fn abdruck_werk(args: &Value) -> Result<Value, String> {
     let staeke = bereich(args, "staeke", 1.0, 0.0, 1.0)? as f32;
     let teilung = ganzzahl(args, "teilung", 1.0, 1.0, 4.0)?;
     let w = kanonwand();
-    let d = Abdruck { art, rand, ..Abdruck::kanon(art) };
+    let d = Abdruck {
+        art,
+        rand,
+        ..Abdruck::kanon(art)
+    };
     let v = abziehen(&w, &d, staeke, teilung)?;
     let verdunkelt = w
         .albedo
@@ -239,7 +258,11 @@ fn muster_werk(args: &Value) -> Result<Value, String> {
     let karten: Vec<(Art, usize, f64)> = [Art::Blut, Art::Russ, Art::Spray]
         .iter()
         .map(|a| {
-            let d = Abdruck { art: *a, saat, ..grund };
+            let d = Abdruck {
+                art: *a,
+                saat,
+                ..grund
+            };
             let k = deckung_karte(&w, &d, 1).unwrap();
             let t = treffende(&k);
             (*a, t, gewicht(&k))
@@ -252,7 +275,11 @@ fn muster_werk(args: &Value) -> Result<Value, String> {
         .map(|(_, t, _)| (*t as i64 - eigene.1 as i64).unsigned_abs() as usize)
         .min()
         .unwrap_or(0);
-    let dichte = if eigene.1 > 0 { eigene.2 / eigene.1 as f64 } else { 0.0 };
+    let dichte = if eigene.1 > 0 {
+        eigene.2 / eigene.1 as f64
+    } else {
+        0.0
+    };
     Ok(json!({
         "art": art_name(art),
         "saat": saat,
@@ -278,7 +305,12 @@ fn alter_werk(args: &Value) -> Result<Value, String> {
     let lebensdauer = bereich(args, "lebensdauer", 60.0, 0.01, 1000.0)? as f32;
     let art = art_aus(args, "russ")?;
     let w = kanonwand();
-    let frisch = Abdruck { art, alter: 0.0, lebensdauer, ..Abdruck::kanon(art) };
+    let frisch = Abdruck {
+        art,
+        alter: 0.0,
+        lebensdauer,
+        ..Abdruck::kanon(art)
+    };
     let gealtert = Abdruck { alter, ..frisch };
     let kf = deckung_karte(&w, &frisch, 1)?;
     let ka = deckung_karte(&w, &gealtert, 1)?;
@@ -310,7 +342,10 @@ fn heilen_werk(args: &Value) -> Result<Value, String> {
     let radius = ganzzahl(args, "radius", 9.0, 0.0, 32.0)?;
     let art = art_aus(args, "blut")?;
     let w = kanonwand();
-    let grund = Abdruck { art, ..Abdruck::kanon(art) };
+    let grund = Abdruck {
+        art,
+        ..Abdruck::kanon(art)
+    };
     let ring = neunerring(&grund);
     let (rest, entfernte) = heilen(&ring, x, y, radius);
     let vor = liste_gewicht(&w, &ring, 1)?;
@@ -456,7 +491,9 @@ pub struct BelagPlugin {
 
 impl BelagPlugin {
     pub fn new() -> Self {
-        Self { desc: belag_descriptor() }
+        Self {
+            desc: belag_descriptor(),
+        }
     }
 }
 
@@ -522,7 +559,11 @@ mod tests {
     #[test]
     fn kannen_heiligt_die_mauer_ausserhalb() {
         let v = kanne_werk(&json!({})).unwrap();
-        assert_eq!(v["sickert"].as_u64().unwrap(), 0, "die Kanne sickert aus der Box");
+        assert_eq!(
+            v["sickert"].as_u64().unwrap(),
+            0,
+            "die Kanne sickert aus der Box"
+        );
         assert!(v["treffende"].as_u64().unwrap() > 50);
         assert!(v["gewicht"].as_f64().unwrap() > 1.0);
         assert!(v["hoechste"].as_f64().unwrap() <= 1.0 + 1e-9);
@@ -536,15 +577,22 @@ mod tests {
     #[test]
     fn abdruck_und_arten_sitzen() {
         let blut = abdruck_werk(&json!({ "art": "blut" })).unwrap();
-        assert!(blut["energie_nach"].as_f64().unwrap() < blut["energie_vor"].as_f64().unwrap(),
-            "Blut hellt auf");
+        assert!(
+            blut["energie_nach"].as_f64().unwrap() < blut["energie_vor"].as_f64().unwrap(),
+            "Blut hellt auf"
+        );
         assert!(blut["heilig"].as_u64().unwrap() > 1000);
         let sprayer = abdruck_werk(&json!({ "art": "spray" })).unwrap();
-        assert!(sprayer["energie_nach"].as_f64().unwrap() > sprayer["energie_vor"].as_f64().unwrap(),
-            "Spray dunkelt ab");
+        assert!(
+            sprayer["energie_nach"].as_f64().unwrap() > sprayer["energie_vor"].as_f64().unwrap(),
+            "Spray dunkelt ab"
+        );
         // Staerke 0: nirgends ein geriebenes Wort.
         let keine = abdruck_werk(&json!({ "staeke": 0.0 })).unwrap();
-        assert_eq!(keine["energie_nach"].as_f64().unwrap(), keine["energie_vor"].as_f64().unwrap());
+        assert_eq!(
+            keine["energie_nach"].as_f64().unwrap(),
+            keine["energie_vor"].as_f64().unwrap()
+        );
         // Drei Arten, drei Trefferzahlen.
         let v = muster_werk(&json!({})).unwrap();
         assert_ne!(v["blut_treffende"], v["russ_treffende"]);
@@ -560,7 +608,8 @@ mod tests {
         let h = alter_werk(&json!({ "alter": 30.0 })).unwrap();
         assert_eq!(h["frisch"].as_f64().unwrap(), 0.5);
         assert!(
-            (f["gewicht_frisch"].as_f64().unwrap() * 0.5 - h["gewicht_alt"].as_f64().unwrap()).abs()
+            (f["gewicht_frisch"].as_f64().unwrap() * 0.5 - h["gewicht_alt"].as_f64().unwrap())
+                .abs()
                 < 1e-9
         );
         let weg = alter_werk(&json!({ "alter": 60.0 })).unwrap();
@@ -583,11 +632,29 @@ mod tests {
     fn goldstempel_sitzen() {
         // Die genagelten Stempel der sechs Beweis-Rufe (2026-12-18,
         // x86_64): aendert sich ein Wort, meldet das Tor Alarm.
-        assert_eq!(stufe_werk(&json!({})).unwrap()["stempel"], "9276a9775a4880b7");
-        assert_eq!(kanne_werk(&json!({})).unwrap()["stempel"], "fd03c87ee2193794");
-        assert_eq!(abdruck_werk(&json!({})).unwrap()["stempel"], "67d806b9c9642f89");
-        assert_eq!(muster_werk(&json!({})).unwrap()["stempel"], "223a96e2ca786984");
-        assert_eq!(alter_werk(&json!({})).unwrap()["stempel"], "a36f2be5a9925090");
-        assert_eq!(heilen_werk(&json!({})).unwrap()["stempel"], "ef48f5b7aef50734");
+        assert_eq!(
+            stufe_werk(&json!({})).unwrap()["stempel"],
+            "9276a9775a4880b7"
+        );
+        assert_eq!(
+            kanne_werk(&json!({})).unwrap()["stempel"],
+            "fd03c87ee2193794"
+        );
+        assert_eq!(
+            abdruck_werk(&json!({})).unwrap()["stempel"],
+            "67d806b9c9642f89"
+        );
+        assert_eq!(
+            muster_werk(&json!({})).unwrap()["stempel"],
+            "223a96e2ca786984"
+        );
+        assert_eq!(
+            alter_werk(&json!({})).unwrap()["stempel"],
+            "a36f2be5a9925090"
+        );
+        assert_eq!(
+            heilen_werk(&json!({})).unwrap()["stempel"],
+            "ef48f5b7aef50734"
+        );
     }
 }

@@ -44,7 +44,10 @@ fn referenz_volumen(kanten: u32) -> Sondenvolumen {
 }
 
 /// Rückgabe und Statistik eines Backlaufs.
-fn feld_werk(kanten: u32, richtungen: u32) -> Result<(Vec<re_render::sonde::Sonde>, Value), String> {
+fn feld_werk(
+    kanten: u32,
+    richtungen: u32,
+) -> Result<(Vec<re_render::sonde::Sonde>, Value), String> {
     let v = referenz_volumen(kanten);
     let szene = kanonische_halle();
     let feld = backen(&v, &szene, &faecher(richtungen), &SammelCfg::default());
@@ -102,10 +105,16 @@ fn abfrage_tuer(args: &Value) -> Result<Value, String> {
     let z = zahl(args, "z", 0.0)?;
     for (n, v) in [("x", x), ("y", y), ("z", z)] {
         if !(-4.0..=4.0).contains(&v) {
-            return Err(format!("sonde: '{n}' muss zwischen -4 und 4 liegen (Volumenrand)"));
+            return Err(format!(
+                "sonde: '{n}' muss zwischen -4 und 4 liegen (Volumenrand)"
+            ));
         }
     }
-    let (rx, ry, rz) = (zahl(args, "rx", 0.0)?, zahl(args, "ry", 1.0)?, zahl(args, "rz", 0.0)?);
+    let (rx, ry, rz) = (
+        zahl(args, "rx", 0.0)?,
+        zahl(args, "ry", 1.0)?,
+        zahl(args, "rz", 0.0)?,
+    );
     for (n, v) in [("rx", rx), ("ry", ry), ("rz", rz)] {
         if !(-1.0..=1.0).contains(&v) {
             return Err(format!("sonde: '{n}' muss zwischen -1 und 1 liegen"));
@@ -267,10 +276,7 @@ mod tests {
 
     #[test]
     fn zwillinge_bitgleich() {
-        for args in [
-            json!({ "kanten": 2, "richtungen": 16 }),
-            json!({}),
-        ] {
+        for args in [json!({ "kanten": 2, "richtungen": 16 }), json!({})] {
             let a = feld_tuer(&args).unwrap();
             let b = feld_tuer(&args).unwrap();
             assert_eq!(a.to_string(), b.to_string(), "Zwillinge divergieren");

@@ -29,7 +29,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use re_agent::capability::ToolSpec;
-use re_plugin::{EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION};
+use re_plugin::{
+    EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
+};
 use re_world::ego::{ControlMode, EgoConfig, EgoHandoff, HandoffEvent};
 use serde_json::{json, Value};
 
@@ -223,7 +225,8 @@ impl Scheibe {
 pub type SharedScheibe = Arc<Mutex<Scheibe>>;
 
 fn lock_scheibe(s: &SharedScheibe) -> Result<MutexGuard<'_, Scheibe>, String> {
-    s.lock().map_err(|_| "Scheiben-Sperre vergiftet".to_string())
+    s.lock()
+        .map_err(|_| "Scheiben-Sperre vergiftet".to_string())
 }
 
 /// Die selbstauskunftende Naht fuer dieses Plugin (ADR-0007).
@@ -330,9 +333,17 @@ fn stand_json(s: &Scheibe) -> Value {
 /// der ganze Rundlauf in einer Choreographie.
 fn muster_skript() -> Vec<Schritt> {
     let roh: [(f64, &str, Value); 9] = [
-        (0.2, "rts.waehle", json!({ "rechteck": [0.0, 0.0, 64.0, 64.0] })),
+        (
+            0.2,
+            "rts.waehle",
+            json!({ "rechteck": [0.0, 0.0, 64.0, 64.0] }),
+        ),
         (0.6, "rts.gruppe", json!({ "nr": 1 })),
-        (1.0, "rts.befehl", json!({ "ziel": [40.0, 40.0], "formation": true })),
+        (
+            1.0,
+            "rts.befehl",
+            json!({ "ziel": [40.0, 40.0], "formation": true }),
+        ),
         (6.0, "rts.tauche", json!({ "id": 0 })),
         (9.0, "rts.ueberblick", json!({})),
         (10.0, "rts.waehle", json!({ "gruppe": 1 })),
@@ -928,12 +939,14 @@ fn tuer_werk(sp: &mut Scheibe, tuer: &str, args: &Value) -> Result<Value, String
 /// Vorhang auf: das Skript lesen, prüfen und in Zeitordnung bringen.
 fn schauspiel_bauen(args: &Value) -> Result<Schauspiel, String> {
     let liste: &Vec<Value> = match args {
-        Value::Bool(true) => return Ok(Schauspiel {
-            skript: muster_skript(),
-            naechster: 0,
-            uhr: 0.0,
-            rest: 0.0,
-        }),
+        Value::Bool(true) => {
+            return Ok(Schauspiel {
+                skript: muster_skript(),
+                naechster: 0,
+                uhr: 0.0,
+                rest: 0.0,
+            })
+        }
         Value::Array(liste) => liste,
         _ => return Err("'start' braucht true (Musterstueck) oder eine Schritteliste".to_string()),
     };
@@ -954,13 +967,13 @@ fn schauspiel_bauen(args: &Value) -> Result<Schauspiel, String> {
             .and_then(|v| v.as_str())
             .filter(|t| SCHA_TUEREN.contains(t))
             .ok_or_else(|| {
-                format!("'tuer' muss eine Scha-Tuer sein: {}", SCHA_TUEREN.join(", "))
+                format!(
+                    "'tuer' muss eine Scha-Tuer sein: {}",
+                    SCHA_TUEREN.join(", ")
+                )
             })?
             .to_string();
-        let argumente = roh
-            .get("argumente")
-            .cloned()
-            .unwrap_or_else(|| json!({}));
+        let argumente = roh.get("argumente").cloned().unwrap_or_else(|| json!({}));
         if !argumente.is_object() {
             return Err("'argumente' muss ein Objekt sein".to_string());
         }
@@ -1157,8 +1170,7 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
                         .filter(|a| a.len() <= 64)
                         .cloned()
                         .ok_or_else(|| {
-                            "'einheiten' braucht eine Liste von hoechstens 64 Einheiten"
-                                .to_string()
+                            "'einheiten' braucht eine Liste von hoechstens 64 Einheiten".to_string()
                         })?,
                     None => vec![
                         json!({ "name": "Spaeher", "x": 8.0, "z": 8.0 }),
@@ -1182,10 +1194,7 @@ pub fn register_rts_tools(seam: &mut Seam, scheibe: SharedScheibe) {
                         .and_then(|v| v.as_f64())
                         .filter(|v| v.is_finite())
                         .ok_or_else(|| format!("Einheit '{name}' braucht endliches 'z'"))?;
-                    if x < 0.0
-                        || z < 0.0
-                        || x > spalten as f64 * zelle
-                        || z > zeilen as f64 * zelle
+                    if x < 0.0 || z < 0.0 || x > spalten as f64 * zelle || z > zeilen as f64 * zelle
                     {
                         return Err(format!("Einheit '{name}' liegt ausserhalb des Rasters"));
                     }
@@ -1477,7 +1486,9 @@ mod tests {
         let ctx = welt();
         ctx.call("rts.aufbau", json!({})).unwrap();
         ctx.call("rts.waehle", json!({ "ids": [0] })).unwrap();
-        let b = ctx.call("rts.befehl", json!({ "ziel": [40.0, 40.0] })).unwrap();
+        let b = ctx
+            .call("rts.befehl", json!({ "ziel": [40.0, 40.0] }))
+            .unwrap();
         assert_eq!(b["geplant"], json!(1));
         assert!(b["unerreichbar"].as_array().unwrap().is_empty());
         let stand = ctx.call("rts.stand", json!({})).unwrap();
@@ -1491,7 +1502,10 @@ mod tests {
         assert_eq!(stand["einheiten"][0]["unterwegs"], json!(false));
         let x = stand["einheiten"][0]["x"].as_f64().unwrap();
         let z = stand["einheiten"][0]["z"].as_f64().unwrap();
-        assert!((x - 40.0).abs() < 1.5 && (z - 40.0).abs() < 1.5, "zielnah: {x},{z}");
+        assert!(
+            (x - 40.0).abs() < 1.5 && (z - 40.0).abs() < 1.5,
+            "zielnah: {x},{z}"
+        );
         let meldungen = stand["ereignisse"].as_array().unwrap();
         assert!(
             meldungen
@@ -1514,7 +1528,9 @@ mod tests {
         .unwrap();
         ctx.call("rts.waehle", json!({ "ids": [0] })).unwrap();
         // Ueber die ganze zugemauerte Wand: kein Pfad.
-        let b = ctx.call("rts.befehl", json!({ "ziel": [28.0, 16.0] })).unwrap();
+        let b = ctx
+            .call("rts.befehl", json!({ "ziel": [28.0, 16.0] }))
+            .unwrap();
         assert_eq!(b["geplant"], json!(0));
         assert_eq!(b["unerreichbar"][0], json!(0));
         let stand = ctx.call("rts.stand", json!({})).unwrap();
@@ -1551,7 +1567,8 @@ mod tests {
         let ctx = welt();
         ctx.call("rts.aufbau", json!({})).unwrap();
         ctx.call("rts.waehle", json!({ "ids": [0] })).unwrap();
-        ctx.call("rts.befehl", json!({ "ziel": [48.0, 48.0] })).unwrap();
+        ctx.call("rts.befehl", json!({ "ziel": [48.0, 48.0] }))
+            .unwrap();
         ctx.call("rts.takt", json!({ "dt": 0.1 })).unwrap();
         let h = ctx.call("rts.halt", json!({})).unwrap();
         assert_eq!(h["angehalten"], json!(1));
@@ -1579,24 +1596,23 @@ mod tests {
         ctx.call("rts.aufbau", json!({})).unwrap();
         ctx.call("rts.waehle", json!({ "rechteck": [0.0, 0.0, 64.0, 64.0] }))
             .unwrap();
-        let vorher: Vec<(f64, f64)> = ctx
-            .call("rts.stand", json!({}))
-            .unwrap()["einheiten"]
+        let vorher: Vec<(f64, f64)> = ctx.call("rts.stand", json!({})).unwrap()["einheiten"]
             .as_array()
             .unwrap()
             .iter()
             .map(|e| (e["x"].as_f64().unwrap(), e["z"].as_f64().unwrap()))
             .collect();
         let b = ctx
-            .call("rts.befehl", json!({ "ziel": [40.0, 40.0], "formation": true }))
+            .call(
+                "rts.befehl",
+                json!({ "ziel": [40.0, 40.0], "formation": true }),
+            )
             .unwrap();
         assert_eq!(b["geplant"], json!(3));
         for _ in 0..600 {
             ctx.call("rts.takt", json!({ "dt": 0.1 })).unwrap();
         }
-        let jetzt: Vec<(f64, f64)> = ctx
-            .call("rts.stand", json!({}))
-            .unwrap()["einheiten"]
+        let jetzt: Vec<(f64, f64)> = ctx.call("rts.stand", json!({})).unwrap()["einheiten"]
             .as_array()
             .unwrap()
             .iter()
@@ -1611,7 +1627,10 @@ mod tests {
                 .sqrt();
                 let d_new =
                     ((jetzt[i].0 - jetzt[k].0).powi(2) + (jetzt[i].1 - jetzt[k].1).powi(2)).sqrt();
-                assert!((d_new - d_old).abs() < 2.0, "einheit {i}/{k}: {d_old} -> {d_new}");
+                assert!(
+                    (d_new - d_old).abs() < 2.0,
+                    "einheit {i}/{k}: {d_old} -> {d_new}"
+                );
             }
         }
     }
@@ -1646,13 +1665,19 @@ mod tests {
         assert_eq!(stand["einheiten"][0]["unterwegs"], json!(false));
         let x = stand["einheiten"][0]["x"].as_f64().unwrap();
         let z = stand["einheiten"][0]["z"].as_f64().unwrap();
-        assert!((x - 40.0).abs() < 1.5 && (z - 40.0).abs() < 1.5, "zielnah: {x},{z}");
+        assert!(
+            (x - 40.0).abs() < 1.5 && (z - 40.0).abs() < 1.5,
+            "zielnah: {x},{z}"
+        );
         // Leere Ketten und Muell-Ketten sind ehrliche Absagen.
         assert!(ctx
             .call("rts.befehl", json!({ "ziel": [40.0, 40.0], "folge": [] }))
             .is_err());
         assert!(ctx
-            .call("rts.befehl", json!({ "ziel": [40.0, 40.0], "folge": [[1.0]] }))
+            .call(
+                "rts.befehl",
+                json!({ "ziel": [40.0, 40.0], "folge": [[1.0]] })
+            )
             .is_err());
     }
 
@@ -1698,11 +1723,10 @@ mod tests {
         let stand = ctx.call("rts.stand", json!({})).unwrap();
         assert!(stand["schau"].is_null());
         assert_eq!(stand["einheiten"][0]["unterwegs"], json!(false));
-        assert!(stand["ereignisse"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e.as_str().unwrap_or_default().starts_with("schau: vorhang zu")));
+        assert!(stand["ereignisse"].as_array().unwrap().iter().any(|e| e
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("schau: vorhang zu")));
     }
 
     #[test]
@@ -1804,11 +1828,10 @@ mod tests {
         ctx.call("rts.schau", json!({ "rahmen": 0.2 })).unwrap();
         let stand = ctx.call("rts.stand", json!({})).unwrap();
         assert_eq!(stand["gewaehlt"], json!([2]));
-        assert!(stand["ereignisse"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e.as_str().unwrap_or_default().starts_with("schau rts.ueberblick")));
+        assert!(stand["ereignisse"].as_array().unwrap().iter().any(|e| e
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("schau rts.ueberblick")));
     }
 
     #[test]
@@ -1818,7 +1841,8 @@ mod tests {
         // 1. Auswaehlen und befehligen.
         ctx.call("rts.waehle", json!({ "punkt": [8.0, 8.0], "radius": 1.0 }))
             .unwrap();
-        ctx.call("rts.befehl", json!({ "ziel": [30.0, 8.0] })).unwrap();
+        ctx.call("rts.befehl", json!({ "ziel": [30.0, 8.0] }))
+            .unwrap();
         // 2. Eintauchen, die Blende faden bis der Eingabehalter wechselt.
         let t = ctx.call("rts.tauche", json!({ "id": 0 })).unwrap();
         assert_eq!(t["ueberblendung"], json!(true));
@@ -1863,7 +1887,8 @@ mod tests {
             ctx.call("rts.aufbau", json!({})).unwrap();
             ctx.call("rts.waehle", json!({ "rechteck": [0.0, 0.0, 64.0, 64.0] }))
                 .unwrap();
-            ctx.call("rts.befehl", json!({ "ziel": [48.0, 48.0] })).unwrap();
+            ctx.call("rts.befehl", json!({ "ziel": [48.0, 48.0] }))
+                .unwrap();
             for _ in 0..50 {
                 ctx.call("rts.takt", json!({ "dt": 0.1 })).unwrap();
             }
@@ -1882,7 +1907,8 @@ mod tests {
             .unwrap();
         ctx.call("rts.aufbau", json!({})).unwrap();
         ctx.call("rts.waehle", json!({ "ids": [1] })).unwrap();
-        ctx.call("rts.befehl", json!({ "ziel": [5.0, 5.0] })).unwrap();
+        ctx.call("rts.befehl", json!({ "ziel": [5.0, 5.0] }))
+            .unwrap();
         ctx.call("rts.takt", json!({ "dt": 0.1 })).unwrap();
         let nach = ctx.call("editor.history", json!({})).unwrap()["anzahl"]
             .as_u64()
@@ -1907,7 +1933,9 @@ mod tests {
         frisch.call("rts.aufbau", json!({})).unwrap();
         assert!(frisch.call("rts.faden", json!({ "dt": 0.1 })).is_err());
         assert!(frisch.call("rts.ueberblick", json!({})).is_err());
-        assert!(frisch.call("rts.befehl", json!({ "ziel": [1.0, 1.0] })).is_err());
+        assert!(frisch
+            .call("rts.befehl", json!({ "ziel": [1.0, 1.0] }))
+            .is_err());
     }
 
     /// Blick-Achse: Kamera ueber (8, ?, -12), 45 Grad nach unten auf

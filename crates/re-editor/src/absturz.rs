@@ -30,7 +30,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use re_agent::capability::ToolSpec;
-use re_plugin::{EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION};
+use re_plugin::{
+    EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
+};
 use serde_json::{json, Value};
 
 /// Kapazitaet der Spuren-Ringe (~eine Sekunde bei 60 fps; laenger wird
@@ -359,12 +361,10 @@ pub fn register_absturz_tools(seam: &mut Seam, spur: SharedSpur) {
                                 .duration_since(std::time::UNIX_EPOCH)
                                 .map(|d| d.as_secs())
                                 .unwrap_or(0);
-                            std::fs::create_dir_all(ordner)
-                                .map_err(|e| format!("Ordner: {e}"))?;
-                            let pfad = ordner
-                                .join(format!("geuebt-{stempel}-{}.txt", std::process::id()));
-                            std::fs::write(&pfad, &text)
-                                .map_err(|e| format!("Schreiben: {e}"))?;
+                            std::fs::create_dir_all(ordner).map_err(|e| format!("Ordner: {e}"))?;
+                            let pfad =
+                                ordner.join(format!("geuebt-{stempel}-{}.txt", std::process::id()));
+                            std::fs::write(&pfad, &text).map_err(|e| format!("Schreiben: {e}"))?;
                             Some(pfad)
                         }
                         None => None,
@@ -499,8 +499,11 @@ mod tests {
         ctx.call("absturz.vergess", json!({})).unwrap();
         ctx.call("absturz.notiz", json!({ "notiz": "baut die kanzel" }))
             .unwrap();
-        ctx.call("absturz.haken", json!({ "ordner": o.display().to_string() }))
-            .unwrap();
+        ctx.call(
+            "absturz.haken",
+            json!({ "ordner": o.display().to_string() }),
+        )
+        .unwrap();
 
         // Ein echter Sturz im eigenen Thread. Mehrere Versuche, weil
         // ein anderer Test den globalen Haken im selben Fenster

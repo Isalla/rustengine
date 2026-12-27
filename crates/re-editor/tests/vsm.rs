@@ -40,19 +40,41 @@ fn a_stempel(v: &serde_json::Value) -> String {
 fn tuer_und_kern_ein_wort() {
     let ctx = welt("kern");
     // stufe: das Nachfolger-Maß, Zug für Zug nachgerechnet.
-    let v = ctx.call("vsm.stufe", json!({ "kanten": 6, "pool": 10 })).unwrap();
+    let v = ctx
+        .call("vsm.stufe", json!({ "kanten": 6, "pool": 10 }))
+        .unwrap();
     assert_eq!(v["kachel"].as_u64().unwrap(), 128 + 2 * 4);
     assert_eq!(v["virtuelle_seiten"].as_u64().unwrap(), 36);
-    assert_eq!(v["texel_pro_qm"].as_f64().unwrap(), dichte_karte(128, 2.0) as f64);
-    assert_eq!(v["raster_meter"].as_f64().unwrap(), meter_pro_seite(160.0, 6) as f64);
-    assert_eq!(v["kaskade_fern"].as_f64().unwrap(), dichte_kaskade(2048, 160.0) as f64);
-    assert!(v["gewinn_fern"].as_f64().unwrap() > 1.0, "kein Nachfolger: {v}");
+    assert_eq!(
+        v["texel_pro_qm"].as_f64().unwrap(),
+        dichte_karte(128, 2.0) as f64
+    );
+    assert_eq!(
+        v["raster_meter"].as_f64().unwrap(),
+        meter_pro_seite(160.0, 6) as f64
+    );
+    assert_eq!(
+        v["kaskade_fern"].as_f64().unwrap(),
+        dichte_kaskade(2048, 160.0) as f64
+    );
+    assert!(
+        v["gewinn_fern"].as_f64().unwrap() > 1.0,
+        "kein Nachfolger: {v}"
+    );
     // sicht: dieselbe Pruefkarte, derselbe PCF — fuer mehrere UVs.
     for uv in [[0.3, 0.4], [0.1, 0.2], [0.7, 0.2], [0.9, 0.9], [1.0, 0.5]] {
         let v = ctx
-            .call("vsm.sicht", json!({ "uv_x": uv[0], "uv_y": uv[1], "referenz": 0.5 }))
+            .call(
+                "vsm.sicht",
+                json!({ "uv_x": uv[0], "uv_y": uv[1], "referenz": 0.5 }),
+            )
             .unwrap();
-        let k = VirtuelleKarte { seite: 16, rand: 2, kanten: 2, pool: 4 };
+        let k = VirtuelleKarte {
+            seite: 16,
+            rand: 2,
+            kanten: 2,
+            pool: 4,
+        };
         let mut t = Seitentabelle::neu(&k);
         t.einziehen(&k, &[0, 1]);
         // Pool wie in der Tuere: anteil 0.5.
@@ -65,8 +87,20 @@ fn tuer_und_kern_ein_wort() {
             for row in 0..kk {
                 for col in 0..kk {
                     let d = match seite {
-                        0 => if (col as f32) < kk as f32 * 0.5 { 0.2 } else { 0.8 },
-                        1 => if (row as f32) >= kk as f32 * 0.5 { 0.7 } else { 0.9 },
+                        0 => {
+                            if (col as f32) < kk as f32 * 0.5 {
+                                0.2
+                            } else {
+                                0.8
+                            }
+                        }
+                        1 => {
+                            if (row as f32) >= kk as f32 * 0.5 {
+                                0.7
+                            } else {
+                                0.9
+                            }
+                        }
                         _ => 1.0,
                     };
                     pool[re_render::vsm::pool_index(&k, platz, [col as u32, row as u32])] = d;
@@ -79,14 +113,24 @@ fn tuer_und_kern_ein_wort() {
             Some(u) => sichtbarkeit(&pool, &k, ad.as_ref(), u, 0.5),
             None => 1.0,
         };
-        assert_eq!(v["sicht"].as_f64().unwrap(), erwartet as f64, "Sicht divergiert: {v}");
+        assert_eq!(
+            v["sicht"].as_f64().unwrap(),
+            erwartet as f64,
+            "Sicht divergiert: {v}"
+        );
         let spur = match ad {
             Some(a) => [a.platz, a.texel[0], a.texel[1]],
             None => [VERLETZT, 0, 0],
         };
         assert_eq!(v["platz"].as_u64().unwrap(), spur[0] as u64);
-        assert_eq!(v["texel"].as_array().unwrap()[0].as_u64().unwrap(), spur[1] as u64);
-        assert_eq!(v["texel"].as_array().unwrap()[1].as_u64().unwrap(), spur[2] as u64);
+        assert_eq!(
+            v["texel"].as_array().unwrap()[0].as_u64().unwrap(),
+            spur[1] as u64
+        );
+        assert_eq!(
+            v["texel"].as_array().unwrap()[1].as_u64().unwrap(),
+            spur[2] as u64
+        );
     }
 }
 
@@ -94,12 +138,16 @@ fn tuer_und_kern_ein_wort() {
 fn druck_und_farbe_redlich() {
     let ctx = welt("druck");
     // Einzug ueber der Poolzahl: vertreibt, protokolliert, belegt voll.
-    let v = ctx.call("vsm.einzug", json!({ "kanten": 8, "pool": 12 })).unwrap();
+    let v = ctx
+        .call("vsm.einzug", json!({ "kanten": 8, "pool": 12 }))
+        .unwrap();
     assert_eq!(v["geladene"].as_u64().unwrap(), 64);
     assert_eq!(v["vertriebene"].as_u64().unwrap(), 52);
     assert_eq!(v["belegung"].as_u64().unwrap(), 12);
     // Darunter: lautlos.
-    let v = ctx.call("vsm.einzug", json!({ "kanten": 3, "pool": 12 })).unwrap();
+    let v = ctx
+        .call("vsm.einzug", json!({ "kanten": 3, "pool": 12 }))
+        .unwrap();
     assert_eq!(v["vertriebene"].as_u64().unwrap(), 0);
     // Die Teilung der Schar durch den Pool ist beider Baustufen
     // dieselbe Rechnung — es gibt nur einen Kern. (Explizit gesagt,
@@ -108,22 +156,38 @@ fn druck_und_farbe_redlich() {
     //
     // Sonde: dieselbe Halle, dasselbe Feld, dieselbe Abfrage.
     use re_render::sonde::{abfragen, backen, faecher, kanonische_halle, SammelCfg, Sondenvolumen};
-    let f = ctx.call("sonde.feld", json!({ "kanten": 2, "richtungen": 32 })).unwrap();
-    let v = Sondenvolumen { ursprung: [-4.0, 0.1, -4.0], meter: [8.0, 8.0, 8.0], kanten: [2, 2, 2] };
+    let f = ctx
+        .call("sonde.feld", json!({ "kanten": 2, "richtungen": 32 }))
+        .unwrap();
+    let v = Sondenvolumen {
+        ursprung: [-4.0, 0.1, -4.0],
+        meter: [8.0, 8.0, 8.0],
+        kanten: [2, 2, 2],
+    };
     let feld = backen(&v, &kanonische_halle(), &faecher(32), &SammelCfg::default());
     let helles: Vec<f32> = feld
         .iter()
         .map(|s| (s.sh[0][0] + s.sh[0][1] + s.sh[0][2]) / 3.0)
         .collect();
     assert_eq!(f["sonden"].as_u64().unwrap(), 8);
-    assert_eq!(f["hoechste"].as_f64().unwrap(), helles.iter().copied().fold(f32::MIN, f32::max) as f64);
+    assert_eq!(
+        f["hoechste"].as_f64().unwrap(),
+        helles.iter().copied().fold(f32::MIN, f32::max) as f64
+    );
     let a = ctx
-        .call("sonde.abfrage", json!({ "kanten": 2, "x": 0.0, "y": 0.5, "z": 0.0 }))
+        .call(
+            "sonde.abfrage",
+            json!({ "kanten": 2, "x": 0.0, "y": 0.5, "z": 0.0 }),
+        )
         .unwrap();
     // Die Abfrage-Tuer backt ihren Festeinsatz mit 64 Richtern.
     let feld64 = backen(&v, &kanonische_halle(), &faecher(64), &SammelCfg::default());
     let erwartet = abfragen(&v, &feld64, [0.0, 0.5, 0.0], [0.0, 1.0, 0.0]).expect("innen");
-    assert_eq!(a["farbe"][0].as_f64().unwrap(), erwartet[0] as f64, "Abfrage divergiert");
+    assert_eq!(
+        a["farbe"][0].as_f64().unwrap(),
+        erwartet[0] as f64,
+        "Abfrage divergiert"
+    );
     assert_eq!(a["farbe"][1].as_f64().unwrap(), erwartet[1] as f64);
     assert_eq!(a["farbe"][2].as_f64().unwrap(), erwartet[2] as f64);
 }
@@ -131,15 +195,25 @@ fn druck_und_farbe_redlich() {
 #[test]
 fn alle_fuenf_tueren_antworten() {
     let ctx = welt("fuenf");
-    for tuer in ["vsm.stufe", "vsm.einzug", "vsm.sicht", "sonde.feld", "sonde.abfrage"] {
+    for tuer in [
+        "vsm.stufe",
+        "vsm.einzug",
+        "vsm.sicht",
+        "sonde.feld",
+        "sonde.abfrage",
+    ] {
         assert!(
             ctx.call(tuer, json!({})).is_ok(),
             "Tuer {tuer} antwortet nicht"
         );
     }
     // Zwilling ueber den Boot: zweimal derselbe Ruf, bitgleiches Wort.
-    let a = ctx.call("sonde.feld", json!({ "kanten": 2, "richtungen": 16 })).unwrap();
-    let b = ctx.call("sonde.feld", json!({ "kanten": 2, "richtungen": 16 })).unwrap();
+    let a = ctx
+        .call("sonde.feld", json!({ "kanten": 2, "richtungen": 16 }))
+        .unwrap();
+    let b = ctx
+        .call("sonde.feld", json!({ "kanten": 2, "richtungen": 16 }))
+        .unwrap();
     assert_eq!(a.to_string(), b.to_string(), "Zwillinge divergieren");
     let c = ctx.call("vsm.einzug", json!({ "runden": 3 })).unwrap();
     let d = ctx.call("vsm.einzug", json!({ "runden": 3 })).unwrap();
@@ -164,7 +238,10 @@ fn messlauf_kostklasse() {
         let t = Instant::now();
         for _ in 0..runden {
             let v = ctx
-                .call("sonde.feld", json!({ "kanten": kanten, "richtungen": richtungen }))
+                .call(
+                    "sonde.feld",
+                    json!({ "kanten": kanten, "richtungen": richtungen }),
+                )
                 .unwrap();
             std::hint::black_box(&v);
         }
@@ -173,7 +250,12 @@ fn messlauf_kostklasse() {
     }
     let t = Instant::now();
     for _ in 0..runden {
-        let v = ctx.call("vsm.einzug", json!({ "kanten": 32, "pool": 48, "runden": 8 })).unwrap();
+        let v = ctx
+            .call(
+                "vsm.einzug",
+                json!({ "kanten": 32, "pool": 48, "runden": 8 }),
+            )
+            .unwrap();
         std::hint::black_box(&v);
     }
     let ms = t.elapsed().as_secs_f64() * 1000.0 / runden as f64;

@@ -69,38 +69,77 @@ fn tuer_und_kern_ein_wort() {
     // bloom: drei Stellungen gegen den Kern.
     for (schwelle, rand, staeke) in [(1.0f32, 5u32, 1.0f32), (0.5, 3, 2.0), (2.0, 8, 0.25)] {
         let v = ctx
-            .call("film.bloom", json!({ "schwelle": schwelle, "rand": rand, "staeke": staeke }))
+            .call(
+                "film.bloom",
+                json!({ "schwelle": schwelle, "rand": rand, "staeke": staeke }),
+            )
             .unwrap();
         let b = nachtgrund();
         let a = bloom(&b, schwelle, rand, staeke).unwrap();
-        assert_eq!(v["energie_vor"].as_f64().unwrap(), energie(&b), "Energie vor");
-        assert_eq!(v["energie_nach"].as_f64().unwrap(), energie(&a), "Energie nach");
-        assert_eq!(v["heilig"].as_u64().unwrap(), heilig(&b, &a) as u64, "heilig");
+        assert_eq!(
+            v["energie_vor"].as_f64().unwrap(),
+            energie(&b),
+            "Energie vor"
+        );
+        assert_eq!(
+            v["energie_nach"].as_f64().unwrap(),
+            energie(&a),
+            "Energie nach"
+        );
+        assert_eq!(
+            v["heilig"].as_u64().unwrap(),
+            heilig(&b, &a) as u64,
+            "heilig"
+        );
         assert_eq!(
             v["hellste"].as_f64().unwrap(),
-            a.texel.iter().map(|c| luma(*c) as f64).fold(f64::MIN, f64::max),
+            a.texel
+                .iter()
+                .map(|c| luma(*c) as f64)
+                .fold(f64::MIN, f64::max),
             "hellste"
         );
     }
     // schaerfe: Kern und Tür auf derselben Rampe.
-    let v = ctx.call("film.schaerfe", json!({ "fokus": 0.25, "skala": 6.0, "max": 2 })).unwrap();
+    let v = ctx
+        .call(
+            "film.schaerfe",
+            json!({ "fokus": 0.25, "skala": 6.0, "max": 2 }),
+        )
+        .unwrap();
     let b = nachtgrund();
     let t = tiefenrampe(&b);
     let a = unschaerfe(&b, &t, 0.25, 6.0, 2).unwrap();
-    assert_eq!(v["gerundet"].as_u64().unwrap(), (b.texel.len() - heilig(&b, &a)) as u64);
+    assert_eq!(
+        v["gerundet"].as_u64().unwrap(),
+        (b.texel.len() - heilig(&b, &a)) as u64
+    );
     assert_eq!(v["kantig_nach"].as_u64().unwrap(), kantig(&a, 0.5) as u64);
     // zug: Scherung, beide Achsmaße.
-    let v = ctx.call("film.zug", json!({ "schritte": 3, "staerke": 2.0 })).unwrap();
+    let v = ctx
+        .call("film.zug", json!({ "schritte": 3, "staerke": 2.0 }))
+        .unwrap();
     let g = schergesch(&b, 2.0);
     let a = zug(&b, &g, 3).unwrap();
     assert_eq!(v["kante_x_nach"].as_u64().unwrap(), kante_x(&a) as u64);
     assert_eq!(v["kantig_nach"].as_u64().unwrap(), kantig(&a, 0.5) as u64);
-    assert_eq!(v["mittel_nach"].as_f64().unwrap(), energie(&a) / a.texel.len() as f64);
+    assert_eq!(
+        v["mittel_nach"].as_f64().unwrap(),
+        energie(&a) / a.texel.len() as f64
+    );
     // korn: Vignette-Ecke, Kornwörter, Heller/Dunkler.
-    let v = ctx.call("film.korn", json!({ "stoerung": 0.4, "korn": 0.1, "saat": 13, "aberration": 0.3 })).unwrap();
+    let v = ctx
+        .call(
+            "film.korn",
+            json!({ "stoerung": 0.4, "korn": 0.1, "saat": 13, "aberration": 0.3 }),
+        )
+        .unwrap();
     let a = rand(&b, 0.4, 0.1, 13, 0.3).unwrap();
     let nv = rand(&b, 0.4, 0.0, 13, 0.0).unwrap();
-    assert_eq!(v["ecke"].as_f64().unwrap(), luma(nv.texel[nv.index(0, 0)]) as f64);
+    assert_eq!(
+        v["ecke"].as_f64().unwrap(),
+        luma(nv.texel[nv.index(0, 0)]) as f64
+    );
     assert_eq!(v["korn_0_0"].as_f64().unwrap(), korn_wert(13, 0, 0) as f64);
     let heller = b
         .texel
@@ -133,14 +172,27 @@ fn treppe_trennt_redlich() {
     // es ist keine Aufloesungs-Luege: bloom_rand ist die einzige
     // Stufenzahl, die ueberhaupt unterscheidet (plus Halbaufloesung).
     assert!(d["geteilt"].as_bool().unwrap() && b["geteilt"].as_bool().unwrap());
-    assert_ne!(d["bloom_rand"].as_u64().unwrap(), b["bloom_rand"].as_u64().unwrap());
+    assert_ne!(
+        d["bloom_rand"].as_u64().unwrap(),
+        b["bloom_rand"].as_u64().unwrap()
+    );
 }
 
 #[test]
 fn alle_sechs_tueren_antworten() {
     let ctx = welt("sechs");
-    for tuer in ["film.stufe", "film.bloom", "film.schaerfe", "film.zug", "film.korn", "film.fxaa"] {
-        assert!(ctx.call(tuer, json!({})).is_ok(), "Tuer {tuer} antwortet nicht");
+    for tuer in [
+        "film.stufe",
+        "film.bloom",
+        "film.schaerfe",
+        "film.zug",
+        "film.korn",
+        "film.fxaa",
+    ] {
+        assert!(
+            ctx.call(tuer, json!({})).is_ok(),
+            "Tuer {tuer} antwortet nicht"
+        );
     }
     // Hueter: Ausserhalb des Erlaubten weisen alle ab, nie Panik.
     assert!(ctx.call("film.bloom", json!({ "rand": 0 })).is_err());
@@ -176,33 +228,52 @@ fn messlauf_kostklasse() {
             });
         }
     }
-    let b = Bild { breite, hohe, texel };
+    let b = Bild {
+        breite,
+        hohe,
+        texel,
+    };
     let runden = 5;
     let t = Instant::now();
     for _ in 0..runden {
         std::hint::black_box(bloom(&b, 1.0, 5, 1.0).unwrap());
     }
-    println!("Bloom 320x180 (Zeltkreuz r=5): {:.2} ms", t.elapsed().as_secs_f64() * 1000.0 / runden as f64);
+    println!(
+        "Bloom 320x180 (Zeltkreuz r=5): {:.2} ms",
+        t.elapsed().as_secs_f64() * 1000.0 / runden as f64
+    );
     let tiefe = tiefenrampe(&b);
     let t = Instant::now();
     for _ in 0..runden {
         std::hint::black_box(unschaerfe(&b, &tiefe, 0.5, 4.0, 4).unwrap());
     }
-    println!("Schaerfe 320x180 (max r=4): {:.2} ms", t.elapsed().as_secs_f64() * 1000.0 / runden as f64);
+    println!(
+        "Schaerfe 320x180 (max r=4): {:.2} ms",
+        t.elapsed().as_secs_f64() * 1000.0 / runden as f64
+    );
     let gesch = schergesch(&b, 1.5);
     let t = Instant::now();
     for _ in 0..runden {
         std::hint::black_box(zug(&b, &gesch, 4).unwrap());
     }
-    println!("Zug 320x180 (4 Taps): {:.2} ms", t.elapsed().as_secs_f64() * 1000.0 / runden as f64);
+    println!(
+        "Zug 320x180 (4 Taps): {:.2} ms",
+        t.elapsed().as_secs_f64() * 1000.0 / runden as f64
+    );
     let t = Instant::now();
     for _ in 0..runden {
         std::hint::black_box(rand(&b, 0.3, 0.05, 7, 0.2).unwrap());
     }
-    println!("Korn 320x180 (Aberration+Vignette+Korn): {:.2} ms", t.elapsed().as_secs_f64() * 1000.0 / runden as f64);
+    println!(
+        "Korn 320x180 (Aberration+Vignette+Korn): {:.2} ms",
+        t.elapsed().as_secs_f64() * 1000.0 / runden as f64
+    );
     let t = Instant::now();
     for _ in 0..runden {
         std::hint::black_box(fxaa(&b).unwrap());
     }
-    println!("FXAA 320x180 (Boden): {:.2} ms", t.elapsed().as_secs_f64() * 1000.0 / runden as f64);
+    println!(
+        "FXAA 320x180 (Boden): {:.2} ms",
+        t.elapsed().as_secs_f64() * 1000.0 / runden as f64
+    );
 }

@@ -75,7 +75,11 @@ fn farbe(args: &Value, name: &str, vorgabe: [f32; 3]) -> Result<[f32; 3], String
     match args.get(name) {
         None | Some(Value::Null) => Ok(vorgabe),
         Some(_) => {
-            let raw = drei(args, name, [vorgabe[0] as f64, vorgabe[1] as f64, vorgabe[2] as f64])?;
+            let raw = drei(
+                args,
+                name,
+                [vorgabe[0] as f64, vorgabe[1] as f64, vorgabe[2] as f64],
+            )?;
             let out = [raw[0] as f32, raw[1] as f32, raw[2] as f32];
             if out.iter().any(|v| !(0.0..=4.0).contains(v)) {
                 return Err(format!("nebel: '{name}' außer 0..=4"));
@@ -230,7 +234,11 @@ fn sonne_aus(args: &Value, feld: &mut FogField) -> Result<([f32; 3], &'static st
                 return Err("nebel: 'zeit' außerhalb des Schaltjahres".into());
             }
             let so = crate::weltuhr::sonne(zeit, &crate::weltuhr::Satz::default())?;
-            let richtung = [so.richtung[0] as f32, so.richtung[1] as f32, so.richtung[2] as f32];
+            let richtung = [
+                so.richtung[0] as f32,
+                so.richtung[1] as f32,
+                so.richtung[2] as f32,
+            ];
             let dimmung = so.hoehe.max(0.0) as f32;
             feld.sun_intensity *= dimmung;
             Ok((richtung, "weltuhr"))
@@ -313,7 +321,9 @@ fn strahl_werk(args: &Value) -> Result<Value, String> {
     let (fx, fy, fz, fern) = raster_aus(args)?;
     let abstand = zahl(args, "abstand", 0.4 * fern as f64)?;
     if !abstand.is_finite() || !(0.05..=fern as f64).contains(&abstand) {
-        return Err(format!("nebel: 'abstand' muss zwischen 0.05 und {fern} liegen"));
+        return Err(format!(
+            "nebel: 'abstand' muss zwischen 0.05 und {fern} liegen"
+        ));
     }
     let (sonne, quelle) = sonne_aus(args, &mut feld)?;
     let mut g = FroxelGrid::new(fx, fy, fz, fern);
@@ -339,7 +349,9 @@ fn schacht_werk(args: &Value) -> Result<Value, String> {
     let (fx, fy, fz, fern) = raster_aus(args)?;
     let abstand = zahl(args, "abstand", 0.4 * fern as f64)?;
     if !abstand.is_finite() || !(0.05..=fern as f64).contains(&abstand) {
-        return Err(format!("nebel: 'abstand' muss zwischen 0.05 und {fern} liegen"));
+        return Err(format!(
+            "nebel: 'abstand' muss zwischen 0.05 und {fern} liegen"
+        ));
     }
     let (sonne, quelle) = sonne_aus(args, &mut feld)?;
     let pos = drei(args, "schacht_pos", [0.0, 18.0, -40.0])?;
@@ -352,8 +364,9 @@ fn schacht_werk(args: &Value) -> Result<Value, String> {
         return Err("nebel: 'schacht_inner' muss zwischen 0.5 und 0.999 liegen".into());
     }
     if !(0.0..=0.999).contains(&aussen) || aussen >= inner {
-        return Err("nebel: 'schacht_aussen' muss in 0..=0.999 und unter 'schacht_inner' liegen"
-            .into());
+        return Err(
+            "nebel: 'schacht_aussen' muss in 0..=0.999 und unter 'schacht_inner' liegen".into(),
+        );
     }
     if !(1.0..=5000.0).contains(&reichweite) {
         return Err("nebel: 'schacht_reichweite' muss zwischen 1 und 5000 liegen".into());
@@ -467,11 +480,7 @@ fn glueh_werk(args: &Value) -> Result<Value, String> {
     let y = h / 2;
     let streife: Vec<f32> = (0..16u32)
         .map(|i| {
-            let x = if w > 1 {
-                (i * (w - 1)) / 15
-            } else {
-                0
-            };
+            let x = if w > 1 { (i * (w - 1)) / 15 } else { 0 };
             aus[(y * w + x) as usize]
         })
         .collect();
@@ -642,7 +651,10 @@ mod tests {
 
     #[test]
     fn zwillinge_bitgleich() {
-        zweimal(&stufe_werk, &json!({ "browser": true, "breit": 1280, "hoch": 720 }));
+        zweimal(
+            &stufe_werk,
+            &json!({ "browser": true, "breit": 1280, "hoch": 720 }),
+        );
         zweimal(&feld_werk, &json!({ "dichte": 0.1, "phase_g": -0.4 }));
         zweimal(&strahl_werk, &json!({ "abstand": 250.0, "zeit": 43_200.0 }));
         zweimal(
@@ -659,7 +671,9 @@ mod tests {
     fn hueter_wehren_unfug() {
         assert!(feld_werk(&json!({ "phase_g": 0.99 })).is_err());
         assert!(feld_werk(&json!({ "anfang": 500.0, "ende": 100.0 })).is_err());
-        assert!(strahl_werk(&json!({ "auge": [1.0, 2.0, 3.0], "blick": [1.0, 2.0, 3.0] })).is_err());
+        assert!(
+            strahl_werk(&json!({ "auge": [1.0, 2.0, 3.0], "blick": [1.0, 2.0, 3.0] })).is_err()
+        );
         assert!(strahl_werk(&json!({ "raster_x": 1.0 })).is_err());
         assert!(strahl_werk(&json!({ "raster_x": 129.0 })).is_err());
         assert!(schacht_werk(&json!({ "schacht_inner": 0.9, "schacht_aussen": 0.95 })).is_err());
@@ -680,7 +694,12 @@ mod tests {
             "schacht_sterke": 900.0
         });
         let v = schacht_werk(&args).unwrap();
-        let mit: f64 = v["inscatter"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).sum();
+        let mit: f64 = v["inscatter"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_f64().unwrap())
+            .sum();
         let ohne: f64 = v["ohne_schacht"]
             .as_array()
             .unwrap()
@@ -709,7 +728,10 @@ mod tests {
                 .sum()
         };
         assert!(summe(&mittag) > summe(&mitternacht));
-        assert!(summe(&mitternacht) < 1e-6, "nachts bleibt Glut: {mitternacht}");
+        assert!(
+            summe(&mitternacht) < 1e-6,
+            "nachts bleibt Glut: {mitternacht}"
+        );
     }
 
     #[test]

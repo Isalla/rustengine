@@ -137,7 +137,9 @@ fn godrays_durch_die_tuer_zwillinge_und_verstell() {
     let a = ctx.call("nebel.godrays", args.clone()).unwrap();
     let b = ctx.call("nebel.godrays", args).unwrap();
     assert_eq!(a_stempel(&a), a_stempel(&b), "Zwillinge divergieren");
-    let frei = ctx.call("nebel.godrays", json!({ "breit": 32, "hoch": 24 })).unwrap();
+    let frei = ctx
+        .call("nebel.godrays", json!({ "breit": 32, "hoch": 24 }))
+        .unwrap();
     assert!(
         a["mittel"].as_f64().unwrap() < frei["mittel"].as_f64().unwrap(),
         "Verstell dämpft nicht"
@@ -180,9 +182,7 @@ fn messlauf_kostklasse() {
         std::hint::black_box(&v);
     }
     let ms = t.elapsed().as_secs_f64() * 1000.0 / runden as f64;
-    println!(
-        "Injektion 120x68x32 + Marsch (CPU-Referenz, ein Kern): {ms:.2} ms je Rahmen"
-    );
+    println!("Injektion 120x68x32 + Marsch (CPU-Referenz, ein Kern): {ms:.2} ms je Rahmen");
     let t = Instant::now();
     for _ in 0..runden {
         let v = ctx

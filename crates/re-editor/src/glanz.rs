@@ -109,11 +109,7 @@ fn dmpfer_aus(args: &Value) -> Result<Dmpfung, String> {
 fn streife(feld: &[f32], breit: u32, y: u32) -> Vec<f32> {
     (0..16u32)
         .map(|i| {
-            let x = if breit > 1 {
-                (i * (breit - 1)) / 15
-            } else {
-                0
-            };
+            let x = if breit > 1 { (i * (breit - 1)) / 15 } else { 0 };
             feld[(y * breit + x) as usize]
         })
         .collect()
@@ -133,7 +129,11 @@ fn verdichte(rgb: &[[f32; 3]], g: &Glanz) -> (f64, f64, Vec<f32>) {
     for (slot, c) in kanaele.iter_mut().zip(rgb) {
         *slot = (c[0] + c[1] + c[2]) / 3.0;
     }
-    (mittel, groesster as f64, streife(&kanaele, g.breit, g.hohe - 2))
+    (
+        mittel,
+        groesster as f64,
+        streife(&kanaele, g.breit, g.hohe - 2),
+    )
 }
 
 // ── Die fünf Türen (Werks) ────────────────────────────────────────────
@@ -415,7 +415,10 @@ mod tests {
 
     #[test]
     fn zwillinge_bitgleich() {
-        zweimal(&stufe_werk, &json!({ "browser": true, "breit": 1280, "hoch": 720 }));
+        zweimal(
+            &stufe_werk,
+            &json!({ "browser": true, "breit": 1280, "hoch": 720 }),
+        );
         zweimal(&kabinett_werk, &json!({ "breit": 40, "hoch": 28 }));
         zweimal(&spiegel_werk, &json!({ "schritte": 16, "weite": 20.0 }));
         zweimal(&streu_werk, &json!({ "spreizung": 0.4, "samen": 99 }));
@@ -454,8 +457,16 @@ mod tests {
         assert!(a["himmel"].as_f64().unwrap() > 0.1);
         assert!(a["kugel"].as_f64().unwrap() > 0.05);
         assert!(a["boden"].as_f64().unwrap() > 0.1);
-        let summe: f64 = a.as_object().unwrap().values().map(|v| v.as_f64().unwrap()).sum();
-        assert!((summe - 1.0).abs() < 1e-6, "Anteile summieren nicht: {summe}");
+        let summe: f64 = a
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|v| v.as_f64().unwrap())
+            .sum();
+        assert!(
+            (summe - 1.0).abs() < 1e-6,
+            "Anteile summieren nicht: {summe}"
+        );
     }
 
     #[test]
@@ -469,9 +480,15 @@ mod tests {
         );
         let st = streu_werk(&json!({})).unwrap();
         let v = st["verhaeltnis"].as_f64().unwrap();
-        assert!(v > 0.0 && v < 1.0, "Streuung nicht unter der Spiegelung: {v}");
+        assert!(
+            v > 0.0 && v < 1.0,
+            "Streuung nicht unter der Spiegelung: {v}"
+        );
         let d = dampf_werk(&json!({})).unwrap();
-        assert!(d["kleinster"].as_f64().unwrap() < 0.95, "keine Dämpfung: {d}");
+        assert!(
+            d["kleinster"].as_f64().unwrap() < 0.95,
+            "keine Dämpfung: {d}"
+        );
         // Zwilling über die Tür: gleiche Parameter, gleiches Wort.
         let d2 = dampf_werk(&json!({})).unwrap();
         assert_eq!(d["stempel"], d2["stempel"]);

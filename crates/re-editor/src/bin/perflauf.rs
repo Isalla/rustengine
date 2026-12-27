@@ -55,13 +55,8 @@ fn laeuft_pcg() -> u64 {
     for z in 0..400 {
         for x in 0..400 {
             for oktave in 0..3u32 {
-                let wert = re_editor::pcg::feld(
-                    0x5EED,
-                    oktave,
-                    x as f64 * 0.37,
-                    z as f64 * 0.41,
-                )
-                .expect("endliche Koordinaten");
+                let wert = re_editor::pcg::feld(0x5EED, oktave, x as f64 * 0.37, z as f64 * 0.41)
+                    .expect("endliche Koordinaten");
                 summe += wert;
             }
         }

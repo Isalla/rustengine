@@ -12,8 +12,8 @@
 
 use re_editor::EditorContext;
 use re_render::belag::{
-    abziehen, deckung_karte, fuellen, heilen, kanonwand, stufe_fuer, treffende, vergehen,
-    gewicht, Abdruck, Art, Wand,
+    abziehen, deckung_karte, fuellen, gewicht, heilen, kanonwand, stufe_fuer, treffende, vergehen,
+    Abdruck, Art, Wand,
 };
 use re_render::film::luma;
 use serde_json::json;
@@ -35,7 +35,11 @@ fn energie(w: &Wand) -> f64 {
 }
 
 fn heilig(a: &Wand, b: &Wand) -> usize {
-    a.albedo.iter().zip(&b.albedo).filter(|(x, y)| x == y).count()
+    a.albedo
+        .iter()
+        .zip(&b.albedo)
+        .filter(|(x, y)| x == y)
+        .count()
 }
 
 fn grundring(art: Art) -> Vec<Abdruck> {
@@ -61,7 +65,10 @@ fn tuer_und_kern_ein_wort() {
             .call("belag.stufe", json!({ "browser": browser as u64 }))
             .unwrap();
         let s = stufe_fuer(browser);
-        assert_eq!(v["muster_teilung"].as_u64().unwrap(), s.muster_teilung as u64);
+        assert_eq!(
+            v["muster_teilung"].as_u64().unwrap(),
+            s.muster_teilung as u64
+        );
         assert_eq!(v["max_pro_wand"].as_u64().unwrap(), s.max_pro_wand as u64);
         assert!(v["geteilt"].as_bool().unwrap());
     }
@@ -78,9 +85,19 @@ fn tuer_und_kern_ein_wort() {
             )
             .unwrap();
         let a = Art::aus_name(art).unwrap();
-        let d = Abdruck { art: a, rand, saat, tiefe, ..Abdruck::kanon(a) };
+        let d = Abdruck {
+            art: a,
+            rand,
+            saat,
+            tiefe,
+            ..Abdruck::kanon(a)
+        };
         let k = deckung_karte(&w, &d, teilung).unwrap();
-        assert_eq!(v["treffende"].as_u64().unwrap(), treffende(&k) as u64, "treffende {art}");
+        assert_eq!(
+            v["treffende"].as_u64().unwrap(),
+            treffende(&k) as u64,
+            "treffende {art}"
+        );
         assert_eq!(v["gewicht"].as_f64().unwrap(), gewicht(&k), "gewicht {art}");
         assert_eq!(
             v["hoechste"].as_f64().unwrap(),
@@ -91,12 +108,26 @@ fn tuer_und_kern_ein_wort() {
     }
     // abdruck: Mischung gegen den Kern.
     for (art, staeke) in [("blut", 1.0f32), ("spray", 0.5)] {
-        let v = ctx.call("belag.abdruck", json!({ "art": art, "staeke": staeke })).unwrap();
+        let v = ctx
+            .call("belag.abdruck", json!({ "art": art, "staeke": staeke }))
+            .unwrap();
         let a = Art::aus_name(art).unwrap();
         let e = abziehen(&w, &Abdruck::kanon(a), staeke, 1).unwrap();
-        assert_eq!(v["energie_vor"].as_f64().unwrap(), energie(&w), "Energie vor");
-        assert_eq!(v["energie_nach"].as_f64().unwrap(), energie(&e), "Energie nach");
-        assert_eq!(v["heilig"].as_u64().unwrap(), heilig(&w, &e) as u64, "heilig");
+        assert_eq!(
+            v["energie_vor"].as_f64().unwrap(),
+            energie(&w),
+            "Energie vor"
+        );
+        assert_eq!(
+            v["energie_nach"].as_f64().unwrap(),
+            energie(&e),
+            "Energie nach"
+        );
+        assert_eq!(
+            v["heilig"].as_u64().unwrap(),
+            heilig(&w, &e) as u64,
+            "heilig"
+        );
         let verdunkelt = w
             .albedo
             .iter()
@@ -109,43 +140,93 @@ fn tuer_und_kern_ein_wort() {
             .zip(&e.albedo)
             .filter(|(a, b)| luma(**b) > luma(**a))
             .count();
-        assert_eq!(v["verdunkelt"].as_u64().unwrap(), verdunkelt as u64, "verdunkelt");
+        assert_eq!(
+            v["verdunkelt"].as_u64().unwrap(),
+            verdunkelt as u64,
+            "verdunkelt"
+        );
         assert_eq!(v["heller"].as_u64().unwrap(), heller as u64, "heller");
     }
     // muster: Dichte und Abstand gegen den Kern.
-    let v = ctx.call("belag.muster", json!({ "art": "russ", "saat": 21 })).unwrap();
+    let v = ctx
+        .call("belag.muster", json!({ "art": "russ", "saat": 21 }))
+        .unwrap();
     let grund = Abdruck::kanon(Art::Blut);
-    let eigener = Abdruck { art: Art::Russ, saat: 21, ..grund };
+    let eigener = Abdruck {
+        art: Art::Russ,
+        saat: 21,
+        ..grund
+    };
     let karte = deckung_karte(&w, &eigener, 1).unwrap();
-    assert_eq!(v["gewicht"].as_f64().unwrap(), gewicht(karte.as_slice()), "muster-Gewicht");
+    assert_eq!(
+        v["gewicht"].as_f64().unwrap(),
+        gewicht(karte.as_slice()),
+        "muster-Gewicht"
+    );
     let eigene_treffende = treffende(karte.as_slice());
     assert_eq!(v["treffende"].as_u64().unwrap(), eigene_treffende as u64);
-    let spray = deckung_karte(&w, &Abdruck { art: Art::Spray, saat: 21, ..grund }, 1).unwrap();
-    assert_eq!(v["spray_treffende"].as_u64().unwrap(), treffende(&spray) as u64);
+    let spray = deckung_karte(
+        &w,
+        &Abdruck {
+            art: Art::Spray,
+            saat: 21,
+            ..grund
+        },
+        1,
+    )
+    .unwrap();
+    assert_eq!(
+        v["spray_treffende"].as_u64().unwrap(),
+        treffende(&spray) as u64
+    );
     assert_eq!(
         v["dichte"].as_f64().unwrap(),
         gewicht(karte.as_slice()) / eigene_treffende as f64,
         "dichte"
     );
     // alter: Frische und Gewichtsverfall.
-    let v = ctx.call("belag.alter", json!({ "alter": 15.0, "lebensdauer": 60.0 })).unwrap();
-    let frisch = Abdruck { art: Art::Russ, ..Abdruck::kanon(Art::Russ) };
-    let alt = Abdruck { alter: 15.0, ..frisch };
+    let v = ctx
+        .call("belag.alter", json!({ "alter": 15.0, "lebensdauer": 60.0 }))
+        .unwrap();
+    let frisch = Abdruck {
+        art: Art::Russ,
+        ..Abdruck::kanon(Art::Russ)
+    };
+    let alt = Abdruck {
+        alter: 15.0,
+        ..frisch
+    };
     assert_eq!(v["frisch"].as_f64().unwrap(), alt.frisch() as f64);
-    assert_eq!(v["gewicht_alt"].as_f64().unwrap(), gewicht(&deckung_karte(&w, &alt, 1).unwrap()));
-    assert_eq!(v["verschwunden"].as_bool().unwrap(), vergehen(&frisch, 15.0).is_none());
+    assert_eq!(
+        v["gewicht_alt"].as_f64().unwrap(),
+        gewicht(&deckung_karte(&w, &alt, 1).unwrap())
+    );
+    assert_eq!(
+        v["verschwunden"].as_bool().unwrap(),
+        vergehen(&frisch, 15.0).is_none()
+    );
     // heilen: Neuner-Ring, Kreis gegen Kern.
     for radius in [0u32, 9, 12] {
-        let v = ctx.call("belag.heilen", json!({ "radius": radius })).unwrap();
+        let v = ctx
+            .call("belag.heilen", json!({ "radius": radius }))
+            .unwrap();
         let ring = grundring(Art::Blut);
         let (rest, weg) = heilen(&ring, 24, 16, radius);
-        assert_eq!(v["entfernte"].as_u64().unwrap(), weg as u64, "entfernte r={radius}");
+        assert_eq!(
+            v["entfernte"].as_u64().unwrap(),
+            weg as u64,
+            "entfernte r={radius}"
+        );
         assert_eq!(v["ueberlebende"].as_u64().unwrap(), rest.len() as u64);
         let mut nach = 0.0f64;
         for d in &rest {
             nach += gewicht(&deckung_karte(&w, d, 1).unwrap());
         }
-        assert_eq!(v["gewicht_nach"].as_f64().unwrap(), nach, "gewicht_nach r={radius}");
+        assert_eq!(
+            v["gewicht_nach"].as_f64().unwrap(),
+            nach,
+            "gewicht_nach r={radius}"
+        );
     }
 }
 
@@ -167,7 +248,10 @@ fn treppe_trennt_redlich() {
     let w = kanonwand();
     let grund = Abdruck::kanon(Art::Spray);
     let hundert: Vec<Abdruck> = (0..100)
-        .map(|i| Abdruck { mittelpunkt: (4 + (i % 40) as u32, 4 + (i / 40) as u32), ..grund })
+        .map(|i| Abdruck {
+            mittelpunkt: (4 + (i % 40) as u32, 4 + (i / 40) as u32),
+            ..grund
+        })
         .collect();
     let (bild, kap) = fuellen(&w, &hundert, 1.0, &stufe_fuer(true)).unwrap();
     assert_eq!(kap, 84);
@@ -185,13 +269,18 @@ fn alle_sechs_tueren_antworten() {
         "belag.alter",
         "belag.heilen",
     ] {
-        assert!(ctx.call(tuer, json!({})).is_ok(), "Tuer {tuer} antwortet nicht");
+        assert!(
+            ctx.call(tuer, json!({})).is_ok(),
+            "Tuer {tuer} antwortet nicht"
+        );
     }
     // Hueter: Ausserhalb des Erlaubten weisen alle ab, nie Panik.
     assert!(ctx.call("belag.kanne", json!({ "rand": 0 })).is_err());
     assert!(ctx.call("belag.kanne", json!({ "art": "tinte" })).is_err());
     assert!(ctx.call("belag.abdruck", json!({ "staeke": 4.0 })).is_err());
-    assert!(ctx.call("belag.alter", json!({ "lebensdauer": 0.0 })).is_err());
+    assert!(ctx
+        .call("belag.alter", json!({ "lebensdauer": 0.0 }))
+        .is_err());
     assert!(ctx.call("belag.heilen", json!({ "x": 48 })).is_err());
     // Zwilling ueber den Boot: zweimal derselbe Ruf, bitgleiches Wort.
     let a = ctx.call("belag.kanne", json!({ "saat": 42 })).unwrap();
@@ -216,14 +305,26 @@ fn messlauf_kostklasse() {
     for y in 0..hohe {
         for x in 0..breite {
             let fugen = y % 8 < 1 || (x + if (y / 8) % 2 == 0 { 0 } else { 4 }) % 8 < 1;
-            albedo.push(if fugen { [0.44, 0.41, 0.37] } else { [0.52, 0.29, 0.19] });
+            albedo.push(if fugen {
+                [0.44, 0.41, 0.37]
+            } else {
+                [0.52, 0.29, 0.19]
+            });
             tiefe.push(if fugen { 0.55 } else { 0.50 });
         }
     }
-    let w = Wand { breite, hohe, albedo, tiefe };
+    let w = Wand {
+        breite,
+        hohe,
+        albedo,
+        tiefe,
+    };
     let grund = Abdruck::kanon(Art::Blut);
     let decals: Vec<Abdruck> = (0..16)
-        .map(|i| Abdruck { mittelpunkt: (20 + i * 18, 30 + (i % 4) * 30), ..grund })
+        .map(|i| Abdruck {
+            mittelpunkt: (20 + i * 18, 30 + (i % 4) * 30),
+            ..grund
+        })
         .collect();
     let stufe = stufe_fuer(false);
     let runden = 5;

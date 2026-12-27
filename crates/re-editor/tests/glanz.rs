@@ -41,7 +41,10 @@ fn stufe_tuer_und_kern_ein_wort() {
         (true, 3840, 2160),
     ] {
         let v = ctx
-            .call("glanz.stufe", json!({ "browser": browser, "breit": w, "hoch": h }))
+            .call(
+                "glanz.stufe",
+                json!({ "browser": browser, "breit": w, "hoch": h }),
+            )
             .expect("Tür antwortet");
         let kern = stufe_fuer(browser, w, h);
         assert_eq!(v["stufe"].as_str().unwrap(), kern.name());
@@ -54,11 +57,17 @@ fn stufe_tuer_und_kern_ein_wort() {
     let desktop = ctx.call("glanz.stufe", json!({})).unwrap();
     assert_eq!(desktop["stufe"], "voll");
     let browser = ctx
-        .call("glanz.stufe", json!({ "browser": true, "breit": 1024, "hoch": 768 }))
+        .call(
+            "glanz.stufe",
+            json!({ "browser": true, "breit": 1024, "hoch": 768 }),
+        )
         .unwrap();
     assert_eq!(browser["stufe"], "halb");
     let boden = ctx
-        .call("glanz.stufe", json!({ "browser": true, "breit": 1920, "hoch": 1080 }))
+        .call(
+            "glanz.stufe",
+            json!({ "browser": true, "breit": 1920, "hoch": 1080 }),
+        )
         .unwrap();
     assert_eq!(boden["stufe"], "boden");
     assert_eq!(boden["dmpfung"], true);
@@ -87,7 +96,10 @@ fn dampf_tuer_und_kern_ein_wort() {
     let ao = dmpfen(&szene.tiefe, &d).expect("Kern");
     // Himmel oben offen, Kern und Tür sehen dieselbe Welt.
     assert!(ao[24] > 0.99, "Kern dämpft den Himmel");
-    assert!(v["kleinster"].as_f64().unwrap() < 0.95, "Tür kennt keinen Knick");
+    assert!(
+        v["kleinster"].as_f64().unwrap() < 0.95,
+        "Tür kennt keinen Knick"
+    );
     // Türwort in to_bits-Treue: dieselbe Mitte wie der Kern.
     let mitte = ao.iter().map(|x| *x as f64).sum::<f64>() / ao.len() as f64;
     assert_eq!(
@@ -100,13 +112,26 @@ fn dampf_tuer_und_kern_ein_wort() {
 #[test]
 fn spiegel_streu_und_dampf_auf_einer_szene() {
     let ctx = welt("szene");
-    let sp = ctx.call("glanz.spiegel", json!({ "schritte": 24 })).unwrap();
-    assert!(sp["groesster"].as_f64().unwrap() > 0.05, "Boden spiegelt nicht");
-    let st = ctx.call("glanz.streu", json!({ "spreizung": 0.5 })).unwrap();
+    let sp = ctx
+        .call("glanz.spiegel", json!({ "schritte": 24 }))
+        .unwrap();
+    assert!(
+        sp["groesster"].as_f64().unwrap() > 0.05,
+        "Boden spiegelt nicht"
+    );
+    let st = ctx
+        .call("glanz.streu", json!({ "spreizung": 0.5 }))
+        .unwrap();
     let v = st["verhaeltnis"].as_f64().unwrap();
-    assert!(v > 0.0 && v < 1.0, "Streu-Energie {v} nicht unter der Spiegelung");
+    assert!(
+        v > 0.0 && v < 1.0,
+        "Streu-Energie {v} nicht unter der Spiegelung"
+    );
     let d = ctx.call("glanz.dampf", json!({ "radius": 0.8 })).unwrap();
-    assert!(d["kleinster"].as_f64().unwrap() < 0.95, "Dämpfung bleibt flach");
+    assert!(
+        d["kleinster"].as_f64().unwrap() < 0.95,
+        "Dämpfung bleibt flach"
+    );
     // Zwillinge durch den Boot: derselbe Ruf, dasselbe Wort.
     let d2 = ctx.call("glanz.dampf", json!({ "radius": 0.8 })).unwrap();
     assert_eq!(a_stempel(&d), a_stempel(&d2));
@@ -128,8 +153,12 @@ fn alle_fuenf_tueren_antworten() {
         );
     }
     // Zwilling über den Boot: zweimal derselbe Ruf, bitgleiches Wort.
-    let a = ctx.call("glanz.spiegel", json!({ "schritte": 16 })).unwrap();
-    let b = ctx.call("glanz.spiegel", json!({ "schritte": 16 })).unwrap();
+    let a = ctx
+        .call("glanz.spiegel", json!({ "schritte": 16 }))
+        .unwrap();
+    let b = ctx
+        .call("glanz.spiegel", json!({ "schritte": 16 }))
+        .unwrap();
     assert_eq!(a.to_string(), b.to_string(), "Zwillinge divergieren");
 }
 
@@ -147,7 +176,10 @@ fn messlauf_kostklasse() {
     let t = Instant::now();
     for _ in 0..runden {
         let v = ctx
-            .call("glanz.spiegel", json!({ "breit": 320, "hoch": 180, "schritte": 32 }))
+            .call(
+                "glanz.spiegel",
+                json!({ "breit": 320, "hoch": 180, "schritte": 32 }),
+            )
             .unwrap();
         std::hint::black_box(&v);
     }
@@ -156,7 +188,10 @@ fn messlauf_kostklasse() {
     let t = Instant::now();
     for _ in 0..runden {
         let v = ctx
-            .call("glanz.dampf", json!({ "breit": 320, "hoch": 180, "stiche": 16 }))
+            .call(
+                "glanz.dampf",
+                json!({ "breit": 320, "hoch": 180, "stiche": 16 }),
+            )
             .unwrap();
         std::hint::black_box(&v);
     }

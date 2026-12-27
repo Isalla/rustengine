@@ -391,7 +391,10 @@ mod tests {
             (stufe_werk, json!({})),
             (einzug_werk, json!({ "kanten": 5, "pool": 7, "runden": 2 })),
             (einzug_werk, json!({})),
-            (sicht_werk, json!({ "uv_x": 0.25, "uv_y": 0.75, "referenz": 0.3 })),
+            (
+                sicht_werk,
+                json!({ "uv_x": 0.25, "uv_y": 0.75, "referenz": 0.3 }),
+            ),
             (sicht_werk, json!({})),
         ];
         for (tuer, args) in ruft {
@@ -409,8 +412,14 @@ mod tests {
         let dunkel = sicht_werk(&json!({ "uv_x": 0.1, "uv_y": 0.1, "referenz": 0.5 })).unwrap();
         let hell = sicht_werk(&json!({ "uv_x": 0.1, "uv_y": 0.1, "referenz": 0.1 })).unwrap();
         assert!(dunkel["gestellt"].as_bool().unwrap());
-        assert!(dunkel["sicht"].as_f64().unwrap() < 0.05, "Wand wird durchlaessig: {dunkel}");
-        assert!(hell["sicht"].as_f64().unwrap() > 0.95, "Wand steht im Licht: {hell}");
+        assert!(
+            dunkel["sicht"].as_f64().unwrap() < 0.05,
+            "Wand wird durchlaessig: {dunkel}"
+        );
+        assert!(
+            hell["sicht"].as_f64().unwrap() > 0.95,
+            "Wand steht im Licht: {hell}"
+        );
         // Unverletzte Seite (uv >= 0.5 AND uv_y >= 0.5): Himmelskante.
         let leer = sicht_werk(&json!({ "uv_x": 0.9, "uv_y": 0.9 })).unwrap();
         assert!(!leer["gestellt"].as_bool().unwrap());

@@ -218,8 +218,9 @@ fn korn_werk(args: &Value) -> Result<Value, String> {
         .texel
         .iter()
         .zip(&v.texel)
-        .filter(|(x, y)| y[0] as f64 + y[1] as f64 + y[2] as f64
-            > x[0] as f64 + x[1] as f64 + x[2] as f64)
+        .filter(|(x, y)| {
+            y[0] as f64 + y[1] as f64 + y[2] as f64 > x[0] as f64 + x[1] as f64 + x[2] as f64
+        })
         .count();
     let dunkler = b.texel.len() - heller;
     Ok(json!({
@@ -450,7 +451,10 @@ mod tests {
             v["kante_x_nach"].as_u64().unwrap() < v["kante_x_vor"].as_u64().unwrap(),
             "Scherung mindert die x-Kanten nicht: {v}"
         );
-        assert!(v["heilig"].as_u64().unwrap() >= 48, "Ruhelage-Zeile rubert: {v}");
+        assert!(
+            v["heilig"].as_u64().unwrap() >= 48,
+            "Ruhelage-Zeile rubert: {v}"
+        );
         // FXAA-Boden: Zwischenwerte entstehen, Kanten bleiben sitzen.
         let v = fxaa_werk(&json!({})).unwrap();
         assert_eq!(v["zwischen_vor"].as_u64().unwrap(), 0);
@@ -462,11 +466,26 @@ mod tests {
     fn goldstempel_sitzen() {
         // Die genagelten Stempel der sechs Beweis-Rufe (2026-12-17,
         // x86_64): aendert sich ein Wort, meldet das Tor Alarm.
-        assert_eq!(stufe_werk(&json!({})).unwrap()["stempel"], "93c20705121a788c");
-        assert_eq!(bloom_werk(&json!({})).unwrap()["stempel"], "cde29503f3454c28");
-        assert_eq!(schaerfe_werk(&json!({})).unwrap()["stempel"], "2122b6cfc5dacdc0");
+        assert_eq!(
+            stufe_werk(&json!({})).unwrap()["stempel"],
+            "93c20705121a788c"
+        );
+        assert_eq!(
+            bloom_werk(&json!({})).unwrap()["stempel"],
+            "cde29503f3454c28"
+        );
+        assert_eq!(
+            schaerfe_werk(&json!({})).unwrap()["stempel"],
+            "2122b6cfc5dacdc0"
+        );
         assert_eq!(zug_werk(&json!({})).unwrap()["stempel"], "b6f39afdde156267");
-        assert_eq!(korn_werk(&json!({})).unwrap()["stempel"], "fead830549fa961a");
-        assert_eq!(fxaa_werk(&json!({})).unwrap()["stempel"], "95d158ec79b3a3d4");
+        assert_eq!(
+            korn_werk(&json!({})).unwrap()["stempel"],
+            "fead830549fa961a"
+        );
+        assert_eq!(
+            fxaa_werk(&json!({})).unwrap()["stempel"],
+            "95d158ec79b3a3d4"
+        );
     }
 }
