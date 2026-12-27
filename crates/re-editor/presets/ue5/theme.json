@@ -1,18 +1,78 @@
 {
   "name": "ue5",
   "colors": {
-    "background": [0.002, 0.002, 0.002, 1.0],
-    "panel": [0.0106, 0.0106, 0.0106, 1.0],
-    "header": [0.0066, 0.0066, 0.0066, 1.0],
-    "border": [0.0296, 0.0296, 0.0296, 1.0],
-    "text": [0.925, 0.925, 0.925, 1.0],
-    "text_dim": [0.371, 0.371, 0.371, 1.0],
-    "accent": [0.155, 0.155, 0.745, 1.0],
-    "accent_hover": [0.230, 0.310, 0.800, 1.0],
-    "hover": [0.0452, 0.0452, 0.0452, 1.0],
-    "select": [0.155, 0.155, 0.745, 1.0],
-    "input": [0.0508, 0.0508, 0.0508, 1.0],
-    "viewport_bg": [0.0185, 0.0185, 0.0185, 1.0]
+    "background": [
+      0.002,
+      0.002,
+      0.002,
+      1.0
+    ],
+    "panel": [
+      0.0106,
+      0.0106,
+      0.0106,
+      1.0
+    ],
+    "header": [
+      0.0066,
+      0.0066,
+      0.0066,
+      1.0
+    ],
+    "border": [
+      0.0296,
+      0.0296,
+      0.0296,
+      1.0
+    ],
+    "text": [
+      0.925,
+      0.925,
+      0.925,
+      1.0
+    ],
+    "text_dim": [
+      0.371,
+      0.371,
+      0.371,
+      1.0
+    ],
+    "accent": [
+      0.155,
+      0.155,
+      0.745,
+      1.0
+    ],
+    "accent_hover": [
+      0.23,
+      0.31,
+      0.8,
+      1.0
+    ],
+    "hover": [
+      0.0452,
+      0.0452,
+      0.0452,
+      1.0
+    ],
+    "select": [
+      0.155,
+      0.155,
+      0.745,
+      1.0
+    ],
+    "input": [
+      0.0508,
+      0.0508,
+      0.0508,
+      1.0
+    ],
+    "viewport_bg": [
+      0.0185,
+      0.0185,
+      0.0185,
+      1.0
+    ]
   },
   "metrics": {
     "row_h": 22.0,
@@ -141,6 +201,32 @@
     "import.preview": "Modell-Vorschau",
     "import.gltf": "glTF importieren…",
     "import.obj": "OBJ importieren…",
-    "status.hint": "WASD/QE fliegen · Ziehen = umsehen · Rad = Tempo · Esc = beenden · Strg+S/Z/Y"
+    "status.hint": "WASD/QE fliegen · Ziehen = umsehen · Rad = Tempo · Esc = beenden · Strg+S/Z/Y",
+    "file.scene.neu": "Neue Scene",
+    "file.import": "Importieren",
+    "level.duplicate": "Duplizieren",
+    "level.delete": "Loeschen",
+    "editor.selection.clear": "Auswahl aufheben",
+    "view.level": "Level melden",
+    "create.grundform": "Grundform",
+    "create.box": "Wuerfel",
+    "create.sphere": "Kugel",
+    "create.cylinder": "Zylinder",
+    "create.cone": "Kegel",
+    "create.capsule": "Kapsel",
+    "create.torus": "Torus",
+    "create.plane": "Flaeche",
+    "tools.nav": "Navigation bauen",
+    "tools.wasm": "Wasm-Plugins",
+    "tools.wasm.status": "Status",
+    "tools.wasm.list": "Module",
+    "select.rect": "Auswahl im Blickfach",
+    "editor.stats": "Editor-Zustand",
+    "actor.raster": "Raster",
+    "actor.gizmo": "Gizmo melden",
+    "help.audit": "Registry-Pruefung",
+    "panel.prof": "Profile",
+    "panel.material": "Material",
+    "panel.script": "Skript"
   }
 }

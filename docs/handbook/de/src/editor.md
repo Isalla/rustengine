@@ -115,10 +115,19 @@ Zahlenfeld klicken und tippen, oder am Eigenschaftsnamen scrubben
 steht in einem Kästchen unter der Zeile); geschrieben wird dabei immer
 über `ecs.entity.set`.
 
+Seit der UE-UI-Serie trägt die Preset-Reihe auch `ue5` — das Unreal-
+Kleid als reine Daten (Manifest + Theme, kein Code). Seine Menüleiste
+spiegelt die zehnfache UE-Leiste (Datei … Hilfe), reicht per Hover-
+Flyout zwei Ebenen tief und stellt gebundenen Einträgen die Kurtzel-
+Spalte rechts bei. Menüpunkte, Werkzeugleisten-Knöpfe und Tasten
+adressieren dieselben Capability-Türen, und das Fenster-Menü steuert
+das Dock über `editor.tab.aktivieren` — damit holt auch die Agentin
+eine Tab-Gruppe nach vorne wie die Maus.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen und die Assistentin — jeder Knopf eine Tür, jede Tür
-prüfbar (`editor.registry.audit`: 306 Tools / 17 Panels / null
+prüfbar (`editor.registry.audit`: 394 Tools / 19 Panels / null
 Probleme, Dezember 2026). Der Editor bootet sogar seine eigene Intro:
 nennt die Sequenz-Bibliothek des Projekts eine Folge, spielt der
 Zwischensequenz-Spieler die ersten Frames — und bleibt sonst stumm.

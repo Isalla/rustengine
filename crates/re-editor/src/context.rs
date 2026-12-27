@@ -122,7 +122,14 @@ pub struct EditorContext {
     /// Die zwei zentralen Fenster: Engine und Projekt — Flaggen,
     /// die `settings.window` setzt und der Viewport liest.
     pub fenster: crate::settings::SharedFenster,
+    /// Wunsch-Tab (Panel-Id), den `editor.tab.aktivieren` stellt und
+    /// der Rahmen im nächsten Takt in den Dock-Baum umsetzt — damit
+    /// auch die Agentin Fenstergruppen holen kann, nicht nur die Maus.
+    pub tab_wunsch: SharedTabWunsch,
 }
+
+/// Eine angeforderte Tab-Aktivierung: die Panel-Id oder None.
+pub type SharedTabWunsch = Arc<Mutex<Option<String>>>;
 
 /// Die zentrale Provider-Einstellung (Box AG): genau ein Ort gilt
 /// fuer alle — Panels und Fenster lesen dieselbe Zelle, `agent.run`
@@ -425,6 +432,7 @@ impl EditorContext {
         let agent_cfg: SharedAgentCfg = Arc::new(Mutex::new(AgentCfg::default()));
         let fenster: crate::settings::SharedFenster =
             Arc::new(Mutex::new(crate::settings::FensterFlagge::default()));
+        let tab_wunsch: SharedTabWunsch = Arc::new(Mutex::new(None));
         if let Some(konfig) = boot.provider {
             let mut zelle = agent_cfg.lock().expect("Agent-Konfiguration-Sperre");
             zelle.konfig = Some(konfig);
@@ -793,6 +801,36 @@ impl EditorContext {
             );
         }
         {
+            let wunsch = tab_wunsch.clone();
+            let katalog = panels.clone();
+            capabilities.register(
+                ToolSpec::new(
+                    "editor.tab.aktivieren",
+                    "Tab-Gruppe des Docks vorne holen: 'panel' (Id aus dem Panel-Katalog); der Rahmen setzt den Wunsch im naechsten Takt um",
+                    serde_json::json!({ "typ": "object", "felder": {
+                        "panel": { "typ": "string" }
+                    } }),
+                ),
+                move |args| {
+                    let panel = args
+                        .get("panel")
+                        .and_then(|v| v.as_str())
+                        .ok_or("'panel' fehlt - eine Id aus dem Panel-Katalog")?;
+                    let bekannt = katalog
+                        .lock()
+                        .map_err(|_| "Panel-Katalog-Sperre vergiftet".to_string())?
+                        .iter()
+                        .any(|p| p.id == panel);
+                    if !bekannt {
+                        return Err(format!("Panel '{panel}' ist nicht angemeldet"));
+                    }
+                    *wunsch.lock().map_err(|_| "Tab-Wunsch-Sperre vergiftet".to_string())? =
+                        Some(panel.to_string());
+                    Ok(serde_json::json!({ "angefordert": panel }))
+                },
+            );
+        }
+        {
             let cfg = agent_cfg.clone();
             // Die Registry-Klemme zeigt auf dieselbe Tafel — der
             // Agent-Loop ruft Werkzeuge durch dieselben Tueren.
@@ -1153,6 +1191,7 @@ impl EditorContext {
             engine_cfg,
             engine_datei,
             fenster,
+            tab_wunsch,
         }
     }
 
@@ -1870,6 +1909,28 @@ mod tests {
         ] {
             assert!(ctx.has(name), "fehlt: {name}");
         }
+    }
+
+    #[test]
+    fn tab_wunsch_tuer_prueft_katalog_und_pflanzt_wunsch() {
+        // Kiste UE1: das Fenster-Menü und die Agentin teilen sich eine
+        // Tuer — der Wunsch liegt in einer Zelle, die der Rahmen abholt.
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let ok = ctx
+            .call("editor.tab.aktivieren", json!({ "panel": "console" }))
+            .unwrap();
+        assert_eq!(ok["angefordert"], json!("console"));
+        assert_eq!(
+            *ctx.tab_wunsch.lock().unwrap(),
+            Some("console".to_string()),
+            "Wunsch liegt in der Zelle"
+        );
+        let fremd = ctx
+            .call("editor.tab.aktivieren", json!({ "panel": "win95" }))
+            .unwrap_err();
+        assert!(fremd.contains("nicht angemeldet"), "{fremd}");
+        let leer = ctx.call("editor.tab.aktivieren", json!({})).unwrap_err();
+        assert!(leer.contains("'panel' fehlt"), "{leer}");
     }
 
     #[test]

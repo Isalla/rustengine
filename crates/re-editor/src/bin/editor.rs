@@ -260,7 +260,8 @@ impl EditorUi {
             let in_popup = self
                 .panels
                 .popup
-                .is_some_and(|p| input.pointer.is_some_and(|pt| p.contains(pt[0], pt[1])));
+                .iter()
+                .any(|p| input.pointer.is_some_and(|pt| p.contains(pt[0], pt[1])));
             let in_bar = input
                 .pointer
                 .is_some_and(|pt| pt[1] < self.theme.metrics.row_h);
@@ -429,6 +430,7 @@ impl EditorUi {
         re_editor::panels::draw_menu_popup(
             &mut ui,
             &self.manifest.menu_bar,
+            &self.manifest.shortcuts,
             &self.theme,
             &self.atlas,
             menu_bar,
@@ -444,6 +446,17 @@ impl EditorUi {
         // umbetten — `access_nodes` holt sie nach dem Takt ab.
         self.zugriff = ui.take_semantics();
         if let Some(id) = self.panels.tab_pick.take() {
+            activate_tab(&mut self.dock, &id);
+        }
+        // Kiste UE1: dasselbe recht die Tuer `editor.tab.aktivieren` —
+        // auch ein KI-Anruf holt eine Tab-Gruppe nach vorne.
+        if let Some(id) = self
+            .ctx
+            .tab_wunsch
+            .lock()
+            .expect("Tab-Wunsch-Sperre")
+            .take()
+        {
             activate_tab(&mut self.dock, &id);
         }
         ui.draw
@@ -1378,6 +1391,12 @@ mod live {
             let ctrl = self.held(Key::ControlLeft) || self.held(Key::ControlRight);
             let shift = self.held(Key::ShiftLeft) || self.held(Key::ShiftRight);
             let alt = self.held(Key::AltLeft) || self.held(Key::AltRight);
+            // Ein Kurtzel ohne Modifikator (z. B. Entf) darf nicht in
+            // ein Textfeld greifen — hat ein Widget Tastatur-Fokus,
+            // gehort die Taste ihm.
+            if !ctrl && !alt && !shift && self.ui.state.has_kbd_focus() {
+                return None;
+            }
             self.ui
                 .manifest
                 .shortcuts
@@ -1388,6 +1407,7 @@ mod live {
                     capability: s.capability.clone(),
                     args: s.args.clone(),
                     separator: false,
+                    submenu: Vec::new(),
                 })
         }
 

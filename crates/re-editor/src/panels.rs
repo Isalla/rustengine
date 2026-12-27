@@ -12,7 +12,9 @@ use re_render::ui::widgets::{Ui, UiInput};
 use re_render::ui::{DockEdge, FontAtlas, PanelPlacement, Rect, Theme};
 
 use crate::context::EditorContext;
-use crate::layout::{Command, Menu};
+use std::collections::HashMap;
+
+use crate::layout::{Command, Menu, Shortcut};
 
 /// Obergrenze des Konsolen-Puffers.
 const LOG_CAP: usize = 200;
@@ -70,8 +72,12 @@ pub struct PanelState {
     /// Läuft gerade ein Wert-Scrubbing: live-Wert + Anker des
     /// Wert-Kästchens unter der Zeile.
     pub scrub: Option<(String, [f32; 2])>,
-    /// Popup-Rechteck des offenen Menüs (für Klick-außerhalb-Test).
-    pub popup: Option<Rect>,
+    /// Popup-Rechtecke des offenen Menüs (Hauptliste + Flyout) — für
+    /// den Klick-außerhalb-Test.
+    pub popup: Vec<Rect>,
+    /// Zeiger über einem Unterknopf-Eintrag (Index in `menu.items`):
+    /// dieses Menü zeigt gerade sein Flyout.
+    pub flyout: Option<usize>,
     /// Läuft ein Tab-Umlager-Drag (Panel-id)?
     pub drag_panel: Option<String>,
     /// Der Umlager-Drag ist im aktuellen Frame losgelassen worden.
@@ -183,70 +189,206 @@ pub fn draw_menu_bar(
         let label = theme.label(&id).to_string();
         if ui.button(&format!("menubar/{id}"), r, &label) {
             st.open_menu = if open { None } else { Some(id.clone()) };
+            st.flyout = None;
         }
     }
 }
 
+/// Kürzel-Text eines Shortcuts für die Menü-Spalte rechts („Strg+S").
+fn kurzzel_text(s: &Shortcut) -> String {
+    let mut t = String::new();
+    if s.ctrl {
+        t.push_str("Strg+");
+    }
+    if s.alt {
+        t.push_str("Alt+");
+    }
+    if s.shift {
+        t.push_str("Umschalt+");
+    }
+    t.push_str(&s.key);
+    t
+}
+
 /// Popup des offenen Menüs — als Overlay nach allen Panels gemalt,
 /// damit es über dem Inhalt liegt. Klick auf einen Punkt: Command
-/// ausführen, Menü schließen.
+/// ausführen, Menü schließen. Einträge mit Unterknöpfen öffnen beim
+/// Überfahren ein Flyout rechts (UE5-Vorbild); die Kürzel der
+/// Manifest-Shortcuts stehen als Spalte am rechten Rand.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_menu_popup(
     ui: &mut Ui,
     menus: &[Menu],
+    shortcuts: &[Shortcut],
     theme: &Theme,
     atlas: &FontAtlas,
     bar: Rect,
     ctx: &EditorContext,
     st: &mut PanelState,
 ) {
+    st.popup = Vec::new();
     let Some(open_id) = st.open_menu.clone() else {
-        st.popup = None;
+        st.flyout = None;
         return;
     };
     let Some(menu) = menus.iter().find(|m| m.id == open_id) else {
-        st.popup = None;
+        st.flyout = None;
         return;
     };
     let slots = menu_bar_layout(menus, atlas, bar, theme.metrics.pad, theme);
     let Some(a) = slots.iter().find(|(id, _)| *id == open_id).map(|(_, r)| *r) else {
-        st.popup = None;
+        st.flyout = None;
         return;
     };
 
+    // Kürzel-Spalte: Capability → Text (erster Treffer gewinnt).
+    let kurz: HashMap<&str, String> = shortcuts
+        .iter()
+        .filter(|s| !s.capability.is_empty())
+        .map(|s| (s.capability.as_str(), kurzzel_text(s)))
+        .collect();
+
     let row = theme.metrics.row_h;
-    let w = {
-        let widest = menu
-            .items
-            .iter()
-            .filter(|i| !i.separator)
-            .map(|i| atlas.measure(0, theme.label(&i.id), 0.0)[0])
-            .fold(0.0f32, f32::max);
-        (widest.ceil() + theme.metrics.pad * 4.0).max(160.0)
+    let pad = theme.metrics.pad;
+    // Breite: weitester Eintrag + weiteste Kürzel-Spalte + Pfeil-Zugabe.
+    let kurz_breite = |c: &str| -> f32 {
+        kurz.get(c)
+            .map(|k| atlas.measure(0, k, 0.0)[0])
+            .unwrap_or(0.0)
     };
-    let h = menu.items.len() as f32 * row + 2.0;
+    let (w, h) = {
+        let mut breit = 0.0f32;
+        let mut kurzel = 0.0f32;
+        for i in &menu.items {
+            if i.separator {
+                continue;
+            }
+            breit = breit.max(atlas.measure(0, theme.label(&i.id), 0.0)[0]);
+            kurzel = kurzel.max(kurz_breite(&i.capability));
+        }
+        let pfeil = if menu.items.iter().any(|i| !i.submenu.is_empty()) {
+            atlas.measure(0, " »", 0.0)[0]
+        } else {
+            0.0
+        };
+        let w = (breit.ceil() + kurzel.ceil() + pfeil + pad * 6.0).max(180.0);
+        (w, menu.items.len() as f32 * row + 2.0)
+    };
     let pop = Rect::new(a.x, bar.bottom(), w, h);
-    st.popup = Some(pop);
+    st.popup.push(pop);
 
     ui.draw.rect(pop, theme.colors.panel);
     ui.draw.stroke(pop, 1.0, theme.colors.border);
+    let zeiger = ui.pointer();
     let mut y = pop.y + 1.0;
     let mut fired: Option<Command> = None;
+    // Zeiger ueber einer Zeile: Some(Some(i)) = Unterknopf-Zeile (Flyout
+    // oeffnen), Some(None) = gewoehnliche Zeile (Flyout schliessen),
+    // None = Zeiger ausserhalb (Flyout bleibt, wie in UE5).
+    let hover = zeiger.and_then(|p| {
+        menu.items.iter().enumerate().find_map(|(i, it)| {
+            let r = Rect::new(pop.x + 1.0, pop.y + 1.0 + i as f32 * row, pop.w - 2.0, row);
+            (!it.separator && r.contains(p[0], p[1])).then_some(if it.submenu.is_empty() {
+                None
+            } else {
+                Some(i)
+            })
+        })
+    });
     for (i, item) in menu.items.iter().enumerate() {
         let r = Rect::new(pop.x + 1.0, y, pop.w - 2.0, row);
         if item.separator {
             ui.separator(r);
         } else {
             let label = theme.label(&item.id).to_string();
-            if ui.selectable(&format!("menu/{open_id}/{i}"), r, &label, false) {
+            if ui.selectable(&format!("menu/{open_id}/{i}"), r, &label, false)
+                && item.submenu.is_empty()
+            {
                 fired = Some(item.clone());
+            }
+            if let Some(k) = kurz.get(item.capability.as_str()) {
+                let kw = atlas.measure(0, k, 0.0)[0];
+                ui.draw.text(
+                    atlas,
+                    0,
+                    k,
+                    r.x + r.w - kw - pad,
+                    r.y,
+                    0.0,
+                    theme.colors.text_dim,
+                );
+            }
+            if !item.submenu.is_empty() {
+                ui.draw.text(
+                    atlas,
+                    0,
+                    "»",
+                    r.x + r.w - pad - 8.0,
+                    r.y,
+                    0.0,
+                    theme.colors.text_dim,
+                );
             }
         }
         y += row;
     }
+    if fired.is_none() {
+        if let Some(h) = hover {
+            st.flyout = h;
+        }
+    }
+
+    // Flyout des aktiven Unterknopf-Eintrags.
+    if let Some(fi) = st.flyout {
+        if let Some(item) = menu.items.get(fi).filter(|it| !it.submenu.is_empty()) {
+            let fy = pop.y + 1.0 + fi as f32 * row;
+            let fw = {
+                let mut breit = 0.0f32;
+                let mut kurzel = 0.0f32;
+                for s in item.submenu.iter().filter(|s| !s.separator) {
+                    breit = breit.max(atlas.measure(0, theme.label(&s.id), 0.0)[0]);
+                    kurzel = kurzel.max(kurz_breite(&s.capability));
+                }
+                (breit.ceil() + kurzel.ceil() + pad * 6.0).max(160.0)
+            };
+            let fh = item.submenu.len() as f32 * row + 2.0;
+            let f = Rect::new(pop.right(), fy, fw, fh);
+            st.popup.push(f);
+            ui.draw.rect(f, theme.colors.panel);
+            ui.draw.stroke(f, 1.0, theme.colors.border);
+            let mut sy = f.y + 1.0;
+            for (j, sub) in item.submenu.iter().enumerate() {
+                let sr = Rect::new(f.x + 1.0, sy, f.w - 2.0, row);
+                if sub.separator {
+                    ui.separator(sr);
+                } else {
+                    let label = theme.label(&sub.id).to_string();
+                    if ui.selectable(&format!("menu/{open_id}/{fi}/{j}"), sr, &label, false) {
+                        fired = Some(sub.clone());
+                    }
+                    if let Some(k) = kurz.get(sub.capability.as_str()) {
+                        let kw = atlas.measure(0, k, 0.0)[0];
+                        ui.draw.text(
+                            atlas,
+                            0,
+                            k,
+                            sr.x + sr.w - kw - pad,
+                            sr.y,
+                            0.0,
+                            theme.colors.text_dim,
+                        );
+                    }
+                }
+                sy += row;
+            }
+        } else {
+            st.flyout = None;
+        }
+    }
     if let Some(cmd) = fired {
         run_command(ctx, st, &cmd);
         st.open_menu = None;
-        st.popup = None;
+        st.flyout = None;
     }
 }
 
@@ -918,6 +1060,7 @@ fn exec_line(ctx: &EditorContext, st: &mut PanelState, line: &str) {
             capability: name.to_string(),
             args,
             separator: false,
+            submenu: Vec::new(),
         },
     );
 }
@@ -4192,6 +4335,102 @@ mod tests {
         assert!(!ui.draw.cmds().is_empty(), "Draw-List ist leer");
     }
 
+    /// Kiste UE1: das Datei-Menü des ue5-Presets trägt den Import als
+    /// Unterknopf. Überfahren öffnet das Flyout, der Klick auf einen
+    /// Unterknopf ruft seine Capability und schließt das Menü —
+    /// dasselbe Adressierungsprinzip (nur durch Türen) gilt im Chrome.
+    #[test]
+    fn ue5_menueflyout_oeffnet_unterknopfe_und_ruft_durch_die_tuer() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let bar = Rect::new(0.0, 0.0, 1280.0, theme.metrics.row_h);
+        let row = theme.metrics.row_h;
+        let mut state = UiState::default();
+        let mut pst = PanelState {
+            open_menu: Some("menu.file".into()),
+            ..Default::default()
+        };
+        // Der Index des Unterknopf-Eintrags ("Importieren") aus dem Manifest.
+        let fi = preset.manifest.menu_bar[0]
+            .items
+            .iter()
+            .position(|i| !i.submenu.is_empty())
+            .expect("Datei-Menü hat einen Unterknopf");
+
+        // Takt 1: Zeiger über der Unterknopf-Zeile — Flyout geht auf.
+        let zy = bar.bottom() + 1.0 + (fi as f32 + 0.5) * row;
+        let inp = UiInput {
+            pointer: Some([120.0, zy]),
+            ..input()
+        };
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_menu_popup(
+                &mut ui,
+                &preset.manifest.menu_bar,
+                &preset.manifest.shortcuts,
+                theme,
+                &atlas,
+                bar,
+                &ctx,
+                &mut pst,
+            );
+            ui.end();
+        }
+        assert_eq!(pst.flyout, Some(fi), "Hover über Unterknopf öffnet Flyout");
+        assert_eq!(pst.popup.len(), 2, "Popup- und Flyout-Rechteck");
+        // Das Popup hält die Mindestbreite ein und rechnet die
+        // Kürzel-Spalte ("Strg+S" bei Projekt speichern) mit ein.
+        assert!(pst.popup[0].w >= 180.0, "Popup unter Mindestbreite");
+        let menu = &preset.manifest.menu_bar[0];
+        let breit = menu
+            .items
+            .iter()
+            .filter(|i| !i.separator)
+            .map(|i| atlas.measure(0, theme.label(&i.id), 0.0)[0])
+            .fold(0.0f32, f32::max);
+        let kurzel = atlas.measure(0, "Strg+S", 0.0)[0];
+        assert!(
+            pst.popup[0].w >= breit + kurzel,
+            "Kürzel-Spalte fehlt in der Breite: {:.1} < {:.1} + {:.1}",
+            pst.popup[0].w,
+            breit,
+            kurzel
+        );
+
+        // Takt 2: Klick auf den obersten Unterknopf ("glTF importieren").
+        let fly = pst.popup[1];
+        let inp = UiInput {
+            pointer: Some([fly.x + 10.0, fly.y + row * 0.5]),
+            pressed: true,
+            released: true,
+            ..input()
+        };
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_menu_popup(
+                &mut ui,
+                &preset.manifest.menu_bar,
+                &preset.manifest.shortcuts,
+                theme,
+                &atlas,
+                bar,
+                &ctx,
+                &mut pst,
+            );
+            ui.end();
+        }
+        assert!(pst.open_menu.is_none(), "Klick im Flyout schließt das Menü");
+        assert!(
+            pst.log.iter().any(|l| l.starts_with("import.gltf")),
+            "Unterknopf ruft durch seine Tür: {:?}",
+            pst.log
+        );
+    }
+
     /// Animation Box C: das `anim`-Preset bindet gültig, das Timeline-
     /// Panel malt Lineal/Spuren/Kurve — und ein Klick ins Lineal
     /// scrubbt über die Capability (Panel ⇄ Registry, kein Direktzugriff).
@@ -5011,6 +5250,7 @@ mod tests {
                 id: "x".into(),
                 capability: "gibt.es.nicht".into(),
                 args: json!({}),
+                submenu: Vec::new(),
                 separator: false,
             },
         );

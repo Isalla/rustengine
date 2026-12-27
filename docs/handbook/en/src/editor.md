@@ -114,10 +114,19 @@ Shift speeds up ×10, Ctrl refines ×10; the cell keeps its old value and
 the live number rides in a box under the row; every write still goes
 through `ecs.entity.set`).
 
+As of the UE-UI series the preset row also carries `ue5` — the Unreal
+look as pure data (manifest + theme, no code). Its menu bar mirrors the
+UE ten-fold (File … Help), reaches two levels deep through hover
+flyouts, and prints a right-aligned shortcut column beside the entries
+that have a binding in the manifest. Menu items, toolbar buttons and
+keys all address the same capability doors, and the Window menu drives
+the dock through `editor.tab.aktivieren`, so an agent can bring a tab
+group forward just like the mouse.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice and the assistant — every button a door, every door
-auditable (`editor.registry.audit`: 306 tools / 17 panels / zero
+auditable (`editor.registry.audit`: 394 tools / 19 panels / zero
 problems, December 2026). The editor even boots its own intro: when
 the project's sequence library names a sequence, the cutscene player
 drives the first frames — and stays silent when none is set.

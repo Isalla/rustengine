@@ -29,6 +29,34 @@ pub struct Command {
     /// Reiner Trenner im Menü.
     #[serde(default)]
     pub separator: bool,
+    /// Unterknöpfe (UE5-Vorbild: „Neu", „Exportieren" als Flyout). Ein
+    /// Eintrag mit Unterknöpfen hat selbst keine Capability — der Klick
+    /// öffnet das Flyout statt aufzurufen.
+    #[serde(default)]
+    pub submenu: Vec<Command>,
+}
+
+impl Command {
+    /// Sammelt die Capability-Namen dieses Eintrags und aller
+    /// Unterknöpfe (Tiefensuche, Trenner und leere Kapseln auslassend).
+    fn collect_bound<'a>(&'a self, out: &mut Vec<&'a str>) {
+        if !self.capability.is_empty() {
+            out.push(self.capability.as_str());
+        }
+        for c in &self.submenu {
+            c.collect_bound(out);
+        }
+    }
+
+    /// Label-Schlüssel dieses Eintrags (für Theme-Deckungsprüfung).
+    fn label_keys<'a>(&'a self, out: &mut Vec<&'a str>) {
+        if !self.separator && !self.id.is_empty() {
+            out.push(self.id.as_str());
+        }
+        for c in &self.submenu {
+            c.label_keys(out);
+        }
+    }
 }
 
 /// Aufklapp-Menü der Menüleiste.
@@ -113,19 +141,34 @@ impl LayoutManifest {
     }
 
     /// Alle Capability-Namen, die das Manifest bindet (Validierung,
-    /// Tests, später: Kommando-Palette).
+    /// Tests, später: Kommando-Palette) — einschließlich Unterknöpfen.
     pub fn bound_capabilities(&self) -> Vec<&str> {
-        let mut out: Vec<&str> = self
-            .menu_bar
-            .iter()
-            .flat_map(|m| m.items.iter())
-            .chain(self.toolbar.iter())
-            .map(|c| c.capability.as_str())
-            .chain(self.shortcuts.iter().map(|s| s.capability.as_str()))
-            .filter(|c| !c.is_empty())
-            .collect();
+        let mut out: Vec<&str> = Vec::new();
+        for m in &self.menu_bar {
+            for it in &m.items {
+                it.collect_bound(&mut out);
+            }
+        }
+        for c in &self.toolbar {
+            c.collect_bound(&mut out);
+        }
+        out.extend(self.shortcuts.iter().map(|s| s.capability.as_str()));
+        out.retain(|c| !c.is_empty());
         out.sort_unstable();
         out.dedup();
+        out
+    }
+
+    /// Alle Label-Schlüssel, die das Chrome braucht: Menütitel und
+    /// Einträge bis in die Unterknöpfe (Theme-Deckungsprüfung).
+    pub fn chrome_label_keys(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for m in &self.menu_bar {
+            out.push(m.id.as_str());
+            for it in &m.items {
+                it.label_keys(&mut out);
+            }
+        }
         out
     }
 
@@ -264,14 +307,10 @@ mod tests {
                 "Panel {want} fehlt im Dock-Baum"
             );
         }
-        // Theme-Labels decken alle Chrome-IDs ein (Menüs, Panels, Commands).
-        for m in &p.manifest.menu_bar {
-            assert!(p.theme.labels.contains_key(&m.id), "Label {} fehlt", m.id);
-            for it in &m.items {
-                if !it.separator {
-                    assert!(p.theme.labels.contains_key(&it.id), "Label {} fehlt", it.id);
-                }
-            }
+        // Theme-Labels decken alle Chrome-IDs ein (Menüs, Einträge bis
+        // in die Unterknöpfe).
+        for key in p.manifest.chrome_label_keys() {
+            assert!(p.theme.labels.contains_key(key), "Label {key} fehlt");
         }
     }
 
@@ -293,11 +332,9 @@ mod tests {
             // Ein Label, das mit der rohen ID gleichsteht, wäre ein
             // Fehlstand (das Theme zeigt dann den Schlüssel sichtbar).
             assert_ne!(l, &m.id, "Menülabel zeigt die rohe ID {}", m.id);
-            for it in &m.items {
-                if !it.separator {
-                    assert!(p.theme.labels.contains_key(&it.id), "Label {} fehlt", it.id);
-                }
-            }
+        }
+        for key in p.manifest.chrome_label_keys() {
+            assert!(p.theme.labels.contains_key(key), "Label {key} fehlt");
         }
         // Jedes Shortcut-Ziel existiert (Bound-Names laufen über alle
         // drei Schichten; validate_against prüft Menü + Toolbar + Keys).
@@ -359,6 +396,7 @@ mod tests {
                     capability: "gibt.es.nicht".into(),
                     args: Value::Null,
                     separator: false,
+                    submenu: Vec::new(),
                 }],
             }],
             toolbar: Vec::new(),
