@@ -1,18 +1,78 @@
 {
   "name": "default",
   "colors": {
-    "background": [0.086, 0.080, 0.074, 1.0],
-    "panel": [0.117, 0.110, 0.102, 1.0],
-    "header": [0.145, 0.137, 0.127, 1.0],
-    "border": [0.200, 0.190, 0.175, 1.0],
-    "text": [0.870, 0.850, 0.820, 1.0],
-    "text_dim": [0.550, 0.530, 0.500, 1.0],
-    "accent": [0.900, 0.350, 0.150, 1.0],
-    "accent_hover": [1.000, 0.450, 0.220, 1.0],
-    "hover": [0.160, 0.150, 0.140, 1.0],
-    "select": [0.320, 0.160, 0.090, 1.0],
-    "input": [0.070, 0.065, 0.060, 1.0],
-    "viewport_bg": [0.020, 0.020, 0.025, 1.0]
+    "background": [
+      0.086,
+      0.08,
+      0.074,
+      1.0
+    ],
+    "panel": [
+      0.117,
+      0.11,
+      0.102,
+      1.0
+    ],
+    "header": [
+      0.145,
+      0.137,
+      0.127,
+      1.0
+    ],
+    "border": [
+      0.2,
+      0.19,
+      0.175,
+      1.0
+    ],
+    "text": [
+      0.87,
+      0.85,
+      0.82,
+      1.0
+    ],
+    "text_dim": [
+      0.55,
+      0.53,
+      0.5,
+      1.0
+    ],
+    "accent": [
+      0.9,
+      0.35,
+      0.15,
+      1.0
+    ],
+    "accent_hover": [
+      1.0,
+      0.45,
+      0.22,
+      1.0
+    ],
+    "hover": [
+      0.16,
+      0.15,
+      0.14,
+      1.0
+    ],
+    "select": [
+      0.32,
+      0.16,
+      0.09,
+      1.0
+    ],
+    "input": [
+      0.07,
+      0.065,
+      0.06,
+      1.0
+    ],
+    "viewport_bg": [
+      0.02,
+      0.02,
+      0.025,
+      1.0
+    ]
   },
   "metrics": {
     "row_h": 24.0,
@@ -52,6 +112,64 @@
     "project.info": "Project Info",
     "editor.undo": "Undo",
     "editor.redo": "Redo",
-    "status.hint": "WASD/QE fly · drag = look · wheel = speed · Esc = quit · Ctrl+S/Z/Y"
+    "status.hint": "WASD/QE fly · drag = look · wheel = speed · Esc = quit · Ctrl+S/Z/Y",
+    "menu.view": "View",
+    "menu.create": "Create",
+    "menu.actor": "Actor",
+    "menu.tools": "Tools",
+    "menu.window": "Window",
+    "help.audit": "Registry Audit",
+    "file.import": "Import",
+    "import.gltf": "glTF…",
+    "import.obj": "OBJ…",
+    "import.preview": "Import Preview…",
+    "level.duplicate": "Duplicate",
+    "level.delete": "Delete",
+    "editor.camera.reset": "Reset Camera",
+    "view.level": "Level Readout",
+    "editor.selection.clear": "Clear Selection",
+    "select.rect": "Rectangular Pick",
+    "editor.stats": "Editor Stats",
+    "create.grundform": "Basic Shapes",
+    "create.box": "Box",
+    "create.sphere": "Sphere",
+    "create.cylinder": "Cylinder",
+    "create.cone": "Cone",
+    "create.capsule": "Capsule",
+    "create.torus": "Torus",
+    "create.plane": "Plane",
+    "actor.raster": "Grid",
+    "level.snap.off": "No Grid",
+    "level.snap.half": "Half Step",
+    "level.snap.one": "Full Step",
+    "actor.gizmo": "Gizmo State",
+    "tools.nav": "Build Navigation",
+    "tools.wasm": "Wasm Plugins",
+    "tools.wasm.status": "Wasm Status",
+    "tools.wasm.list": "Wasm List",
+    "transport.play": "Play",
+    "transport.stop": "Stop",
+    "transport.skip": "Jump to End",
+    "fenster.viewport": "Viewport",
+    "fenster.outliner": "Outliner",
+    "fenster.inspector": "Inspector",
+    "fenster.console": "Console",
+    "fenster.assistant": "Assistant",
+    "fenster.place": "Place Actors",
+    "fenster.content": "Content",
+    "fenster.level": "Level",
+    "fenster.seq": "Sequencer",
+    "fenster.timeline": "Timeline",
+    "fenster.material": "Material",
+    "fenster.terrain": "Terrain",
+    "fenster.vfx": "VFX",
+    "fenster.nav": "Navigation",
+    "fenster.rts": "RTS",
+    "fenster.behavior": "Behavior",
+    "fenster.audio": "Audio",
+    "fenster.script": "Script",
+    "fenster.voice": "Voice",
+    "fenster.prof": "Profiler",
+    "fenster.api": "API"
   }
 }

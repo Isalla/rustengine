@@ -444,94 +444,171 @@
           }
         },
         {
-          "id": "panel.console",
-          "capability": "editor.tab.aktivieren",
-          "args": {
-            "panel": "console"
-          }
-        },
-        {
-          "id": "panel.assistant",
-          "capability": "editor.tab.aktivieren",
-          "args": {
-            "panel": "assistant"
-          }
-        },
-        {
-          "id": "panel.level",
-          "capability": "editor.tab.aktivieren",
+          "id": "fenster.level",
+          "capability": "editor.panels.sicht",
           "args": {
             "panel": "level"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "level"
           }
         },
         {
-          "id": "panel.seq",
-          "capability": "editor.tab.aktivieren",
+          "id": "fenster.seq",
+          "capability": "editor.panels.sicht",
           "args": {
             "panel": "seq"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "seq"
           }
         },
         {
-          "id": "panel.audio",
-          "capability": "editor.tab.aktivieren",
+          "id": "fenster.timeline",
+          "capability": "editor.panels.sicht",
           "args": {
-            "panel": "audio"
+            "panel": "timeline"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "timeline"
           }
         },
         {
-          "id": "panel.behavior",
-          "capability": "editor.tab.aktivieren",
-          "args": {
-            "panel": "behavior"
-          }
-        },
-        {
-          "id": "panel.nav",
-          "capability": "editor.tab.aktivieren",
-          "args": {
-            "panel": "nav"
-          }
-        },
-        {
-          "id": "panel.terrain",
-          "capability": "editor.tab.aktivieren",
-          "args": {
-            "panel": "terrain"
-          }
-        },
-        {
-          "id": "panel.prof",
-          "capability": "editor.tab.aktivieren",
-          "args": {
-            "panel": "prof"
-          }
-        },
-        {
-          "id": "panel.material",
-          "capability": "editor.tab.aktivieren",
+          "id": "fenster.material",
+          "capability": "editor.panels.sicht",
           "args": {
             "panel": "material"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "material"
           }
         },
         {
-          "id": "panel.script",
-          "capability": "editor.tab.aktivieren",
+          "id": "fenster.terrain",
+          "capability": "editor.panels.sicht",
           "args": {
-            "panel": "script"
+            "panel": "terrain"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "terrain"
           }
         },
         {
-          "id": "panel.rts",
-          "capability": "editor.tab.aktivieren",
+          "id": "fenster.vfx",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "vfx"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "vfx"
+          }
+        },
+        {
+          "id": "fenster.nav",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "nav"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "nav"
+          }
+        },
+        {
+          "id": "fenster.rts",
+          "capability": "editor.panels.sicht",
           "args": {
             "panel": "rts"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "rts"
           }
         },
         {
-          "id": "panel.api",
-          "capability": "editor.tab.aktivieren",
+          "id": "fenster.behavior",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "behavior"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "behavior"
+          }
+        },
+        {
+          "id": "fenster.audio",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "audio"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "audio"
+          }
+        },
+        {
+          "id": "fenster.script",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "script"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "script"
+          }
+        },
+        {
+          "id": "fenster.voice",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "voice"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "voice"
+          }
+        },
+        {
+          "id": "fenster.prof",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "prof"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "prof"
+          }
+        },
+        {
+          "id": "fenster.api",
+          "capability": "editor.panels.sicht",
           "args": {
             "panel": "api"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "api"
           }
         }
       ]

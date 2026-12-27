@@ -145,7 +145,15 @@ marks — entries bind to a reporting door (`level.snap.get` shows the
 radio dot on the active grid step, `editor.panels` the check marks of
 the dock compass) — and the window menu can now hide and recall every
 core panel through `editor.panels.sicht`, with the frame applying the
-wish on its next pass.
+wish on its next pass. A final parity pass made the two presets equal
+in reach: the `default` menu bar gained the same View, Create, Actor,
+Tools and Window menus (in its own plain wording) and the same
+transport toolbar group, and both presets' Window menu now lists every
+panel in the catalog with a live check mark — so mouse and agent meet
+the same 33 chrome doors in either look. A guard test
+(`presets_binden_die_gleiche_funktionsflaeche`) keeps the two manifests
+bound to exactly one capability set; appearance and layout remain the
+only legitimate difference.
 
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,

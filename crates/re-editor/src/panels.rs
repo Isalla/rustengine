@@ -5147,6 +5147,52 @@ mod tests {
         );
     }
 
+    /// Kiste UE7: Funktionsflächen-Parität. Beide Presets müssen genau
+    /// dieselbe Tür im Chrome binden — unterscheiden darf sich nur
+    /// Aussehen und Anordnung, nie der Umfang. Und: das Fenster-Menü
+    /// beider Presets deckt den ganzen Panel-Katalog ab, jede Fläche
+    /// ist also in beiden Presets zeigbar.
+    #[test]
+    fn presets_binden_die_gleiche_funktionsflaeche() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let d = Preset::embedded("default").expect("default-Preset");
+        let u = Preset::embedded("ue5").expect("ue5-Preset");
+        assert_eq!(
+            d.manifest.bound_capabilities(),
+            u.manifest.bound_capabilities(),
+            "die Chrome-Bindungen der Presets sind auseinandergeraten"
+        );
+        let soll: Vec<String> = {
+            let mut v: Vec<String> = ctx
+                .panels
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|p| p.id.clone())
+                .collect();
+            v.sort();
+            v
+        };
+        for preset in [&d, &u] {
+            let mut schalter: Vec<String> = preset
+                .manifest
+                .menu_bar
+                .iter()
+                .filter(|me| me.id == "menu.window")
+                .flat_map(|me| me.items.iter())
+                .filter(|i| i.capability == "editor.panels.sicht")
+                .filter_map(|i| {
+                    i.args
+                        .get("panel")
+                        .and_then(|v| v.as_str())
+                        .map(String::from)
+                })
+                .collect();
+            schalter.sort();
+            assert_eq!(schalter, soll, "Fenster-Menü deckt nicht den Katalog");
+        }
+    }
+
     /// Kiste UE5: Die Transport-Gruppe der ue5-Werkzeugleiste spielt
     /// und hält die Folge über dieselben Türen (`cutscene.*`), die auch
     /// die Agentin nähme; während der Spieler läuft, ist die Play-Taste

@@ -149,6 +149,15 @@ melkende Tür (`level.snap.get` setzt den Funk auf die aktive
 Rasterstufe, `editor.panels` die Häkchen des Dock-Kompasses) — und das
 Fenster-Menü verbirgt und holt damit jede Kerntafel über
 `editor.panels.sicht`; der Rahmen wirkt den Wunsch im nächsten Takt.
+Ein letzter Ausgleich machte beide Presets gleich weit: Die
+Menüleiste des `default`-Presets erhielt dieselben Menüs für Ansicht,
+Erzeugen, Akteur, Werkzeuge und Fenster (in eigener nüchterner Stimme)
+sowie dieselbe Transport-Gruppe, und das Fenster-Menü beider Presets
+listet nun jede Fläche des Katalogs mit lebender Marke — Maus und
+Agentin treffen in beiden Kleidern auf dieselben 33 Chrome-Türen. Eine
+Wächterprüfung (`presets_binden_die_gleiche_funktionsflaeche`) hält
+beide Manifeste auf genau eine Mengenbindung; Aussehen und Anordnung
+dürfen bleiben, der Umfang darf nicht mehr auseinanderlaufen.
 
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,

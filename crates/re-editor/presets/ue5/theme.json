@@ -237,6 +237,20 @@
     "fenster.console": "Konsole",
     "fenster.assistant": "KI-Assistent",
     "fenster.place": "Place Actors",
-    "fenster.content": "Content Browser"
+    "fenster.content": "Content Browser",
+    "fenster.level": "Level",
+    "fenster.seq": "Sequencer",
+    "fenster.timeline": "Timeline",
+    "fenster.material": "Material",
+    "fenster.terrain": "Terrain",
+    "fenster.vfx": "VFX",
+    "fenster.nav": "Navigation",
+    "fenster.rts": "RTS",
+    "fenster.behavior": "Behavior",
+    "fenster.audio": "Audio",
+    "fenster.script": "Script",
+    "fenster.voice": "Voice",
+    "fenster.prof": "Profiler",
+    "fenster.api": "API"
   }
 }

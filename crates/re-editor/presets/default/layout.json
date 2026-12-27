@@ -8,19 +8,34 @@
         "Split": {
           "vertical": true,
           "ratio": 0.55,
-          "first": { "Leaf": { "panel": "outliner" } },
-          "second": { "Leaf": { "panel": "inspector" } }
+          "first": {
+            "Leaf": {
+              "panel": "outliner"
+            }
+          },
+          "second": {
+            "Leaf": {
+              "panel": "inspector"
+            }
+          }
         }
       },
       "second": {
         "Split": {
           "vertical": true,
           "ratio": 0.72,
-          "first": { "Leaf": { "panel": "viewport" } },
+          "first": {
+            "Leaf": {
+              "panel": "viewport"
+            }
+          },
           "second": {
             "Tabs": {
               "active": 0,
-              "panels": ["console", "assistant"]
+              "panels": [
+                "console",
+                "assistant"
+              ]
             }
           }
         }
@@ -31,49 +46,665 @@
     {
       "id": "menu.file",
       "items": [
-        { "id": "project.new", "capability": "project.new", "args": { "name": "untitled" } },
-        { "separator": true },
-        { "id": "Neu: desktop", "capability": "project.start", "args": { "ziel": "desktop" } },
-        { "id": "Neu: web", "capability": "project.start", "args": { "ziel": "web" } },
-        { "id": "Neu: steamdeck", "capability": "project.start", "args": { "ziel": "steamdeck" } },
-        { "id": "Neu: switch-1", "capability": "project.start", "args": { "ziel": "switch-1" } },
-        { "id": "Neu: switch-2", "capability": "project.start", "args": { "ziel": "switch-2" } },
-        { "id": "Neu: ps4", "capability": "project.start", "args": { "ziel": "ps4" } },
-        { "id": "Neu: ps5", "capability": "project.start", "args": { "ziel": "ps5" } },
-        { "id": "Neu: xbox-one", "capability": "project.start", "args": { "ziel": "xbox-one" } },
-        { "id": "Neu: xbox-series", "capability": "project.start", "args": { "ziel": "xbox-series" } },
-        { "separator": true },
-        { "id": "Neue Scene", "capability": "scene.neu" },
-        { "id": "project.save", "capability": "project.save" },
-        { "separator": true },
-        { "id": "project.close", "capability": "project.close" }
+        {
+          "id": "project.new",
+          "capability": "project.new",
+          "args": {
+            "name": "untitled"
+          }
+        },
+        {
+          "separator": true
+        },
+        {
+          "id": "Neu: desktop",
+          "capability": "project.start",
+          "args": {
+            "ziel": "desktop"
+          }
+        },
+        {
+          "id": "Neu: web",
+          "capability": "project.start",
+          "args": {
+            "ziel": "web"
+          }
+        },
+        {
+          "id": "Neu: steamdeck",
+          "capability": "project.start",
+          "args": {
+            "ziel": "steamdeck"
+          }
+        },
+        {
+          "id": "Neu: switch-1",
+          "capability": "project.start",
+          "args": {
+            "ziel": "switch-1"
+          }
+        },
+        {
+          "id": "Neu: switch-2",
+          "capability": "project.start",
+          "args": {
+            "ziel": "switch-2"
+          }
+        },
+        {
+          "id": "Neu: ps4",
+          "capability": "project.start",
+          "args": {
+            "ziel": "ps4"
+          }
+        },
+        {
+          "id": "Neu: ps5",
+          "capability": "project.start",
+          "args": {
+            "ziel": "ps5"
+          }
+        },
+        {
+          "id": "Neu: xbox-one",
+          "capability": "project.start",
+          "args": {
+            "ziel": "xbox-one"
+          }
+        },
+        {
+          "id": "Neu: xbox-series",
+          "capability": "project.start",
+          "args": {
+            "ziel": "xbox-series"
+          }
+        },
+        {
+          "separator": true
+        },
+        {
+          "id": "Neue Scene",
+          "capability": "scene.neu"
+        },
+        {
+          "id": "project.save",
+          "capability": "project.save"
+        },
+        {
+          "id": "project.load",
+          "capability": "project.load",
+          "args": {
+            "path": ""
+          }
+        },
+        {
+          "separator": true
+        },
+        {
+          "id": "file.import",
+          "submenu": [
+            {
+              "id": "import.gltf",
+              "capability": "import.gltf"
+            },
+            {
+              "id": "import.obj",
+              "capability": "import.obj"
+            },
+            {
+              "id": "import.preview",
+              "capability": "import.preview"
+            }
+          ]
+        },
+        {
+          "separator": true
+        },
+        {
+          "id": "project.close",
+          "capability": "project.close"
+        }
       ]
     },
     {
       "id": "menu.edit",
       "items": [
-        { "id": "editor.undo", "capability": "editor.undo" },
-        { "id": "editor.redo", "capability": "editor.redo" },
-        { "id": "settings.window.engine", "capability": "settings.window", "args": { "fenster": "engine", "zustand": "an" } },
-        { "id": "settings.window.projekt", "capability": "settings.window", "args": { "fenster": "projekt", "zustand": "an" } }
+        {
+          "id": "editor.undo",
+          "capability": "editor.undo"
+        },
+        {
+          "id": "editor.redo",
+          "capability": "editor.redo"
+        },
+        {
+          "separator": true
+        },
+        {
+          "id": "level.duplicate",
+          "capability": "level.duplicate"
+        },
+        {
+          "id": "level.delete",
+          "capability": "level.delete"
+        },
+        {
+          "id": "settings.window.engine",
+          "capability": "settings.window",
+          "args": {
+            "fenster": "engine",
+            "zustand": "an"
+          }
+        },
+        {
+          "id": "settings.window.projekt",
+          "capability": "settings.window",
+          "args": {
+            "fenster": "projekt",
+            "zustand": "an"
+          }
+        }
+      ]
+    },
+    {
+      "id": "menu.view",
+      "items": [
+        {
+          "id": "editor.camera.reset",
+          "capability": "editor.camera.set",
+          "args": {
+            "x": 0,
+            "y": 0,
+            "z": 0,
+            "yaw": 0,
+            "pitch": 0
+          }
+        },
+        {
+          "id": "view.level",
+          "capability": "level.get"
+        },
+        {
+          "separator": true
+        },
+        {
+          "id": "editor.selection.clear",
+          "capability": "editor.selection.clear"
+        },
+        {
+          "id": "select.rect",
+          "capability": "level.pick.rect"
+        },
+        {
+          "id": "editor.stats",
+          "capability": "editor.stats"
+        }
+      ]
+    },
+    {
+      "id": "menu.create",
+      "items": [
+        {
+          "id": "create.grundform",
+          "submenu": [
+            {
+              "id": "create.box",
+              "capability": "scene.grundform",
+              "args": {
+                "art": "box"
+              }
+            },
+            {
+              "id": "create.sphere",
+              "capability": "scene.grundform",
+              "args": {
+                "art": "sphere"
+              }
+            },
+            {
+              "id": "create.cylinder",
+              "capability": "scene.grundform",
+              "args": {
+                "art": "cylinder"
+              }
+            },
+            {
+              "id": "create.cone",
+              "capability": "scene.grundform",
+              "args": {
+                "art": "cone"
+              }
+            },
+            {
+              "id": "create.capsule",
+              "capability": "scene.grundform",
+              "args": {
+                "art": "capsule"
+              }
+            },
+            {
+              "id": "create.torus",
+              "capability": "scene.grundform",
+              "args": {
+                "art": "torus"
+              }
+            },
+            {
+              "id": "create.plane",
+              "capability": "scene.grundform",
+              "args": {
+                "art": "plane"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "menu.actor",
+      "items": [
+        {
+          "id": "actor.raster",
+          "submenu": [
+            {
+              "id": "level.snap.off",
+              "capability": "level.snap.set",
+              "args": {
+                "pos": 0,
+                "rot": 0
+              },
+              "check": {
+                "capability": "level.snap.get",
+                "field": "snap_pos",
+                "equals": 0.0,
+                "funk": true
+              }
+            },
+            {
+              "id": "level.snap.half",
+              "capability": "level.snap.set",
+              "args": {
+                "pos": 0.5,
+                "rot": 0
+              },
+              "check": {
+                "capability": "level.snap.get",
+                "field": "snap_pos",
+                "equals": 0.5,
+                "funk": true
+              }
+            },
+            {
+              "id": "level.snap.one",
+              "capability": "level.snap.set",
+              "args": {
+                "pos": 1,
+                "rot": 0
+              },
+              "check": {
+                "capability": "level.snap.get",
+                "field": "snap_pos",
+                "equals": 1.0,
+                "funk": true
+              }
+            }
+          ]
+        },
+        {
+          "id": "actor.gizmo",
+          "capability": "level.gizmo.get"
+        }
+      ]
+    },
+    {
+      "id": "menu.tools",
+      "items": [
+        {
+          "id": "tools.nav",
+          "capability": "nav.build.world"
+        },
+        {
+          "separator": true
+        },
+        {
+          "id": "tools.wasm",
+          "submenu": [
+            {
+              "id": "tools.wasm.status",
+              "capability": "plugin.wasm.status"
+            },
+            {
+              "id": "tools.wasm.list",
+              "capability": "plugin.wasm.list"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "menu.window",
+      "items": [
+        {
+          "id": "fenster.viewport",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "viewport"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "viewport"
+          }
+        },
+        {
+          "id": "fenster.outliner",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "outliner"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "outliner"
+          }
+        },
+        {
+          "id": "fenster.inspector",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "inspector"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "inspector"
+          }
+        },
+        {
+          "id": "fenster.console",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "console"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "console"
+          }
+        },
+        {
+          "id": "fenster.assistant",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "assistant"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "assistant"
+          }
+        },
+        {
+          "id": "fenster.place",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "place"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "place"
+          }
+        },
+        {
+          "id": "fenster.content",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "content"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "content"
+          }
+        },
+        {
+          "id": "fenster.level",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "level"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "level"
+          }
+        },
+        {
+          "id": "fenster.seq",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "seq"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "seq"
+          }
+        },
+        {
+          "id": "fenster.timeline",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "timeline"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "timeline"
+          }
+        },
+        {
+          "id": "fenster.material",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "material"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "material"
+          }
+        },
+        {
+          "id": "fenster.terrain",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "terrain"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "terrain"
+          }
+        },
+        {
+          "id": "fenster.vfx",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "vfx"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "vfx"
+          }
+        },
+        {
+          "id": "fenster.nav",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "nav"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "nav"
+          }
+        },
+        {
+          "id": "fenster.rts",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "rts"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "rts"
+          }
+        },
+        {
+          "id": "fenster.behavior",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "behavior"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "behavior"
+          }
+        },
+        {
+          "id": "fenster.audio",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "audio"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "audio"
+          }
+        },
+        {
+          "id": "fenster.script",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "script"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "script"
+          }
+        },
+        {
+          "id": "fenster.voice",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "voice"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "voice"
+          }
+        },
+        {
+          "id": "fenster.prof",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "prof"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "prof"
+          }
+        },
+        {
+          "id": "fenster.api",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "api"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "api"
+          }
+        }
       ]
     },
     {
       "id": "menu.help",
       "items": [
-        { "id": "project.info", "capability": "project.info" }
+        {
+          "id": "help.audit",
+          "capability": "editor.registry.audit"
+        },
+        {
+          "id": "project.info",
+          "capability": "project.info"
+        }
       ]
     }
   ],
   "toolbar": [
-    { "id": "project.new", "capability": "project.new", "args": { "name": "untitled" } },
-    { "id": "project.save", "capability": "project.save" },
-    { "id": "editor.undo", "capability": "editor.undo" },
-    { "id": "editor.redo", "capability": "editor.redo" }
+    {
+      "id": "project.new",
+      "capability": "project.new",
+      "args": {
+        "name": "untitled"
+      }
+    },
+    {
+      "id": "project.save",
+      "capability": "project.save"
+    },
+    {
+      "id": "editor.undo",
+      "capability": "editor.undo"
+    },
+    {
+      "id": "editor.redo",
+      "capability": "editor.redo"
+    },
+    {
+      "id": "leiste/trenner",
+      "separator": true
+    },
+    {
+      "id": "transport.play",
+      "capability": "cutscene.play"
+    },
+    {
+      "id": "transport.stop",
+      "capability": "cutscene.stop"
+    },
+    {
+      "id": "transport.skip",
+      "capability": "cutscene.skip"
+    }
   ],
   "shortcuts": [
-    { "key": "S", "ctrl": true, "capability": "project.save" },
-    { "key": "Z", "ctrl": true, "capability": "editor.undo" },
-    { "key": "Z", "ctrl": true, "shift": true, "capability": "editor.redo" }
+    {
+      "key": "S",
+      "ctrl": true,
+      "capability": "project.save"
+    },
+    {
+      "key": "Z",
+      "ctrl": true,
+      "capability": "editor.undo"
+    },
+    {
+      "key": "Z",
+      "ctrl": true,
+      "shift": true,
+      "capability": "editor.redo"
+    }
   ]
 }
