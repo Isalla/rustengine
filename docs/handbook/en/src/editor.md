@@ -131,12 +131,17 @@ X/Y/Z axis letters, and a reset arrow on every number that deviates
 from its type default — the arrow writes the default back through the
 same `ecs.entity.set` door, and the default itself comes from the new
 `ecs.component.default`, so an agent can read and restore exactly what
-the mouse shows.
+the mouse shows. The bottom strip carries the last two UE staples: a
+Place Actors palette — a searchable list of the primitive classes that
+spawns through `scene.grundform` — and a Content Browser reading the
+open sheet's library through `asset.liste`, where clicking a model
+spawns it via `scene.spawn`; both reuse existing doors, so the mouse
+and the agent stay side by side.
 
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice and the assistant — every button a door, every door
-auditable (`editor.registry.audit`: 395 tools / 19 panels / zero
+auditable (`editor.registry.audit`: 396 tools / 21 panels / zero
 problems, December 2026). The editor even boots its own intro: when
 the project's sequence library names a sequence, the cutscene player
 drives the first frames — and stays silent when none is set.

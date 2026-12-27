@@ -133,12 +133,18 @@ Reset-Pfeil an jeder Zahl, die von der Vorgabe ihres Typs abweicht —
 der Pfeil schreibt die Vorgabe über dieselbe `ecs.entity.set`-Tür
 zurück, und die Vorgabe selbst holt er aus der neuen Tür
 `ecs.component.default`, sodass die Agentin genau das lesen und
-wiederherstellen kann, was die Maus zeigt.
+wiederherstellen kann, was die Maus zeigt. Die Bodenleiste trägt die
+letzten beiden UE-Stammpulte: eine Place-Actors-Palette — eine
+suchbare Liste der Grundform-Klassen, die über `scene.grundform`
+stellt — und einen Content-Browser, der die Bibliothek des offenen
+Blatts durch `asset.liste` liest; ein Klick auf ein Modell stellt es
+über `scene.spawn` ins Blatt. Beide benutzen vorhandene Türen, Maus
+und Agentin bleiben Seite an Seite.
 
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen und die Assistentin — jeder Knopf eine Tür, jede Tür
-prüfbar (`editor.registry.audit`: 395 Tools / 19 Panels / null
+prüfbar (`editor.registry.audit`: 396 Tools / 21 Panels / null
 Probleme, Dezember 2026). Der Editor bootet sogar seine eigene Intro:
 nennt die Sequenz-Bibliothek des Projekts eine Folge, spielt der
 Zwischensequenz-Spieler die ersten Frames — und bleibt sonst stumm.

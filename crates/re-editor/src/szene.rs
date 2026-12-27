@@ -994,6 +994,55 @@ pub fn register_szene_tools(
         let d = doc.clone();
         reg.register(
             ToolSpec::new(
+                "asset.liste",
+                "Die Bibliothek des offenen Blatts melden (reine Lektuere): 'netze' und 'materialien' je mit id, name und Maßzahlen, dazu 'quellen' — das Lade-Register mit pfad, stempel und den Nummern, die jede Datei beigesteuert hat; ohne Projekt scheitert die Tür ehrlich",
+                json!({ "typ": "object", "felder": {} }),
+            ),
+            move |_| {
+                let doc = klemme(&d)?;
+                let p = doc
+                    .project
+                    .as_ref()
+                    .ok_or("kein Projekt geladen — erst project.new oder project.load")?;
+                let netze: Vec<Value> = p
+                    .library
+                    .meshes
+                    .keys()
+                    .copied()
+                    .map(|id| mesh_bericht(p, id))
+                    .collect();
+                let materialien: Vec<Value> = p
+                    .library
+                    .materials
+                    .keys()
+                    .copied()
+                    .map(|id| material_bericht(p, id))
+                    .collect();
+                let mut quellen: Vec<Value> = laderegister(p)
+                    .into_iter()
+                    .map(|(pfad, e)| {
+                        json!({
+                            "pfad": pfad,
+                            "stempel": e.get("stempel").cloned().unwrap_or(Value::Null),
+                            "netze": e.get("netze").cloned().unwrap_or_else(|| json!([])),
+                            "materialien": e.get("materialien").cloned().unwrap_or_else(|| json!([])),
+                            "texturen": e.get("texturen").cloned().unwrap_or_else(|| json!([])),
+                        })
+                    })
+                    .collect();
+                quellen.sort_by(|a, b| a["pfad"].as_str().cmp(&b["pfad"].as_str()));
+                Ok(json!({
+                    "netze": netze,
+                    "materialien": materialien,
+                    "quellen": quellen,
+                }))
+            },
+        );
+    }
+    {
+        let d = doc.clone();
+        reg.register(
+            ToolSpec::new(
                 "scene.spawn",
                 "Mesh aus der Bibliothek als Knoten ins Blatt stellen: 'netz' (Nummer), optional 'name', 'vater', 'ort' [x,y,z], 'drehung' [x,y,z,w], 'skala' (Zahl oder [x,y,z]), 'material', 'bewegung' {typ: schaukel|welle|schwimm, amplitude, tempo}, 'auf_boden' (bool: Y-Angabe wird Abstand ueber der Relief-Flaeche an dieser Stelle) — liefert die Knoten-Nummer",
                 json!({ "typ": "object", "felder": {
@@ -1346,6 +1395,41 @@ mod tests {
         assert_eq!(r2["wiederholung"], json!(true));
         assert_eq!(r2["netze"][0]["id"], r["netze"][0]["id"]);
         assert_eq!(fingerprint(&doc), st, "Wiederholung lässt das Blatt ruhen");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn asset_liste_meldet_bibliothek_und_quellen() {
+        // Kiste UE4: Der Content Browser liest die Bibliothek durch
+        // diese Tür — Modelle mit Maßzahlen, Materialien, Quellen.
+        let dir = tmp("liste");
+        let pfad = modell_glb(&dir);
+        let (reg, _doc) = aufbau(&dir);
+        // Ohne Projekt scheitert die Tür ehrlich.
+        assert!(abweis(reg.call("asset.liste", json!({}))).contains("kein Projekt"));
+        reg.call("project.new", json!({ "name": "Kur" })).unwrap();
+        // Grundform legt ein Bibliotheks-Mesh, asset.lade die Quelle.
+        reg.call("scene.grundform", json!({ "art": "sphere" }))
+            .unwrap();
+        let r = reg.call("asset.liste", json!({})).unwrap();
+        assert_eq!(r["netze"].as_array().unwrap().len(), 1);
+        assert_eq!(r["netze"][0]["name"], json!("sphere"));
+        assert!(r["netze"][0]["dreiecke"].as_u64().unwrap() > 0);
+        assert_eq!(r["quellen"].as_array().unwrap().len(), 0);
+        reg.call("asset.lade", json!({ "pfad": pfad.display().to_string() }))
+            .unwrap();
+        let r = reg.call("asset.liste", json!({})).unwrap();
+        assert_eq!(r["netze"].as_array().unwrap().len(), 2);
+        assert!(!r["materialien"].as_array().unwrap().is_empty());
+        let quellen = r["quellen"].as_array().unwrap();
+        assert_eq!(quellen.len(), 1);
+        assert_eq!(quellen[0]["pfad"], json!("klotz.glb"));
+        assert_eq!(quellen[0]["netze"].as_array().unwrap().len(), 1);
+        // Reine Lektuere: kein Knotenwurf, kein Stempelwechsel.
+        assert_eq!(
+            reg.call("project.info", json!({})).unwrap()["knoten"],
+            json!(1)
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

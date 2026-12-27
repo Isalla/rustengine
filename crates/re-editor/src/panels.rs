@@ -64,6 +64,10 @@ pub struct PanelState {
     pub api_gewaehlt: Option<(String, String)>,
     /// Suchtext im Outliner (Kiste UE2) — live-Filter auf die Namen.
     pub out_suche: String,
+    /// Suchtext im Place-Actors-Panel (Kiste UE4) — Filter auf die Klassen.
+    pub pla_suche: String,
+    /// Suchtext im Content-Browser (Kiste UE4) — Filter auf Pfad und Namen.
+    pub con_suche: String,
     /// Geöffnetes Aufklapp-Menü (Menü-id) oder None.
     pub open_menu: Option<String>,
     /// Von einem Tab-Knopf angeforderte Aktivierung — die App setzt sie
@@ -1042,6 +1046,191 @@ pub fn draw_inspector(
                     y += pad * 0.5;
                 }
             }
+        }
+    }
+    ui.draw.pop_clip();
+}
+
+/// Place Actors (Kiste UE4, nach dem UE-Vorbild): eine suchbare Liste
+/// der Grundform-Klassen. Ein Klick stellt die Form über
+/// `scene.grundform` ins Blatt — genau die Tür, die auch die Agentin
+/// nähme; das Ergebnis wandert in die Konsole.
+pub fn draw_place_actors(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let mut y = body.y + pad * 0.5;
+    ui.text_field(
+        "place/suche",
+        Rect::new(body.x + pad, y, (body.w - pad * 2.0).max(40.0), row * 0.9),
+        &mut st.pla_suche,
+    );
+    y += row * 0.9 + 5.0;
+    ui.draw.push_clip(body);
+    let suche = st.pla_suche.trim().to_lowercase();
+    const KLASSEN: [(&str, &str); 9] = [
+        ("Box", "box"),
+        ("Kugel", "sphere"),
+        ("Zylinder", "cylinder"),
+        ("Kegel", "cone"),
+        ("Kapsel", "capsule"),
+        ("Ring", "torus"),
+        ("Ebene", "plane"),
+        ("Rechteck", "rect"),
+        ("Kreis", "circle"),
+    ];
+    for (label, art) in KLASSEN {
+        if y > body.bottom() {
+            break;
+        }
+        if !suche.is_empty()
+            && !label.to_lowercase().contains(&suche)
+            && !art.contains(suche.as_str())
+        {
+            continue;
+        }
+        let r = Rect::new(body.x + pad, y, (body.w - pad * 2.0).max(40.0), row);
+        if ui.button(&format!("place/{art}"), r, label) {
+            match ctx.call("scene.grundform", json!({ "art": art })) {
+                Ok(v) => st.log(format!("place {art} → {}", summarize(&v))),
+                Err(e) => st.log(format!("place {art} FEHLER: {e}")),
+            }
+        }
+        y += row + 2.0;
+    }
+    ui.draw.pop_clip();
+}
+
+/// Content Browser (Kiste UE4, nach dem UE-Vorbild): die Bibliothek
+/// des offenen Blatts aus `asset.liste` — Modelle mit Dreieck-Zahl und
+/// die Dateien, die sie beigesteuert haben. Ein Klick auf ein Modell
+/// stellt es über `scene.spawn` ins Blatt; ohne Projekt meldet das
+/// Panel ehrlich Leere.
+pub fn draw_content_browser(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let mut y = body.y + pad * 0.5;
+    ui.text_field(
+        "content/suche",
+        Rect::new(body.x + pad, y, (body.w - pad * 2.0).max(40.0), row * 0.9),
+        &mut st.con_suche,
+    );
+    y += row * 0.9 + 5.0;
+    ui.draw.push_clip(body);
+    let Ok(daten) = ctx.call("asset.liste", json!({})) else {
+        ui.draw.text(
+            atlas,
+            0,
+            "kein Projekt — Bibliothek leer",
+            body.x + pad,
+            y,
+            line_h,
+            theme.colors.text_dim,
+        );
+        ui.draw.pop_clip();
+        return;
+    };
+    let suche = st.con_suche.trim().to_lowercase();
+    let treffer = |t: &str| suche.is_empty() || t.to_lowercase().contains(&suche);
+    ui.draw.text(
+        atlas,
+        1,
+        "Modelle",
+        body.x + pad,
+        y,
+        line_h,
+        theme.colors.text,
+    );
+    y += line_h + 2.0;
+    if let Some(liste) = daten["netze"].as_array() {
+        for m in liste {
+            let nummer = m["id"].as_u64().unwrap_or(0);
+            let name = m["name"].as_str().unwrap_or("").to_string();
+            let text = if name.is_empty() {
+                format!("#{nummer}")
+            } else {
+                name
+            };
+            if !treffer(&text) && !treffer(&format!("#{nummer}")) {
+                continue;
+            }
+            if y > body.bottom() {
+                break;
+            }
+            let r = Rect::new(body.x + 2.0, y, (body.w - 4.0).max(0.0), row);
+            let (hover, geklickt) = ui.clickable(&format!("content/spawn/{nummer}"), r);
+            if hover {
+                ui.draw.rect(r, theme.colors.hover);
+            }
+            let ty = y + (row - line_h) * 0.5;
+            ui.draw
+                .text(atlas, 0, &text, body.x + pad, ty, line_h, theme.colors.text);
+            let hinweis = format!("{} Dreiecke", m["dreiecke"].as_u64().unwrap_or(0));
+            let hw = atlas.measure(0, &hinweis, 0.0)[0];
+            ui.draw.text(
+                atlas,
+                0,
+                &hinweis,
+                body.right() - pad - hw,
+                ty,
+                line_h,
+                theme.colors.text_dim,
+            );
+            if geklickt {
+                match ctx.call("scene.spawn", json!({ "netz": nummer })) {
+                    Ok(v) => st.log(format!("spawn #{nummer} → {}", summarize(&v))),
+                    Err(e) => st.log(format!("spawn #{nummer} FEHLER: {e}")),
+                }
+            }
+            y += row;
+        }
+    }
+    y += pad * 0.5;
+    ui.draw.text(
+        atlas,
+        1,
+        "Quellen",
+        body.x + pad,
+        y,
+        line_h,
+        theme.colors.text,
+    );
+    y += line_h + 2.0;
+    if let Some(liste) = daten["quellen"].as_array() {
+        for q in liste {
+            let pfad = q["pfad"].as_str().unwrap_or("").to_string();
+            if !treffer(&pfad) {
+                continue;
+            }
+            if y > body.bottom() {
+                break;
+            }
+            ui.draw.text(
+                atlas,
+                0,
+                &pfad,
+                body.x + pad,
+                y,
+                line_h,
+                theme.colors.text_dim,
+            );
+            y += line_h + 2.0;
         }
     }
     ui.draw.pop_clip();
@@ -3958,6 +4147,8 @@ pub fn draw_panel(
 ) {
     match pl.panel.as_str() {
         "outliner" => draw_outliner(ui, pl, theme, atlas, ctx, st),
+        "place" => draw_place_actors(ui, pl, theme, atlas, ctx, st),
+        "content" => draw_content_browser(ui, pl, theme, atlas, ctx, st),
         "inspector" => draw_inspector(ui, pl, theme, atlas, ctx, st),
         "console" => draw_console(ui, pl, theme, atlas, input, ctx, st),
         "assistant" => draw_assistant(ui, pl, theme, atlas, input, st),
@@ -4646,7 +4837,9 @@ mod tests {
                 text_w
             );
         }
-        // Panels wie im default-Preset: vier Dock-Zellen, alle Inhalte.
+        // Panels wie im default-Preset, plus die UE-Leiste unten: fünf
+        // Dock-Zellen (Viewport, Outliner, Inspektor, Tab-Spalte,
+        // Content/Place-Leiste), alle Inhalte.
         let mut state = UiState::default();
         let mut pst = PanelState::default();
         let inp = input();
@@ -4658,7 +4851,7 @@ mod tests {
             theme.metrics.tab_h,
             theme.metrics.splitter,
         );
-        assert_eq!(placements.len(), 4);
+        assert_eq!(placements.len(), 5);
         let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
         for pl in &placements {
             draw_panel(&mut ui, pl, theme, &atlas, &inp, &ctx, &mut pst);
@@ -5839,6 +6032,145 @@ mod tests {
             json!(0.0),
             "Reset-Pfeil schreibt die Vorgabe zurück"
         );
+    }
+
+    /// Kiste UE4: Place Actors stellt Grundformen über dieselbe Tür
+    /// (`scene.grundform`) ins Blatt, die auch die Agentin näme — und
+    /// der Suchfilter blendet die anderen Klassen aus.
+    #[test]
+    fn place_actors_klick_stellt_grundform_und_filtert() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        ctx.call("project.new", json!({ "name": "platz" }))
+            .expect("projekt");
+        let knoten = |ctx: &EditorContext| {
+            ctx.call("project.info", json!({})).unwrap()["knoten"]
+                .as_u64()
+                .unwrap()
+        };
+        let vorher = knoten(&ctx);
+
+        let a = atlas();
+        let t = Theme::default();
+        let row = t.metrics.row_h;
+        let pad = t.metrics.pad;
+        let pl = PanelPlacement {
+            panel: "place".into(),
+            rect: Rect::new(0.0, 0.0, 220.0, 400.0),
+            tabs: vec![],
+        };
+        let mut st = UiState::default();
+        let mut pst = PanelState::default();
+        let klick = |x: f32, y: f32| UiInput {
+            pointer: Some([x, y]),
+            pressed: true,
+            released: true,
+            ..input()
+        };
+        // Zeilenanfang: unter Titel (row) + Suchfeld (row*0.9 + 5).
+        let liste_y = row + pad * 0.5 + row * 0.9 + 5.0;
+        let zeile = |i: usize| liste_y + i as f32 * (row + 2.0) + row * 0.5;
+        // Zweite Klasse = Kugel.
+        let inp = klick(110.0, zeile(1));
+        let mut ui = Ui::new(
+            Rect::new(0.0, 0.0, 220.0, 400.0),
+            &t,
+            &a,
+            None,
+            &mut st,
+            &inp,
+        );
+        draw_place_actors(&mut ui, &pl, &t, &a, &ctx, &mut pst);
+        ui.end();
+        assert_eq!(knoten(&ctx), vorher + 1, "Klick stellt eine Grundform");
+        assert!(
+            pst.log.iter().any(|l| l.contains("place sphere")),
+            "Konsole meldet den Spawn: {:?}",
+            pst.log.last()
+        );
+
+        // Filter "zapfen": keine Klasse trifft, ein Klick stellt nichts.
+        let vorher = knoten(&ctx);
+        pst.pla_suche = "zapfen".into();
+        let inp = klick(110.0, zeile(0));
+        let mut ui = Ui::new(
+            Rect::new(0.0, 0.0, 220.0, 400.0),
+            &t,
+            &a,
+            None,
+            &mut st,
+            &inp,
+        );
+        draw_place_actors(&mut ui, &pl, &t, &a, &ctx, &mut pst);
+        ui.end();
+        assert_eq!(knoten(&ctx), vorher, "Filter ohne Treffer stellt nichts");
+        // Filter "kugel": nur diese Klasse bleibt — ihr Klick stellt.
+        pst.pla_suche = "kugel".into();
+        let inp = klick(110.0, zeile(0));
+        let mut ui = Ui::new(
+            Rect::new(0.0, 0.0, 220.0, 400.0),
+            &t,
+            &a,
+            None,
+            &mut st,
+            &inp,
+        );
+        draw_place_actors(&mut ui, &pl, &t, &a, &ctx, &mut pst);
+        ui.end();
+        assert_eq!(knoten(&ctx), vorher + 1, "Trefferzeile stellt die Kugel");
+    }
+
+    /// Kiste UE4: Der Content Browser liest die Bibliothek über
+    /// `asset.liste` und stellt ein Modell per Klick über `scene.spawn`
+    /// ins Blatt; ohne Projekt bleibt es beim ehrlichen Hinweis.
+    #[test]
+    fn content_browser_listet_bibliothek_und_spawn_klickt() {
+        // Ohne Projekt: ehrlicher Hinweis, kein Spawn, kein Panic.
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let a = atlas();
+        let t = Theme::default();
+        let row = t.metrics.row_h;
+        let pad = t.metrics.pad;
+        let pl = PanelPlacement {
+            panel: "content".into(),
+            rect: Rect::new(0.0, 0.0, 320.0, 400.0),
+            tabs: vec![],
+        };
+        let mut st = UiState::default();
+        let mut pst = PanelState::default();
+        let frame = |x: f32, y: f32, st: &mut UiState, pst: &mut PanelState| {
+            let inp = UiInput {
+                pointer: Some([x, y]),
+                pressed: true,
+                released: true,
+                ..input()
+            };
+            let mut ui = Ui::new(Rect::new(0.0, 0.0, 320.0, 400.0), &t, &a, None, st, &inp);
+            draw_content_browser(&mut ui, &pl, &t, &a, &ctx, pst);
+            ui.end();
+        };
+        frame(160.0, row + pad, &mut st, &mut pst);
+        assert!(pst.log.is_empty(), "ohne Projekt läuft kein Spawn");
+
+        // Mit Projekt und einem Bibliotheks-Mesh: die erste Modell-
+        // zeile liegt unter Titel + Suchfeld + "Modelle"-Überschrift.
+        ctx.call("project.new", json!({ "name": "kur" }))
+            .expect("projekt");
+        ctx.call("scene.grundform", json!({ "art": "box" }))
+            .expect("grundform");
+        let knoten = ctx.call("project.info", json!({})).unwrap()["knoten"]
+            .as_u64()
+            .unwrap();
+        let lin = a.measure(0, "Ag", 0.0)[1];
+        let erste_zeile = row + pad * 0.5 + row * 0.9 + 5.0 + lin + 2.0 + row * 0.5;
+        frame(160.0, erste_zeile, &mut st, &mut pst);
+        assert_eq!(
+            ctx.call("project.info", json!({})).unwrap()["knoten"]
+                .as_u64()
+                .unwrap(),
+            knoten + 1,
+            "Modell-Klick stellt das Mesh ins Blatt"
+        );
+        assert!(pst.log.iter().any(|l| l.contains("spawn #")));
     }
 
     /// VFX-Preset (M8 Box C): Manifest bindet an `vfx.*`, das Panel

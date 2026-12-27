@@ -2,31 +2,57 @@
   "name": "ue5",
   "dock": {
     "Split": {
-      "vertical": false,
-      "ratio": 0.74,
+      "vertical": true,
+      "ratio": 0.78,
       "first": {
         "Split": {
           "vertical": false,
-          "ratio": 0.72,
+          "ratio": 0.74,
           "first": {
-            "Leaf": {
-              "panel": "viewport"
-            }
-          },
-          "second": {
             "Split": {
-              "vertical": true,
-              "ratio": 0.55,
+              "vertical": false,
+              "ratio": 0.72,
               "first": {
                 "Leaf": {
-                  "panel": "outliner"
+                  "panel": "viewport"
                 }
               },
               "second": {
-                "Leaf": {
-                  "panel": "inspector"
+                "Split": {
+                  "vertical": true,
+                  "ratio": 0.55,
+                  "first": {
+                    "Leaf": {
+                      "panel": "outliner"
+                    }
+                  },
+                  "second": {
+                    "Leaf": {
+                      "panel": "inspector"
+                    }
+                  }
                 }
               }
+            }
+          },
+          "second": {
+            "Tabs": {
+              "active": 0,
+              "panels": [
+                "console",
+                "assistant",
+                "level",
+                "seq",
+                "audio",
+                "behavior",
+                "nav",
+                "terrain",
+                "prof",
+                "material",
+                "script",
+                "rts",
+                "api"
+              ]
             }
           }
         }
@@ -35,19 +61,8 @@
         "Tabs": {
           "active": 0,
           "panels": [
-            "console",
-            "assistant",
-            "level",
-            "seq",
-            "audio",
-            "behavior",
-            "nav",
-            "terrain",
-            "prof",
-            "material",
-            "script",
-            "rts",
-            "api"
+            "content",
+            "place"
           ]
         }
       }

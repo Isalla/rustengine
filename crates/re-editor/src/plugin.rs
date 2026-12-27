@@ -136,6 +136,12 @@ pub fn builtin_panels() -> Vec<PanelSpec> {
             "Inspektor",
             &["ecs.entity.get", "ecs.entity.set", "ecs.component.default"],
         ),
+        spec("place", "Place Actors", &["scene.grundform"]),
+        spec(
+            "content",
+            "Content Browser",
+            &["asset.liste", "scene.spawn"],
+        ),
         spec("console", "Konsole", &["editor.registry.audit"]),
         spec("assistant", "KI-Assistent", &["editor.stats"]),
         spec(
