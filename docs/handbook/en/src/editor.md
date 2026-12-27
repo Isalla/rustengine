@@ -136,7 +136,11 @@ Place Actors palette — a searchable list of the primitive classes that
 spawns through `scene.grundform` — and a Content Browser reading the
 open sheet's library through `asset.liste`, where clicking a model
 spawns it via `scene.spawn`; both reuse existing doors, so the mouse
-and the agent stay side by side.
+and the agent stay side by side. The toolbar finally carries a
+transport group — play, stop, jump-to-end, followed by the live
+sequence clock read from `cutscene.status` — and the bottom line
+reports the camera position beside the project and selection state,
+again through existing doors only.
 
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,

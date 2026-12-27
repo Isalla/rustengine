@@ -139,7 +139,11 @@ suchbare Liste der Grundform-Klassen, die über `scene.grundform`
 stellt — und einen Content-Browser, der die Bibliothek des offenen
 Blatts durch `asset.liste` liest; ein Klick auf ein Modell stellt es
 über `scene.spawn` ins Blatt. Beide benutzen vorhandene Türen, Maus
-und Agentin bleiben Seite an Seite.
+und Agentin bleiben Seite an Seite. Die Werkzeugleiste trägt
+schließlich eine Transport-Gruppe — Play, Stopp, Zum Ende, dahinter
+Uhr und Folgenname, live aus `cutscene.status` gelesen — und die
+unterste Zeile meldet den Kamera-Stand neben Projekt- und
+Selektionsstand, beides wieder nur über vorhandene Türen.
 
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,

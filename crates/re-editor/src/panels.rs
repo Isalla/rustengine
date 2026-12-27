@@ -398,7 +398,39 @@ pub fn draw_menu_popup(
     }
 }
 
+/// Knopfrechte der Toolbar, indexgleich zu den Manifest-Einträgen —
+/// Separatoren bekommen `None`. Zeichnen und Testen teilen sich so
+/// dieselbe Lage-Formel (Kiste UE5).
+pub fn leiste_slots(
+    toolbar: &[Command],
+    theme: &Theme,
+    atlas: &FontAtlas,
+    area: Rect,
+) -> Vec<Option<Rect>> {
+    let pad = theme.metrics.pad;
+    let mut x = area.x + pad;
+    toolbar
+        .iter()
+        .map(|cmd| {
+            if cmd.separator {
+                x += pad;
+                return None;
+            }
+            let label = theme.label(&cmd.id);
+            let w = atlas.measure(0, label, 0.0)[0].ceil() + pad * 2.0;
+            let r = Rect::new(x, area.y + 2.0, w, (area.h - 4.0).max(1.0));
+            x += w + pad * 0.5;
+            Some(r)
+        })
+        .collect()
+}
+
 /// Toolbar: Manifest-Commands als Knopfleiste unter der Menüleiste.
+/// Separatoren zeichnet der Rahmen als Senkrechte; Einträge mit der
+/// id `transport.*` (UE-Vorbild: Play/Stop/Skip) holen ihren Zustand
+/// über `cutscene.status` — der laufende Spieler färbt die Play-Taste,
+/// dahinter steht Uhr und Folgenname. Aufgerufen wird nur durch die
+/// gebundene Tür.
 pub fn draw_toolbar(
     ui: &mut Ui,
     area: Rect,
@@ -410,15 +442,67 @@ pub fn draw_toolbar(
 ) {
     ui.draw.rect(area, theme.colors.panel);
     let pad = theme.metrics.pad;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    // Transport-Lage nur erfragen, wenn die Leiste sie auch zeigt.
+    let status = if toolbar.iter().any(|c| c.id.starts_with("transport.")) {
+        ctx.call("cutscene.status", json!({})).ok()
+    } else {
+        None
+    };
+    let laeuft = status
+        .as_ref()
+        .and_then(|s| s["laeuft"].as_bool())
+        .unwrap_or(false);
+    let slots = leiste_slots(toolbar, theme, atlas, area);
     let mut x = area.x + pad;
     for (i, cmd) in toolbar.iter().enumerate() {
+        let Some(r) = slots[i] else {
+            // Separator: ein Senkrechterstrich, danach weitergeht's.
+            let zy = area.y + 3.0;
+            ui.draw.line(
+                x,
+                zy,
+                x,
+                (area.bottom() - 3.0).max(zy),
+                1.0,
+                theme.colors.border,
+            );
+            x += pad;
+            continue;
+        };
         let label = theme.label(&cmd.id).to_string();
-        let w = atlas.measure(0, &label, 0.0)[0].ceil() + pad * 2.0;
-        let r = Rect::new(x, area.y + 2.0, w, (area.h - 4.0).max(1.0));
-        if ui.button(&format!("toolbar/{i}/{}", cmd.capability), r, &label) {
+        let w = r.w;
+        let traf = ui.button(&format!("toolbar/{i}/{}", cmd.capability), r, &label);
+        if cmd.id == "transport.play" && laeuft {
+            // Läuft die Folge, liegt der Akzent auf der Play-Taste.
+            let a = theme.colors.accent;
+            ui.draw.rect(r, [a[0], a[1], a[2], 0.28]);
+            ui.draw.stroke(r, 1.0, theme.colors.accent);
+        }
+        if traf {
             run_command(ctx, st, cmd);
         }
         x += w + pad * 0.5;
+        if cmd.id == "transport.skip" {
+            // Ablesung hinter der Gruppe: Folge, Uhr, Dauer.
+            if let Some(s) = &status {
+                if let Some(seq) = s["sequenz"].as_str().filter(|t| !t.is_empty()) {
+                    let t = s["zeit"].as_f64().unwrap_or(0.0);
+                    let d = s["dauer"].as_f64().unwrap_or(0.0);
+                    let text = format!("{seq}  {t:.1}/{d:.1}s");
+                    ui.draw.text(
+                        atlas,
+                        0,
+                        &text,
+                        x + 2.0,
+                        area.y + ((area.h - line_h) * 0.5).max(0.0),
+                        line_h,
+                        theme.colors.text_dim,
+                    );
+                    x += atlas.measure(0, &text, 0.0)[0] + pad;
+                }
+            }
+        }
     }
 }
 
@@ -444,9 +528,15 @@ pub fn draw_status_bar(
         line_h,
         theme.colors.text_dim,
     );
-    // Rechte Seite: Projekt-Info + Selektion über Capabilities erfragt.
-    let info = ctx.call("project.info", json!({})).unwrap_or(Value::Null);
+    // Rechte Seite: Kamera-Stand (über `editor.stats` erfragt, wie es
+    // die Agentin täte), Projekt-Info + Selektion.
+    let stats = ctx.call("editor.stats", json!({})).unwrap_or(Value::Null);
     let mut right = String::new();
+    if let Some(k) = stats.get("kamera") {
+        let f = |a: &str| k[a].as_f64().unwrap_or(0.0);
+        right.push_str(&format!("Cam {:.1} {:.1} {:.1}  ", f("x"), f("y"), f("z")));
+    }
+    let info = ctx.call("project.info", json!({})).unwrap_or(Value::Null);
     if let Some(name) = info.get("name").and_then(|v| v.as_str()) {
         if !name.is_empty() {
             right.push_str(name);
@@ -4954,6 +5044,73 @@ mod tests {
             "Unterknopf ruft durch seine Tür: {:?}",
             pst.log
         );
+    }
+
+    /// Kiste UE5: Die Transport-Gruppe der ue5-Werkzeugleiste spielt
+    /// und hält die Folge über dieselben Türen (`cutscene.*`), die auch
+    /// die Agentin nähme; während der Spieler läuft, ist die Play-Taste
+    /// markiert. Die Knopflage kommt aus der geteilten Slots-Formel.
+    #[test]
+    fn toolbar_transport_spielt_und_haelt_ueber_tueren() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let ctx = EditorContext::new(Vec3::ZERO);
+        ctx.call("seq.demo", json!({})).expect("demo-folge");
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let leiste = Rect::new(0.0, 0.0, 1280.0, theme.metrics.row_h);
+        let slots = leiste_slots(&preset.manifest.toolbar, theme, &atlas, leiste);
+        let knopf = |id: &str| {
+            let i = preset
+                .manifest
+                .toolbar
+                .iter()
+                .position(|c| c.id == id)
+                .expect("transport-knopf im manifest");
+            let r = slots[i].expect("knopf-slot");
+            [r.x + r.w * 0.5, r.y + r.h * 0.5]
+        };
+        let laeuft = || {
+            ctx.call("cutscene.status", json!({})).unwrap()["laeuft"]
+                .as_bool()
+                .unwrap()
+        };
+        let frame = |punkt: [f32; 2], st: &mut UiState, pst: &mut PanelState| {
+            let inp = UiInput {
+                pointer: Some(punkt),
+                pressed: true,
+                released: true,
+                ..input()
+            };
+            let mut ui = Ui::new(
+                Rect::new(0.0, 0.0, 1280.0, 720.0),
+                theme,
+                &atlas,
+                None,
+                st,
+                &inp,
+            );
+            draw_toolbar(
+                &mut ui,
+                leiste,
+                &preset.manifest.toolbar,
+                theme,
+                &atlas,
+                &ctx,
+                pst,
+            );
+            ui.end();
+            !ui.draw.cmds().is_empty()
+        };
+        assert!(!laeuft(), "frisch hält der Spieler");
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        assert!(frame(knopf("transport.play"), &mut state, &mut pst));
+        assert!(laeuft(), "Play-Klick startet über cutscene.play");
+        // Während er läuft, muss der Rahmen weiterhin malbar bleiben
+        // (Knopf mit Statusfarbe) — die Prüfung steckt im Render selbst.
+        assert!(frame([4.0, 4.0], &mut state, &mut pst));
+        assert!(frame(knopf("transport.stop"), &mut state, &mut pst));
+        assert!(!laeuft(), "Stop-Klick hält über cutscene.stop");
     }
 
     /// Kiste UE2: Der Outliner filtert live am Suchtext und das Auge

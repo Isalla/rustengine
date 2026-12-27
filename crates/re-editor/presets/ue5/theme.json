@@ -227,6 +227,9 @@
     "help.audit": "Registry-Pruefung",
     "panel.prof": "Profile",
     "panel.material": "Material",
-    "panel.script": "Skript"
+    "panel.script": "Skript",
+    "transport.play": "Play",
+    "transport.stop": "Stop",
+    "transport.skip": "Zum Ende"
   }
 }
