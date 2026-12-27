@@ -787,6 +787,31 @@ Vier Ären sind nach den Grundlagen oben dazugekommen:
   Binaural-Gesetz); `schall.hall` zeigt die drei EAX-Presets und wohin
   die Hall-Weiche sie schickt (EAX-Senke gegen offene Kette). Durchweg
   reine Lektüre: kein Gerät öffnet sich, nichts spielt, nichts mischt.
+- **Netcode-Leitungsvertrag (`draht.*`)** — die Maschinen aus `re-net`,
+  die eigener Rechner und Kunde zusammen fahren, über acht
+  zustandslose Türen geöffnet: `draht.kodex` kodiert und liest die
+  WBN1-Schnappschüsse und WBD1-Änderungs-Blocks bytegleich wie die
+  Leitung und fährt die Gleichlauf-Maschine (`schnitt`: ein
+  Schnappschuss plus eine Delta-Folge, Takt für Takt);
+  `draht.varint` liest und schreibt die Go-kompatible LEB128-Stufe;
+  `draht.rahmen` kennt die zehn Rahmen-Typen, zerlegt einen großen
+  Koerper MTU-freundlich und spielt einen Rahmen-Strom durch den
+  Stück-Sammler (jede Lücke gemeldet, Parität zu Go's Fixtures);
+  `draht.sicht` wendet das Interest-Gesetz an — Weite,
+  Schichten-Maske, Geistersicht für verbündete Tote, das
+  Bandbreiten-Korsett — und meldet, welche Einheiten ein Kanal sähe;
+  `draht.rolle` fährt Vorhersage und Rückspulung (späte Eingaben
+  spulen die Zwillingsspur zurück, Siegel heilen sie) und ihr
+  `zwilling` beweist den Gleichlauf, indem er denselben Eingabe-Strom
+  pünktlich und verspätet auf denselben Stand führt;
+  `draht.nachspiel` backt und liest RPL1-Nachspiele;
+  `draht.wartezimmer` schiebt einen Befehls-Strom durch das
+  Wartezimmer (kanonische Ordnung, derselbe Strom backt also
+  bitgleiche Spuren wie Go) und meldet Antworten, Stand-Protokoll und
+  nächste Folge; `draht.stimme` rahmt PCM16-Stimmen und fährt den
+  Ruckel-Puffer durch ein Verlust-Szenario (echter Ton gegen
+  verdecktes Ersatz-Fragment, mit den Verwurf-Zählern). Durchweg
+  reine Lektüre: kein Socket, kein Datagramm, kein Lauscher.
 - **Kino (`seq.*`, `cutscene.*`, `signal.*`)** — eine
   Sequenz-Bibliothek, ein Laufzeit-Spieler, der die Projekt-Intro
   bootet, Text→Zwischensequenz durch die Assistenten-Tür

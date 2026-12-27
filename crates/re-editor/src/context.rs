@@ -1015,6 +1015,11 @@ impl EditorContext {
                 // (Ort, Lage, Betten, Hall-Weiche) als zustandslose Lese-Türen
                 // neben den Wiedergabe-Türen `audio.*`/`voice.*`/`mikro.*`.
                 .with_plugin(crate::schall::SchallPlugin::new())
+                // Netcode-Leitungsvertrag (Kiste G): die reinen Maschinen
+                // von `re-net` (Kodex, Rahmen, Interest, Rueckspulung,
+                // Wartezimmer, Nachspiele, Stimme) als zustandslose
+                // Lese-Tueren -- keine oeffnet einen Socket.
+                .with_plugin(crate::draht::DrahtPlugin::new())
                 // Wasm-Sandkiste (ADR-0007 Stufe 3): die plugin.wasm.*-Türen
                 // stehen immer — ohne Feature `wasm` sagen sie ehrlich ab,
                 // mit ihm treiben sie den Sandkasten. Die Zelle lebt im

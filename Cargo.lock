@@ -2910,6 +2910,7 @@ dependencies = [
  "re-fields",
  "re-hud",
  "re-io",
+ "re-net",
  "re-pack",
  "re-physics",
  "re-platform",

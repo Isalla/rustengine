@@ -44,6 +44,7 @@ re-audio = { path = "crates/re-audio" }
 re-ecs = { path = "crates/re-ecs" }
 re-io = { path = "crates/re-io" }
 re-hud = { path = "crates/re-hud" }
+re-net = { path = "crates/re-net" }
 re-render = { path = "crates/re-render" }
 re-platform = { path = "crates/re-platform" }
 re-vfx = { path = "crates/re-vfx" }

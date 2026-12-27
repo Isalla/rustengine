@@ -87,7 +87,7 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | AI-voice streaming source; microphone capture | ✅ | `VoiceStream`, `mikro` |
 | **Reverb / occlusion zones** | 🔜 | M25 — room and submerged mix; `route_reverb` (M8) is the seam |
 | Adaptive music (layers, re-sequencing) | 🔜 | M28 — the tour's score — slotted 2026-12-16 |
-| VoIP | 🔜 | M29, the online build-out — capture already lives in `mikro` |
+| VoIP | 🟡 | M29, the online build-out — capture already lives in `mikro`; the PCM16 framing and jitter buffer of `re-net` are read doors under `draht.stimme` (box G) — transport and devices still await |
 
 ## F. UI and text
 
@@ -118,11 +118,11 @@ scheduled on the roadmap · 🅿️ parked / rejected deliberately.
 | Capability | Status | Where / note |
 |---|---|---|
 | Go netcode service + interest management | ✅ | M9, `services` |
-| Dedicated-server wire codec mirror, UDP | ✅ | `re-net` |
+| Dedicated-server wire codec mirror, UDP | ✅ | `re-net`; the whole wire contract reads through doors: `draht.kodex` (WBN1/WBD1 + the sync machine), `draht.varint`, `draht.rahmen`, `draht.sicht` (box G) |
 | Build farm + launcher tooling; web build + CI pixel proof | ✅ | `buildkit`, web feature |
-| Client prediction / rollback | 🔜 | M29, the online build-out |
-| Matchmaking / lobbies; session encryption | 🔜 | M29, the online build-out |
-| Replay/demo recording of gameplay | 🔜 | M29; frame bake covers cinematics only |
+| Client prediction / rollback | ✅ | M29, `re-net`; the replica machine and the twin determinism proof read through `draht.rolle` (box G) |
+| Matchmaking / lobbies; session encryption | 🟡 | M29 — the lobby's command stream reads through `draht.wartezimmer` (box G); session encryption still awaits |
+| Replay/demo recording of gameplay | ✅ | M29 — RPL1 capture in `re-net`, read through `draht.nachspiel` (box G); frame bake covers cinematics too |
 | Cloud saves | 🅿️ | platform work, not scheduled |
 
 ## I. Scripting and modding

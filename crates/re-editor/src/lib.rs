@@ -25,6 +25,7 @@ pub mod behavior;
 pub mod belag;
 pub mod cluster;
 pub mod context;
+pub mod draht;
 pub mod duenst;
 #[cfg(feature = "dynamic")]
 pub mod dynplugin;

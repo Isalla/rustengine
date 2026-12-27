@@ -744,6 +744,28 @@ Four eras joined the registry after the basics above:
   lists the three EAX presets and shows which branch the reverb route
   takes (EAX sink vs. open chain). Pure reading throughout: no device
   opens, nothing plays, nothing mixes.
+- **Netcode wire contract (`draht.*`)** — the machines of `re-net`
+  that the dedicated server and the client both run, open through
+  eight stateless doors: `draht.kodex` encodes and decodes the WBN1
+  snapshot and WBD1 delta blocks byte-for-byte like the wire and
+  drives the sync machine (`schnitt`: a snapshot plus a delta stream,
+  tick by tick); `draht.varint` reads and writes the Go-compatible
+  LEB128 leg; `draht.rahmen` knows the ten frame types, splits a big
+  body MTU-friendly and replays a frame stream through the piece
+  assembler (every gap reported, parity with Go's fixtures);
+  `draht.sicht` applies the interest law — range, layer mask, team
+  ghost-vision for the dead, the bandwidth corset — and answers which
+  units a channel would see; `draht.rolle` runs prediction and
+  rollback (late inputs rewind the replica, server confirms heal it)
+  and its `zwilling` proves determinism by running one input stream
+  punctual and late to the same state; `draht.nachspiel` bakes and
+  reads RPL1 replay files; `draht.wartezimmer` pushes a command
+  stream through the lobby (canonical order, so the same stream
+  produces bit-identical traces as Go) and reports answers, event log
+  and next sequence; `draht.stimme` frames PCM16 voice and rides the
+  jitter buffer through a loss scenario (real frames vs. concealed
+  fills, with the drop counters). Pure reading throughout: no socket
+  opens, no datagram is sent, no device listens.
 - **Cinema (`seq.*`, `cutscene.*`, `signal.*`)** — a sequence
   library, a runtime player that boots the project's intro,
   text→cutscene through the assistant door (`seq.ai.direct`),

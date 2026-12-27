@@ -39,6 +39,7 @@ re-fields.workspace = true
 re-tasks.workspace = true
 re-pack.workspace = true
 re-hud.workspace = true
+re-net.workspace = true
 re-wgpu = { workspace = true, optional = true }
 re-platform = { workspace = true, optional = true }
 glam.workspace = true

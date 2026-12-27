@@ -87,7 +87,7 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | KI-Stimmen-Strom; Mikrofon-Aufnahme | ✅ | `VoiceStream`, `mikro` |
 | **Hall-/Verdeckungszonen** | 🔜 | M25 — Raum und Tauch-Mix; `route_reverb` (M8) ist die Naht |
 | Angepasste Musik (Schichten, Um-Spielen) | 🔜 | M28 — die Partitur der Tour — eingestellt 2026-12-16 |
-| Sprechen unter Spielern (VoIP) | 🔜 | M29, der Online-Ausbau; die Aufnahme lebt schon in `mikro` |
+| Sprechen unter Spielern (VoIP) | 🟡 | M29, der Online-Ausbau; die Aufnahme lebt schon in `mikro`; die PCM16-Rahmen und der Ruckel-Puffer aus `re-net` lesen durch `draht.stimme` (Kiste G) — Leitung und Geräte warten noch |
 
 ## F. Fläche und Schrift
 
@@ -118,11 +118,11 @@ Roadmap verplant · 🅿️ bewusst geparkt/abgelehnt.
 | Fähigkeit | Marke | Wo / Anmerkung |
 |---|---|---|
 | Go-Netz-Werk + Interessens-Waltung | ✅ | M9, `services` |
-| Draht-Kodex-Spiegel, UDP, eigener Rechner | ✅ | `re-net` |
+| Draht-Kodex-Spiegel, UDP, eigener Rechner | ✅ | `re-net`; der ganze Leitungsvertrag liest durch Türen: `draht.kodex` (WBN1/WBD1 + die Gleichlauf-Maschine), `draht.varint`, `draht.rahmen`, `draht.sicht` (Kiste G) |
 | Bau-Hof + Starter-Werkzeug; Web-Bau + CI-Bildbeweis | ✅ | `buildkit`, Web-Merkmal |
-| Vorhersage / Rückspulung des Clients | 🔜 | M29, der Online-Ausbau |
-| Paarung / Wartezimmer; Sitzungs-Verschlüsselung | 🔜 | M29, der Online-Ausbau |
-| Nachspiel-/Wiederholungs-Aufzeichnung des Spiels | 🔜 | M29; die Bildbackung deckt nur Schnitte |
+| Vorhersage / Rückspulung des Clients | ✅ | M29, `re-net`; die Zwilling-Maschine und der Gleichlauf-Beweis lesen durch `draht.rolle` (Kiste G) |
+| Paarung / Wartezimmer; Sitzungs-Verschlüsselung | 🟡 | M29 — der Befehls-Strom des Wartezimmers liest durch `draht.wartezimmer` (Kiste G); die Sitzungs-Verschlüsselung wartet noch |
+| Nachspiel-/Wiederholungs-Aufzeichnung des Spiels | ✅ | M29 — die RPL1-Aufzeichnung in `re-net`, lesbar durch `draht.nachspiel` (Kiste G); die Bildbackung deckt auch Schnitte |
 | Wolken-Spielstände | 🅿️ | Plattform-Arbeit, nicht verplant |
 
 ## I. Skript und Mod-Pflege
