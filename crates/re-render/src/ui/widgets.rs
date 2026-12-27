@@ -662,6 +662,13 @@ impl<'a> Ui<'a> {
         clicked
     }
 
+    /// Randlose Klickflaeche ohne Deko: liefert (ueberfahren, geklickt)
+    /// mit denselben Beanspruchungs-Regeln wie `interact` — fuer
+    /// Icon-Buttons in Zeilen (z. B. das Auge im Outliner).
+    pub fn clickable(&mut self, id: &str, r: Rect) -> (bool, bool) {
+        self.interact(id, r)
+    }
+
     /// Listen-/Baumzeile mit Auswahlfarbe; `true` beim Klick.
     pub fn selectable(&mut self, id: &str, r: Rect, text: &str, selected: bool) -> bool {
         let r = snap(r);

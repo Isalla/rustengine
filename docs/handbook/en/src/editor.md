@@ -121,7 +121,11 @@ flyouts, and prints a right-aligned shortcut column beside the entries
 that have a binding in the manifest. Menu items, toolbar buttons and
 keys all address the same capability doors, and the Window menu drives
 the dock through `editor.tab.aktivieren`, so an agent can bring a tab
-group forward just like the mouse.
+group forward just like the mouse. The outliner follows the UE model
+too: a live search field filters the rows by name, and an eye per row
+toggles the `Visible` component through the same `ecs.*` doors — a
+hidden entity drops out of the pick pass (`level.pick`) just like it
+dims in the list.
 
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,

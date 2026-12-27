@@ -122,7 +122,11 @@ Flyout zwei Ebenen tief und stellt gebundenen Einträgen die Kurtzel-
 Spalte rechts bei. Menüpunkte, Werkzeugleisten-Knöpfe und Tasten
 adressieren dieselben Capability-Türen, und das Fenster-Menü steuert
 das Dock über `editor.tab.aktivieren` — damit holt auch die Agentin
-eine Tab-Gruppe nach vorne wie die Maus.
+eine Tab-Gruppe nach vorne wie die Maus. Der Outliner folgt dem UE-Vorbild:
+ein Suchfeld filtert die Zeilen live am Namen, und ein Auge pro Zeile
+schaltet die `Visible`-Component über dieselben `ecs.*`-Türen — eine
+ausgeblendete Entity fällt auch im Pick-Pass (`level.pick`) weg, genau
+wie sie in der Liste verblasst.
 
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,

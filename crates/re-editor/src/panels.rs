@@ -9,7 +9,7 @@
 use serde_json::{json, Value};
 
 use re_render::ui::widgets::{Ui, UiInput};
-use re_render::ui::{DockEdge, FontAtlas, PanelPlacement, Rect, Theme};
+use re_render::ui::{DockEdge, FontAtlas, PanelPlacement, Rect, Rgba, Theme};
 
 use crate::context::EditorContext;
 use std::collections::HashMap;
@@ -62,6 +62,8 @@ pub struct PanelState {
     pub api_pfad: String,
     pub api_filt: String,
     pub api_gewaehlt: Option<(String, String)>,
+    /// Suchtext im Outliner (Kiste UE2) — live-Filter auf die Namen.
+    pub out_suche: String,
     /// Geöffnetes Aufklapp-Menü (Menü-id) oder None.
     pub open_menu: Option<String>,
     /// Von einem Tab-Knopf angeforderte Aktivierung — die App setzt sie
@@ -594,6 +596,11 @@ pub fn draw_drag_ghost(ui: &mut Ui, theme: &Theme, atlas: &FontAtlas, label: &st
     );
 }
 
+/// Farbe mit eigenem Alpha-Wert (0.0..1.0) — für Icon- und Blend-Töne.
+fn dim_alpha(c: Rgba, a: f32) -> Rgba {
+    [c[0], c[1], c[2], a]
+}
+
 /// Anzeigename einer Entity: Name-Component, sonst rohe Index-Form.
 fn entity_name(ctx: &EditorContext, e: u32) -> String {
     ctx.call(
@@ -605,8 +612,97 @@ fn entity_name(ctx: &EditorContext, e: u32) -> String {
     .unwrap_or_else(|| format!("Entity #{e}"))
 }
 
+/// Ist die Entity im Outliner sichtbar (Component `Visible`)? Fehlt
+/// die Component, gilt die Welt-Wahrheit: unsichtbar nur, wenn sie
+/// explizit gesetzt wurde.
+fn out_sichtbar(ctx: &EditorContext, e: u32) -> bool {
+    ctx.call(
+        "ecs.entity.get",
+        json!({ "entity": e, "component": "Visible" }),
+    )
+    .ok()
+    .and_then(|v| v.get("wert")?.get("value")?.as_bool())
+    .unwrap_or(true)
+}
+
+/// Das Auge in der Outliner-Zeile (Kiste UE2): Klick schaltet die
+/// `Visible`-Component über die ecs-Türen — dieselben wie für die
+/// Agentin (ADR-0007). Blendet die Welt die Entity aus, entfaellt sie
+/// auch als Pick-Ziel (`level.pick`) — unsichtbar gilt auch fuer die
+/// Maus.
+fn out_auge(ui: &mut Ui, r: Rect, ctx: &EditorContext, st: &mut PanelState, e: u32) {
+    let (hovered, clicked) = ui.clickable(&format!("outliner/auge/{e}"), r);
+    let sichtbar = out_sichtbar(ctx, e);
+    let farbe = if !sichtbar {
+        ui.theme.colors.text_dim
+    } else if hovered {
+        ui.theme.colors.text
+    } else {
+        dim_alpha(ui.theme.colors.text, 0.66)
+    };
+    let (cx, cy) = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+    let (hw, hb) = (r.w * 0.34, r.h * 0.21);
+    let (links, rechts) = (cx - hw * 1.7, cx + hw * 1.7);
+    for ky in [cy - hb, cy + hb] {
+        ui.draw.line(links, ky, cx, cy - hb, 1.0, farbe);
+        ui.draw.line(cx, cy + hb, rechts, ky, 1.0, farbe);
+    }
+    ui.draw.stroke(
+        Rect::new(cx - hw, cy - hb * 1.25, hw * 2.0, hb * 2.5),
+        1.0,
+        farbe,
+    );
+    if !sichtbar {
+        ui.draw.line(links, cy + hb, rechts, cy - hb, 1.2, farbe);
+    }
+    if clicked {
+        let neu = !sichtbar;
+        if ctx
+            .call(
+                "ecs.entity.set",
+                json!({ "entity": e, "component": "Visible", "wert": { "value": neu } }),
+            )
+            .is_ok()
+        {
+            return;
+        }
+        // Component fehlt: erst die Vorgabe anlegen, dann setzen —
+        // `ecs.component.add` nimmt kein Wert-Argument entgegen.
+        if ctx
+            .call(
+                "ecs.component.add",
+                json!({ "entity": e, "component": "Visible" }),
+            )
+            .is_ok()
+            && ctx
+                .call(
+                    "ecs.entity.set",
+                    json!({ "entity": e, "component": "Visible", "wert": { "value": neu } }),
+                )
+                .is_err()
+        {
+            st.log(format!("Auge: Visible bei Entity #{e} nicht setzbar"));
+        }
+    }
+}
+
+/// Filtert Entities gegen den Suchtext: Name oder rohe Index-Form,
+/// case-insensitiv (Kiste UE2 — UE-Parallele zum Suchfeld oben).
+fn filter_sichtbar(ctx: &EditorContext, ids: &[u32], suche: &str) -> Vec<u32> {
+    if suche.trim().is_empty() {
+        return ids.to_vec();
+    }
+    let filt = suche.trim().to_lowercase();
+    ids.iter()
+        .copied()
+        .filter(|e| entity_name(ctx, *e).to_lowercase().contains(&filt))
+        .collect()
+}
+
 /// Outliner: Entity-Liste über `ecs.entities`, Klick selektiert über
-/// `editor.selection.set`.
+/// `editor.selection.set`. Kiste UE2 nach dem Vorbild von UE: Suchfeld
+/// oben (filtert live am Namen) und ein Auge pro Zeile (blendet über
+/// die `Visible`-Component aus — inklusive Pick-Pass).
 pub fn draw_outliner(
     ui: &mut Ui,
     pl: &PanelPlacement,
@@ -616,6 +712,24 @@ pub fn draw_outliner(
     st: &mut PanelState,
 ) {
     let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    // Suchfeld (UE: oben im Outliner, live ueber dem Namen filternd).
+    let mut y = body.y + pad * 0.5;
+    let suche_feld = Rect::new(body.x + pad, y, (body.w - pad * 2.0).max(40.0), row * 0.9);
+    ui.text_field("outliner/suche", suche_feld, &mut st.out_suche);
+    let trenn = body.x + pad;
+    ui.draw.line(
+        trenn,
+        y + row * 0.9 + 2.0,
+        body.right() - pad,
+        y + row * 0.9 + 2.0,
+        1.0,
+        theme.colors.border,
+    );
+    y += row * 0.9 + 5.0;
+
+    let liste = Rect::new(body.x, y, body.w, (body.bottom() - y).max(0.0));
     let entities: Vec<u32> = ctx
         .call("ecs.entities", json!({}))
         .ok()
@@ -626,36 +740,76 @@ pub fn draw_outliner(
                 .collect()
         })
         .unwrap_or_default();
-    if entities.is_empty() {
+    let sichtbar = filter_sichtbar(ctx, &entities, &st.out_suche);
+    if sichtbar.is_empty() {
         let line_h = atlas.measure(0, "Ag", 0.0)[1];
+        let hinweis = if entities.is_empty() {
+            "—"
+        } else {
+            "kein Treffer"
+        };
         ui.draw.text(
             atlas,
             0,
-            "—",
-            body.x + theme.metrics.pad,
-            body.y + theme.metrics.pad,
+            hinweis,
+            body.x + pad,
+            liste.y + pad,
             line_h,
             theme.colors.text_dim,
         );
         return;
     }
-    let row = theme.metrics.row_h;
-    let content_h = entities.len() as f32 * row;
-    let off = ui.scroll("outliner/scroll", body, content_h);
-    ui.draw.push_clip(body);
-    for (i, e) in entities.iter().enumerate() {
+    let content_h = sichtbar.len() as f32 * row;
+    let off = ui.scroll("outliner/scroll", liste, content_h);
+    ui.draw.push_clip(liste);
+    for (i, e) in sichtbar.iter().enumerate() {
         let name = entity_name(ctx, *e);
         let r = Rect::new(
             body.x,
-            body.y + i as f32 * row - off,
+            liste.y + i as f32 * row - off,
             (body.w - 5.0).max(0.0),
             row,
         );
-        if ui.selectable(&format!("outliner/{e}"), r, &name, st.selected == Some(*e)) {
+        // Auge links (UE: erst Icon, dann Name); ausgeblendete Namen
+        // sind zusätzlich getönt.
+        let auge = Rect::new(
+            r.x + pad * 0.5,
+            r.y + (row * 0.2).max(0.0),
+            row * 0.6,
+            row * 0.6,
+        );
+        let text = Rect::new(
+            auge.right() + pad * 0.5,
+            r.y,
+            r.right() - auge.right() - pad,
+            r.h,
+        );
+        if ui.selectable(
+            &format!("outliner/{e}"),
+            text,
+            &name,
+            st.selected == Some(*e),
+        ) {
             st.selected = Some(*e);
             st.edits.clear();
             let _ = ctx.call("editor.selection.set", json!({ "ids": [e] }));
         }
+        if !out_sichtbar(ctx, *e) {
+            // Getönte Wiederholung über der Auswahl: das Auge sagt,
+            // was mit der Entity los ist, auch bei Auswahl.
+            ui.draw.rect(r, dim_alpha(theme.colors.panel, 0.55));
+            let line_h = atlas.measure(0, "Ag", 0.0)[1];
+            ui.draw.text(
+                atlas,
+                0,
+                &name,
+                text.x,
+                text.y + ((text.h - line_h) * 0.5).max(0.0),
+                line_h,
+                theme.colors.text_dim,
+            );
+        }
+        out_auge(ui, auge, ctx, st, *e);
     }
     ui.draw.pop_clip();
 }
@@ -4429,6 +4583,116 @@ mod tests {
             "Unterknopf ruft durch seine Tür: {:?}",
             pst.log
         );
+    }
+
+    /// Kiste UE2: Der Outliner filtert live am Suchtext und das Auge
+    /// schaltet die `Visible`-Component — beides ausschließlich über
+    /// die ecs-Türen (ADR-0007: Panel und Agentin teilen dieselbe Welt).
+    #[test]
+    fn outliner_filter_und_auge_wirken_ueber_tueren() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let ids: Vec<u32> = {
+            let mut w = ctx.world.lock().unwrap();
+            ["Player", "Lager-Halle", "Sendeantenne"]
+                .iter()
+                .map(|name| {
+                    let e = w.spawn();
+                    w.insert(e, re_core::transform::Transform::default());
+                    w.insert(e, crate::outliner::Name::new(*name));
+                    e.index()
+                })
+                .collect()
+        };
+        // Unit-Ebene: Filter case-insensitiv, leerer Text = alles.
+        assert_eq!(filter_sichtbar(&ctx, &ids, ""), ids);
+        assert_eq!(filter_sichtbar(&ctx, &ids, " LAGER "), vec![ids[1]]);
+        assert!(filter_sichtbar(&ctx, &ids, "nichts").is_empty());
+
+        // UI-Ebene: Suchfeld vorbelegt, Klick auf die Trefferzeile
+        // selektiert nur sie — Klick auf eine ausgefilterte Zeile nicht.
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let chrome = theme.metrics.row_h * 2.0 + 4.0;
+        let dock = Rect::new(0.0, chrome, 1280.0, 720.0 - chrome - theme.metrics.row_h);
+        let placements = dock_layout(
+            &preset.manifest.dock,
+            dock,
+            theme.metrics.tab_h,
+            theme.metrics.splitter,
+        );
+        let out = placements
+            .iter()
+            .find(|p| p.panel == "outliner")
+            .expect("Outliner-Panel im ue5-Preset");
+        pst.out_suche = "sende".into();
+        let row = theme.metrics.row_h;
+        let pad = theme.metrics.pad;
+        let body = Rect::new(out.rect.x, out.rect.y + row, out.rect.w, out.rect.h - row);
+        let liste_y = body.y + pad * 0.5 + row * 0.9 + 5.0;
+        let zeile = |i: usize| {
+            Rect::new(
+                body.x,
+                liste_y + i as f32 * row,
+                (body.w - 5.0).max(0.0),
+                row,
+            )
+        };
+        let klick = |x: f32, y: f32| UiInput {
+            pointer: Some([x, y]),
+            pressed: true,
+            released: true,
+            ..input()
+        };
+        // Trefferzeile (Index 0): Sendeantenne wird selektiert.
+        let z0 = zeile(0);
+        {
+            let inp = klick(z0.x + row + 20.0, z0.y + row * 0.5);
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_outliner(&mut ui, out, theme, &atlas, &ctx, &mut pst);
+            ui.end();
+        }
+        assert_eq!(pst.selected, Some(ids[2]), "Trefferzeile selektiert");
+        // Zweite Zeile existiert nicht (alles ausgefiltert): kein Klick.
+        let z1 = zeile(1);
+        {
+            let inp = klick(z1.x + row + 20.0, z1.y + row * 0.5);
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_outliner(&mut ui, out, theme, &atlas, &ctx, &mut pst);
+            ui.end();
+        }
+        assert_eq!(
+            pst.selected,
+            Some(ids[2]),
+            "ausgefilterte Zeile greift nicht"
+        );
+        // Auge der Trefferzeile: blendet über die Türen aus — die
+        // Component fehlt noch, der Klick legt sie erst an (add+set).
+        assert!(out_sichtbar(&ctx, ids[2]));
+        let auge = Rect::new(
+            z0.x + pad * 0.5,
+            z0.y + (row * 0.2).max(0.0),
+            row * 0.6,
+            row * 0.6,
+        );
+        {
+            let inp = klick(auge.x + auge.w * 0.5, auge.y + auge.h * 0.5);
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_outliner(&mut ui, out, theme, &atlas, &ctx, &mut pst);
+            ui.end();
+        }
+        assert!(!out_sichtbar(&ctx, ids[2]), "Auge blendet über Visible aus");
+        // Nochmal klicken: wieder sichtbar — dasselbe Spiel rückwärts.
+        {
+            let inp = klick(auge.x + auge.w * 0.5, auge.y + auge.h * 0.5);
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_outliner(&mut ui, out, theme, &atlas, &ctx, &mut pst);
+            ui.end();
+        }
+        assert!(out_sichtbar(&ctx, ids[2]), "zweiter Klick schaltet zurück");
     }
 
     /// Animation Box C: das `anim`-Preset bindet gültig, das Timeline-

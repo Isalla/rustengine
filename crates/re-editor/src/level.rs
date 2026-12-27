@@ -146,12 +146,20 @@ pub struct PickTreffer {
 /// Transform. Welt-Sperre haelt der Aufrufer — hier wird nichts
 /// zweites gesperrt. Die Huelle ist achsparallel zur Welt (Rotation
 /// wird bewusst nicht mitgenommen: Referenz-Kern ohne Trafo-Kette).
+/// Kiste UE2: eine ausgeblendete Entity (Component `Visible` mit
+/// `value == false`) traegt nicht mehr bei — das Auge im Outliner
+/// blendet sie also auch fuer die Maus aus.
 fn pick_ziele(w: &World) -> Vec<(u32, PickBox, [f32; 3], Option<String>)> {
     let mut ziele = Vec::new();
     for e in w.entities() {
         let (Some(h), Some(tf)) = (w.get::<PickBox>(e), w.get::<Transform>(e)) else {
             continue;
         };
+        if w.get::<crate::outliner::Visible>(e)
+            .is_some_and(|v| !v.value)
+        {
+            continue;
+        }
         ziele.push((
             e.index(),
             *h,
@@ -1683,6 +1691,41 @@ mod tests {
         assert_eq!(ray_aabb([0.0, 0.0, 5.0], r, min, max), Some(0.0));
         // Rueckwaerts zaehlt nicht (t >= 0).
         assert_eq!(ray_aabb(o, [0.0, 0.0, -1.0], min, max), None);
+    }
+
+    #[test]
+    fn ausgeblendete_entity_wird_nicht_gepickt() {
+        // Kiste UE2: das Auge im Outliner (Component `Visible`) nimmt
+        // die Entity auch aus dem Pick-Pass — dieselbe Wahrheit, die
+        // die Agentin über `level.pick` sieht.
+        let ctx = EditorContext::new(glam::Vec3::ZERO);
+        let sichtbar = korper(&ctx, "Sichtbar", [0.0, 0.0, 10.0], 1.0);
+        let versteckt = korper(&ctx, "Versteckt", [0.0, 0.0, 5.0], 1.0);
+        ctx.call(
+            "ecs.component.add",
+            json!({ "entity": versteckt, "component": "Visible" }),
+        )
+        .unwrap();
+        ctx.call(
+            "ecs.entity.set",
+            json!({ "entity": versteckt, "component": "Visible",
+                "wert": { "value": false } }),
+        )
+        .unwrap();
+        // Kamera schaut auf +Z: die nähere Huelle ist versteckt, also
+        // gewinnt die fernere sichtbare.
+        let out = ctx.call("level.pick", json!({})).unwrap();
+        assert_eq!(out["treffer"]["entity"], json!(sichtbar));
+        assert_eq!(out["treffer"]["name"], json!("Sichtbar"));
+        // Wieder eingeschaltet verdeckt sie die ferne wieder.
+        ctx.call(
+            "ecs.entity.set",
+            json!({ "entity": versteckt, "component": "Visible",
+                "wert": { "value": true } }),
+        )
+        .unwrap();
+        let out = ctx.call("level.pick", json!({})).unwrap();
+        assert_eq!(out["treffer"]["entity"], json!(versteckt));
     }
 
     #[test]
