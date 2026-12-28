@@ -221,10 +221,31 @@ announces itself with five representative capabilities and hides by
 default, so every image pin stayed bit-identical; the registry now
 counts 398 tools and 23 panels — one face, no new door.
 
+Kiste UE12 gave the generative kernel its own face. The fourteen
+`pcg.*` doors — world id, layer streams, chapter scatter, clipmap
+cells, streamer marches, maps, inpaint, bake, graphs and hand-edit
+authorisation — had one thing in common: none had a widget, yet every
+one read from the same parameters document. The new **Procedural
+panel** is a workbench on exactly that document: its text field is
+the single entrance, a template button hands the kernel a two-layer
+starter document, and the plan — headings, one field per schema key,
+a toggle for the boolean, one button per door — is again built from
+the doors' own schemas, so it cannot rot. Compound shapes are split
+honestly: coordinate pairs become two number fields (both or a
+report), node chains and edit lists become JSON text fields, and
+whole numbers leave as integers because several doors demand them.
+A door that answers with a `dokument_neu` — the graph build, the
+paint set — holds it ready to adopt, and the workbench keeps working
+on the returned world. Empty fields are never sent; the door keeps
+its default and its refusal of a missing one stays an honest report
+line. The panel announces itself through five representative doors
+and hides by default, so every image pin stayed bit-identical; the
+registry now counts 398 tools and 24 panels — one face, no new door.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice and the assistant — every button a door, every door
-auditable (`editor.registry.audit`: 398 tools / 23 panels / zero
+auditable (`editor.registry.audit`: 398 tools / 24 panels / zero
 problems, December 2026). The editor even boots its own intro: when
 the project's sequence library names a sequence, the cutscene player
 drives the first frames — and stays silent when none is set.

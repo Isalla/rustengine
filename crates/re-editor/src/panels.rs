@@ -138,6 +138,21 @@ pub struct PanelState {
     /// Kiste UE11: Klick-Wunsch (Tuername); der nächste Durchgang fuellt
     /// die Argumente aus den Feldern und fuehrt aus.
     pub meer_klick: Option<String>,
+    /// Kiste UE12: das Parameters-Dokument der PCG-Werkbank als
+    /// JSON-Einzeile — gemeinsamer Eingang aller `pcg.`-Tueren.
+    pub pcg_dok: String,
+    /// Kiste UE12: Zahlen- und Textfelder der PCG-Werkbank. Leere
+    /// Felder sendet das Panel nicht — die Tuer meint dann ihre Vorgabe.
+    pub pcg_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE12: letzte Meldung der PCG-Werkbank (Ergebnis oder Fehler).
+    pub pcg_ber: String,
+    /// Kiste UE12: Klick-Wunsch (Tuername oder „uebernehmen"); der
+    /// nächste Durchgang fuellt die Argumente aus dem Dokument und den
+    /// Feldern und fuehrt aus.
+    pub pcg_klick: Option<String>,
+    /// Kiste UE12: das zuletzt von einer Tuer zurueckgemeldete
+    /// „dokument_neu" (JSON-Einzeile) — bereit zum Uebernehmen.
+    pub pcg_dok_neu: Option<String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -3215,7 +3230,7 @@ pub const MEER_LISTEN: &[&str] = &[
 pub const MEER_BOOLS: &[&str] = &["mit_hohen", "mit_netz", "mit_normalen"];
 
 /// Ein Punkt des Layout-Plans (aus den Schemata gebaut, nicht erfunden).
-pub enum MeerPunkt {
+pub enum WerkbankPunkt {
     Titel(&'static str),
     Feld(String),
     Schalter(String),
@@ -3226,7 +3241,7 @@ pub enum MeerPunkt {
 /// einmal, bei der ersten Tuer, die es braucht), dann je Tuer ihr
 /// Umschalter und ihr Knopf. Oeffentlich, damit der Test die Knopfe
 /// gegen die Registry zaehlen kann.
-pub fn meer_plan(ctx: &EditorContext) -> Vec<MeerPunkt> {
+pub fn meer_plan(ctx: &EditorContext) -> Vec<WerkbankPunkt> {
     let specs = ctx.capabilities.specs();
     let schema = |tuer: &str| -> Vec<String> {
         specs
@@ -3242,7 +3257,7 @@ pub fn meer_plan(ctx: &EditorContext) -> Vec<MeerPunkt> {
     let mut letzter = "";
     for z in MEER_ZEILEN {
         if z.abschnitt != letzter {
-            plan.push(MeerPunkt::Titel(z.abschnitt));
+            plan.push(WerkbankPunkt::Titel(z.abschnitt));
             letzter = z.abschnitt;
         }
         for f in schema(z.tuer) {
@@ -3251,12 +3266,12 @@ pub fn meer_plan(ctx: &EditorContext) -> Vec<MeerPunkt> {
             }
             gemalt.push(f.clone());
             if MEER_BOOLS.contains(&f.as_str()) {
-                plan.push(MeerPunkt::Schalter(f));
+                plan.push(WerkbankPunkt::Schalter(f));
             } else {
-                plan.push(MeerPunkt::Feld(f));
+                plan.push(WerkbankPunkt::Feld(f));
             }
         }
-        plan.push(MeerPunkt::Knopf(z.tuer));
+        plan.push(WerkbankPunkt::Knopf(z.tuer));
     }
     plan
 }
@@ -3387,8 +3402,8 @@ pub fn draw_meer(
     let mut hoehe = bericht_zeilen + werk_hoehe + pad;
     for p in &plan {
         hoehe += match p {
-            MeerPunkt::Titel(_) => row + pad * 0.5,
-            MeerPunkt::Feld(_) | MeerPunkt::Schalter(_) | MeerPunkt::Knopf(_) => row,
+            WerkbankPunkt::Titel(_) => row + pad * 0.5,
+            WerkbankPunkt::Feld(_) | WerkbankPunkt::Schalter(_) | WerkbankPunkt::Knopf(_) => row,
         };
     }
     let off = ui.scroll("meer/scroll", body, hoehe);
@@ -3427,13 +3442,13 @@ pub fn draw_meer(
     let bes_w = (breite * 0.42).max(70.0);
     for p in &plan {
         match p {
-            MeerPunkt::Titel(text) => {
+            WerkbankPunkt::Titel(text) => {
                 y += pad * 0.5;
                 ui.draw
                     .text(atlas, 1, text, x, y, line_h, theme.colors.text);
                 y += row;
             }
-            MeerPunkt::Feld(schluessel) => {
+            WerkbankPunkt::Feld(schluessel) => {
                 ui.draw.text(
                     atlas,
                     0,
@@ -3457,7 +3472,7 @@ pub fn draw_meer(
                 st.meer_felder.insert(schluessel.clone(), puffer);
                 y += row;
             }
-            MeerPunkt::Schalter(schluessel) => {
+            WerkbankPunkt::Schalter(schluessel) => {
                 let an = st
                     .meer_felder
                     .get(schluessel.as_str())
@@ -3481,11 +3496,464 @@ pub fn draw_meer(
                 }
                 y += row;
             }
-            MeerPunkt::Knopf(tuer) => {
+            WerkbankPunkt::Knopf(tuer) => {
                 let bes = theme.label(tuer);
                 let kw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
                 if ui.button(&format!("meer.tuer/{tuer}"), Rect::new(x, y, kw, row), bes) {
                     st.meer_klick = Some((*tuer).to_string());
+                }
+                y += row;
+            }
+        }
+    }
+    ui.draw.pop_clip();
+}
+
+// ── Kiste UE12: PCG-Werkbank ──────────────────────────────────────────────
+
+/// Eine Zeile des PCG-Werkbank-Plans: Tuer und ihr Abschnitt.
+pub struct PcgZeile {
+    pub tuer: &'static str,
+    pub abschnitt: &'static str,
+}
+
+/// Die 14 prozeduralen Tueren der Werkbank, in Anzeigereihenfolge.
+/// Ein Paritaetstest vergleicht diese Liste gegen die Registry.
+pub const PCG_ZEILEN: &[PcgZeile] = &[
+    PcgZeile {
+        tuer: "pcg.describe",
+        abschnitt: "Dokument",
+    },
+    PcgZeile {
+        tuer: "pcg.variation",
+        abschnitt: "Dokument",
+    },
+    PcgZeile {
+        tuer: "pcg.strom",
+        abschnitt: "Stroeme",
+    },
+    PcgZeile {
+        tuer: "pcg.feld",
+        abschnitt: "Stroeme",
+    },
+    PcgZeile {
+        tuer: "pcg.chip",
+        abschnitt: "Kapitel",
+    },
+    PcgZeile {
+        tuer: "pcg.zelle",
+        abschnitt: "Kapitel",
+    },
+    PcgZeile {
+        tuer: "pcg.stream",
+        abschnitt: "Streamer",
+    },
+    PcgZeile {
+        tuer: "pcg.karte",
+        abschnitt: "Karten",
+    },
+    PcgZeile {
+        tuer: "pcg.wert",
+        abschnitt: "Karten",
+    },
+    PcgZeile {
+        tuer: "pcg.inpaint",
+        abschnitt: "Edits",
+    },
+    PcgZeile {
+        tuer: "pcg.ueber",
+        abschnitt: "Edits",
+    },
+    PcgZeile {
+        tuer: "pcg.backe",
+        abschnitt: "Edits",
+    },
+    PcgZeile {
+        tuer: "pcg.graph",
+        abschnitt: "Graphen",
+    },
+    PcgZeile {
+        tuer: "pcg.erzeuge",
+        abschnitt: "Graphen",
+    },
+];
+
+/// Felder, die das Panel nie aus dem Schema malt: `dokument` wohnt im
+/// eigenen Textfeld ueber dem Plan — es ist JSON, kein Formularwert.
+pub const PCG_BLOCKE: &[&str] = &["dokument"];
+
+/// Boolesche Felder der Werkbank: der Umschalter setzt sie auf „wahr"
+/// oder leer; leer sendet das Feld gar nicht (Vorgabe der Tuer).
+pub const PCG_BOOLS: &[&str] = &["punkte"];
+
+/// Schema-Felder mit zusammengesetzter oder freier Gestalt: sie bekommen
+/// diese Panel-Schluessel — ein Zahlenpaar zwei Felder, ein freies
+/// JSON-Stueck eines, das vor dem Senden gelesen wird.
+pub const PCG_GEBAUDE: &[(&str, &[&str])] = &[
+    ("von", &["von_a", "von_b"]),
+    ("bis", &["bis_a", "bis_b"]),
+    ("zelle", &["zelle_a", "zelle_b"]),
+    ("position", &["pos_a", "pos_b"]),
+    ("anker", &["anker_a", "anker_b"]),
+    ("knoten", &["knoten_json"]),
+    ("edite", &["edite_json"]),
+];
+
+/// Die Panel-Schluessel, hinter denen ein Schema-Feld editierbar wird.
+fn pcg_schluessel(feld: &str) -> Vec<String> {
+    match PCG_GEBAUDE.iter().find(|(f, _)| *f == feld) {
+        Some((_, schl)) => schl.iter().map(|s| s.to_string()).collect(),
+        None => vec![feld.to_string()],
+    }
+}
+
+/// Der Layout-Plan der Werkbank: je Abschnitt die Felder ihrer Tueren
+/// (jedes Feld einmal, bei der ersten Tuer, die es braucht), dann je
+/// Tuer ihr Umschalter und ihr Knopf. Oeffentlich, damit der Test die
+/// Knopfe gegen die Registry zaehlen kann.
+pub fn pcg_plan(ctx: &EditorContext) -> Vec<WerkbankPunkt> {
+    let specs = ctx.capabilities.specs();
+    let schema = |tuer: &str| -> Vec<String> {
+        specs
+            .iter()
+            .find(|s| s.name == tuer)
+            .and_then(|s| s.params.get("felder"))
+            .and_then(|f| f.as_object())
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default()
+    };
+    let mut plan = Vec::new();
+    let mut gemalt: Vec<String> = Vec::new();
+    let mut letzter = "";
+    for z in PCG_ZEILEN {
+        if z.abschnitt != letzter {
+            plan.push(WerkbankPunkt::Titel(z.abschnitt));
+            letzter = z.abschnitt;
+        }
+        for f in schema(z.tuer) {
+            if PCG_BLOCKE.contains(&f.as_str()) {
+                continue;
+            }
+            for s in pcg_schluessel(&f) {
+                if gemalt.contains(&s) {
+                    continue;
+                }
+                gemalt.push(s.clone());
+                if PCG_BOOLS.contains(&s.as_str()) {
+                    plan.push(WerkbankPunkt::Schalter(s));
+                } else {
+                    plan.push(WerkbankPunkt::Feld(s));
+                }
+            }
+        }
+        plan.push(WerkbankPunkt::Knopf(z.tuer));
+    }
+    plan
+}
+
+/// Einstiegsvorlage der Werkbank: ein Dokument mit zwei Schichten, in
+/// der Form, die der Kernel abnickt — `pcg.describe` meldet es gluettig.
+/// Die Saat ist duenn (0.02/m²), damit auch eine Clipmap-Zelle mit
+/// mehreren Stufen unter der Punkte-Kappe bleibt.
+pub const PCG_VORLAGE: &str = concat!(
+    r#"{"gelaende":{"okaven":4,"hoehe":12.0},"#,
+    r#""streusaat":{"dichte":0.02,"art":"wiese"}}"#,
+);
+
+/// Text eines Feldes, trimmt; leer ist kein Feld.
+fn pcg_text(st: &PanelState, schluessel: &str) -> Option<String> {
+    st.pcg_felder
+        .get(schluessel)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Zahlenfeld-Gabe: ganze Zahlen gehen als Ganzzahlen hinaus — mehrere
+/// Tueren verlangen welche (`as_i64` versagt bei Fliesskommata).
+fn pcg_zahl(st: &PanelState, schluessel: &str) -> Result<Option<Value>, String> {
+    match pcg_text(st, schluessel) {
+        None => Ok(None),
+        Some(text) => match text.parse::<f64>().ok().filter(|v| v.is_finite()) {
+            Some(v) if v.fract() == 0.0 && v.abs() < 1e15 => Ok(Some(json!(v as i64))),
+            Some(v) => Ok(Some(json!(v))),
+            None => Err(format!("Feld {schluessel}: keine Zahl ({text})")),
+        },
+    }
+}
+
+/// Ein Zahlenpaar als Zweierfeld: beide Haelften oder keine — eine
+/// halbe Koordinate waere eine Luege, also meldet sie das Panel selbst.
+fn pcg_paar(st: &PanelState, name: &str, a: &str, b: &str) -> Result<Option<Value>, String> {
+    match (pcg_zahl(st, a)?, pcg_zahl(st, b)?) {
+        (Some(x), Some(y)) => Ok(Some(json!([x, y]))),
+        (None, None) => Ok(None),
+        _ => Err(format!("Feld {name}: beide Zahlen noetig ({a}, {b})")),
+    }
+}
+
+/// Ein Feld mit freiem JSON-Text (Knoten-Kette, Edit-Liste).
+fn pcg_json(st: &PanelState, schluessel: &str) -> Result<Option<Value>, String> {
+    match pcg_text(st, schluessel) {
+        None => Ok(None),
+        Some(text) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|e| format!("Feld {schluessel}: kein JSON ({e})")),
+    }
+}
+
+/// Die Tuer-Gaben: das Dokument aus seinem Textfeld, den Rest aus dem
+/// Feldplan — leere Felder fehlen (die Tuer meint dann ihre Vorgabe),
+/// ganze Zahlen bleiben welche, Paare und JSON werden zusammengefuegt.
+/// Err meldet den ersten unauloesbaren Feldtext, damit die Meldung
+/// ehrlich bleibt.
+fn pcg_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    if st.pcg_dok.trim().is_empty() {
+        return Err("Dokument ist leer".into());
+    }
+    let dok: Value =
+        serde_json::from_str(&st.pcg_dok).map_err(|e| format!("Dokument ist kein JSON ({e})"))?;
+    let mut arg = serde_json::Map::new();
+    arg.insert("dokument".into(), dok);
+    for schluessel in ["schicht", "graph", "karte", "wirkung", "art"] {
+        if let Some(text) = pcg_text(st, schluessel) {
+            arg.insert(schluessel.to_string(), json!(text));
+        }
+    }
+    for schluessel in [
+        "zaehler",
+        "anzahl",
+        "okaven",
+        "x",
+        "z",
+        "y",
+        "cx",
+        "cz",
+        "kante",
+        "stufe",
+        "basis",
+        "frames",
+        "radius",
+        "stufen",
+        "inflight",
+        "budget_bytes",
+        "skala",
+        "index",
+        "neuer_wert",
+    ] {
+        if let Some(wert) = pcg_zahl(st, schluessel)? {
+            arg.insert(schluessel.to_string(), wert);
+        }
+    }
+    if pcg_text(st, "punkte").is_some() {
+        arg.insert("punkte".into(), json!(true));
+    }
+    for (name, a, b) in [
+        ("von", "von_a", "von_b"),
+        ("bis", "bis_a", "bis_b"),
+        ("zelle", "zelle_a", "zelle_b"),
+        ("position", "pos_a", "pos_b"),
+    ] {
+        if let Some(wert) = pcg_paar(st, name, a, b)? {
+            arg.insert(name.to_string(), wert);
+        }
+    }
+    // Die freien Stuecke gehoeren je einer Tuer: Anker Listen dem
+    // Streamer, Knoten dem Graphen, Edite der Uebermalung.
+    if tuer == "pcg.stream" {
+        if let Some(wert) = pcg_paar(st, "anker", "anker_a", "anker_b")? {
+            arg.insert("anker".into(), json!([wert]));
+        }
+    } else if tuer == "pcg.graph" {
+        if let Some(wert) = pcg_json(st, "knoten_json")? {
+            arg.insert("knoten".into(), wert);
+        }
+    } else if tuer == "pcg.ueber" {
+        if let Some(wert) = pcg_json(st, "edite_json")? {
+            arg.insert("edite".into(), wert);
+        }
+    }
+    Ok(Value::Object(arg))
+}
+
+/// Fuehrt eine Tuer mit Dokument und Feldgaben aus und meldet das
+/// Ergebnis (oder den Fehler) ins Berichtfeld; ein zurueckgemeldetes
+/// „dokument_neu" haelt sie zum Uebernehmen bereit.
+fn pcg_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match pcg_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(ant) => {
+                st.pcg_ber = format!("{tuer} → {}", summarize(&ant));
+                st.pcg_dok_neu = ant
+                    .get("dokument_neu")
+                    .filter(|v| !v.is_null())
+                    .and_then(|v| serde_json::to_string(v).ok());
+            }
+            Err(e) => st.pcg_ber = format!("{tuer} FEHLER: {e}"),
+        },
+        Err(e) => st.pcg_ber = format!("{tuer} VERSAGT: {e}"),
+    }
+}
+
+/// Uebernimmt das zurueckgemeldete Dokument als neuen Werkbank-Text.
+fn pcg_uebernehmen(st: &mut PanelState) {
+    if let Some(neu) = st.pcg_dok_neu.take() {
+        st.pcg_dok = neu;
+        st.pcg_ber = "Dokument ersetzt (dokument_neu)".into();
+    }
+}
+
+/// Die PCG-Werkbank (Kiste UE12): alle prozeduralen Tueren ueber ein
+/// Dokument, scrollend, Meldungen im Berichtfeld. Nichts hier erfindet
+/// Wirkungen — jede Zeile ruft eine Tuer, die es schon gab.
+pub fn draw_pcg(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+
+    // Klick aus dem Vor-Durchgang zuerst abarbeiten — die Meldung steht
+    // dann schon im selben Bild, in dem der Knopf loslaesst.
+    if let Some(tuer) = st.pcg_klick.take() {
+        if tuer == "uebernehmen" {
+            pcg_uebernehmen(st);
+        } else {
+            pcg_ausfuehren(ctx, st, &tuer);
+        }
+    }
+
+    let plan = pcg_plan(ctx);
+    let bericht_zeilen = if st.pcg_ber.is_empty() {
+        0.0
+    } else {
+        let text = summarize(&Value::String(st.pcg_ber.clone()));
+        (text.lines().count().max(1)) as f32 * line_h
+    };
+    let aktion_h = row * 2.0 + pad * 0.5;
+    let mut hoehe = bericht_zeilen + aktion_h + pad;
+    for p in &plan {
+        hoehe += match p {
+            WerkbankPunkt::Titel(_) => row + pad * 0.5,
+            WerkbankPunkt::Feld(_) | WerkbankPunkt::Schalter(_) | WerkbankPunkt::Knopf(_) => row,
+        };
+    }
+    let off = ui.scroll("pcg/scroll", body, hoehe);
+    ui.draw.push_clip(body);
+    let mut y = body.y + pad - off;
+    let x = body.x + pad;
+    let breite = (body.w - pad * 2.0).max(10.0);
+
+    // Berichtfeld: die letzte Meldung, whatever sie sagt.
+    if !st.pcg_ber.is_empty() {
+        let text = summarize(&Value::String(st.pcg_ber.clone()));
+        for zeile in text.lines() {
+            ui.draw
+                .text(atlas, 0, zeile, x, y, line_h, theme.colors.text_dim);
+            y += line_h;
+        }
+        y += pad * 0.5;
+    }
+
+    let bes_w = (breite * 0.42).max(70.0);
+    // Dokumentenzeile: die JSON-Welt als Textfeld (Einzeile).
+    ui.draw.text(
+        atlas,
+        1,
+        theme.label("pcg.feld.dokument"),
+        x,
+        y + ((row - line_h) * 0.5).max(0.0),
+        line_h,
+        theme.colors.text_dim,
+    );
+    ui.text_field(
+        "pcg/dok",
+        Rect::new(x + bes_w, y, (breite - bes_w).max(40.0), row),
+        &mut st.pcg_dok,
+    );
+    y += row + pad * 0.5;
+    // Aktionzeile: Vorlage und Uebernehmen (letzteres nur mit Vorrat).
+    let vorl = theme.label("pcg.action.vorlage");
+    let vw = atlas.measure(0, vorl, 0.0)[0] + pad * 2.0;
+    if ui.button("pcg/vorlage", Rect::new(x, y, vw, row), vorl) {
+        st.pcg_dok = PCG_VORLAGE.to_string();
+        st.pcg_felder.insert("schicht".into(), "streusaat".into());
+    }
+    let ueb = theme.label("pcg.action.uebernehmen");
+    let uw = atlas.measure(0, ueb, 0.0)[0] + pad * 2.0;
+    if st.pcg_dok_neu.is_some()
+        && ui.button("pcg/uebernehmen", Rect::new(x + vw + pad, y, uw, row), ueb)
+    {
+        st.pcg_klick = Some("uebernehmen".into());
+    }
+    y += row + pad;
+
+    for p in &plan {
+        match p {
+            WerkbankPunkt::Titel(text) => {
+                y += pad * 0.5;
+                ui.draw
+                    .text(atlas, 1, text, x, y, line_h, theme.colors.text);
+                y += row;
+            }
+            WerkbankPunkt::Feld(schluessel) => {
+                ui.draw.text(
+                    atlas,
+                    0,
+                    schluessel,
+                    x,
+                    y + ((row - line_h) * 0.5).max(0.0),
+                    line_h,
+                    theme.colors.text_dim,
+                );
+                let fv = x + bes_w;
+                let mut puffer = st
+                    .pcg_felder
+                    .get(schluessel.as_str())
+                    .cloned()
+                    .unwrap_or_default();
+                ui.text_field(
+                    &format!("pcg.feld/{schluessel}"),
+                    Rect::new(fv, y, (breite - bes_w).max(40.0), row),
+                    &mut puffer,
+                );
+                st.pcg_felder.insert(schluessel.clone(), puffer);
+                y += row;
+            }
+            WerkbankPunkt::Schalter(schluessel) => {
+                let an = st
+                    .pcg_felder
+                    .get(schluessel.as_str())
+                    .map(|s| !s.is_empty())
+                    .unwrap_or(false);
+                let knopf = format!(
+                    "{}: {}",
+                    theme.label(schluessel),
+                    if an { "an" } else { "aus" }
+                );
+                let kw = atlas.measure(0, &knopf, 0.0)[0] + pad * 2.0;
+                if ui.button(
+                    &format!("pcg.schalter/{schluessel}"),
+                    Rect::new(x, y, kw, row),
+                    &knopf,
+                ) {
+                    st.pcg_felder.insert(
+                        schluessel.clone(),
+                        if an { String::new() } else { "wahr".into() },
+                    );
+                }
+                y += row;
+            }
+            WerkbankPunkt::Knopf(tuer) => {
+                let bes = theme.label(tuer);
+                let kw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+                if ui.button(&format!("pcg.tuer/{tuer}"), Rect::new(x, y, kw, row), bes) {
+                    st.pcg_klick = Some((*tuer).to_string());
                 }
                 y += row;
             }
@@ -5924,6 +6392,7 @@ pub fn draw_panel(
         "nav" => draw_nav(ui, pl, theme, atlas, ctx, st),
         "terrain" => draw_terrain(ui, pl, theme, atlas, ctx, st),
         "meer" => draw_meer(ui, pl, theme, atlas, ctx, st),
+        "pcg" => draw_pcg(ui, pl, theme, atlas, ctx, st),
         "prof" => draw_prof(ui, pl, theme, atlas, ctx, st),
         "script" => draw_script(ui, pl, theme, atlas, input, ctx, st),
         "material" => draw_material(ui, pl, theme, atlas, ctx, st),
@@ -9016,7 +9485,7 @@ mod tests {
         let knopfe: Vec<&str> = plan
             .iter()
             .filter_map(|p| match p {
-                MeerPunkt::Knopf(t) => Some(*t),
+                WerkbankPunkt::Knopf(t) => Some(*t),
                 _ => None,
             })
             .collect();
@@ -9028,7 +9497,7 @@ mod tests {
         let felder: Vec<String> = plan
             .iter()
             .filter_map(|p| match p {
-                MeerPunkt::Feld(f) | MeerPunkt::Schalter(f) => Some(f.clone()),
+                WerkbankPunkt::Feld(f) | WerkbankPunkt::Schalter(f) => Some(f.clone()),
                 _ => None,
             })
             .collect();
@@ -9231,6 +9700,366 @@ mod tests {
         pst.meer_felder.insert("kanten".into(), "32".into());
         pst.meer_werk = meer_werkbank(&pst);
         assert_eq!(pst.meer_werk, "32 128");
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    // ── Kiste UE12: PCG-Werkbank ──────────────────────────────────────
+
+    fn pcg_pl() -> PanelPlacement {
+        PanelPlacement {
+            panel: "pcg".into(),
+            rect: Rect::new(0.0, 0.0, 320.0, 480.0),
+            tabs: vec![],
+        }
+    }
+
+    /// Vollgabe der Werkbank: ein Wert je Feld, der das Vorlagen-Dokument
+    /// durch die Kernel-Türen trägt.
+    fn pcg_voll() -> PanelState {
+        let mut st = PanelState::default();
+        st.pcg_dok = PCG_VORLAGE.to_string();
+        let gaben: &[(&str, &str)] = &[
+            ("schicht", "streusaat"),
+            ("zaehler", "0"),
+            ("anzahl", "8"),
+            ("okaven", "4"),
+            ("x", "1"),
+            ("z", "2"),
+            ("y", "0"),
+            ("cx", "1"),
+            ("cz", "2"),
+            ("kante", "64"),
+            ("stufe", "1"),
+            ("basis", "64"),
+            ("frames", "2"),
+            ("radius", "1"),
+            ("stufen", "1"),
+            ("inflight", "1"),
+            ("skala", "1"),
+            ("index", "0"),
+            ("neuer_wert", "5"),
+            ("karte", "biom"),
+            ("graph", "wiese"),
+            ("von_a", "-1"),
+            ("von_b", "-1"),
+            ("bis_a", "2"),
+            ("bis_b", "2"),
+            ("zelle_a", "0"),
+            ("zelle_b", "0"),
+            ("pos_a", "5"),
+            ("pos_b", "5"),
+            (
+                "knoten_json",
+                r#"[{"id":"streu","typ":"streuung","schicht":"streusaat"}]"#,
+            ),
+        ];
+        for (schluessel, wert) in gaben {
+            st.pcg_felder
+                .insert((*schluessel).to_string(), (*wert).to_string());
+        }
+        st
+    }
+
+    /// Formfehler, die die Tuer ueber die Panel-Gaben faellen wuerde,
+    /// wenn das Panel Felder falsch zusammenbaut. Alles andere (fehlende
+    /// Karte, fehlender Graph) ist Domain der Tuer und erlaubt.
+    fn pcg_formfehler(e: &str) -> bool {
+        [
+            "ganze Zahl",
+            "muss [",
+            "Parameter '",
+            "muss eine Liste",
+            "muss eine ganze",
+        ]
+        .iter()
+        .any(|marke| e.contains(marke))
+    }
+
+    /// Kiste UE12: die Werkbank deckt jede prozedurale Tuer — und nur
+    /// diese; jedes Schema-Feld bekommt einen editierbaren Schluessel.
+    #[test]
+    fn pcg_werkbank_deeckt_alle_pcg_tueren() {
+        let (ctx, ordner) = meer_welt();
+        let offen: std::collections::BTreeSet<String> = ctx
+            .capabilities
+            .names()
+            .into_iter()
+            .filter(|n| n.starts_with("pcg."))
+            .collect();
+        let oben: std::collections::BTreeSet<String> =
+            PCG_ZEILEN.iter().map(|z| z.tuer.to_string()).collect();
+        assert_eq!(
+            oben, offen,
+            "Tabelle und Registry divergieren bei den PCG-Türen"
+        );
+        let plan = pcg_plan(&ctx);
+        let knopfe: Vec<&str> = plan
+            .iter()
+            .filter_map(|p| match p {
+                WerkbankPunkt::Knopf(t) => Some(*t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            knopfe.len(),
+            PCG_ZEILEN.len(),
+            "jede Tür hat genau einen Knopf"
+        );
+        let felder: Vec<String> = plan
+            .iter()
+            .filter_map(|p| match p {
+                WerkbankPunkt::Feld(f) | WerkbankPunkt::Schalter(f) => Some(f.clone()),
+                _ => None,
+            })
+            .collect();
+        for z in PCG_ZEILEN {
+            let spec = ctx
+                .capabilities
+                .specs()
+                .into_iter()
+                .find(|s| s.name == z.tuer)
+                .expect("PCG-Tür existiert");
+            for feld in spec.params["felder"]
+                .as_object()
+                .expect("Feldobjekt")
+                .keys()
+            {
+                if PCG_BLOCKE.contains(&feld.as_str()) {
+                    continue;
+                }
+                for schluessel in pcg_schluessel(feld) {
+                    assert!(
+                        felder.contains(&schluessel),
+                        "Feld {feld} der Tür {} hat keinen Schluessel {schluessel}",
+                        z.tuer
+                    );
+                }
+            }
+        }
+        assert!(
+            !felder.iter().any(|f| PCG_BLOCKE.contains(&f.as_str())),
+            "Block-Felder (dokument) nie im Plan"
+        );
+        // Die Anmeldung: fünf repräsentative Türen, nichts default-sichtbar.
+        let spec = {
+            let katalog = ctx.panels.lock().unwrap();
+            katalog.iter().find(|p| p.id == "pcg").cloned()
+        }
+        .expect("das pcg-Panel im Katalog");
+        assert!(!spec.default_visible, "die Werkbank startet unsichtbar");
+        let namen: std::collections::BTreeSet<String> =
+            ctx.capabilities.names().into_iter().collect();
+        for tuer in &spec.capabilities {
+            assert!(namen.contains(tuer), "Panel bindet tote Tür {tuer}");
+        }
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE12: mit vollen Gaben baut das Panel fuer jede Tuer
+    /// formfeste Argumente — keine Tuer weist die Gestalt zurueck;
+    /// Domain-Absagen (Karte, Graph) sind erlaubt und ehrlich.
+    #[test]
+    fn pcg_gaben_sind_formfest() {
+        let (ctx, ordner) = meer_welt();
+        let st = pcg_voll();
+        for z in PCG_ZEILEN {
+            let arg =
+                pcg_argumente(&st, z.tuer).unwrap_or_else(|e| panic!("{} Gaben: {e}", z.tuer));
+            if let Err(e) = ctx.call(z.tuer, arg) {
+                assert!(!pcg_formfehler(&e), "{}: Formfehler {e}", z.tuer);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE12: Feldtext wird Tuer-Gabe — ganze Zahlen bleiben
+    /// welche, Paare sind ganz oder fehlerhaft, leere Felder fehlen,
+    /// und das Dokument ist kein Formularfeld.
+    #[test]
+    fn pcg_felder_werden_tuergaben() {
+        let leer = PanelState::default();
+        assert!(pcg_argumente(&leer, "pcg.describe")
+            .unwrap_err()
+            .contains("Dokument"));
+        let mut st = PanelState {
+            pcg_dok: "kein json".into(),
+            ..Default::default()
+        };
+        assert!(pcg_argumente(&st, "pcg.describe")
+            .unwrap_err()
+            .contains("kein JSON"));
+        st.pcg_dok = PCG_VORLAGE.to_string();
+        let arg = pcg_argumente(&st, "pcg.describe").expect("describe-Gaben");
+        assert_eq!(
+            arg.as_object().expect("Objekt").len(),
+            1,
+            "ohne Felder nur das Dokument"
+        );
+        st.pcg_felder.insert("x".into(), "3".into());
+        st.pcg_felder.insert("z".into(), "2.5".into());
+        let arg = pcg_argumente(&st, "pcg.feld").expect("feld-Gaben");
+        assert_eq!(
+            arg["x"].as_i64(),
+            Some(3),
+            "ganze Zahlen gehen als Ganzzahlen"
+        );
+        assert_eq!(arg["z"], json!(2.5), "Krumme bleiben Zahlen");
+        st.pcg_felder.insert("von_a".into(), "-1".into());
+        assert!(pcg_argumente(&st, "pcg.backe").unwrap_err().contains("von"));
+        st.pcg_felder.insert("von_b".into(), "-1".into());
+        st.pcg_felder.insert("bis_a".into(), "2".into());
+        st.pcg_felder.insert("bis_b".into(), "2".into());
+        st.pcg_felder.insert("punkte".into(), "wahr".into());
+        st.pcg_felder.insert("schicht".into(), "streusaat".into());
+        let arg = pcg_argumente(&st, "pcg.backe").expect("backe-Gaben");
+        assert_eq!(arg["von"], json!([-1, -1]));
+        assert_eq!(arg["bis"], json!([2, 2]));
+        assert_eq!(arg["punkte"], json!(true));
+        st.pcg_felder.insert("anker_a".into(), "10".into());
+        st.pcg_felder.insert("anker_b".into(), "10".into());
+        let arg = pcg_argumente(&st, "pcg.stream").expect("stream-Gaben");
+        assert_eq!(
+            arg["anker"],
+            json!([[10, 10]]),
+            "Anker als Liste von Paaren"
+        );
+        assert!(
+            pcg_argumente(&st, "pcg.chip")
+                .expect("chip-Gaben")
+                .get("anker")
+                .is_none(),
+            "Anker nur beim Streamer"
+        );
+        st.pcg_felder.insert("radius".into(), "grob".into());
+        assert!(pcg_argumente(&st, "pcg.inpaint")
+            .unwrap_err()
+            .contains("radius"));
+    }
+
+    /// Kiste UE12: die Klickfolge treibt den echten Kernel — Lesen,
+    /// Graphen bauen, Dokument uebernehmen, Kapitel fahren, Uebermalen.
+    #[test]
+    fn pcg_werkbank_treibt_den_kernel() {
+        let (ctx, ordner) = meer_welt();
+        let mut st = pcg_voll();
+        for tuer in [
+            "pcg.describe",
+            "pcg.variation",
+            "pcg.strom",
+            "pcg.feld",
+            "pcg.chip",
+            "pcg.zelle",
+            "pcg.stream",
+        ] {
+            pcg_ausfuehren(&ctx, &mut st, tuer);
+            assert!(
+                !st.pcg_ber.contains("FEHLER") && !st.pcg_ber.contains("VERSAGT"),
+                "{tuer}: {}",
+                st.pcg_ber
+            );
+        }
+        pcg_ausfuehren(&ctx, &mut st, "pcg.graph");
+        assert!(
+            !st.pcg_ber.contains("FEHLER") && !st.pcg_ber.contains("VERSAGT"),
+            "graph: {}",
+            st.pcg_ber
+        );
+        assert!(
+            st.pcg_dok_neu.is_some(),
+            "die Graphentuer meldet ein Dokument"
+        );
+        pcg_uebernehmen(&mut st);
+        assert!(
+            st.pcg_dok.contains("graphen"),
+            "das neue Dokument traegt den Graphen"
+        );
+        assert!(st.pcg_dok_neu.is_none(), "der Vorrat ist verbraucht");
+        pcg_ausfuehren(&ctx, &mut st, "pcg.erzeuge");
+        assert!(
+            !st.pcg_ber.contains("FEHLER") && !st.pcg_ber.contains("VERSAGT"),
+            "erzeuge: {}",
+            st.pcg_ber
+        );
+        st.pcg_felder.insert("wirkung".into(), "setzen".into());
+        pcg_ausfuehren(&ctx, &mut st, "pcg.ueber");
+        assert!(
+            !st.pcg_ber.contains("FEHLER") && !st.pcg_ber.contains("VERSAGT"),
+            "ueber: {}",
+            st.pcg_ber
+        );
+        assert!(
+            st.pcg_dok_neu.is_some(),
+            "die Edit-Tuer meldet ein Dokument"
+        );
+        pcg_uebernehmen(&mut st);
+        assert!(
+            st.pcg_dok.contains("uebermalt"),
+            "das Dokument traegt die Uebermalung"
+        );
+        pcg_ausfuehren(&ctx, &mut st, "pcg.chip");
+        assert!(
+            !st.pcg_ber.contains("FEHLER") && !st.pcg_ber.contains("VERSAGT"),
+            "chip auf der uebermalten Welt: {}",
+            st.pcg_ber
+        );
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE12: Zeiger fern, kein Klick — die Werkbank malt still.
+    #[test]
+    fn pcg_panel_malt_ruhig_ohne_klick() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let (ctx, ordner) = meer_welt();
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 320.0, 480.0);
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let inp = UiInput {
+            pointer: Some([9000.0, 9000.0]),
+            ..input()
+        };
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_pcg(&mut ui, &pcg_pl(), theme, &atlas, &ctx, &mut pst);
+            ui.end();
+            assert!(!ui.draw.cmds().is_empty(), "PCG-Panel malt etwas");
+        }
+        assert!(pst.pcg_ber.is_empty(), "ohne Klick wird nichts gemeldet");
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE12: ein Klick-Wunsch laeuft durch draw_pcg in den Kernel
+    /// und meldet ins Berichtfeld; der Wunsch ist danach verbraucht.
+    #[test]
+    fn pcg_klick_ruft_die_tuer_und_meldet() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let (ctx, ordner) = meer_welt();
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 320.0, 480.0);
+        let mut state = UiState::default();
+        let mut pst = PanelState {
+            pcg_klick: Some("pcg.describe".into()),
+            pcg_dok: PCG_VORLAGE.to_string(),
+            ..Default::default()
+        };
+        let inp = UiInput {
+            pointer: Some([9000.0, 9000.0]),
+            ..input()
+        };
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_pcg(&mut ui, &pcg_pl(), theme, &atlas, &ctx, &mut pst);
+            ui.end();
+        }
+        assert!(
+            pst.pcg_ber.starts_with("pcg.describe →"),
+            "describe meldet: {}",
+            pst.pcg_ber
+        );
+        assert!(!pst.pcg_ber.contains("FEHLER") && !pst.pcg_ber.contains("VERSAGT"));
+        assert!(pst.pcg_klick.is_none(), "der Klick ist verbraucht");
         let _ = std::fs::remove_dir_all(&ordner);
     }
 }

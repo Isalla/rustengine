@@ -42,7 +42,7 @@ use serde_json::{json, Value};
 use re_agent::capability::ToolSpec;
 use re_ecs::{Entity, Schedule, System, World};
 use re_plugin::{
-    EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
+    EnginePlugin, PanelSpec, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
 };
 use re_world::{
     CellKey, CellSource, Clipmap, ClipmapConfig, LoadError, PollResult, Priority, StreamConfig,
@@ -94,10 +94,29 @@ impl EnginePlugin for PcgPlugin {
     fn register(&self, host: &mut PluginHost<'_>) -> Result<(), PluginError> {
         let PluginHost {
             capabilities,
-            panels: _,
+            panels,
         } = host;
         let mut seam = Seam::new(*capabilities, self.desc.clone());
         register_pcg_tools(&mut seam);
+        // Kiste UE12: die prozeduralen Tueren bekommen eine eigene
+        // Werkbank — ein Dokument, vierzehn Tueren, dieselben Tueren wie
+        // fuer die Agentin. Nichts ist default-sichtbar: die Flaeche
+        // holt sich ihren Platz ueber `editor.panels.sicht`.
+        panels.add_panel(
+            &self.desc,
+            PanelSpec {
+                id: "pcg".into(),
+                title: "PCG".into(),
+                capabilities: vec![
+                    "pcg.describe".into(),
+                    "pcg.strom".into(),
+                    "pcg.feld".into(),
+                    "pcg.chip".into(),
+                    "pcg.stream".into(),
+                ],
+                default_visible: false,
+            },
+        )?;
         Ok(())
     }
 }

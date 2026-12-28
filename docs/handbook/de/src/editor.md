@@ -229,10 +229,33 @@ und bleibt standardmäßig versteckt, damit jeder Bildstempel bitgleich
 blieb; das Register zählt jetzt 398 Tools und 23 Panels — ein Gesicht,
 keine neue Tür.
 
+Kiste UE12 gab dem generativen Kern ein eigenes Gesicht. Die vierzehn
+Türen der Familie `pcg.*` — Welten-ID, Schichtströme, Kapitelstreuung,
+Clipmap-Zellen, Streamer-Märsche, Karten, Inpaint, Backen, Graphen und
+Hand-Edit-Authorkennung — hatten eines gemeinsam: keine hatte ein
+Widget, und doch las jede aus demselben Parameters-Dokument. Das neue
+**Prozedural-Panel** ist eine Werkbank auf genau diesem Dokument: Sein
+Textfeld ist der einzige Eingang, ein Vorlagen-Knopf reicht dem Kern
+ein Startdokument mit zwei Schichten, und der Plan — Überschriften, je
+Schema-Feld eines, Schalter fürs Bool, Knopf je Tür — entsteht wieder
+aus den Tür-Schemata selbst, damit er nicht veralten kann.
+Zusammengesetzte Gestalten werden ehrlich aufgespalten: Zahlenpaare
+bekommen zwei Felder (beide oder Meldung), Knotenketten und Edit-Listen
+werden JSON-Textfelder, und ganze Zahlen gehen als Ganzzahlen hinaus,
+weil mehrere Türen welche verlangen. Eine Tür, die ein `dokument_neu`
+meldet — den Graphenbau, die Übermal-Setzung —, hält es zum Übernehmen
+bereit; die Werkbank arbeitet auf der zurückgemeldeten Welt weiter.
+Leere Felder gehen nie raus — die Tür behält ihre Vorgabe, und ihre
+Absage über eine fehlende bleibt eine ehrliche Berichtzeile. Das Panel
+meldet sich über fünf repräsentative Türen an und bleibt
+standardmäßig versteckt, damit jeder Bildstempel bitgleich blieb; das
+Register zählt jetzt 398 Tools und 24 Panels — ein Gesicht, keine neue
+Tür.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen und die Assistentin — jeder Knopf eine Tür, jede Tür
-prüfbar (`editor.registry.audit`: 398 Tools / 23 Panels / null
+prüfbar (`editor.registry.audit`: 398 Tools / 24 Panels / null
 Probleme, Dezember 2026). Der Editor bootet sogar seine eigene Intro:
 nennt die Sequenz-Bibliothek des Projekts eine Folge, spielt der
 Zwischensequenz-Spieler die ersten Frames — und bleibt sonst stumm.

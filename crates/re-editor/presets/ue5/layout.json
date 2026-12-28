@@ -516,6 +516,18 @@
           }
         },
         {
+          "id": "fenster.pcg",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "pcg"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "pcg"
+          }
+        },
+        {
           "id": "fenster.vfx",
           "capability": "editor.panels.sicht",
           "args": {
