@@ -78,10 +78,12 @@ jobs:
         # Die Werkzeugkette ist per rust-toolchain.toml auf stable
         # festgenagelt — das Uebergibt sich hier per Hand: die
         # JSON-Ausgabe ist angestellt und braucht den Nightly-Rustdoc.
+        # Mit --lib: Kisten mit mehreren Zielen (re-editor hat Bins)
+        # lassen Zusatz-Schalter sonst nicht an alle Targets.
         run: |
           set -euo pipefail
           for kiste in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name'); do
-            cargo +nightly rustdoc -p "$kiste" -- -Z unstable-options --output-format json
+            cargo +nightly rustdoc -p "$kiste" --lib -- -Z unstable-options --output-format json
           done
       - uses: actions/upload-artifact@v4
         with:

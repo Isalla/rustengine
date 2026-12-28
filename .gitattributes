@@ -1,0 +1,7 @@
+# Text bleibt Text — im Arbeitsverzeichnis mit LF, auf jedem System.
+# Der Windows-Laeufer der CI bringt core.autocrlf=true mit und bog den
+# Arbeitsbaum auf CRLF um; das zerlegte die Nahte der Shader-Texte
+# (Marken der Form "// graph:von\n") und verschiebt jede Byte-Waegung
+# ueber include_str!-Inhalte. eol=lf gewinnt gegen autocrlf, und da der
+# Index ohnehin LF fuehrt, aendert sich auf Linux und macOS nichts.
+* text=auto eol=lf
