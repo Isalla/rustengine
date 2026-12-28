@@ -186,6 +186,23 @@ Every deed still goes through an existing `terrain.*` door; the mask
 travels as a computed value in each call rather than as editor state,
 so no new door appeared and the registry stays at 398 tools.
 
+Kiste UE10 added the right-click **context menu**. `UiInput` gained a
+`right` flag (a right-click never claims input, so widgets stay
+untouched) and the window loop forwards the right-button edge, except
+on the viewport where the command right-click still rules. Each surface
+answers a right-click with its own menu: an outliner row offers
+select, deselect, hide/show (the eye's `Visible` path) and *edit in
+inspector*; a content-browser mesh offers *place in scene* through
+`scene.spawn`, a source file offers *load* through `asset.lade`; the
+terrain minimap offers rectangle corner and polygon point at the
+clicked support point, plus *end masking*, and a layer row offers
+paint target, visibility, clear and remove. The menu draws last, above
+every panel, and while it is open the panels go silent — a press
+inside an entry fires on release, a press anywhere else merely closes
+it. Every entry is either an existing door call or a plain panel
+state change the left-click path already performs, so the registry
+still counts 398 tools and 22 panels.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice and the assistant — every button a door, every door

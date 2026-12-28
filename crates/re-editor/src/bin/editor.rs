@@ -321,7 +321,27 @@ impl EditorUi {
             )
         };
 
-        let mut ui = Ui::new(area, &self.theme, &self.atlas, None, &mut self.state, input);
+        // Kiste UE10: solang ein Kontext-Menü offen ist, schweigt der
+        // Hintergrund — die linke Taste gehört dem Menü allein
+        // (Schließen und Feuern erledigt `draw_kontext_menue` ganz oben).
+        let eingabe = if self.panels.kontext.is_some() {
+            UiInput {
+                pressed: false,
+                released: false,
+                right: false,
+                ..input.clone()
+            }
+        } else {
+            input.clone()
+        };
+        let mut ui = Ui::new(
+            area,
+            &self.theme,
+            &self.atlas,
+            None,
+            &mut self.state,
+            &eingabe,
+        );
         // M17-B4 Tritt 2: Lesegeraet an? Dann meldet jede Widget-Tuer
         // ihren Knoten — sonst bleibt der Pass zu (kein Aufbau).
         ui.track_semantics(self.spuer);
@@ -465,6 +485,16 @@ impl EditorUi {
             menu_bar,
             &self.ctx,
             &mut self.panels,
+        );
+        // Kiste UE10: das Rechtsklick-Menü — oberste Ebene, nach allem.
+        re_editor::panels::draw_kontext_menue(
+            &mut ui,
+            screen,
+            &self.theme,
+            &self.atlas,
+            &self.ctx,
+            &mut self.panels,
+            input,
         );
         // Scrub-Wert im Kästchen unter der Zeile — oberste Ebene, nach allem.
         if let Some((txt, pt)) = self.panels.scrub.clone() {
@@ -1170,6 +1200,8 @@ mod live {
         ui_pointer: Option<[f32; 2]>,
         ui_pressed: bool,
         ui_released: bool,
+        /// Kiste UE10: Rechtsklick-Kante — öffnet Kontext-Menüs.
+        ui_rechts: bool,
         ui_wheel: f32,
         ui_chars: String,
         ui_backspace: bool,
@@ -1328,6 +1360,7 @@ mod live {
                 ui_pointer: None,
                 ui_pressed: false,
                 ui_released: false,
+                ui_rechts: false,
                 ui_wheel: 0.0,
                 ui_chars: String::new(),
                 ui_backspace: false,
@@ -1758,6 +1791,11 @@ mod live {
                                     self.drueck_punkt =
                                         self.ui_pointer.map(|p| (p[0] as f64, p[1] as f64));
                                     self.drueck_bewegt = false;
+                                } else {
+                                    // Kiste UE10: gehört der Rechtsklick
+                                    // nicht der RTS-Scheibe, ist er die
+                                    // Menü-Kante für die Panel-Flächen.
+                                    self.ui_rechts = true;
                                 }
                             } else if self.rts_befehl {
                                 self.ui_released = true;
@@ -2143,6 +2181,7 @@ mod live {
                         pointer: self.ui_pointer,
                         pressed: std::mem::replace(&mut self.ui_pressed, false),
                         released: std::mem::replace(&mut self.ui_released, false),
+                        right: std::mem::replace(&mut self.ui_rechts, false),
                         scroll: std::mem::replace(&mut self.ui_wheel, 0.0),
                         chars: std::mem::take(&mut self.ui_chars),
                         backspace: std::mem::replace(&mut self.ui_backspace, false),

@@ -124,6 +124,68 @@ pub struct PanelState {
     /// Zählt die Rechteck-Klicks auf der Karte: 0 keins, 1 erste Ecke,
     /// 2 beide Ecken — ein dritter Klick beginnt von vorn.
     pub terrain_rechteck_klick: usize,
+    /// Kiste UE10: das offene Rechtsklick-Kontextmenü (None = keins).
+    pub kontext: Option<KontextMenue>,
+}
+
+/// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
+/// JSON bei: `{"tuer": "...", "args": {...}}` ruft eine vorhandene
+/// Capability, `{"panel": "..."}` wirkt nur im Panel-Zustand.
+#[derive(Clone, Debug)]
+pub struct KontextEintrag {
+    pub text: String,
+    /// Grau und undankbar, wenn false.
+    pub erlaubt: bool,
+    /// Häkchen-Marke links (wie im Menübaum der Menüleiste).
+    pub hacking: bool,
+    /// Trennlinie statt Zeile.
+    pub trennung: bool,
+    pub tat: serde_json::Value,
+}
+
+impl KontextEintrag {
+    fn tat(text: impl Into<String>, tat: serde_json::Value) -> Self {
+        Self {
+            text: text.into(),
+            erlaubt: true,
+            hacking: false,
+            trennung: false,
+            tat,
+        }
+    }
+    fn marke(text: impl Into<String>, an: bool, tat: serde_json::Value) -> Self {
+        Self {
+            hacking: an,
+            ..Self::tat(text, tat)
+        }
+    }
+    fn trennung() -> Self {
+        Self {
+            text: String::new(),
+            erlaubt: false,
+            hacking: false,
+            trennung: true,
+            tat: serde_json::Value::Null,
+        }
+    }
+}
+
+/// Das offene Kontextmenü: Ort, Herkunftsfläche (für Test und Log)
+/// und die Einträge, die die Fläche beim Rechtsklick gebaut hat.
+#[derive(Clone, Debug, Default)]
+pub struct KontextMenue {
+    pub x: f32,
+    pub y: f32,
+    /// Flächen-Kennung, z. B. `outliner/7` oder `terrain.map`.
+    pub flaeche: String,
+    pub eintraege: Vec<KontextEintrag>,
+    /// Zeiger lag im letzten Druck-Frame auf diesem Eintrag (Index);
+    /// das Lösen innerhalb desselben Eintrags führt die Tat aus.
+    pub druck: Option<usize>,
+    /// Im Öffnungs-Frame darf der außen-Druck das Menü noch nicht
+    /// schließen — der Rechtsklick, der es erzeugte, wäre sonst
+    /// zugleich sein Ende.
+    pub neu: bool,
 }
 
 impl PanelState {
@@ -517,6 +579,220 @@ pub fn draw_menu_popup(
     }
 }
 
+/// Das offene Rechtsklick-Menü oberst über allem (Kiste UE10). Der
+/// Klick läuft hier von Hand: ein Druck im Menü beansprucht den
+/// Eintrag unter sich, Lösen innerhalb desselben Eintrags führt die Tat
+/// aus; ein Druck außerhalb oder eine weitere Rechteck-Press schließt.
+/// Der Rahmen dämpft die linke Taste für die Panels, solange das Menü
+/// offen ist — darum kann kein Widget im Hintergrund mitfeuern.
+pub fn draw_kontext_menue(
+    ui: &mut Ui,
+    screen: Rect,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+    input: &UiInput,
+) {
+    let Some(mut menue) = st.kontext.clone() else {
+        return;
+    };
+    let row = theme.metrics.row_h;
+    let pad = theme.metrics.pad;
+    let marke_breite = atlas.measure(0, "  ", 0.0)[0];
+    let linie = atlas.measure(0, "Ag", 0.0)[1];
+    // Breite: weitester Eintrag + Häkchen-Gasse + Padding.
+    let breite = {
+        let mut breit = 0.0f32;
+        for e in menue.eintraege.iter().filter(|e| !e.trennung) {
+            breit = breit.max(atlas.measure(0, &e.text, 0.0)[0]);
+        }
+        (breit.ceil() + marke_breite + pad * 5.0).max(160.0)
+    };
+    let hoehe = menue.eintraege.len() as f32 * row + 2.0;
+    let x = menue
+        .x
+        .clamp(screen.x, (screen.right() - breite).max(screen.x));
+    let y = menue
+        .y
+        .clamp(screen.y, (screen.bottom() - hoehe).max(screen.y));
+    let pop = Rect::new(x, y, breite, hoehe);
+    // Schließen: jeder Druck (links wie rechts) außerhalb — nur nicht
+    // im Öffnungs-Frame selbst (`neu`).
+    let neu = std::mem::take(&mut menue.neu);
+    if !neu
+        && (input.pressed || input.right)
+        && !input.pointer.is_some_and(|p| pop.contains(p[0], p[1]))
+    {
+        st.kontext = None;
+        return;
+    }
+    // Zeile unter dem Zeiger (nur erlaubte Einträge sind trafbar).
+    let hover = input.pointer.and_then(|p| {
+        menue.eintraege.iter().enumerate().find_map(|(i, e)| {
+            let r = Rect::new(pop.x + 1.0, pop.y + 1.0 + i as f32 * row, pop.w - 2.0, row);
+            (!e.trennung && e.erlaubt && r.contains(p[0], p[1])).then_some(i)
+        })
+    });
+    if input.pressed {
+        menue.druck = hover;
+    }
+    let mut tat: Option<Value> = None;
+    if input.released && menue.druck.is_some() && hover == menue.druck {
+        tat = menue
+            .druck
+            .and_then(|i| menue.eintraege.get(i))
+            .map(|e| e.tat.clone());
+    }
+    ui.draw.rect(pop, theme.colors.panel);
+    ui.draw.stroke(pop, 1.0, theme.colors.border);
+    let mut zy = pop.y + 1.0;
+    for (i, e) in menue.eintraege.iter().enumerate() {
+        let r = Rect::new(pop.x + 1.0, zy, pop.w - 2.0, row);
+        ui.sem_region(&format!("kontext/{i}"), r, &e.text);
+        if e.trennung {
+            ui.draw.line(
+                r.x + pad,
+                zy + row * 0.5,
+                r.right() - pad,
+                zy + row * 0.5,
+                1.0,
+                theme.colors.border,
+            );
+        } else {
+            if menue.druck == Some(i) || hover == Some(i) {
+                ui.draw.rect(r, theme.colors.hover);
+            }
+            if e.hacking {
+                draw_marke(ui, false, r.x + pad * 0.5, zy, theme.colors.accent);
+            }
+            let farbe = if e.erlaubt {
+                theme.colors.text
+            } else {
+                theme.colors.text_dim
+            };
+            ui.draw.text(
+                atlas,
+                0,
+                &e.text,
+                r.x + pad + marke_breite,
+                zy + ((row - linie) * 0.5).max(0.0),
+                linie,
+                farbe,
+            );
+        }
+        zy += row;
+    }
+    st.kontext = Some(menue);
+    if let Some(tat) = tat {
+        st.kontext = None;
+        wende_kontext_aktion(st, ctx, &tat);
+    }
+}
+
+/// Eine Tat des Kontext-Menüs ausführen: Tür-Rufe gehen durch die
+/// vorhandene Capability und melden sich in der Konsole; `panel`-Codes
+/// wirken nur auf den Panel-Zustand (Mal-Ziel, Karten-Punkt, Auswahl).
+fn wende_kontext_aktion(st: &mut PanelState, ctx: &EditorContext, tat: &Value) {
+    if let Some(tuer) = tat.get("tuer").and_then(|v| v.as_str()) {
+        let argen = tat.get("args").cloned().unwrap_or(json!({}));
+        match ctx.call(tuer, argen) {
+            Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        }
+        return;
+    }
+    match tat.get("panel").and_then(|v| v.as_str()).unwrap_or("") {
+        "outliner.waehle" => {
+            if let Some(e) = tat.get("entity").and_then(|v| v.as_u64()) {
+                st.selected = Some(e as u32);
+                st.edits.clear();
+                let _ = ctx.call("editor.selection.set", json!({ "ids": [e] }));
+            }
+        }
+        "outliner.insp" => {
+            if let Some(e) = tat.get("entity").and_then(|v| v.as_u64()) {
+                st.selected = Some(e as u32);
+                st.edits.clear();
+                let _ = ctx.call("editor.tab.aktivieren", json!({ "panel": "inspector" }));
+            }
+        }
+        "outliner.sicht" => {
+            if let (Some(e), Some(neu)) = (
+                tat.get("entity").and_then(|v| v.as_u64()),
+                tat.get("sichtbar").and_then(|v| v.as_bool()),
+            ) {
+                entity_sicht_setzen(ctx, st, e as u32, neu);
+            }
+        }
+        "terrain.ziel" => {
+            if let Some(name) = tat.get("name").and_then(|v| v.as_str()) {
+                st.terrain_malen[0] = name.to_string();
+            }
+        }
+        "terrain.rechteck" => {
+            st.terrain_maske_modus = 1;
+            if let Some([gx, gz]) = stuetzpunkt_aus(tat) {
+                karten_rechteck_ecke(st, gx, gz);
+            }
+        }
+        "terrain.polygon" => {
+            st.terrain_maske_modus = 2;
+            if let Some(p) = stuetzpunkt_aus(tat) {
+                st.terrain_polygon.push(p);
+            }
+        }
+        "terrain.maske_aus" => {
+            st.terrain_maske_modus = 0;
+            st.terrain_rechteck_klick = 0;
+        }
+        _ => {}
+    }
+}
+
+/// Stützpunkt `[gx, gz]` aus einer Menü-Tat.
+fn stuetzpunkt_aus(tat: &Value) -> Option<[u32; 2]> {
+    Some([
+        tat.get("gx")?.as_u64()? as u32,
+        tat.get("gz")?.as_u64()? as u32,
+    ])
+}
+
+/// Eine Rechteck-Ecke auf der Karte setzen: erste und dritte klicken
+/// x0/z0, die zweite x1/z1 — derselbe Zähler wie beim Karten-Klick,
+/// damit Maus und Menü dieselbe Sprache reden (Kiste UE10).
+fn karten_rechteck_ecke(st: &mut PanelState, gx: u32, gz: u32) {
+    if st.terrain_rechteck_klick == 1 {
+        st.terrain_rechteck[2] = gx.to_string();
+        st.terrain_rechteck[3] = gz.to_string();
+        st.terrain_rechteck_klick = 2;
+    } else {
+        st.terrain_rechteck[0] = gx.to_string();
+        st.terrain_rechteck[1] = gz.to_string();
+        st.terrain_rechteck_klick = 1;
+    }
+}
+
+/// Die `Visible`-Component schreiben (Tür `ecs.entity.set`; fehlt sie,
+/// legt sie `ecs.component.add` vor) — Auge und Kontext-Menü teilen
+/// sich denselben Weg (Kiste UE10).
+fn entity_sicht_setzen(ctx: &EditorContext, st: &mut PanelState, e: u32, neu: bool) {
+    let setzung = json!({ "entity": e, "component": "Visible", "wert": { "value": neu } });
+    if ctx.call("ecs.entity.set", setzung.clone()).is_ok() {
+        return;
+    }
+    if ctx
+        .call(
+            "ecs.component.add",
+            json!({ "entity": e, "component": "Visible" }),
+        )
+        .is_ok()
+        && ctx.call("ecs.entity.set", setzung).is_err()
+    {
+        st.log(format!("Auge: Visible bei Entity #{e} nicht setzbar"));
+    }
+}
+
 /// Knopfrechte der Toolbar, indexgleich zu den Manifest-Einträgen —
 /// Separatoren bekommen `None`. Zeichnen und Testen teilen sich so
 /// dieselbe Lage-Formel (Kiste UE5).
@@ -869,33 +1145,7 @@ fn out_auge(ui: &mut Ui, r: Rect, ctx: &EditorContext, st: &mut PanelState, e: u
         ui.draw.line(links, cy + hb, rechts, cy - hb, 1.2, farbe);
     }
     if clicked {
-        let neu = !sichtbar;
-        if ctx
-            .call(
-                "ecs.entity.set",
-                json!({ "entity": e, "component": "Visible", "wert": { "value": neu } }),
-            )
-            .is_ok()
-        {
-            return;
-        }
-        // Component fehlt: erst die Vorgabe anlegen, dann setzen —
-        // `ecs.component.add` nimmt kein Wert-Argument entgegen.
-        if ctx
-            .call(
-                "ecs.component.add",
-                json!({ "entity": e, "component": "Visible" }),
-            )
-            .is_ok()
-            && ctx
-                .call(
-                    "ecs.entity.set",
-                    json!({ "entity": e, "component": "Visible", "wert": { "value": neu } }),
-                )
-                .is_err()
-        {
-            st.log(format!("Auge: Visible bei Entity #{e} nicht setzbar"));
-        }
+        entity_sicht_setzen(ctx, st, e, !sichtbar);
     }
 }
 
@@ -1023,6 +1273,48 @@ pub fn draw_outliner(
             );
         }
         out_auge(ui, auge, ctx, st, *e);
+        // Rechtsklick (Kiste UE10): das Menü kennt die Fläche — es
+        // bietet Auswahl, Auge und Inspector zu, jede Tat durch eine
+        // vorhandene Tür.
+        if ui.rechts_klick(r) {
+            let sichtbar = out_sichtbar(ctx, *e);
+            let gewaehlt = st.selected == Some(*e);
+            let mut entfallen = KontextEintrag::tat(
+                theme.label("kontext.auswahl_aufheben").to_string(),
+                json!({ "tuer": "editor.selection.clear", "args": {} }),
+            );
+            entfallen.erlaubt = gewaehlt;
+            st.kontext = Some(KontextMenue {
+                x: r.x + 4.0,
+                y: r.bottom(),
+                neu: true,
+                flaeche: format!("outliner/{e}"),
+                eintraege: vec![
+                    KontextEintrag::marke(
+                        theme.label("kontext.auswaehlen").to_string(),
+                        gewaehlt,
+                        json!({ "panel": "outliner.waehle", "entity": e }),
+                    ),
+                    entfallen,
+                    KontextEintrag::trennung(),
+                    KontextEintrag::tat(
+                        theme
+                            .label(if sichtbar {
+                                "kontext.ausblenden"
+                            } else {
+                                "kontext.einblenden"
+                            })
+                            .to_string(),
+                        json!({ "panel": "outliner.sicht", "entity": e, "sichtbar": !sichtbar }),
+                    ),
+                    KontextEintrag::tat(
+                        theme.label("kontext.inspizieren").to_string(),
+                        json!({ "panel": "outliner.insp", "entity": e }),
+                    ),
+                ],
+                ..Default::default()
+            });
+        }
     }
     ui.draw.pop_clip();
 }
@@ -1407,6 +1699,21 @@ pub fn draw_content_browser(
                     Err(e) => st.log(format!("spawn #{nummer} FEHLER: {e}")),
                 }
             }
+            // Rechtsklick (Kiste UE10): Asset-Fläche — einsetzen über
+            // dieselbe Tür wie der Zeilen-Klick.
+            if ui.rechts_klick(r) {
+                st.kontext = Some(KontextMenue {
+                    x: r.x + 4.0,
+                    y: r.bottom(),
+                    neu: true,
+                    flaeche: format!("content/spawn/{nummer}"),
+                    eintraege: vec![KontextEintrag::tat(
+                        theme.label("kontext.spawn").to_string(),
+                        json!({ "tuer": "scene.spawn", "args": { "netz": nummer } }),
+                    )],
+                    ..Default::default()
+                });
+            }
             y += row;
         }
     }
@@ -1430,6 +1737,7 @@ pub fn draw_content_browser(
             if y > body.bottom() {
                 break;
             }
+            let qr = Rect::new(body.x + 2.0, y, (body.w - 4.0).max(0.0), line_h + 2.0);
             ui.draw.text(
                 atlas,
                 0,
@@ -1439,6 +1747,21 @@ pub fn draw_content_browser(
                 line_h,
                 theme.colors.text_dim,
             );
+            // Rechtsklick (Kiste UE10): Quellen-Fläche — laden durch
+            // die Tür `asset.lade`, dieselbe wie die Import-Zeile.
+            if ui.rechts_klick(qr) {
+                st.kontext = Some(KontextMenue {
+                    x: qr.x + 4.0,
+                    y: qr.bottom(),
+                    neu: true,
+                    flaeche: "content/quelle".to_string(),
+                    eintraege: vec![KontextEintrag::tat(
+                        theme.label("kontext.laden").to_string(),
+                        json!({ "tuer": "asset.lade", "args": { "pfad": pfad.clone() } }),
+                    )],
+                    ..Default::default()
+                });
+            }
             y += line_h + 2.0;
         }
     }
@@ -3159,6 +3482,46 @@ pub fn draw_terrain(
                 ui.draw
                     .stroke(Rect::new(nx, y, nw, row), 1.0, theme.colors.accent);
             }
+            // Rechtsklick (Kiste UE10): die Schicht-Fläche bietet
+            // Mal-Ziel, Sichtbarkeit und die beiden Layer-Türen.
+            if ui.rechts_klick(Rect::new(nx, y, nw, row)) {
+                st.kontext = Some(KontextMenue {
+                    x: nx + 4.0,
+                    y: y + row,
+                    neu: true,
+                    flaeche: format!("terrain.schicht.name/{name}"),
+                    eintraege: vec![
+                        KontextEintrag::marke(
+                            theme.label("kontext.mal_ziel").to_string(),
+                            ist_ziel,
+                            json!({ "panel": "terrain.ziel", "name": name.clone() }),
+                        ),
+                        KontextEintrag::tat(
+                            theme
+                                .label(if sichtbar {
+                                    "kontext.ausblenden"
+                                } else {
+                                    "kontext.einblenden"
+                                })
+                                .to_string(),
+                            json!({
+                                "tuer": "terrain.layer.show",
+                                "args": { "name": name.clone(), "sichtbar": !sichtbar }
+                            }),
+                        ),
+                        KontextEintrag::trennung(),
+                        KontextEintrag::tat(
+                            theme.label("terrain.action.schicht_leeren").to_string(),
+                            json!({ "tuer": "terrain.layer.clear", "args": { "name": name.clone() } }),
+                        ),
+                        KontextEintrag::tat(
+                            theme.label("terrain.action.schicht_weg").to_string(),
+                            json!({ "tuer": "terrain.layer.remove", "args": { "name": name.clone() } }),
+                        ),
+                    ],
+                    ..Default::default()
+                });
+            }
             let ll = theme.label("terrain.action.schicht_leeren");
             let lw = atlas.measure(0, ll, 0.0)[0] + pad;
             let lx = body.right() - pad - lw;
@@ -3249,33 +3612,56 @@ pub fn draw_terrain(
     // Klick auf die Karte setzt Bereichspunkte (Rechteck: zwei Ecken,
     // Polygon: ein Punkt je Klick). Ohne Maske bleibt die Karte reine Anzeige.
     ui.sem_region("terrain.map", Rect::new(mx, my, mw, mh), "terrain.map");
-    let (_hover_map, map_klick) = ui.clickable("terrain.map", Rect::new(mx, my, mw, mh));
+    let karte = Rect::new(mx, my, mw, mh);
+    let seitenf = seiten as f32;
+    let stuetzpunkt = |p: [f32; 2]| -> [u32; 2] {
+        [
+            ((p[0] - mx) / mw * seitenf).clamp(0.0, seitenf - 1.0) as u32,
+            ((p[1] - my) / mh * seitenf).clamp(0.0, seitenf - 1.0) as u32,
+        ]
+    };
+    let (_hover_map, map_klick) = ui.clickable("terrain.map", karte);
     if map_klick && seiten > 0 {
         if let Some(p) = ui.pointer() {
-            let seitenf = seiten as f32;
-            let gx = ((p[0] - mx) / mw * seitenf).clamp(0.0, seitenf - 1.0) as u32;
-            let gz = ((p[1] - my) / mh * seitenf).clamp(0.0, seitenf - 1.0) as u32;
+            let [gx, gz] = stuetzpunkt(p);
             match st.terrain_maske_modus {
                 2 => st.terrain_polygon.push([gx, gz]),
-                1 => match st.terrain_rechteck_klick {
-                    0 => {
-                        st.terrain_rechteck[0] = gx.to_string();
-                        st.terrain_rechteck[1] = gz.to_string();
-                        st.terrain_rechteck_klick = 1;
-                    }
-                    1 => {
-                        st.terrain_rechteck[2] = gx.to_string();
-                        st.terrain_rechteck[3] = gz.to_string();
-                        st.terrain_rechteck_klick = 2;
-                    }
-                    _ => {
-                        st.terrain_rechteck[0] = gx.to_string();
-                        st.terrain_rechteck[1] = gz.to_string();
-                        st.terrain_rechteck_klick = 1;
-                    }
-                },
+                1 => karten_rechteck_ecke(st, gx, gz),
                 _ => {}
             }
+        }
+    }
+    // Rechtsklick (Kiste UE10): die Karten-Fläche bietet beide
+    // Masken-Formen an — der Stützpunkt ist schon in der Tat vermerkt.
+    if ui.rechts_klick(karte) && seiten > 0 {
+        if let Some(p) = ui.pointer() {
+            let [gx, gz] = stuetzpunkt(p);
+            let mut maske_aus = KontextEintrag::tat(
+                theme.label("kontext.maske_aus").to_string(),
+                json!({ "panel": "terrain.maske_aus" }),
+            );
+            maske_aus.erlaubt = st.terrain_maske_modus != 0;
+            st.kontext = Some(KontextMenue {
+                x: p[0],
+                y: p[1],
+                neu: true,
+                flaeche: "terrain.map".to_string(),
+                eintraege: vec![
+                    KontextEintrag::marke(
+                        theme.label("kontext.rechteck_ecke").to_string(),
+                        st.terrain_maske_modus == 1,
+                        json!({ "panel": "terrain.rechteck", "gx": gx, "gz": gz }),
+                    ),
+                    KontextEintrag::marke(
+                        theme.label("kontext.polygon_punkt").to_string(),
+                        st.terrain_maske_modus == 2,
+                        json!({ "panel": "terrain.polygon", "gx": gx, "gz": gz }),
+                    ),
+                    KontextEintrag::trennung(),
+                    maske_aus,
+                ],
+                ..Default::default()
+            });
         }
     }
 
@@ -5722,6 +6108,7 @@ mod tests {
             pointer: None,
             pressed: false,
             released: false,
+            right: false,
             scroll: 0.0,
             chars: String::new(),
             backspace: false,
@@ -7867,5 +8254,273 @@ mod tests {
             .map(|v| v.as_str().unwrap_or_default())
             .collect();
         assert!(laufende.contains(&"donner"), "{laufende:?}");
+    }
+
+    /// Kiste UE10: Rechtsklick auf eine Outliner-Zeile öffnet das
+    /// Kontext-Menü; der Klick auf „Auswählen" führt die Tat aus,
+    /// ein Druck außerhalb schließt ohne Tat — alles über vorhandene
+    /// Türen und Panel-Zustand.
+    #[test]
+    fn rechtsklick_menue_im_outliner_waehlt_und_schliesst() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let ids: Vec<u32> = {
+            let mut w = ctx.world.lock().unwrap();
+            ["Player", "Lager-Halle", "Sendeantenne"]
+                .iter()
+                .map(|name| {
+                    let e = w.spawn();
+                    w.insert(e, re_core::transform::Transform::default());
+                    w.insert(e, crate::outliner::Name::new(*name));
+                    e.index()
+                })
+                .collect()
+        };
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let chrome = theme.metrics.row_h * 2.0 + 4.0;
+        let dock = Rect::new(0.0, chrome, 1280.0, 720.0 - chrome - theme.metrics.row_h);
+        let placements = dock_layout(
+            &preset.manifest.dock,
+            dock,
+            theme.metrics.tab_h,
+            theme.metrics.splitter,
+        );
+        let out = placements
+            .iter()
+            .find(|p| p.panel == "outliner")
+            .expect("Outliner-Panel im ue5-Preset");
+        let row = theme.metrics.row_h;
+        let pad = theme.metrics.pad;
+        let body = Rect::new(out.rect.x, out.rect.y + row, out.rect.w, out.rect.h - row);
+        let liste_y = body.y + pad * 0.5 + row * 0.9 + 5.0;
+        let zeile = |i: usize| {
+            Rect::new(
+                body.x,
+                liste_y + i as f32 * row,
+                (body.w - 5.0).max(0.0),
+                row,
+            )
+        };
+        // Ein Rahmen wie im Editor: Panel zeichnen (bei offenem Menü
+        // gedämpft), dann das Menü darüber — mit demselben Roheingabe-Puls.
+        let rahmen = |pst: &mut PanelState, state: &mut UiState, inp: &UiInput| {
+            let gedämpft = if pst.kontext.is_some() {
+                UiInput {
+                    pressed: false,
+                    released: false,
+                    right: false,
+                    ..inp.clone()
+                }
+            } else {
+                inp.clone()
+            };
+            let mut ui = Ui::new(area, theme, &atlas, None, state, &gedämpft);
+            draw_outliner(&mut ui, out, theme, &atlas, &ctx, pst);
+            draw_kontext_menue(&mut ui, area, theme, &atlas, &ctx, pst, inp);
+            ui.end();
+        };
+        let rechts = |p: [f32; 2]| UiInput {
+            pointer: Some(p),
+            right: true,
+            ..input()
+        };
+        let druck = |p: [f32; 2]| UiInput {
+            pointer: Some(p),
+            pressed: true,
+            ..input()
+        };
+        let loslass = |p: [f32; 2]| UiInput {
+            pointer: Some(p),
+            released: true,
+            ..input()
+        };
+        pst.out_suche = "sende".into();
+        let z = zeile(0);
+        let punkt = [z.x + row + 20.0, z.y + row * 0.5];
+
+        // Öffnen: Der Rechtsklick-Frame erzeugt das Menü und lässt es
+        // stehen (`neu` schützt vor dem sofortigen Außen-Druck).
+        rahmen(&mut pst, &mut state, &rechts(punkt));
+        let menue = pst.kontext.clone().expect("Rechtsklick öffnet Menü");
+        assert_eq!(menue.flaeche, format!("outliner/{}", ids[2]));
+        assert_eq!(menue.eintraege.len(), 5);
+        assert!(!menue.eintraege[1].erlaubt, "Aufheben ohne Auswahl grau");
+        assert!(pst.selected.is_none(), "Öffnen allein selektiert nicht");
+
+        // Tat: Druck auf den ersten Eintrag, Lösen im selben — die
+        // Auswahl folgt wie beim Zeilenklick.
+        let eintrag = [menue.x + 10.0, menue.y + 1.0 + row * 0.5];
+        rahmen(&mut pst, &mut state, &druck(eintrag));
+        assert_eq!(pst.kontext.as_ref().and_then(|m| m.druck), Some(0));
+        rahmen(&mut pst, &mut state, &loslass(eintrag));
+        assert!(pst.kontext.is_none(), "nach der Tat ist das Menü zu");
+        assert_eq!(pst.selected, Some(ids[2]));
+        assert_eq!(pst.log.len(), 0, "Panel-Taten protokollieren nicht");
+
+        // Schließen ohne Tat: zweiter Rechtsklick öffnet, ein
+        // Linksdruck außerhalb macht es wieder zu.
+        rahmen(&mut pst, &mut state, &rechts(punkt));
+        assert!(pst.kontext.is_some());
+        rahmen(&mut pst, &mut state, &druck([area.x + 5.0, area.y + 5.0]));
+        assert!(pst.kontext.is_none(), "Druck außerhalb schließt");
+        assert_eq!(pst.selected, Some(ids[2]), "ohne Tat bleibt die Wahl");
+    }
+
+    /// Kiste UE10: Rechtsklick auf die Terrain-Karte bietet beide
+    /// Masken-Formen; die gewählte Ecke spricht dieselben Felder an
+    /// wie zwei Links-Klicks von Hand.
+    #[test]
+    fn rechtsklick_menue_auf_der_karte_setzt_rechteck_ecke() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let ordner = std::env::temp_dir().join(format!("re-kontext-karte-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        let ctx = EditorContext::new_gebootet_mit_workspace(
+            Vec3::ZERO,
+            crate::settings::EngineBoot::default(),
+            None,
+            std::sync::Arc::new(crate::workspace::Workspace::new(&ordner)),
+        );
+        ctx.call("project.new", json!({ "name": "welt" }))
+            .expect("neues Projekt");
+        ctx.call(
+            "terrain.new",
+            json!({ "seiten": 16, "masche": 1.0, "seed": 9, "okaven": 3, "hoehe": 4.0 }),
+        )
+        .expect("neues Relief");
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let pl = PanelPlacement {
+            panel: "terrain".into(),
+            rect: Rect::new(0.0, 0.0, 560.0, 640.0),
+            tabs: vec![],
+        };
+        // Karten-Rechteck über die Semantic-Tür ermitteln — der
+        // Maschen-Modus verschiebt das Layout, also vor jedem Klick
+        // frisch holen.
+        let karten_rechteck = |pst: &mut PanelState, state: &mut UiState| -> Rect {
+            let inp = input();
+            let mut ui = Ui::new(area, theme, &atlas, None, state, &inp);
+            ui.track_semantics(true);
+            draw_panel(&mut ui, &pl, theme, &atlas, &inp, &ctx, pst);
+            ui.end();
+            ui.take_semantics()
+                .into_iter()
+                .find(|n| n.id == "terrain.map")
+                .map(|n| n.rect)
+                .expect("Karten-Fläche")
+        };
+        let karte = karten_rechteck(&mut pst, &mut state);
+        let mittig = [karte.x + karte.w * 0.5, karte.y + karte.h * 0.5];
+        let rahmen = |pst: &mut PanelState, state: &mut UiState, inp: &UiInput| {
+            let gedämpft = if pst.kontext.is_some() {
+                UiInput {
+                    pressed: false,
+                    released: false,
+                    right: false,
+                    ..inp.clone()
+                }
+            } else {
+                inp.clone()
+            };
+            let mut ui = Ui::new(area, theme, &atlas, None, state, &gedämpft);
+            draw_panel(&mut ui, &pl, theme, &atlas, &gedämpft, &ctx, pst);
+            draw_kontext_menue(&mut ui, area, theme, &atlas, &ctx, pst, inp);
+            ui.end();
+        };
+        // Rechtsklick in der Kartenmitte: Menü mit beiden Masken-Formen.
+        rahmen(
+            &mut pst,
+            &mut state,
+            &UiInput {
+                pointer: Some(mittig),
+                right: true,
+                ..input()
+            },
+        );
+        let menue = pst.kontext.clone().expect("Rechtsklick öffnet Menü");
+        assert_eq!(menue.flaeche, "terrain.map");
+        assert_eq!(menue.eintraege.len(), 4);
+        assert_eq!(pst.terrain_maske_modus, 0, "Öffnen ändert nichts");
+        // Erster Eintrag: Rechteck-Ecke — Druck und Lösen.
+        let eintrag = [menue.x + 10.0, menue.y + 1.0 + theme.metrics.row_h * 0.5];
+        rahmen(
+            &mut pst,
+            &mut state,
+            &UiInput {
+                pointer: Some(eintrag),
+                pressed: true,
+                ..input()
+            },
+        );
+        rahmen(
+            &mut pst,
+            &mut state,
+            &UiInput {
+                pointer: Some(eintrag),
+                released: true,
+                ..input()
+            },
+        );
+        assert!(pst.kontext.is_none(), "nach der Tat ist das Menü zu");
+        assert_eq!(pst.terrain_maske_modus, 1);
+        assert_eq!(pst.terrain_rechteck_klick, 1);
+        assert_eq!(
+            [
+                pst.terrain_rechteck[0].as_str(),
+                pst.terrain_rechteck[1].as_str()
+            ],
+            ["8", "8"],
+            "Mitte der 16er-Rasterkarte"
+        );
+        // Zweiter Rechtsklick weiter rechts, wieder über das Menü:
+        // dieselbe Zählweise wie beim Links-Klick — zweite Ecke.
+        let karte = karten_rechteck(&mut pst, &mut state);
+        let zweiter = [karte.x + karte.w * 0.75, karte.y + karte.h * 0.75];
+        rahmen(
+            &mut pst,
+            &mut state,
+            &UiInput {
+                pointer: Some(zweiter),
+                right: true,
+                ..input()
+            },
+        );
+        let menue = pst.kontext.clone().expect("erneut offen");
+        let eintrag = [menue.x + 10.0, menue.y + 1.0 + theme.metrics.row_h * 0.5];
+        rahmen(
+            &mut pst,
+            &mut state,
+            &UiInput {
+                pointer: Some(eintrag),
+                pressed: true,
+                ..input()
+            },
+        );
+        rahmen(
+            &mut pst,
+            &mut state,
+            &UiInput {
+                pointer: Some(eintrag),
+                released: true,
+                ..input()
+            },
+        );
+        assert_eq!(pst.terrain_rechteck_klick, 2);
+        assert_eq!(
+            [
+                pst.terrain_rechteck[2].as_str(),
+                pst.terrain_rechteck[3].as_str()
+            ],
+            ["12", "12"]
+        );
+        let _ = std::fs::remove_dir_all(&ordner);
     }
 }

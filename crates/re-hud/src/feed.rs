@@ -166,6 +166,9 @@ impl HudFeed {
             ctrl: self.ctrl,
             pressed: std::mem::take(&mut self.pressed),
             released: std::mem::take(&mut self.released),
+            // Das Hud kennt keine Kontext-Menüs (Kiste UE10): die rechte
+            // Taste bleibt dem Spiel.
+            right: false,
             tab,
             space: state.has_kbd_focus() && std::mem::take(&mut self.space),
             scroll: std::mem::take(&mut self.scroll),

@@ -81,6 +81,9 @@ pub struct UiInput {
     pub pressed: bool,
     /// Linke Maustaste in diesem Frame losgelassen worden.
     pub released: bool,
+    /// Rechte Maustaste in diesem Frame gedrückt worden (öffnet
+    /// Kontext-Menüs, Kiste UE10; löst keine Beanspruchung aus).
+    pub right: bool,
     /// Tab-Taste in diesem Frame gedrückt worden (Fokus-Ringern,
     /// M17-B4 Tritt 3; `shift` kehrt die Richtung um).
     pub tab: bool,
@@ -468,6 +471,12 @@ impl<'a> Ui<'a> {
     /// Zeigerposition dieses Frames (Fenster-Pixel; `None` = außerhalb).
     pub fn pointer(&self) -> Option<[f32; 2]> {
         self.input.pointer
+    }
+
+    /// Rechte Maustaste in diesem Frame innerhalb der Fläche (Kiste
+    /// UE10): öffnet Kontext-Menüs — ohne Beanspruchung, ohne Zustand.
+    pub fn rechts_klick(&self, r: Rect) -> bool {
+        self.input.right && self.input.pointer.is_some_and(|p| r.contains(p[0], p[1]))
     }
 
     /// Der geteilte UI-Zustand (Fokus, aktive Halterung …) zum Prüfen.

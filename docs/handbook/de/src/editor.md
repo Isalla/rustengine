@@ -192,6 +192,24 @@ geht weiter durch eine vorhandene `terrain.*`-Tür; die Maske reist als
 errechneter Wert in jedem Zug mit, nicht als Auswahl-Zustand des Kerns,
 darum entstand keine neue Tür und das Register bleibt bei 398 Tools.
 
+Kiste UE10 legte das Rechtsklick-**Kontextmenü** obendrauf. `UiInput`
+bekam ein Feld `right` (ein Rechtsklick beansprucht nichts, die Widgets
+bleiben unberührt), und der Fensterrahmen reicht die Rechtsklick-Kante
+weiter — nur im Viewport gehört die rechte Taste weiterhin dem
+RTS-Befehl. Jede Fläche antwortet auf Rechtsklick mit eigenem Menü:
+eine Outliner-Zeile bietet Auswählen, Auswahl aufheben, Ein-/Ausblenden
+(denselben `Visible`-Weg wie das Auge) und *Im Inspector bearbeiten*;
+ein Content-Netz bietet *In Szene einsetzen* durch `scene.spawn`, eine
+Quelldatei *Laden* durch `asset.lade`; die Terrain-Minimap bietet
+Rechteck-Ecke und Polygon-Punkt am geklickten Stützpunkt dazu
+*Maskierung beenden*, eine Schichtzeile Mal-Ziel, Sichtbarkeit, Leeren
+und Entfernen. Das Menü wird zuletzt über allen Panels gemalt; solange
+es offen ist, schweigen die Panels — ein Druck im Eintrag feuert beim
+Lösen, ein Druck sonstwo schließt es nur. Jeder Eintrag ist entweder
+ein Ruf durch eine vorhandene Tür oder eine Zustandsänderung, die der
+Links-Klick-Pfad längst tut; darum zählt das Register unverändert
+398 Tools und 22 Panels.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen und die Assistentin — jeder Knopf eine Tür, jede Tür
