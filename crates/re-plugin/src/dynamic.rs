@@ -276,14 +276,21 @@ mod tests {
     /// nichts angemeldet, die Bibliothek wird regulär fallen gelassen).
     #[test]
     fn bibliothek_ohne_symbole_wird_ehrlich_abgewiesen() {
-        // libc existiert auf jedem Linux-Runner.
+        // Eine Systembibliothek, die es auf jedem Läufer gibt.
+        #[cfg(target_os = "windows")]
+        let system = "kernel32.dll";
+        #[cfg(target_os = "macos")]
+        let system = "libSystem.B.dylib";
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let system = "libc.so.6";
         let mut reg = super::test_support::ZählendesDock::new();
         let mut panels = super::test_support::SammelnderDock::new();
         let mut host = PluginHost {
             capabilities: &mut reg as &mut dyn CapabilityDock,
             panels: &mut panels as &mut dyn crate::PanelDock,
         };
-        let fehler = unsafe { laden("libc.so.6", &mut host) }.expect_err("libc ist kein re-plugin");
+        let fehler = unsafe { laden(system, &mut host) }
+            .expect_err("die Systembibliothek ist kein re-plugin");
         let text = fehler.to_string();
         assert!(text.contains(NAME_API), "{text}");
         assert!(!text.contains('\0'), "NUL-Texte in Meldungen");
