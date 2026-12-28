@@ -356,6 +356,10 @@ fn sauberes_roharchiv_offnet_und_liefert() {
     fs::remove_file(&a).unwrap();
 }
 
+// Auf Windows legt NTFS den Namen um: "heiss" wird die Datei,
+// "namlich.txt" ihr Datenstrom — die Voraussetzung, ein unpackbarer
+// Name im Baum, ist dort nicht bau-bar.
+#[cfg(unix)]
 #[test]
 fn unpackbare_namen_erreichen_die_tabelle_nicht() {
     let root = tree(&[("heiss:namlich.txt", b"x")]);
