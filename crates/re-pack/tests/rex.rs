@@ -156,6 +156,10 @@ fn schweif_faelle_beim_lesen() {
 /// Der lebende Beweis: das Testbinär ist selbst ein x86_64-ELF64
 /// (ET_DYN, PIE). Ihn zu signieren, zu prüfen und den Satz wieder
 /// abzulösen ist dieselbe Straße, die ein Spiel-Build nimmt.
+#[cfg(target_os = "linux")]
+// Der Beweis braucht ein ELF als eigenes Binär: auf Windows heisst
+// das Testbinär PE, auf macOS Mach-O — nur Linux liefert die
+// unterschriftsfähige Ross-Form.
 #[test]
 fn echter_elf64_runderlauf() {
     let pfad = std::env::current_exe().expect("Testbinär");
