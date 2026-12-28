@@ -27,7 +27,7 @@
 //! alles Zerrüttete als Fehler, nie als Winke.
 //!
 //! [`fahren`] schiebt eine gelesene Folge taktrein durch einen
-//! [`Replica`][crate::rollback::Replica]: je Takt erst alle Eingaben
+//! [`Replica`]: je Takt erst alle Eingaben
 //! notieren, dann schreiten — pünktlich wie beim Gastgeber, ohne
 //! jede Schätzung und ohne jeden Rückspul.
 

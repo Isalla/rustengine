@@ -4,7 +4,7 @@
 //! Ein [`Rezept`] beschreibt einen Ton im Baukasten-Sinne: wie viel
 //! Ton und wie viel Rauschen er trägt, welche Frequenz er wo startet
 //! und wohin gleitet, wie lang er ist, wie er ansteigt, wie dumpf er
-//! klingt und ob er schwankt. [`backen`] braut daraus Sample-Rahmen —
+//! klingt und ob er schwankt. [`Rezept::backen`] braut daraus Sample-Rahmen —
 //! ganz in der Doktrin des Hauses: nur stücklineare Rechnung, kein
 //! Transzendentes, kein System-Zufall. Das Rauschen würfelt eine
 //! SplitMix64-Saat (wie die Event-Bank in [`crate::sfx`]), darum

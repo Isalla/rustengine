@@ -8,7 +8,7 @@
 //! Schirm-Raum-Versatz — der scheinbare Grund unter der Wasserober-
 //! fläche liegt näher am Lot als der echte, weil das Licht am Über-
 //! gang bricht (Vektorform des Snellius: `sqrt` und Grundrechen-
-//! arten, keine Winkel). Das Fresnel-Gewicht [`brechung::fresnel`]
+//! arten, keine Winkel). Das Fresnel-Gewicht [`fresnel`]
 //! (Schlick-Polynom) mischt die bestehende Spiegelung dazu, der
 //! Tiefen-Fade [`brechungsdurchlaessigkeit`] lässt den Grund mit
 //! wachsender Wassersäule im Licht sterben (Beer-Lambert, als

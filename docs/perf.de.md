@@ -26,9 +26,13 @@ misst, was er zu messen vorgibt.
 
 - **Verhältnis, nicht Millisekunden.** Neben jedem Laend läuft ein
   fester Kalibrierungs-Zirkel (eine 20-Millionen-Schritte-F64-Kette).
-  Das Budget vergleicht *Laend-Zeit / Zirkel-Zeit* — ein schnellerer
-  Rechner bewegt beide Seiten, das Verhältnis steht. Die gemessenen
-  Verhältnisse wiederholen sich Lauf für Lauf auf Zehntelprozent.
+  Das Budget vergleicht *Laend-Zeit / Zirkel-Zeit*. Das Verhältnis
+  gleicht das Roh-Tempo aus, ist aber nicht baukasten-fest: Der Zirkel
+  ist ALU-geprägt, die Laenden sind speichergebunden, und je nach
+  CPU-Familie wandern die Verhältnisse um Faktoren — bei denselben
+  Millisekunden. Darum gehören die Grenzen auf die Maschine, auf der
+  das Tor läuft. Auf einer Maschine wiederholen sich die gemessenen
+  Verhältnisse Lauf für Lauf auf Zehntelprozent.
 - **Bestes von fünf.** Jeder Laend läuft fünf Runden, die beste zählt;
   ein Nachbarprozess, der eine Runde klaut, kann das Tor nicht reißen.
 - **Dreifache Grenzen.** Die stehenden Grenzen

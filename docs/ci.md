@@ -20,7 +20,7 @@ proofs.
 | `profile-tests` | `cargo test -p re-editor --lib` in five feature profiles (default, `sound`, `dynamic`, `wasm`, `dynamic,wasm`), plus a release build for the four profiles the chain releases |
 | `registry-audits` | the audit series: the same eight profiles, compared against the standing picture; the `+gast` variants also prove the wasm sandbox never speaks (ADR-0007) |
 | `windows` | the second OS: workspace build + tests on MSVC, and the audit hitting the same standing picture — the winit path is a standing gate, not folk knowledge |
-| `perf-budgets` | the lauf budgets: four CPU arenas (pcg field, relief, nav A*, sequencer) measured against `scripts/ci/lauf-sollbild.txt` — a slow-down fails a gate instead of shipping ([docs/perf.md](perf.md)) |
+| `lauf-budgets` | the lauf budgets: four CPU arenas (pcg field, relief, nav A*, sequencer) measured against `scripts/ci/lauf-sollbild.txt` — a slow-down fails a gate instead of shipping ([docs/perf.md](perf.md)) |
 | `go` | gofmt + `go vet`/`go test` with `GOPROXY=off` — every Go module stays stdlib-only (ADR-0006) |
 | `e2e-netcode` | real `netd` against real Rust clients |
 

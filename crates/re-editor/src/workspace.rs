@@ -113,8 +113,17 @@ mod tests {
             ws.resolve("da.wbproj").unwrap(),
             dir.join("da.wbproj").canonicalize().unwrap()
         );
-        let abs = dir.join("sub/neu.wbproj");
-        assert_eq!(ws.resolve(abs.to_str().unwrap()).unwrap(), abs);
+        // Ein absoluter Pfad darf nur in seiner kanonisierten Gestalt
+        // zurueckkommen — unter Windows fuegt die Kanonisierung das
+        // Verbatim-Praefix ein und biegt Schraegstriche um; der rohe
+        // Join waere ein anderer Pfad-Ausdruck. Darum Datei anlegen
+        // und gegen die Kanonisierung vergleichen.
+        let abs = dir.join("sub").join("neu.wbproj");
+        fs::write(&abs, "{}").unwrap();
+        assert_eq!(
+            ws.resolve(abs.to_str().unwrap()).unwrap(),
+            abs.canonicalize().unwrap()
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

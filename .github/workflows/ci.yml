@@ -79,6 +79,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: profile-${{ matrix.p.name }}
+      - name: ALSA-Header für das sound-Profil (flüchtiger Runner)
+        if: contains(matrix.p.flags, 'sound')
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Editor lib tests (${{ matrix.p.name }})
         run: cargo test -p re-editor --lib ${{ matrix.p.flags }}
       - name: Release build (${{ matrix.p.name }})
@@ -129,6 +132,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: audit-${{ matrix.a.name }}
+      - name: ALSA-Header für das sound-Profil (flüchtiger Runner)
+        if: contains(matrix.a.flags, 'sound')
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Build the native example plugin (feature `dynamic`)
         if: contains(matrix.a.extras, 'libre_plugin_hello')
         run: cargo build -p re-plugin-hello

@@ -6,10 +6,13 @@
 //! und der Zwischensequenz-Interpreter. Sie sind bewusst GPU-frei und
 //! datei-frei — deterministische Kernarbeit, auf jeder Maschine gleich.
 //!
-//! Die Kalibrierung macht das Budget maschinenfest: Neben jedem Laend
-//! laeuft ein fester Rechen-Zirkel (Kalibrierung). Der Vergleich gilt
-//! nicht in Millisekunden, sondern im Verhaeltnis Laend zu Zirkel —
-//! schnelle Rechner skalieren beide, das Verhaeltnis bleibt.
+//! Die Kalibrierung gleicht das Tempo der Maschine aus: Neben jedem
+//! Laend laeuft ein fester Rechen-Zirkel (Kalibrierung). Der Vergleich
+//! gilt nicht in Millisekunden, sondern im Verhaeltnis Laend zu Zirkel.
+//! Baumaschine-fest ist das Verhaeltnis aber nicht: der Zirkel ist
+//! ALU-gepraegt, die Laenden sind speichergebunden, und je nach
+//! Architektur wandern die Verhaeltnisse um Factors. Darum werden die
+//! Grenzen auf der Maschine gezogen, auf der das Tor laeuft.
 //!
 //! Gemessen wird Best-of-Fuenf: das beste von fuenf aufeinanderfolgenden
 //! Zuegen zaehlt, Ausreisser nach oben (Nachbarprozesse) werden so

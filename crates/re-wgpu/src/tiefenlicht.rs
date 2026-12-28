@@ -34,7 +34,7 @@ struct Uni {
     polster2: f32,
 }
 
-/// Eine Sonde: Blickrichtung [x,y,z] mit y als Lot und die Distanz
+/// Eine Sonde: Blickrichtung `[x,y,z]` mit y als Lot und die Distanz
 /// zum getroffenen Grund in Metern.
 #[derive(Clone, Copy, Debug)]
 pub struct TiefenSonde {

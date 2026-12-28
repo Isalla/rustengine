@@ -56,7 +56,7 @@ pub fn kamera_zulaessig(tiefe: f32) -> bool {
 }
 
 /// Der Blick von einer Kamera unter Wasser: `blick` ist die
-/// Blickrichtung [x,y,z] mit y als Lot (jeder endliche Vektor außer
+/// Blickrichtung `[x,y,z]` mit y als Lot (jeder endliche Vektor außer
 /// null, interne Normierung), `strecke` die Distanz zum getroffenen
 /// Grund in Metern (0..=[`TIEFE_MAX`]), `tiefe` die Wassertiefe der
 /// Kamera (0..=[`TIEFE_MAX`]) und `optik` dieselbe Klarheit, die

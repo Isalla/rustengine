@@ -25,9 +25,12 @@ claims to measure.
 
 - **Ratio, not milliseconds.** Next to every arena runs a fixed
   calibration loop (a 20-million-step f64 chain). The budget compares
-  *arena time / calibration time* — a faster machine moves both sides
-  and the ratio stands. Measured ratios repeat within a few tenths of
-  a percent run to run.
+  *arena time / calibration time*. The ratio smooths out raw clock
+  speed but is not architecture-proof — the loop is ALU-bound while
+  the arenas are memory-bound, so different CPU families shift the
+  ratios a few-fold even at identical milliseconds. Limits therefore
+  belong to the machine the gate runs on. Measured ratios repeat
+  within a few tenths of a percent run to run on one machine.
 - **Best of five.** Each arena runs five times and the best counts;
   a neighbour process stealing one round cannot fail the gate.
 - **Three-fold bounds.** The standing limits

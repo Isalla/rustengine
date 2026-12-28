@@ -1,13 +1,22 @@
 # Lauf-Budgets (perflauf): Verhaeltnis Laend zu Kalibrierungs-Zirkel.
-# Das Verhaeltnis ist maschinenfest — schnelle Rechner skalieren beide
-# Seiten. Grenzen sind das Dreifache des Gemessenen: eine Reissleine
-# fuer echte Verlangsamungen, kein Prozent-Wetzen.
+# Das Verhaeltnis gleicht das Tempo zweier Maschinen aus, aber es ist
+# nicht baukasten-fest: der Zirkel ist eine reine Rechen-Kette
+# (ALU-gepraegt), die Laenden sind speicher- und latenzgebunden. Ein
+# EPYC-Laeufer mit hohem Turbo gegen die N305 der Build-Maschine
+# verschiebt die Verhaeltnisse um den Faktor 4-5, obwohl die
+# Millisekunden dieselben bleiben. Darum gilt: Grenzen werden auf der
+# Maschine gezogen, auf der das Tor laeuft — hier der GitHub-Laeufer.
 #
-# Gemessen auf dem Build-Rechner (x86_64, rust 1.98.1, release) am
-# 2026-12-25: pcg-feld 0.053, relief 0.023, nav-ast 0.248, seq-spur 0.017.
+# Gemessen am 2026-12-28 im ersten Lauf auf dem GitHub-Laeufer (ubuntu,
+# Region Ost-USA): pcg-feld 0.2746 (14.3 ms), relief 0.0886 (4.6 ms),
+# nav-ast 1.3506 (70.3 ms), seq-spur 0.0823 (4.3 ms). Zum Vergleich
+# die Messung vom Build-Rechner vom 2026-12-25: pcg-feld 0.053, relief
+# 0.023, nav-ast 0.248, seq-spur 0.017 — dieselben Millisekunden, der
+# Zirkel dort fast siebenmal so lang. Grenzen = dreifacher Messwert:
+# eine Reissleine fuer echte Verlangsamungen, kein Prozent-Wetzen.
 #
 # name              grenze
-pcg-feld            0.16
-relief              0.07
-nav-ast             0.75
-seq-spur            0.05
+pcg-feld            0.85
+relief              0.27
+nav-ast             4.1
+seq-spur            0.25

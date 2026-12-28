@@ -30,7 +30,7 @@
 //! [`Vorwaerme::spuele`] trägt den Bedarf in die Küche — jede
 //! Vorhersage-Zeile meldet ein [`Rezept`] auf Stufe
 //! [`Stufe::Vorhergesehen`], also hinter allem, was Boot-Set und
-//! Sichtbares schon verlangen. [`Vorwaerme::vergisst`] kappt alte
+//! Sichtbares schon verlangen. [`Befehl::Vergiss`] kappt alte
 //! Zellen ab (Streaming rückt nach); was die Tür vergisst, bleibt in
 //! der Kammer, die Küche wirft nichts zurück.
 
