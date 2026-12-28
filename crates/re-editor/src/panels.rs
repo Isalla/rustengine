@@ -126,6 +126,18 @@ pub struct PanelState {
     pub terrain_rechteck_klick: usize,
     /// Kiste UE10: das offene Rechtsklick-Kontextmenü (None = keins).
     pub kontext: Option<KontextMenue>,
+    /// Kiste UE11: Zahlenfelder des Meer-Panels, nach Feldnamen der
+    /// Tuer-Schemata. Leere Felder sendet das Panel nicht mit — die Tuer
+    /// bleibt dann Quelle ihrer eigenen Vorgaben.
+    pub meer_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE11: letzte Meldung des Meer-Panels (Ergebnis oder Fehler).
+    pub meer_ber: String,
+    /// Kiste UE11: Werkbank-Filter ("kanten laenge") — dasselbe Raster
+    /// wie die Wellen-Grundlagen (Walze, Anschlag, Sediment).
+    pub meer_werk: String,
+    /// Kiste UE11: Klick-Wunsch (Tuername); der nächste Durchgang fuellt
+    /// die Argumente aus den Feldern und fuehrt aus.
+    pub meer_klick: Option<String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -3049,6 +3061,439 @@ fn polygon_text(p: &[[u32; 2]]) -> String {
         .join(" ")
 }
 
+// ── Kiste UE11: Meer-Werkbank ────────────────────────────────────────
+//
+// Das Meer-Panel ist keine neue Macht, nur ein Schaufenster: jede Tat
+// geht durch eine vorhandene `meer.*`-Tuer, dieselben, die auch die
+// Agentin ruft. Die Zeilentabelle unten ist die einzige Wahrheit,
+// welche Tuer in welchem Abschnitt wohnt; die Felder holt sich der
+// Plan aus den Tuer-Schemata selbst, damit keine zweite Liste veralten
+// kann. Paritaet prueft der Test.
+
+/// Eine Zeile der Meer-Werkbank: Tuername + Abschnittsueberschrift.
+pub struct MeerZeile {
+    pub tuer: &'static str,
+    pub abschnitt: &'static str,
+}
+
+/// Die 29 Meertueren der Werkbank, in Anzeigereihenfolge. Ein
+/// Paritaetstest vergleicht diese Liste gegen die Registry.
+pub const MEER_ZEILEN: &[MeerZeile] = &[
+    MeerZeile {
+        tuer: "meer.kachel",
+        abschnitt: "Blatt",
+    },
+    MeerZeile {
+        tuer: "meer.flaeche",
+        abschnitt: "Blatt",
+    },
+    MeerZeile {
+        tuer: "meer.brecher",
+        abschnitt: "Blatt",
+    },
+    MeerZeile {
+        tuer: "meer.schaum",
+        abschnitt: "Blatt",
+    },
+    MeerZeile {
+        tuer: "meer.schaumnetz",
+        abschnitt: "Blatt",
+    },
+    MeerZeile {
+        tuer: "meer.strom",
+        abschnitt: "Blatt",
+    },
+    MeerZeile {
+        tuer: "meer.kaustik",
+        abschnitt: "Blatt",
+    },
+    MeerZeile {
+        tuer: "meer.sturm",
+        abschnitt: "Blatt",
+    },
+    MeerZeile {
+        tuer: "meer.normalen",
+        abschnitt: "Blatt",
+    },
+    MeerZeile {
+        tuer: "meer.hs",
+        abschnitt: "Blatt",
+    },
+    MeerZeile {
+        tuer: "meer.walze",
+        abschnitt: "Werkbank",
+    },
+    MeerZeile {
+        tuer: "meer.anschlag",
+        abschnitt: "Werkbank",
+    },
+    MeerZeile {
+        tuer: "meer.sediment",
+        abschnitt: "Werkbank",
+    },
+    MeerZeile {
+        tuer: "meer.stroemung",
+        abschnitt: "Werkbank",
+    },
+    MeerZeile {
+        tuer: "meer.treiber",
+        abschnitt: "Werkbank",
+    },
+    MeerZeile {
+        tuer: "meer.brechung",
+        abschnitt: "Optik",
+    },
+    MeerZeile {
+        tuer: "meer.tiefenlicht",
+        abschnitt: "Optik",
+    },
+    MeerZeile {
+        tuer: "meer.truebung",
+        abschnitt: "Optik",
+    },
+    MeerZeile {
+        tuer: "meer.befeuchtung",
+        abschnitt: "Optik",
+    },
+    MeerZeile {
+        tuer: "meer.wetterkarte",
+        abschnitt: "Wetter",
+    },
+    MeerZeile {
+        tuer: "meer.wetter_koppel",
+        abschnitt: "Wetter",
+    },
+    MeerZeile {
+        tuer: "meer.wetter_sturm",
+        abschnitt: "Wetter",
+    },
+    MeerZeile {
+        tuer: "meer.wetter_drift",
+        abschnitt: "Wetter",
+    },
+    MeerZeile {
+        tuer: "meer.wetter_wind",
+        abschnitt: "Wetter",
+    },
+    MeerZeile {
+        tuer: "meer.wetter_wolken",
+        abschnitt: "Wetter",
+    },
+    MeerZeile {
+        tuer: "meer.flachwasser",
+        abschnitt: "Flachwasser",
+    },
+    MeerZeile {
+        tuer: "meer.kueste",
+        abschnitt: "Flachwasser",
+    },
+    MeerZeile {
+        tuer: "meer.brandung",
+        abschnitt: "Flachwasser",
+    },
+];
+
+/// Feld-Blöcke, die das Panel nie fuellt: verschachtelte Strukturen
+/// (Segel-, Steuer-, Windwechsel- und Welt-Block) bleiben Agenten-Sache —
+/// die Tueren akzeptieren sie weglassbar, die UI sendet nie einen Block.
+pub const MEER_BLOCKE: &[&str] = &["welt", "segl", "autosteur", "wind_wechsel"];
+
+/// Felder, die Zahlenlisten sind (Vektoren, Hoehenblatt): im Feld
+/// leerzeichen- oder kommagetrennt, als JSON-Array in die Tuer.
+pub const MEER_LISTEN: &[&str] = &[
+    "hoehen",
+    "normale",
+    "wellenrichtung",
+    "wandnormal",
+    "blick",
+    "wind",
+    "seewaerts",
+];
+
+/// Felder, die Boolesche sind: der Umschalter-Knopf setzt sie auf
+/// "wahr" oder leer; leer sendet das Feld gar nicht (Vorgabe der Tuer).
+pub const MEER_BOOLS: &[&str] = &["mit_hohen", "mit_netz", "mit_normalen"];
+
+/// Ein Punkt des Layout-Plans (aus den Schemata gebaut, nicht erfunden).
+pub enum MeerPunkt {
+    Titel(&'static str),
+    Feld(String),
+    Schalter(String),
+    Knopf(&'static str),
+}
+
+/// Der Layout-Plan: je Abschnitt die Felder seiner Tueren (jedes Feld
+/// einmal, bei der ersten Tuer, die es braucht), dann je Tuer ihr
+/// Umschalter und ihr Knopf. Oeffentlich, damit der Test die Knopfe
+/// gegen die Registry zaehlen kann.
+pub fn meer_plan(ctx: &EditorContext) -> Vec<MeerPunkt> {
+    let specs = ctx.capabilities.specs();
+    let schema = |tuer: &str| -> Vec<String> {
+        specs
+            .iter()
+            .find(|s| s.name == tuer)
+            .and_then(|s| s.params.get("felder"))
+            .and_then(|f| f.as_object())
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default()
+    };
+    let mut plan = Vec::new();
+    let mut gemalt: Vec<String> = Vec::new();
+    let mut letzter = "";
+    for z in MEER_ZEILEN {
+        if z.abschnitt != letzter {
+            plan.push(MeerPunkt::Titel(z.abschnitt));
+            letzter = z.abschnitt;
+        }
+        for f in schema(z.tuer) {
+            if MEER_BLOCKE.contains(&f.as_str()) || gemalt.contains(&f) {
+                continue;
+            }
+            gemalt.push(f.clone());
+            if MEER_BOOLS.contains(&f.as_str()) {
+                plan.push(MeerPunkt::Schalter(f));
+            } else {
+                plan.push(MeerPunkt::Feld(f));
+            }
+        }
+        plan.push(MeerPunkt::Knopf(z.tuer));
+    }
+    plan
+}
+
+/// Zahlenliste aus Feldtext ("0.2 0.5" oder "0,2/0.5") — None, wenn
+/// irgendein Stueck keine Zahl ist.
+fn meer_liste(text: &str) -> Option<Vec<f64>> {
+    let teile: Vec<&str> = text
+        .split([',', ' '])
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect();
+    if teile.is_empty() {
+        return None;
+    }
+    teile.iter().map(|t| t.parse::<f64>().ok()).collect()
+}
+
+/// Argument aus den Panel-Feldern nach dem Tuer-Schema: leere Felder
+/// fehlen (die Tuer meint dann ihre Vorgabe), Zahlen werden Zahlen,
+/// Listen werden Arrays, der Same bleibt Zahl oder Wort. Err meldet den
+/// ersten unauloesbaren Feldtext, damit die Meldung ehrlich bleibt.
+fn meer_argumente(ctx: &EditorContext, st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let specs = ctx.capabilities.specs();
+    let Some(felder) = specs
+        .iter()
+        .find(|s| s.name == tuer)
+        .and_then(|s| s.params.get("felder"))
+        .and_then(|f| f.as_object())
+    else {
+        return Ok(json!({}));
+    };
+    let mut arg = serde_json::Map::new();
+    for key in felder.keys() {
+        if MEER_BLOCKE.contains(&key.as_str()) {
+            continue;
+        }
+        let text = st
+            .meer_felder
+            .get(key.as_str())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        if text.is_empty() {
+            continue;
+        }
+        let wert = if MEER_LISTEN.contains(&key.as_str()) {
+            meer_liste(&text)
+                .map(|liste| json!(liste))
+                .ok_or(format!("Feld {key}: keine Zahlenliste ({text})"))?
+        } else if MEER_BOOLS.contains(&key.as_str()) {
+            json!(true)
+        } else if key == "samen" {
+            match text.parse::<f64>() {
+                Ok(z) => json!(z),
+                Err(_) => json!(text),
+            }
+        } else {
+            match text.parse::<f64>() {
+                Ok(z) => json!(z),
+                Err(_) => return Err(format!("Feld {key}: keine Zahl ({text})")),
+            }
+        };
+        arg.insert(key.clone(), wert);
+    }
+    Ok(Value::Object(arg))
+}
+
+/// Fuehrt eine Tuer mit den Feldargumenten aus und meldet das Ergebnis
+/// (oder den Fehler) ins Berichtfeld des Panels.
+fn meer_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match meer_argumente(ctx, st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(ant) => st.meer_ber = format!("{tuer} → {}", summarize(&ant)),
+            Err(e) => st.meer_ber = format!("{tuer} FEHLER: {e}"),
+        },
+        Err(e) => st.meer_ber = format!("{tuer} VERSAGT: {e}"),
+    }
+}
+
+/// Werkbank-Filter aus den Blattfeldern kanten/laenge — dasselbe
+/// Raster, das die Wellen-Grundlagen (Walze, Anschlag) meinen.
+fn meer_werkbank(st: &PanelState) -> String {
+    let hole = |k: &str, vorgabe: &str| -> String {
+        let text = st
+            .meer_felder
+            .get(k)
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        if text.is_empty() {
+            vorgabe.to_string()
+        } else {
+            text
+        }
+    };
+    format!("{} {}", hole("kanten", "24"), hole("laenge", "128"))
+}
+
+/// Die Meer-Werkbank (Kiste UE11): alle See-Tueren als Felder und
+/// Knopfe, scrollend, Meldungen im Berichtfeld. Nichts hier erfindet
+/// Wirkungen — jede Zeile ruft eine Tuer, die es schon gab.
+pub fn draw_meer(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+
+    // Klick aus dem Vor-Durchgang zuerst abarbeiten — die Meldung steht
+    // dann schon im selben Bild, in dem der Knopf loslaesst.
+    if let Some(tuer) = st.meer_klick.take() {
+        meer_ausfuehren(ctx, st, &tuer);
+    }
+
+    let plan = meer_plan(ctx);
+    let bericht_zeilen = if st.meer_ber.is_empty() {
+        0.0
+    } else {
+        let text = summarize(&Value::String(st.meer_ber.clone()));
+        (text.lines().count().max(1)) as f32 * line_h
+    };
+    let werk_hoehe = line_h + pad * 0.5;
+    let mut hoehe = bericht_zeilen + werk_hoehe + pad;
+    for p in &plan {
+        hoehe += match p {
+            MeerPunkt::Titel(_) => row + pad * 0.5,
+            MeerPunkt::Feld(_) | MeerPunkt::Schalter(_) | MeerPunkt::Knopf(_) => row,
+        };
+    }
+    let off = ui.scroll("meer/scroll", body, hoehe);
+    ui.draw.push_clip(body);
+    let mut y = body.y + pad - off;
+    let x = body.x + pad;
+    let breite = (body.w - pad * 2.0).max(10.0);
+
+    // Berichtfeld: die letzte Meldung, whatever sie sagt.
+    if !st.meer_ber.is_empty() {
+        let text = summarize(&Value::String(st.meer_ber.clone()));
+        for zeile in text.lines() {
+            ui.draw
+                .text(atlas, 0, zeile, x, y, line_h, theme.colors.text_dim);
+            y += line_h;
+        }
+        y += pad * 0.5;
+    }
+    // Werkbank-Zeile: Filter-Knopf + Anzeige des Rasters.
+    let werkl = theme.label("meer.action.werkbank");
+    let ww = atlas.measure(0, werkl, 0.0)[0] + pad * 2.0;
+    if ui.button("meer/werkbank", Rect::new(x, y, ww, row), werkl) {
+        st.meer_werk = meer_werkbank(st);
+    }
+    ui.draw.text(
+        atlas,
+        0,
+        &format!("Raster {}", st.meer_werk),
+        x + ww + pad,
+        y + ((row - line_h) * 0.5).max(0.0),
+        line_h,
+        theme.colors.text_dim,
+    );
+    y += werk_hoehe + pad * 0.5;
+
+    let bes_w = (breite * 0.42).max(70.0);
+    for p in &plan {
+        match p {
+            MeerPunkt::Titel(text) => {
+                y += pad * 0.5;
+                ui.draw
+                    .text(atlas, 1, text, x, y, line_h, theme.colors.text);
+                y += row;
+            }
+            MeerPunkt::Feld(schluessel) => {
+                ui.draw.text(
+                    atlas,
+                    0,
+                    schluessel,
+                    x,
+                    y + ((row - line_h) * 0.5).max(0.0),
+                    line_h,
+                    theme.colors.text_dim,
+                );
+                let fv = x + bes_w;
+                let mut puffer = st
+                    .meer_felder
+                    .get(schluessel.as_str())
+                    .cloned()
+                    .unwrap_or_default();
+                ui.text_field(
+                    &format!("meer.feld/{schluessel}"),
+                    Rect::new(fv, y, (breite - bes_w).max(40.0), row),
+                    &mut puffer,
+                );
+                st.meer_felder.insert(schluessel.clone(), puffer);
+                y += row;
+            }
+            MeerPunkt::Schalter(schluessel) => {
+                let an = st
+                    .meer_felder
+                    .get(schluessel.as_str())
+                    .map(|s| !s.is_empty())
+                    .unwrap_or(false);
+                let knopf = format!(
+                    "{}: {}",
+                    theme.label(schluessel),
+                    if an { "an" } else { "aus" }
+                );
+                let kw = atlas.measure(0, &knopf, 0.0)[0] + pad * 2.0;
+                if ui.button(
+                    &format!("meer.schalter/{schluessel}"),
+                    Rect::new(x, y, kw, row),
+                    &knopf,
+                ) {
+                    st.meer_felder.insert(
+                        schluessel.clone(),
+                        if an { String::new() } else { "wahr".into() },
+                    );
+                }
+                y += row;
+            }
+            MeerPunkt::Knopf(tuer) => {
+                let bes = theme.label(tuer);
+                let kw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+                if ui.button(&format!("meer.tuer/{tuer}"), Rect::new(x, y, kw, row), bes) {
+                    st.meer_klick = Some((*tuer).to_string());
+                }
+                y += row;
+            }
+        }
+    }
+    ui.draw.pop_clip();
+}
+
 pub fn draw_terrain(
     ui: &mut Ui,
     pl: &PanelPlacement,
@@ -5478,6 +5923,7 @@ pub fn draw_panel(
         "behavior" => draw_behavior(ui, pl, theme, atlas, ctx, st),
         "nav" => draw_nav(ui, pl, theme, atlas, ctx, st),
         "terrain" => draw_terrain(ui, pl, theme, atlas, ctx, st),
+        "meer" => draw_meer(ui, pl, theme, atlas, ctx, st),
         "prof" => draw_prof(ui, pl, theme, atlas, ctx, st),
         "script" => draw_script(ui, pl, theme, atlas, input, ctx, st),
         "material" => draw_material(ui, pl, theme, atlas, ctx, st),
@@ -8521,6 +8967,270 @@ mod tests {
             ],
             ["12", "12"]
         );
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    // ── Kiste UE11: Meer-Werkbank ──────────────────────────────────────
+
+    /// Kontext im vollen Aufbau — die Meertueren leben erst mit den
+    /// Plugins, das einfache `new` kennt sie nicht.
+    fn meer_welt() -> (EditorContext, std::path::PathBuf) {
+        let ordner = std::env::temp_dir().join(format!("re-meer-panel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        let ctx = EditorContext::new_gebootet_mit_workspace(
+            Vec3::ZERO,
+            crate::settings::EngineBoot::default(),
+            None,
+            std::sync::Arc::new(crate::workspace::Workspace::new(&ordner)),
+        );
+        (ctx, ordner)
+    }
+
+    fn meer_pl() -> PanelPlacement {
+        PanelPlacement {
+            panel: "meer".into(),
+            rect: Rect::new(0.0, 0.0, 320.0, 480.0),
+            tabs: vec![],
+        }
+    }
+
+    /// Kiste UE11: die Werkbank deckt jede Meertuer — und nur diese.
+    /// Die Tabelle gegen die Registry, der gemalte Plan gegen beide.
+    #[test]
+    fn meer_werkbank_deeckt_alle_meertueren() {
+        let (ctx, ordner) = meer_welt();
+        let offen: std::collections::BTreeSet<String> = ctx
+            .capabilities
+            .names()
+            .into_iter()
+            .filter(|n| n.starts_with("meer."))
+            .collect();
+        let oben: std::collections::BTreeSet<String> =
+            MEER_ZEILEN.iter().map(|z| z.tuer.to_string()).collect();
+        assert_eq!(
+            oben, offen,
+            "Tabelle und Registry divergieren bei den Meer-Türen"
+        );
+        let plan = meer_plan(&ctx);
+        let knopfe: Vec<&str> = plan
+            .iter()
+            .filter_map(|p| match p {
+                MeerPunkt::Knopf(t) => Some(*t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            knopfe.len(),
+            MEER_ZEILEN.len(),
+            "jede Tür hat genau einen Knopf"
+        );
+        let felder: Vec<String> = plan
+            .iter()
+            .filter_map(|p| match p {
+                MeerPunkt::Feld(f) | MeerPunkt::Schalter(f) => Some(f.clone()),
+                _ => None,
+            })
+            .collect();
+        for z in MEER_ZEILEN {
+            let spec = ctx
+                .capabilities
+                .specs()
+                .into_iter()
+                .find(|s| s.name == z.tuer)
+                .expect("Meertuer existiert");
+            for feld in spec.params["felder"]
+                .as_object()
+                .expect("Feldobjekt")
+                .keys()
+            {
+                if !MEER_BLOCKE.contains(&feld.as_str()) {
+                    assert!(
+                        felder.contains(feld),
+                        "Feld {feld} der Tür {} fehlt im Plan",
+                        z.tuer
+                    );
+                }
+            }
+        }
+        assert!(
+            !felder.iter().any(|f| MEER_BLOCKE.contains(&f.as_str())),
+            "Block-Felder nie im Plan"
+        );
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE11: jede Tuer kommt mit leeren Gaben durch oder meldet
+    /// Pflicht-Parameter — und mit passenden Werten dazu tut sie durch.
+    /// Das Panel darf also leere Felder weglassen: eine fehlende
+    /// Vorgabe wird zum ehrlichen, lesbaren Fehler.
+    #[test]
+    fn jede_meertuer_raeumt_leere_gaben_ein() {
+        // Wert-Leiter fuer gemeldete Pflicht-Zahlen: Ziele wie
+        // "zwischen 5 und 35" treffen spaetestens den dritten Tritt.
+        const LEITER: [f64; 4] = [1.0, 10.0, 20.0, 0.5];
+        let (ctx, ordner) = meer_welt();
+        for z in MEER_ZEILEN {
+            let mut arg = serde_json::Map::new();
+            let mut letzter = String::new();
+            let mut tritt = 0usize;
+            for _ in 0..16 {
+                match ctx.call(z.tuer, Value::Object(arg.clone())) {
+                    Ok(_) => break,
+                    Err(e) => {
+                        // Name des Fehlenden: gemeldeter Parameter oder
+                        // der erste wie ein Feldname aussehende
+                        // Einzel-Anfuehrungs-Text ("'start' braucht
+                        // zwei Zahlen" — Tuer-Namen haben einen Punkt).
+                        let gemeldet = e
+                            .find("Parameter '")
+                            .map(|wo| &e[wo + 11..])
+                            .and_then(|s| s.split('\'').next())
+                            .or_else(|| {
+                                e.split('\'').skip(1).find(|n| {
+                                    !n.is_empty()
+                                        && n.len() < 24
+                                        && !n.contains('.')
+                                        && n.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                                })
+                            })
+                            .map(str::to_string);
+                        // Gemeldeter Name, sonst der zuletzt angebotene
+                        // (Range-Fehler nennen den Parameter frei Text).
+                        let name = match gemeldet {
+                            Some(n) => n,
+                            None if !letzter.is_empty() => letzter.clone(),
+                            None => {
+                                panic!("{}: kein Halte im Fehler {e}", z.tuer)
+                            }
+                        };
+                        if name != letzter {
+                            tritt = 0;
+                            letzter = name.clone();
+                        } else {
+                            tritt += 1;
+                        }
+                        if tritt >= LEITER.len() {
+                            panic!("{}: {name} auf vier Tritten dicht nicht: {e}", z.tuer);
+                        }
+                        let gabe = if name == "hoehen" {
+                            arg.insert("kanten".into(), json!(2));
+                            json!([0.2, 0.5, 0.4, 0.1])
+                        } else if e.contains("zwei Zahlen")
+                            || matches!(
+                                name.as_str(),
+                                "wind" | "seewaerts" | "wellenrichtung" | "wandnormal"
+                            )
+                        {
+                            json!([0.2, 0.5])
+                        } else if MEER_LISTEN.contains(&name.as_str()) {
+                            json!([0.2, 0.5, 0.4])
+                        } else {
+                            json!(LEITER[tritt])
+                        };
+                        arg.insert(name, gabe);
+                    }
+                }
+            }
+            ctx.call(z.tuer, Value::Object(arg))
+                .unwrap_or_else(|e| panic!("{} auch mit Gaben dicht nicht: {e}", z.tuer));
+        }
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE11: Feldtext wird Tuer-Gabe — Zahl bleibt Zahl (auch 0),
+    /// Same darf ein Wort sein, Listen werden Zahlenfelder, leere
+    /// Felder und Block-Strukturen werden nie gesendet, und ein
+    /// unlesbares Feld meldet sich, statt still zu verschwinden.
+    #[test]
+    fn meer_felder_werden_tuergaben() {
+        let (ctx, ordner) = meer_welt();
+        let mut st = PanelState::default();
+        st.meer_felder.insert("kanten".into(), "9".into());
+        st.meer_felder.insert("samen".into(), "777".into());
+        st.meer_felder.insert("staerke".into(), "0".into());
+        let arg = meer_argumente(&ctx, &st, "meer.kachel").expect("Gaben");
+        assert_eq!(arg["kanten"], json!(9.0));
+        assert_eq!(arg["samen"], json!(777.0));
+        assert_eq!(arg["staerke"], json!(0.0), "Null bleibt ein Wert");
+        assert!(arg.get("mit_hohen").is_none(), "leeres Feld nie senden");
+        st.meer_felder.insert("samen".into(), "foxx16".into());
+        let arg = meer_argumente(&ctx, &st, "meer.kachel").expect("Same-Wort");
+        assert_eq!(arg["samen"], json!("foxx16"));
+        st.meer_felder
+            .insert("hoehen".into(), "0.2 0.5, 0.4".into());
+        let arg = meer_argumente(&ctx, &st, "meer.hs").expect("Blattliste");
+        assert_eq!(arg["hoehen"], json!([0.2, 0.5, 0.4]));
+        st.meer_felder.insert("segl".into(), "5".into());
+        let arg = meer_argumente(&ctx, &st, "meer.wetter_drift").expect("Drift ohne Block");
+        assert!(
+            arg.get("segl").is_none(),
+            "Block-Felder bleiben Agenten-Sache"
+        );
+        st.meer_felder.insert("zeit".into(), "vorgestern".into());
+        let err = meer_argumente(&ctx, &st, "meer.kachel").unwrap_err();
+        assert!(err.contains("zeit"), "unlesbares Feld meldet sich: {err}");
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE11: Zeiger fern, kein Klick — das Panel malt still und
+    /// meldet nichts.
+    #[test]
+    fn meer_panel_malt_ruhig_ohne_klick() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let (ctx, ordner) = meer_welt();
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 320.0, 480.0);
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let inp = UiInput {
+            pointer: Some([9000.0, 9000.0]),
+            ..input()
+        };
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_meer(&mut ui, &meer_pl(), theme, &atlas, &ctx, &mut pst);
+            ui.end();
+            assert!(!ui.draw.cmds().is_empty(), "Meer-Panel malt etwas");
+        }
+        assert!(pst.meer_ber.is_empty(), "ohne Klick wird nichts gemeldet");
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE11: ein Klick-Wunsch ruft die Tuer durch den Kern und
+    /// die Meldung landet im Berichtfeld; die Werkbank-Zeile liest das
+    /// Raster aus den Blattfeldern.
+    #[test]
+    fn meer_klick_ruft_die_tuer_und_meldet() {
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let (ctx, ordner) = meer_welt();
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 320.0, 480.0);
+        let mut state = UiState::default();
+        let mut pst = PanelState {
+            meer_klick: Some("meer.walze".into()),
+            ..Default::default()
+        };
+        let inp = UiInput {
+            pointer: Some([9000.0, 9000.0]),
+            ..input()
+        };
+        {
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &inp);
+            draw_meer(&mut ui, &meer_pl(), theme, &atlas, &ctx, &mut pst);
+            ui.end();
+        }
+        assert!(
+            pst.meer_ber.contains("roehrenlaenge"),
+            "Walze meldet: {}",
+            pst.meer_ber
+        );
+        assert!(!pst.meer_ber.contains("FEHLER") && !pst.meer_ber.contains("VERSAGT"));
+        pst.meer_felder.insert("kanten".into(), "32".into());
+        pst.meer_werk = meer_werkbank(&pst);
+        assert_eq!(pst.meer_werk, "32 128");
         let _ = std::fs::remove_dir_all(&ordner);
     }
 }

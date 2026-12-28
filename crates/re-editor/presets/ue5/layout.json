@@ -504,6 +504,18 @@
           }
         },
         {
+          "id": "fenster.meer",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "meer"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "meer"
+          }
+        },
+        {
           "id": "fenster.vfx",
           "capability": "editor.panels.sicht",
           "args": {

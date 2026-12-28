@@ -207,13 +207,32 @@ und Entfernen. Das Menü wird zuletzt über allen Panels gemalt; solange
 es offen ist, schweigen die Panels — ein Druck im Eintrag feuert beim
 Lösen, ein Druck sonstwo schließt es nur. Jeder Eintrag ist entweder
 ein Ruf durch eine vorhandene Tür oder eine Zustandsänderung, die der
-Links-Klick-Pfad längst tut; darum zählt das Register unverändert
-398 Tools und 22 Panels.
+Links-Klick-Pfad längst tut; darum wuchs das Register um keine Tür und
+kein Panel.
+
+Kiste UE11 schloss die größte Lücke zwischen Türen und Schirm: das
+Meer. Die Familie `meer.*` — 28 Türen für Wellenblatt, Walzen, Schaum,
+Optik und Wetter — war die größte Fähigkeitsgruppe des Kerns ohne ein
+einziges Widget. Das neue **Meer-Panel** ist eine Werkbank, keine
+Macht: Sein Layout entsteht beim Malen aus den Tür-Schemata selbst —
+je Gruppe eine Überschrift, je Schema-Feld eines, je Bool-Feld ein
+Schalter, je Tür ein Knopf —, damit keine zweite Liste veralten kann;
+ein Paritätstest hält Tabelle und Registry zusammen. Feldtext wird
+ehrlich zur Gabe: ein leeres Feld geht nie raus (die Tür behält ihre
+Vorgabe), Zahlen bleiben Zahlen (auch die 0), Same-Wörter bleiben
+Wörter, Vektorfelder kommen als Zahlenlisten, und ein unlesbares Feld
+meldet sich, statt still zu verschwinden; die verschachtelten Segel-,
+Steuer-, Windwechsel- und Welt-Blöcke bleiben Agenten-Sache. Ein Klick
+ruft seine Tür durch den Kern, die Antwort steht in der Berichtzeile
+des Panels. Das Panel meldet sich über fünf repräsentative Türen an
+und bleibt standardmäßig versteckt, damit jeder Bildstempel bitgleich
+blieb; das Register zählt jetzt 398 Tools und 23 Panels — ein Gesicht,
+keine neue Tür.
 
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen und die Assistentin — jeder Knopf eine Tür, jede Tür
-prüfbar (`editor.registry.audit`: 398 Tools / 22 Panels / null
+prüfbar (`editor.registry.audit`: 398 Tools / 23 Panels / null
 Probleme, Dezember 2026). Der Editor bootet sogar seine eigene Intro:
 nennt die Sequenz-Bibliothek des Projekts eine Folge, spielt der
 Zwischensequenz-Spieler die ersten Frames — und bleibt sonst stumm.

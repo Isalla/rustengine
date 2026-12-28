@@ -550,7 +550,7 @@ pub fn spektral_kachel(
 
 use re_agent::capability::ToolSpec;
 use re_plugin::{
-    EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
+    EnginePlugin, PanelSpec, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
 };
 use serde_json::{json, Value};
 
@@ -1364,12 +1364,31 @@ impl EnginePlugin for MeerPlugin {
     fn register(&self, host: &mut PluginHost<'_>) -> Result<(), PluginError> {
         let PluginHost {
             capabilities,
-            panels: _,
+            panels,
         } = host;
         let mut seam = Seam::new(*capabilities, self.desc.clone());
         register_meer_tools(&mut seam);
         crate::flachwasser::register_flachwasser_tools(&mut seam);
         crate::wetter::register_wetter_tools(&mut seam);
+        // Kiste UE11: das Meer bekommt eine eigene Fläche — eine
+        // Werkbank, die alle See-Türen über dieselben Türen bedient,
+        // die auch die Agentin nutzt. Nichts ist default-sichtbar:
+        // die Fläche holt sich ihren Platz über `editor.panels.sicht`.
+        panels.add_panel(
+            &self.desc,
+            PanelSpec {
+                id: "meer".into(),
+                title: "Meer".into(),
+                capabilities: vec![
+                    "meer.kachel".into(),
+                    "meer.truebung".into(),
+                    "meer.walze".into(),
+                    "meer.wetterkarte".into(),
+                    "meer.flachwasser".into(),
+                ],
+                default_visible: false,
+            },
+        )?;
         Ok(())
     }
 }

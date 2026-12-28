@@ -200,13 +200,31 @@ paint target, visibility, clear and remove. The menu draws last, above
 every panel, and while it is open the panels go silent — a press
 inside an entry fires on release, a press anywhere else merely closes
 it. Every entry is either an existing door call or a plain panel
-state change the left-click path already performs, so the registry
-still counts 398 tools and 22 panels.
+state change the left-click path already performs, so the box added
+neither a door nor a panel.
+
+Kiste UE11 closed the biggest gap between doors and screen: the sea.
+The `meer.*` family — 28 doors for the wave sheet, the rollers, the
+foam, the optics and the weather — was the engine's largest capability
+group without a single widget. The new **Sea panel** is a workbench,
+not a power: its layout is built from the doors' own schemas while it
+draws — a heading per section, one field per schema key, a toggle per
+boolean, one button per door — so no second list can ever rot, and a
+parity test holds table and registry together. Field text becomes an
+argument honestly: an empty field is never sent (the door keeps its
+default), numbers stay numbers (`0` included), seed words stay words,
+vector fields arrive as number lists, and unreadable text reports
+itself instead of vanishing; the nested sail, autopilot, wind-change
+and world blocks stay agent-only. A click runs its door through the
+core and the answer lands in the panel's report line. The panel
+announces itself with five representative capabilities and hides by
+default, so every image pin stayed bit-identical; the registry now
+counts 398 tools and 23 panels — one face, no new door.
 
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice and the assistant — every button a door, every door
-auditable (`editor.registry.audit`: 398 tools / 22 panels / zero
+auditable (`editor.registry.audit`: 398 tools / 23 panels / zero
 problems, December 2026). The editor even boots its own intro: when
 the project's sequence library names a sequence, the cutscene player
 drives the first frames — and stays silent when none is set.

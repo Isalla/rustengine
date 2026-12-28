@@ -1,7 +1,10 @@
 # Sollbild der Registry-Audits — je Profil: werkzeuge panels probleme
 #
 # Gemessen auf dem Build-Rechner (x86_64, rust 1.98.1), zuletzt
-# nachgezogen am 2026-12-27 mit der Weltuhr-Tafel (`weltuhr`, Kiste UE8:
+# nachgezogen am 2026-12-28 mit der Meer-Werkbank (`meer`, Kiste UE11:
+# +1 Panel in jedem Profil — die See-Tueren (28 Stueck, `meer.*`)
+# bekamen ein eigenes Gesicht ueber genau diesen Tueren, keine neue
+# Tuer). Davor am 2026-12-27 die Weltuhr-Tafel (`weltuhr`, Kiste UE8:
 # +1 Panel in jedem Profil — die Weltuhr ist die einzige lebig wirkende
 # Look-Einstellung und bekommt ein Gesicht über die vorhandenen
 # `project.cfg.*`- und `weltuhr.*`-Türen, keine neue Tür). Davor am selben Tag
@@ -32,11 +35,11 @@
 # rechnet, spricht nie).
 #
 # profil              werkzeuge panels probleme
-default 398       22     0
-sound 398       22     0
-dynamic 400       22     0
-dynamic+hello 401       22     0
-wasm 398       22     0
-wasm+gast 398       22     0
-dynamic+wasm 400       22     0
-dynamic+wasm+voll 401       22     0
+default 398       23     0
+sound 398       23     0
+dynamic 400       23     0
+dynamic+hello 401       23     0
+wasm 398       23     0
+wasm+gast 398       23     0
+dynamic+wasm 400       23     0
+dynamic+wasm+voll 401       23     0
