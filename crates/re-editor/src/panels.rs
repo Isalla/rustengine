@@ -101,6 +101,10 @@ pub struct PanelState {
     pub audio_sample_pfad: String,
     /// Ton-Kit Kiste 4 (zweiter Schlag): Namensfeld der Werkbank-Zeile.
     pub audio_werk_name: String,
+    /// Kiste UE13: Namensfeld der Bus-Zeile im Audio-Panel.
+    pub audio_bus_name: String,
+    /// Kiste UE13: Pfad-Feld der Datei-Zeile (laden, speichern, WAV).
+    pub audio_datei_pfad: String,
     /// M15-1: Namensfeld der Bibliotheks-Zeile im Sequenzer.
     pub seq_lib_name: String,
     /// M15-6: Satz-Feld der Regie-Zeile im Sequenzer.
@@ -5119,10 +5123,30 @@ pub fn draw_api(
     }
 }
 
+/// Kiste UE13: x-Positionen eines Knopf-Blocks, dessen rechte Kante an
+/// `right` liegt — Breite je Knopf, Abstand `gap`, erste Position links.
+/// Zeichen-code und Tests teilen sich diese Rechnung, damit die
+/// Klick-Geometrie keine zweite Wahrheit braucht.
+fn rechts_band(right: f32, gap: f32, breiten: &[f32]) -> Vec<f32> {
+    let sum: f32 = breiten.iter().sum::<f32>() + gap * breiten.len().saturating_sub(1) as f32;
+    let mut x = right - sum;
+    breiten
+        .iter()
+        .map(|w| {
+            let kante = x;
+            x += w + gap;
+            kante
+        })
+        .collect()
+}
+
 /// Audio-Panel (Box Q): Demo, Misch- und Stop-Knopf, KI- und
 /// Sample-Zeile, dazu die Werkbank-Zeile und klickbare Ereignis- und
-/// Rezept-Zeilen (Kiste 4, zweiter Schlag) — jede Tat geht durch eine
-/// `audio.*`-Capability, dieselbe Tür wie für die Agentin
+/// Rezept-Zeilen (Kiste 4, zweiter Schlag). Kiste UE13 hängt das
+/// Mischpult an: Takt-Zeile, Datei-Zeile (laden, speichern, WAV),
+/// Bus-Zeile mit Vorrat, Geräte-Zeile und der Bus-Streifen mit
+/// Verstärkungs-Schritten und Sidechain-Schalter. Jede Tat geht durch
+/// eine `audio.*`-Capability, dieselbe Tür wie für die Agentin
 /// (ADR-0001, ADR-0007).
 pub fn draw_audio(
     ui: &mut Ui,
@@ -5255,19 +5279,26 @@ pub fn draw_audio(
     // Kiste 4, zweiter Schlag: die Werkbank-Zeile — Namensfeld und Backen-Knopf
     // durch die Tür audio.sfx.set (das eigene Rezept entsteht im
     // Hausmaß; Zahlen feiner stellt Agentin oder Tür pro Feld um).
+    // Kiste UE13: derselbe Name füttert links vorbei das Ereignis-Feld
+    // durch die Tür audio.event.add.
     let werk_y = sample_y + row + pad * 0.5;
     {
-        let label = theme.label("audio.werkbank.backen").to_string();
-        let bw = atlas.measure(0, &label, 0.0)[0] + pad * 2.0;
-        let feld_w = (body.w - bw - pad * 3.0).max(60.0);
+        let back_l = theme.label("audio.werkbank.backen").to_string();
+        let evt_l = theme.label("audio.werkbank.event").to_string();
+        let breiten = [
+            atlas.measure(0, &back_l, 0.0)[0] + pad * 2.0,
+            atlas.measure(0, &evt_l, 0.0)[0] + pad * 2.0,
+        ];
+        let band = rechts_band(body.right() - pad, pad * 0.5, &breiten);
+        let feld_w = (band[0] - pad * 0.5 - body.x - pad).max(60.0);
         let feld = Rect::new(body.x + pad, werk_y, feld_w, row);
         let mut puffer = st.audio_werk_name.clone();
         ui.text_field("audio.werkbank.name", feld, &mut puffer);
         st.audio_werk_name = puffer;
         if ui.button(
             "audio.action.werkbank",
-            Rect::new(body.x + pad + feld_w + pad, werk_y, bw, row),
-            &label,
+            Rect::new(band[0], werk_y, breiten[0], row),
+            &back_l,
         ) {
             let name = st.audio_werk_name.trim().to_string();
             if name.is_empty() {
@@ -5276,6 +5307,24 @@ pub fn draw_audio(
                 match ctx.call("audio.sfx.set", json!({ "name": name })) {
                     Ok(v) => st.log(format!("audio.sfx.set → {}", summarize(&v))),
                     Err(e) => st.log(format!("audio.sfx.set FEHLER: {e}")),
+                }
+            }
+        }
+        if ui.button(
+            "audio.action.ereignis",
+            Rect::new(band[1], werk_y, breiten[1], row),
+            &evt_l,
+        ) {
+            let name = st.audio_werk_name.trim().to_string();
+            if name.is_empty() {
+                st.log("audio.event.add FEHLER: leerer Name".to_string());
+            } else {
+                match ctx.call(
+                    "audio.event.add",
+                    json!({ "name": name, "art": "sinus", "dauer": 0.5, "gain": 1.0 }),
+                ) {
+                    Ok(v) => st.log(format!("audio.event.add → {}", summarize(&v))),
+                    Err(e) => st.log(format!("audio.event.add FEHLER: {e}")),
                 }
             }
         }
@@ -5318,16 +5367,45 @@ pub fn draw_audio(
                 theme.label("audio.unit.s"),
                 ev["art"].as_str().unwrap_or("?")
             );
+            // Kiste UE13: rechts auf der Zeile schaltet „S" die Schleife
+            // durch audio.event.set und „x" entfernt das Ereignis durch
+            // audio.event.remove; die Zeile selbst bleibt klangfertig.
+            let kn = row;
+            let band = rechts_band(body.right() - pad, pad * 0.5, &[kn, kn]);
             let id = format!("audio.zeile/{name}");
             if ui.selectable(
                 &id,
-                Rect::new(body.x + pad, y, body.w - pad * 2.0, row),
+                Rect::new(body.x + pad, y, band[0] - pad * 0.5 - body.x - pad, row),
                 &text,
                 false,
             ) {
                 match ctx.call("audio.play", json!({ "name": name })) {
                     Ok(v) => st.log(format!("audio.play → {}", summarize(&v))),
                     Err(e) => st.log(format!("audio.play FEHLER: {e}")),
+                }
+            }
+            let schleife = ev["looping"].as_bool().unwrap_or(false);
+            if ui.button(
+                &format!("audio.ev.s/{name}"),
+                Rect::new(band[0], y, kn, row),
+                "S",
+            ) {
+                match ctx.call(
+                    "audio.event.set",
+                    json!({ "name": name, "looping": !schleife }),
+                ) {
+                    Ok(v) => st.log(format!("audio.event.set → {}", summarize(&v))),
+                    Err(e) => st.log(format!("audio.event.set FEHLER: {e}")),
+                }
+            }
+            if ui.button(
+                &format!("audio.ev.x/{name}"),
+                Rect::new(band[1], y, kn, row),
+                "x",
+            ) {
+                match ctx.call("audio.event.remove", json!({ "name": name })) {
+                    Ok(v) => st.log(format!("audio.event.remove → {}", summarize(&v))),
+                    Err(e) => st.log(format!("audio.event.remove FEHLER: {e}")),
                 }
             }
             zehen = i + 1;
@@ -5337,6 +5415,7 @@ pub fn draw_audio(
     // Rezept-Zeilen (zweiter Schlag): ein Klick backt das eigene Rezept live
     // an (audio.sfx.play — wieder dieselbe Tür wie für die Agentin).
     let sfx_y = liste_y + zehen as f32 * (row + 2.0);
+    let mut sfx_gez = 0usize;
     for (i, rz) in data["rezepte"]
         .as_array()
         .map(|a| a.as_slice())
@@ -5369,6 +5448,234 @@ pub fn draw_audio(
                 Err(e) => st.log(format!("audio.sfx.play FEHLER: {e}")),
             }
         }
+        sfx_gez = i + 1;
+    }
+
+    // ── Kiste UE13: das Mischpult unter der Werkbank ──────────────────────
+    // Takt, Datei, Busse, Gerät — jede Tat geht durch eine vorhandene
+    // `audio.*`-Tür, dieselbe Tür wie für die Agentin (ADR-0001). Was im
+    // Panel keinen Platz mehr findet, wird nicht gemalt: was fehlt, kann
+    // man auch nicht drücken.
+    let gap = pad * 0.5;
+    let ruf = |tuer: &str, gabe: Value, st: &mut PanelState| match ctx.call(tuer, gabe) {
+        Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    };
+    let mut y = sfx_y + sfx_gez as f32 * (row + 2.0) + gap;
+
+    // Takt-Zeile: fünf Schläge hin oder her durch audio.tempo.set.
+    if y + row <= body.bottom() - pad {
+        let tempo = &data["tempo"];
+        let bpm = tempo["bpm"].as_f64().unwrap_or(120.0);
+        let text = format!(
+            "Takt {} · {} Schläge · {} Stufen",
+            trim_real(bpm),
+            tempo["schlaege"].as_u64().unwrap_or(4),
+            tempo["stufen"].as_u64().unwrap_or(4),
+        );
+        let kn = row;
+        let band = rechts_band(body.right() - pad, gap, &[kn, kn]);
+        ui.draw.text(
+            atlas,
+            0,
+            &text,
+            body.x + pad,
+            y + (row - line_h) * 0.5,
+            line_h,
+            theme.colors.text_dim,
+        );
+        if ui.button("audio.tempo.langsamer", Rect::new(band[0], y, kn, row), "-") {
+            ruf(
+                "audio.tempo.set",
+                json!({ "bpm": (bpm - 5.0).clamp(20.0, 300.0) }),
+                st,
+            );
+        }
+        if ui.button("audio.tempo.schneller", Rect::new(band[1], y, kn, row), "+") {
+            ruf(
+                "audio.tempo.set",
+                json!({ "bpm": (bpm + 5.0).clamp(20.0, 300.0) }),
+                st,
+            );
+        }
+        y += row + gap;
+    }
+
+    // Datei-Zeile: Pfad-Feld und die Türen audio.load, audio.save, audio.wav.
+    if y + row <= body.bottom() - pad {
+        let lagen = [
+            theme.label("audio.action.laden").to_string(),
+            theme.label("audio.action.speichern").to_string(),
+            theme.label("audio.action.wav").to_string(),
+        ];
+        let tueren = ["audio.load", "audio.save", "audio.wav"];
+        let breiten: Vec<f32> = lagen
+            .iter()
+            .map(|l| atlas.measure(0, l, 0.0)[0] + pad * 2.0)
+            .collect();
+        let band = rechts_band(body.right() - pad, gap, &breiten);
+        let feld_w = (band[0] - gap - body.x - pad).max(60.0);
+        let mut puffer = st.audio_datei_pfad.clone();
+        ui.text_field(
+            "audio.datei.pfad",
+            Rect::new(body.x + pad, y, feld_w, row),
+            &mut puffer,
+        );
+        st.audio_datei_pfad = puffer;
+        for ((label, tuer), (kante, breite)) in
+            lagen.iter().zip(tueren).zip(band.iter().zip(&breiten))
+        {
+            if ui.button(tuer, Rect::new(*kante, y, *breite, row), label) {
+                let pfad = st.audio_datei_pfad.trim().to_string();
+                if pfad.is_empty() {
+                    st.log(format!("{tuer} FEHLER: leerer Pfad"));
+                } else {
+                    ruf(tuer, json!({ "path": pfad }), st);
+                }
+            }
+        }
+        y += row + gap;
+    }
+
+    // Bus-Zeile: Namensfeld, die Tür audio.bus.add und der Blick in den
+    // Vorrat des Baukastens durch audio.sfx.list.
+    if y + row <= body.bottom() - pad {
+        let bus_l = theme.label("audio.action.bus.add").to_string();
+        let vor_l = theme.label("audio.action.vorrat").to_string();
+        let breiten = [
+            atlas.measure(0, &bus_l, 0.0)[0] + pad * 2.0,
+            atlas.measure(0, &vor_l, 0.0)[0] + pad * 2.0,
+        ];
+        let band = rechts_band(body.right() - pad, gap, &breiten);
+        let feld_w = (band[0] - gap - body.x - pad).max(60.0);
+        let mut puffer = st.audio_bus_name.clone();
+        ui.text_field(
+            "audio.bus.name",
+            Rect::new(body.x + pad, y, feld_w, row),
+            &mut puffer,
+        );
+        st.audio_bus_name = puffer;
+        if ui.button(
+            "audio.bus.anlegen",
+            Rect::new(band[0], y, breiten[0], row),
+            &bus_l,
+        ) {
+            let name = st.audio_bus_name.trim().to_string();
+            if name.is_empty() {
+                st.log("audio.bus.add FEHLER: leerer Name".to_string());
+            } else {
+                ruf("audio.bus.add", json!({ "name": name, "gain": 1.0 }), st);
+            }
+        }
+        if ui.button(
+            "audio.vorrat.knopf",
+            Rect::new(band[1], y, breiten[1], row),
+            &vor_l,
+        ) {
+            ruf("audio.sfx.list", json!({}), st);
+        }
+        y += row + gap;
+    }
+
+    // Geräte-Zeile: der Lautsprecher geht an durch audio.geraet.an und aus
+    // durch audio.geraet.aus — ohne Ton-Kasten ehrliche Absage im Protokoll.
+    if y + row <= body.bottom() - pad {
+        let an_l = theme.label("audio.action.geraet.an").to_string();
+        let aus_l = theme.label("audio.action.geraet.aus").to_string();
+        let breiten = [
+            atlas.measure(0, &an_l, 0.0)[0] + pad * 2.0,
+            atlas.measure(0, &aus_l, 0.0)[0] + pad * 2.0,
+        ];
+        let band = rechts_band(body.right() - pad, gap, &breiten);
+        if ui.button(
+            "audio.action.geraet.an",
+            Rect::new(band[0], y, breiten[0], row),
+            &an_l,
+        ) {
+            ruf("audio.geraet.an", json!({}), st);
+        }
+        if ui.button(
+            "audio.action.geraet.aus",
+            Rect::new(band[1], y, breiten[1], row),
+            &aus_l,
+        ) {
+            ruf("audio.geraet.aus", json!({}), st);
+        }
+        y += row + gap;
+    }
+
+    // Bus-Streifen: eine Zeile je Bus — Viertel-Schritte der Verstärkung
+    // durch audio.bus.gain.set und der Sidechain-Schalter „D" durch
+    // audio.bus.duck.set (Schlüssel = master, leer schaltet aus).
+    for b in data["busse"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .take(5)
+    {
+        if y + row > body.bottom() - pad {
+            break;
+        }
+        let name = b["name"].as_str().unwrap_or("?");
+        let gain = b["gain"].as_f64().unwrap_or(1.0);
+        let duckt = !b["ducking"].is_null();
+        let text = if duckt {
+            format!("{name} · {} · Duck", trim_real(gain))
+        } else {
+            format!("{name} · {}", trim_real(gain))
+        };
+        let kn = row;
+        let band = rechts_band(body.right() - pad, gap, &[kn, kn, kn]);
+        ui.draw.text(
+            atlas,
+            0,
+            &text,
+            body.x + pad,
+            y + (row - line_h) * 0.5,
+            line_h,
+            theme.colors.text_dim,
+        );
+        if ui.button(
+            &format!("audio.bus.min/{name}"),
+            Rect::new(band[0], y, kn, row),
+            "-",
+        ) {
+            ruf(
+                "audio.bus.gain.set",
+                json!({ "name": name, "gain": (gain - 0.25).clamp(0.0, 4.0) }),
+                st,
+            );
+        }
+        if ui.button(
+            &format!("audio.bus.plus/{name}"),
+            Rect::new(band[1], y, kn, row),
+            "+",
+        ) {
+            ruf(
+                "audio.bus.gain.set",
+                json!({ "name": name, "gain": (gain + 0.25).clamp(0.0, 4.0) }),
+                st,
+            );
+        }
+        if name != "master"
+            && ui.button(
+                &format!("audio.bus.duck/{name}"),
+                Rect::new(band[2], y, kn, row),
+                "D",
+            )
+        {
+            let gabe = if duckt {
+                json!({ "name": name, "key": "" })
+            } else {
+                json!({
+                    "name": name, "key": "master", "threshold": 0.5,
+                    "ratio": 4.0, "attack_ms": 20.0, "release_ms": 250.0,
+                })
+            };
+            ruf("audio.bus.duck.set", gabe, st);
+        }
+        y += row + 2.0;
     }
 }
 
@@ -9109,9 +9416,11 @@ mod tests {
         let werk_y = sample_y + row + pad * 0.5;
         let liste_y = werk_y + row + pad * 0.5;
         let back_l = theme.label("audio.werkbank.backen").to_string();
+        let evt_l = theme.label("audio.werkbank.event").to_string();
         let bw = atlas.measure(0, &back_l, 0.0)[0] + pad * 2.0;
-        let feld_w = (body.w - bw - pad * 3.0).max(60.0);
-        let knopf_x = body.x + pad + feld_w + pad;
+        let evt_bw = atlas.measure(0, &evt_l, 0.0)[0] + pad * 2.0;
+        let feld_w = (body.w - bw - evt_bw - pad * 3.0).max(60.0);
+        let knopf_x = body.x + pad + feld_w + pad * 0.5;
 
         let mut klicke = |x: f32, y: f32, pst: &mut PanelState| {
             let mut klick = input();
@@ -10060,6 +10369,229 @@ mod tests {
         );
         assert!(!pst.pcg_ber.contains("FEHLER") && !pst.pcg_ber.contains("VERSAGT"));
         assert!(pst.pcg_klick.is_none(), "der Klick ist verbraucht");
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    // ── Kiste UE13: das Audio-Mischpult ─────────────────────────────────
+
+    /// Kiste UE13: das Audio-Panel deckt jede `audio.*`-Tür bis auf die
+    /// Editor-Uhr (`audio.tick`, die der Lauf-Loop spannt) — und der
+    /// Katalog bindet genau diese Türen.
+    #[test]
+    fn audio_pult_deeckt_alle_audio_tueren() {
+        const PULT: &[&str] = &[
+            "audio.ai.generate",
+            "audio.ai.music",
+            "audio.bus.add",
+            "audio.bus.duck.set",
+            "audio.bus.gain.set",
+            "audio.demo",
+            "audio.event.add",
+            "audio.event.remove",
+            "audio.event.set",
+            "audio.geraet.an",
+            "audio.geraet.aus",
+            "audio.get",
+            "audio.load",
+            "audio.mix",
+            "audio.play",
+            "audio.sample.lade",
+            "audio.save",
+            "audio.sfx.list",
+            "audio.sfx.play",
+            "audio.sfx.set",
+            "audio.stop",
+            "audio.tempo.set",
+            "audio.wav",
+        ];
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let offen: std::collections::BTreeSet<String> = ctx
+            .capabilities
+            .names()
+            .into_iter()
+            .filter(|n| n.starts_with("audio.") && *n != "audio.tick")
+            .collect();
+        let oben: std::collections::BTreeSet<String> = PULT.iter().map(|t| t.to_string()).collect();
+        assert_eq!(
+            oben, offen,
+            "Tabelle und Registry divergieren bei den Audio-Türen"
+        );
+        // Die Uhr ist keine Panel-Tat: der Lauf-Loop spannt sie.
+        assert!(include_str!("bin/editor.rs").contains("\"audio.tick\""));
+        // Der Katalog-Eintrag bindet genau die Türen, die das Panel geht.
+        let spec = {
+            let katalog = ctx.panels.lock().unwrap();
+            katalog.iter().find(|p| p.id == "audio").cloned()
+        }
+        .expect("das audio-Panel im Katalog");
+        let gebunden: std::collections::BTreeSet<String> =
+            spec.capabilities.iter().cloned().collect();
+        assert_eq!(
+            gebunden, oben,
+            "Katalog und Panel-Werk sollen dieselbe Türliste tragen"
+        );
+    }
+
+    /// Kiste UE13: Knopf-Klicks treiben die Türen — die Bus-Zeile legt
+    /// Busse an, der Streifen führt Verstärkung und Sidechain, die
+    /// Werkbank gibt Schleifen und entfernt Ereignisse, Takt und
+    /// Datei-Werk treffen das Dokument, und das Gerät sagt ohne
+    /// Ton-Kasten ehrlich ab.
+    #[test]
+    fn audio_pult_treibt_die_tueren() {
+        let (ctx, ordner) = meer_welt();
+        let preset = Preset::embedded("ue5").expect("ue5-Preset");
+        let atlas = atlas();
+        let theme = &preset.theme;
+        let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let pl = PanelPlacement {
+            panel: "audio".into(),
+            rect: Rect::new(0.0, 0.0, 560.0, 720.0),
+            tabs: vec![],
+        };
+        let mut state = UiState::default();
+        let mut pst = PanelState::default();
+        let pad = theme.metrics.pad;
+        let row = theme.metrics.row_h;
+        let line_h = atlas.measure(0, "Ag", 0.0)[1];
+        let gap = pad * 0.5;
+        let body = Rect::new(pl.rect.x, pl.rect.y + row, pl.rect.w, pl.rect.h - row);
+        // Die Zeilen-Leiter genau wie in draw_audio — das leere Dokument
+        // zählt seine Stille als eine Ereignis-Zeile.
+        let ay = body.y + pad;
+        let stats_y = ay + row + gap;
+        let ki_y = stats_y + line_h + gap;
+        let sample_y = ki_y + row + gap;
+        let werk_y = sample_y + row + gap;
+        let liste_y = werk_y + row + gap;
+        let takt_y = liste_y + (row + 2.0) + gap;
+        let datei_y = takt_y + row + gap;
+        let bus_y = datei_y + row + gap;
+        let geraet_y = bus_y + row + gap;
+        let busliste_y = geraet_y + row + gap;
+
+        let mut klicke = |x: f32, y: f32, pst: &mut PanelState| {
+            let mut klick = input();
+            klick.pressed = true;
+            klick.released = true;
+            klick.pointer = Some([x, y]);
+            let mut ui = Ui::new(area, theme, &atlas, None, &mut state, &klick);
+            draw_panel(&mut ui, &pl, theme, &atlas, &klick, &ctx, pst);
+            ui.end();
+        };
+        let log_je = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.contains(tuer)),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+
+        // Bus-Zeile: Name hinein, Tür durch — der Bus lebt auf dem Streifen.
+        pst.audio_bus_name = "drums".into();
+        let bus_l = theme.label("audio.action.bus.add").to_string();
+        let vor_l = theme.label("audio.action.vorrat").to_string();
+        let band = rechts_band(
+            body.right() - pad,
+            gap,
+            &[
+                atlas.measure(0, &bus_l, 0.0)[0] + pad * 2.0,
+                atlas.measure(0, &vor_l, 0.0)[0] + pad * 2.0,
+            ],
+        );
+        let bw = atlas.measure(0, &bus_l, 0.0)[0] + pad * 2.0;
+        klicke(band[0] + bw * 0.5, bus_y + row * 0.5, &mut pst);
+        log_je(&pst, "audio.bus.add");
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        assert_eq!(get["busse"].as_array().unwrap().len(), 1);
+
+        // Vorrat: audio.sfx.list meldet die Ware des Baukastens.
+        let vw = atlas.measure(0, &vor_l, 0.0)[0] + pad * 2.0;
+        klicke(band[1] + vw * 0.5, bus_y + row * 0.5, &mut pst);
+        log_je(&pst, "audio.sfx.list");
+
+        // Bus-Streifen: Viertel-Schritt nach oben, Sidechain an und aus.
+        let kn = row;
+        let band = rechts_band(body.right() - pad, gap, &[kn, kn, kn]);
+        klicke(band[1] + kn * 0.5, busliste_y + row * 0.5, &mut pst);
+        let get = ctx.call("audio.get", json!({})).unwrap();
+        let gain = get["busse"][0]["gain"].as_f64().unwrap();
+        assert!((gain - 1.25).abs() < 1e-3, "{gain}");
+        klicke(band[2] + kn * 0.5, busliste_y + row * 0.5, &mut pst);
+        assert!(!ctx.call("audio.get", json!({})).unwrap()["busse"][0]["ducking"].is_null());
+        klicke(band[2] + kn * 0.5, busliste_y + row * 0.5, &mut pst);
+        assert!(ctx.call("audio.get", json!({})).unwrap()["busse"][0]["ducking"].is_null());
+
+        // Werkbank-Feld füttert auch das Ereignis: „Ereignis +" legt an,
+        // „S" schaltet die Schleife, „x" entfernt wieder.
+        pst.audio_werk_name = "piep".into();
+        let evt_l = theme.label("audio.werkbank.event").to_string();
+        let ew = atlas.measure(0, &evt_l, 0.0)[0] + pad * 2.0;
+        klicke(body.right() - pad - ew * 0.5, werk_y + row * 0.5, &mut pst);
+        log_je(&pst, "audio.event.add");
+        assert_eq!(
+            ctx.call("audio.get", json!({})).unwrap()["ereignisse"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        let band = rechts_band(body.right() - pad, gap, &[kn, kn]);
+        klicke(band[0] + kn * 0.5, liste_y + row * 0.5, &mut pst);
+        assert!(
+            ctx.call("audio.get", json!({})).unwrap()["ereignisse"][0]["looping"]
+                .as_bool()
+                .unwrap()
+        );
+        klicke(band[1] + kn * 0.5, liste_y + row * 0.5, &mut pst);
+        log_je(&pst, "audio.event.remove");
+        assert!(ctx.call("audio.get", json!({})).unwrap()["ereignisse"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+
+        // Takt-Zeile: fünf Schläge schneller durch audio.tempo.set.
+        klicke(body.right() - pad - kn * 0.5, takt_y + row * 0.5, &mut pst);
+        let bpm = ctx.call("audio.get", json!({})).unwrap()["tempo"]["bpm"]
+            .as_f64()
+            .unwrap();
+        assert!((bpm - 125.0).abs() < 1e-3, "{bpm}");
+
+        // Datei-Zeile: speichern, laden, als WAV in den Workspace.
+        let lagen = [
+            theme.label("audio.action.laden").to_string(),
+            theme.label("audio.action.speichern").to_string(),
+            theme.label("audio.action.wav").to_string(),
+        ];
+        let breiten: Vec<f32> = lagen
+            .iter()
+            .map(|l| atlas.measure(0, l, 0.0)[0] + pad * 2.0)
+            .collect();
+        let band = rechts_band(body.right() - pad, gap, &breiten);
+        pst.audio_datei_pfad = "pult.json".into();
+        klicke(band[1] + breiten[1] * 0.5, datei_y + row * 0.5, &mut pst);
+        log_je(&pst, "audio.save");
+        assert!(ordner.join("pult.json").exists());
+        klicke(band[0] + breiten[0] * 0.5, datei_y + row * 0.5, &mut pst);
+        assert!(
+            pst.log.iter().any(|l| l.contains("audio.load →")),
+            "{:?}",
+            pst.log
+        );
+        pst.audio_datei_pfad = "pult.wav".into();
+        klicke(band[2] + breiten[2] * 0.5, datei_y + row * 0.5, &mut pst);
+        log_je(&pst, "audio.wav");
+
+        // Geräte-Zeile: ohne gebaute Ton-Kiste (Test-Lauf) die ehrliche
+        // Absage — aber durch die Tür audio.geraet.aus.
+        let aus_l = theme.label("audio.action.geraet.aus").to_string();
+        let aw = atlas.measure(0, &aus_l, 0.0)[0] + pad * 2.0;
+        klicke(
+            body.right() - pad - aw * 0.5,
+            geraet_y + row * 0.5,
+            &mut pst,
+        );
+        log_je(&pst, "audio.geraet.aus");
         let _ = std::fs::remove_dir_all(&ordner);
     }
 }

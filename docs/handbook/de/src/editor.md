@@ -252,6 +252,38 @@ standardmäßig versteckt, damit jeder Bildstempel bitgleich blieb; das
 Register zählt jetzt 398 Tools und 24 Panels — ein Gesicht, keine neue
 Tür.
 
+Kiste UE13 setzte das Mischpult auf den Schirm. Das Audio-Panel hatte
+längst ein Gesicht — Demo, Mischen, Stop, ein gespielter Ton, ein
+gebackener Effekt —, aber es ging nur zehn der vierundzwanzig Türen der
+Familie `audio.*`; zwölf hatten gar kein Widget: die Busliste, ihre
+Verstärkung, ihre Sidechain, die zwei restlichen Verben des
+Ereignistisches, das Laden und Sichern des Dokuments, der WAV-Auswurf,
+der Takt, der Vorrat des Baukastens und das Gerät. Unter die Werkbank
+setzte sich ein Pult: eine Takt-Zeile, die in Fünferschlägen durch
+`audio.tempo.set` hin oder her rückt, eine Datei-Zeile, deren
+Pfad-Feld `audio.load`, `audio.save` und `audio.wav` füttert, eine
+Bus-Zeile, die über `audio.bus.add` einen benannten Bus öffnet und über
+`audio.sfx.list` die Ware des Baukastens zeigt, eine Geräte-Zeile
+(`audio.geraet.an`, `audio.geraet.aus`), die ohne gebaute Ton-Kiste
+eine ehrliche Absage meldet, und ein Bus-Streifen, dessen Zeilen die
+Verstärkung in Viertel-Schritten durch `audio.bus.gain.set` führen und
+mit „D" die Sidechain durch `audio.bus.duck.set` schalten — Schlüssel
+`master`, ein leerer schaltet aus. Die Ereignis-Zeilen tragen jetzt zwei
+kleine Knöpfe: „S" schaltet die Schleife durch `audio.event.set`, „x"
+entfernt durch `audio.event.remove`, und die Werkbank-Zeile bekam einen
+zweiten Knopf, der denselben Namen durch `audio.event.add` anlegt. Einen
+Schiebe-Regler gibt es im Widget-Satz nicht, darum ist jeder Schritt ein
+Tür-Ruf und kein Ziehen — ein Truth pro Druck und kein Zustand, an dem
+ein Stempel driften könnte. Der Katalog-Eintrag des Panels bindet jetzt
+genau die dreiundzwanzig Türen, die es geht, und ein Deckungstest hält
+Tabelle, Registry und Katalog zusammen; die eine bleibende `audio.*`-Tür
+`audio.tick` ist die Uhr des Editors und bleibt außerhalb der
+Reichweite des Panels. Labels kamen nur in das ue5-Thema — der Rückfall
+zeigt die rohe Kennung, wie es das schlichte Preset seit je hält. Weil
+das schlichte Preset kein Audio-Panel setzt, blieb jeder Bildstempel
+bitgleich; das Register zählt weiter 398 Tools und 24 Panels, und die
+Türen ohne Widget fielen von 228 auf 216 — ein Gesicht, keine neue Tür.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen und die Assistentin — jeder Knopf eine Tür, jede Tür

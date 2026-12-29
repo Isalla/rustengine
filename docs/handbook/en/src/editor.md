@@ -242,6 +242,36 @@ line. The panel announces itself through five representative doors
 and hides by default, so every image pin stayed bit-identical; the
 registry now counts 398 tools and 24 panels — one face, no new door.
 
+Kiste UE13 put the mixing desk on the screen. The Audio panel had a
+face already — demo, mix, stop, a played event, a baked effect — but it
+went only ten of the family's twenty-four `audio.*` doors; twelve had no
+widget at all: the bus list, its gain, its sidechain, the event table's
+two remaining verbs, the document's load and save, the WAV export, the
+tempo, the sample stock and the device. The panel grew a desk under the
+workbench: a tempo row that steps five beats either way through
+`audio.tempo.set`, a file row whose path field feeds `audio.load`,
+`audio.save` and `audio.wav`, a bus row that opens a named bus through
+`audio.bus.add` and asks the box's own stock through `audio.sfx.list`,
+a device row (`audio.geraet.an`, `audio.geraet.aus`) that reports an
+honest refusal when no sound box was built, and a bus strip whose rows
+step gain by a quarter through `audio.bus.gain.set` and switch the
+sidechain with `D` through `audio.bus.duck.set` — `master` as key, an
+empty one to switch off. Event rows carry two small buttons now: `S`
+toggles the loop through `audio.event.set`, `x` removes through
+`audio.event.remove`, and the werkbank row gained a second button that
+feeds the same name into `audio.event.add`. There is no slider widget in
+the toolkit, so every step is a door call rather than a drag — one truth
+per press, and no state that a pin could drift on. The panel's catalogue
+entry now binds exactly the twenty-three doors it drives, and a coverage
+test holds that table, the registry and the catalogue together; the one
+remaining `audio.*` door, `audio.tick`, is the editor's own clock and
+stays out of the panel's reach. Labels went into the ue5 theme only —
+the fallback shows a raw id, which is the existing convention for the
+plain preset. Since the default preset places no audio panel, every
+image pin stayed bit-identical; the registry still counts 398 tools and
+24 panels, and the doors without a widget dropped from 228 to 216 — one
+face, no new door.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice and the assistant — every button a door, every door
