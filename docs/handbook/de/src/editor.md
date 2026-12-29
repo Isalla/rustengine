@@ -284,10 +284,34 @@ das schlichte Preset kein Audio-Panel setzt, blieb jeder Bildstempel
 bitgleich; das Register zählt weiter 398 Tools und 24 Panels, und die
 Türen ohne Widget fielen von 228 auf 216 — ein Gesicht, keine neue Tür.
 
+Kiste UE14 setzte das Klang-Pult auf den Schirm. Die Aufnahme-Familie
+(`mikro.*`, fünf Türen) und die Akustik-Familie (`schall.*`, fünf
+Türen) teilten ein Schicksal: in jedem Profil registriert, von keinem
+einzigen Gesicht gesehen. Jetzt deckt ein Panel beide — die Aufnahme
+hält den Lebenslauf-Halter, die Raum-Lektüre bedient dieselbe Kappe —,
+und so trägt das Pult unter der Kennung `klang` die zehn Türen: eine
+scrollende Zeile je Feld des Schemas, ein Knopf je Tür und ein
+Meldefeld, das das Ergebnis oder die Absage aufnimmt. Zusammengesetzte
+Gestalt bekommt zusammengesetzte Widgets: ein Paar für Quelle, Hörer,
+Blick oder Rechts öffnet zwei Zahlenfelder und sendet erst, wenn beide
+gefüllt sind, und die Zonen- und Wände-Listen nehmen JSON in einer
+Zeile. Leere Felder werden nie gesandt, und ganze Zahlen bleiben
+welche — `mikro.start` zählt Geräte in Ganzzahlen, nicht in
+Fließkommata. Die fünf Akustik-Türen lesen reine Zahlen, darum melden
+auch headless Läufe Pan, Betten und Hall; `mikro.status` antwortet
+selbst ohne Ton-Kiste — es nennt die Blende `gebaut:false` —, und die
+Aufnahme-Türen sagen ehrlich, was ihnen fehlt. Der Katalog bindet genau
+die zehn Türen, ein Deckungstest hält Tabelle, Registry und Katalog
+zusammen, und ein Treibtest drückt jede von ihnen. Die Anmeldung wohnt
+im Mikrofon-Plugin, und das Pult startet unsichtbar, darum blieb jeder
+Bildstempel bitgleich; das Register zählt jetzt 398 Tools und 25
+Panels, und die Türen ohne Widget fielen von 216 auf 206 — ein Gesicht,
+keine neue Tür.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen und die Assistentin — jeder Knopf eine Tür, jede Tür
-prüfbar (`editor.registry.audit`: 398 Tools / 24 Panels / null
+prüfbar (`editor.registry.audit`: 398 Tools / 25 Panels / null
 Probleme, Dezember 2026). Der Editor bootet sogar seine eigene Intro:
 nennt die Sequenz-Bibliothek des Projekts eine Folge, spielt der
 Zwischensequenz-Spieler die ersten Frames — und bleibt sonst stumm.

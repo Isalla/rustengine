@@ -272,10 +272,33 @@ image pin stayed bit-identical; the registry still counts 398 tools and
 24 panels, and the doors without a widget dropped from 228 to 216 — one
 face, no new door.
 
+Kiste UE14 put the sound desk on the screen. The recording family
+(`mikro.*`, five doors) and the acoustics family (`schall.*`, five
+doors) shared one fate: registered in every profile, seen by no face
+at all. Now one panel covers both — the recording holds the recorder
+and the room reads ride the same cap — so the desk carries the ten
+doors under id `klang`: a scrolling row of fields per schema, one
+button per door, and a report slot that takes the result or the
+refusal. Composite shapes get composite widgets: a source, listener,
+view or right pair opens two number fields and sends only when both
+are filled, and the zone and wall lists take JSON in one line. Empty
+fields are never sent and whole numbers stay whole — `mikro.start`
+counts devices in integers, not in floats. The five acoustics doors
+read pure numbers, so even a headless run reports pans, beds and
+reverbs; `mikro.status` answers without a sound box too — it names the
+blend `gebaut:false` — and the recording doors say their piece
+honestly. The catalogue binds exactly those ten doors, a coverage test
+holds buttons, registry and catalogue together and a driving test
+presses every one of them. The registration lives in the microphone
+plugin and the desk hides by default, so every image pin stayed
+bit-identical; the registry now counts 398 tools and 25 panels, and
+the doors without a widget dropped from 216 to 206 — one face, no new
+door.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice and the assistant — every button a door, every door
-auditable (`editor.registry.audit`: 398 tools / 24 panels / zero
+auditable (`editor.registry.audit`: 398 tools / 25 panels / zero
 problems, December 2026). The editor even boots its own intro: when
 the project's sequence library names a sequence, the cutscene player
 drives the first frames — and stays silent when none is set.

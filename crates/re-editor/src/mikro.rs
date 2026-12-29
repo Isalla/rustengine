@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use re_agent::capability::ToolSpec;
 use re_plugin::{
-    EnginePlugin, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
+    EnginePlugin, PanelSpec, PluginDescriptor, PluginError, PluginHost, Seam, PLUGIN_API_VERSION,
 };
 use serde_json::{json, Value};
 
@@ -432,8 +432,11 @@ pub fn register_mikro_tools(
 // ── Plugin ───────────────────────────────────────────────────────────────
 
 /// Stufe-1-Plugin (In-Tree, ADR-0007): die `mikro.*`-Türen über der
-/// Aufnahme-Schiene. Kein eigenes Panel — die Capability-Konsole ist
-/// die Menschen-Tür zu jeder dieser Fähigkeiten.
+/// Aufnahme-Schiene. Kiste UE14 gab den Aufnahme- und Schall-Türen
+/// zusammen das Panel `klang` — ein Pult für Aufnahme, Hören und die
+/// reine Raum-Akustik; es ist hier angemeldet, weil die Aufnahme den
+/// Lebenslauf-Halter hat, die `schall.*`-Türen aber dieselbe Kappe
+/// bedienen (beide Kasten hängen in jedem Profil).
 pub struct MikroPlugin {
     desc: PluginDescriptor,
     letzte: SharedMikro,
@@ -458,7 +461,10 @@ impl EnginePlugin for MikroPlugin {
     }
 
     fn register(&self, host: &mut PluginHost<'_>) -> Result<(), PluginError> {
-        let PluginHost { capabilities, .. } = host;
+        let PluginHost {
+            capabilities,
+            panels,
+        } = host;
         let mut seam = Seam::new(*capabilities, self.desc.clone());
         register_mikro_tools(
             &mut seam,
@@ -466,6 +472,30 @@ impl EnginePlugin for MikroPlugin {
             self.provider.clone(),
             self.workspace.clone(),
         );
+        // Kiste UE12: Mikrofon und Raum-Akustik bekommen ein gemeinsames
+        // Pult — zehn Türen, dieselben Türen wie für die Agentin. Nichts
+        // ist default-sichtbar: die Fläche holt sich ihren Platz über
+        // `editor.panels.sicht`.
+        panels.add_panel(
+            &self.desc,
+            PanelSpec {
+                id: "klang".into(),
+                title: "Klang".into(),
+                capabilities: vec![
+                    "mikro.geraete".into(),
+                    "mikro.hear".into(),
+                    "mikro.start".into(),
+                    "mikro.status".into(),
+                    "mikro.stop".into(),
+                    "schall.bett".into(),
+                    "schall.betten".into(),
+                    "schall.hall".into(),
+                    "schall.lage".into(),
+                    "schall.ort".into(),
+                ],
+                default_visible: false,
+            },
+        )?;
         Ok(())
     }
 }

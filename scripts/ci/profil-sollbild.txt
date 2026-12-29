@@ -1,7 +1,11 @@
 # Sollbild der Registry-Audits — je Profil: werkzeuge panels probleme
 #
 # Gemessen auf dem Build-Rechner (x86_64, rust 1.98.1), zuletzt
-# nachgezogen am 2026-12-28 mit der PCG-Werkbank (`pcg`, Kiste UE12:
+# nachgezogen am 2026-12-29 mit dem Klang-Pult (`klang`, Kiste UE14:
+# +1 Panel in jedem Profil — die Aufnahme- und Akustik-Tueren (10 Stueck,
+# `mikro.*` und `schall.*`) bekamen ein gemeinsames Gesicht ueber genau
+# diesen Tueren, keine neue Tuer). Davor am 2026-12-28 die PCG-Werkbank
+# (`pcg`, Kiste UE12:
 # +1 Panel in jedem Profil — die prozeduralen Tueren (14 Stueck, `pcg.*`)
 # bekamen ein eigenes Gesicht ueber genau diesen Tueren, keine neue
 # Tuer). Davor am selben Tag die Meer-Werkbank (`meer`, Kiste UE11:
@@ -38,11 +42,11 @@
 # rechnet, spricht nie).
 #
 # profil              werkzeuge panels probleme
-default 398       24     0
-sound 398       24     0
-dynamic 400       24     0
-dynamic+hello 401       24     0
-wasm 398       24     0
-wasm+gast 398       24     0
-dynamic+wasm 400       24     0
-dynamic+wasm+voll 401       24     0
+default 398       25     0
+sound 398       25     0
+dynamic 400       25     0
+dynamic+hello 401       25     0
+wasm 398       25     0
+wasm+gast 398       25     0
+dynamic+wasm 400       25     0
+dynamic+wasm+voll 401       25     0

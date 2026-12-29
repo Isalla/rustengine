@@ -157,6 +157,15 @@ pub struct PanelState {
     /// Kiste UE12: das zuletzt von einer Tuer zurueckgemeldete
     /// „dokument_neu" (JSON-Einzeile) — bereit zum Uebernehmen.
     pub pcg_dok_neu: Option<String>,
+    /// Kiste UE14: Felder des Klang-Pults, nach Feldnamen der
+    /// Mikrofon- und Schall-Schemata. Leere Felder sendet das Panel
+    /// nicht — die Tuer meint dann ihre Vorgabe.
+    pub klang_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE14: letzte Meldung des Klang-Pults (Ergebnis oder Fehler).
+    pub klang_ber: String,
+    /// Kiste UE14: Klick-Wunsch (Tuername); der nächste Durchgang fuellt
+    /// die Argumente aus den Feldern und fuehrt aus.
+    pub klang_klick: Option<String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -3966,6 +3975,337 @@ pub fn draw_pcg(
     ui.draw.pop_clip();
 }
 
+// ── Kiste UE14: Klang-Pult (Mikrofon + Raum-Akustik) ─────────────────────
+
+/// Eine Zeile des Klang-Pults: Tuer und ihr Abschnitt.
+pub struct KlangZeile {
+    pub tuer: &'static str,
+    pub abschnitt: &'static str,
+}
+
+/// Die zehn Aufnahme- und Akustik-Türen des Pults, in Anzeigereihenfolge.
+/// Ein Paritaetstest vergleicht diese Liste gegen die Registry.
+pub const KLANG_ZEILEN: &[KlangZeile] = &[
+    KlangZeile {
+        tuer: "mikro.geraete",
+        abschnitt: "Aufnahme",
+    },
+    KlangZeile {
+        tuer: "mikro.start",
+        abschnitt: "Aufnahme",
+    },
+    KlangZeile {
+        tuer: "mikro.status",
+        abschnitt: "Aufnahme",
+    },
+    KlangZeile {
+        tuer: "mikro.stop",
+        abschnitt: "Aufnahme",
+    },
+    KlangZeile {
+        tuer: "mikro.hear",
+        abschnitt: "Verstehen",
+    },
+    KlangZeile {
+        tuer: "schall.ort",
+        abschnitt: "Ort & Lage",
+    },
+    KlangZeile {
+        tuer: "schall.lage",
+        abschnitt: "Ort & Lage",
+    },
+    KlangZeile {
+        tuer: "schall.betten",
+        abschnitt: "Betten & Hall",
+    },
+    KlangZeile {
+        tuer: "schall.bett",
+        abschnitt: "Betten & Hall",
+    },
+    KlangZeile {
+        tuer: "schall.hall",
+        abschnitt: "Betten & Hall",
+    },
+];
+
+/// Schema-Felder mit zusammengesetzter Gestalt: ein Koordinatenpaar
+/// bekommt zwei Zahlenfelder, eine Objekt-Liste ein freies JSON-Feld.
+pub const KLANG_GEBAUDE: &[(&str, &[&str])] = &[
+    ("quelle", &["quelle_a", "quelle_b"]),
+    ("hoerer", &["hoerer_a", "hoerer_b"]),
+    ("blick", &["blick_a", "blick_b"]),
+    ("rechts", &["rechts_a", "rechts_b"]),
+    ("zonen", &["zonen_json"]),
+    ("waende", &["waende_json"]),
+];
+
+/// Boolesche Felder des Pults: der Umschalter setzt sie auf „wahr" oder
+/// leer; leer sendet das Feld gar nicht (Vorgabe der Tuer).
+pub const KLANG_BOOLS: &[&str] = &["eax"];
+
+/// Textfelder, die Zahlen bleiben muessen (Freitext-Felder fehlen hier).
+pub const KLANG_TEXTE: &[&str] = &["ziel", "datei", "modell", "bett", "preset"];
+
+/// Die Panel-Schluessel, hinter denen ein Schema-Feld editierbar wird.
+fn klang_schluessel(feld: &str) -> Vec<String> {
+    match KLANG_GEBAUDE.iter().find(|(f, _)| *f == feld) {
+        Some((_, schl)) => schl.iter().map(|s| s.to_string()).collect(),
+        None => vec![feld.to_string()],
+    }
+}
+
+/// Der Layout-Plan des Pults: je Abschnitt die Felder seiner Tueren
+/// (jedes Feld einmal, bei der ersten Tuer, die es braucht), dann je
+/// Tuer ihr Umschalter und ihr Knopf. Oeffentlich, damit der Test die
+/// Knopfe gegen die Registry zaehlen kann.
+pub fn klang_plan(ctx: &EditorContext) -> Vec<WerkbankPunkt> {
+    let specs = ctx.capabilities.specs();
+    let schema = |tuer: &str| -> Vec<String> {
+        specs
+            .iter()
+            .find(|s| s.name == tuer)
+            .and_then(|s| s.params.get("felder"))
+            .and_then(|f| f.as_object())
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default()
+    };
+    let mut plan = Vec::new();
+    let mut gemalt: Vec<String> = Vec::new();
+    let mut letzter = "";
+    for z in KLANG_ZEILEN {
+        if z.abschnitt != letzter {
+            plan.push(WerkbankPunkt::Titel(z.abschnitt));
+            letzter = z.abschnitt;
+        }
+        for f in schema(z.tuer) {
+            for s in klang_schluessel(&f) {
+                if gemalt.contains(&s) {
+                    continue;
+                }
+                gemalt.push(s.clone());
+                if KLANG_BOOLS.contains(&s.as_str()) {
+                    plan.push(WerkbankPunkt::Schalter(s));
+                } else {
+                    plan.push(WerkbankPunkt::Feld(s));
+                }
+            }
+        }
+        plan.push(WerkbankPunkt::Knopf(z.tuer));
+    }
+    plan
+}
+
+/// Text eines Feldes, trimmt; leer ist kein Feld.
+fn klang_text(st: &PanelState, schluessel: &str) -> Option<String> {
+    st.klang_felder
+        .get(schluessel)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Zahlenfeld-Gabe: ganze Zahlen gehen als Ganzzahlen hinaus —
+/// `mikro.start` verlangt eine (`as_u64` versagt bei Fliesskommata).
+fn klang_zahl(st: &PanelState, schluessel: &str) -> Result<Option<Value>, String> {
+    match klang_text(st, schluessel) {
+        None => Ok(None),
+        Some(text) => match text.parse::<f64>().ok().filter(|v| v.is_finite()) {
+            Some(v) if v.fract() == 0.0 && v.abs() < 1e15 => Ok(Some(json!(v as i64))),
+            Some(v) => Ok(Some(json!(v))),
+            None => Err(format!("Feld {schluessel}: keine Zahl ({text})")),
+        },
+    }
+}
+
+/// Ein Koordinatenpaar als Zweierfeld: beide Haelften oder keine.
+fn klang_paar(st: &PanelState, name: &str, a: &str, b: &str) -> Result<Option<Value>, String> {
+    match (klang_zahl(st, a)?, klang_zahl(st, b)?) {
+        (Some(x), Some(y)) => Ok(Some(json!([x, y]))),
+        (None, None) => Ok(None),
+        _ => Err(format!("Feld {name}: beide Zahlen noetig ({a}, {b})")),
+    }
+}
+
+/// Die Tuer-Gaben aus dem Feldplan: leere Felder fehlen (die Tuer meint
+/// dann ihre Vorgabe), ganze Zahlen bleiben welche, Paare und JSON werden
+/// zusammengefuegt. Err meldet den ersten unauloesbaren Feldtext.
+fn klang_argumente(ctx: &EditorContext, st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let specs = ctx.capabilities.specs();
+    let Some(felder) = specs
+        .iter()
+        .find(|s| s.name == tuer)
+        .and_then(|s| s.params.get("felder"))
+        .and_then(|f| f.as_object())
+    else {
+        return Ok(json!({}));
+    };
+    let mut arg = serde_json::Map::new();
+    for key in felder.keys() {
+        if KLANG_BOOLS.contains(&key.as_str()) {
+            if klang_text(st, key).is_some() {
+                arg.insert(key.clone(), json!(true));
+            }
+            continue;
+        }
+        if let Some((_, schl)) = KLANG_GEBAUDE.iter().find(|(f, _)| *f == key) {
+            if schl.len() == 2 {
+                if let Some(wert) = klang_paar(st, key, schl[0], schl[1])? {
+                    arg.insert(key.clone(), wert);
+                }
+            } else if let Some(text) = klang_text(st, schl[0]) {
+                let wert: Value = serde_json::from_str(&text)
+                    .map_err(|e| format!("Feld {}: kein JSON ({e})", schl[0]))?;
+                arg.insert(key.clone(), wert);
+            }
+            continue;
+        }
+        if KLANG_TEXTE.contains(&key.as_str()) {
+            if let Some(text) = klang_text(st, key) {
+                arg.insert(key.clone(), json!(text));
+            }
+            continue;
+        }
+        if let Some(wert) = klang_zahl(st, key)? {
+            arg.insert(key.clone(), wert);
+        }
+    }
+    Ok(Value::Object(arg))
+}
+
+/// Fuehrt eine Tuer mit den Feldgaben aus und meldet das Ergebnis
+/// (oder den Fehler) ins Berichtfeld des Pults.
+fn klang_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match klang_argumente(ctx, st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(ant) => st.klang_ber = format!("{tuer} → {}", summarize(&ant)),
+            Err(e) => st.klang_ber = format!("{tuer} FEHLER: {e}"),
+        },
+        Err(e) => st.klang_ber = format!("{tuer} VERSAGT: {e}"),
+    }
+}
+
+/// Das Klang-Pult (Kiste UE14): alle zehn Aufnahme- und Akustik-Tueren
+/// als Felder und Knopfe, scrollend, Meldungen im Berichtfeld. Nichts
+/// hier erfindet Wirkungen — jede Zeile ruft eine Tuer, die es schon gab.
+pub fn draw_klang(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+
+    // Klick aus dem Vor-Durchgang zuerst abarbeiten — die Meldung steht
+    // dann schon im selben Bild, in dem der Knopf loslaesst.
+    if let Some(tuer) = st.klang_klick.take() {
+        klang_ausfuehren(ctx, st, &tuer);
+    }
+
+    let plan = klang_plan(ctx);
+    let bericht_zeilen = if st.klang_ber.is_empty() {
+        0.0
+    } else {
+        let text = summarize(&Value::String(st.klang_ber.clone()));
+        (text.lines().count().max(1)) as f32 * line_h
+    };
+    let mut hoehe = bericht_zeilen + pad;
+    for p in &plan {
+        hoehe += match p {
+            WerkbankPunkt::Titel(_) => row + pad * 0.5,
+            WerkbankPunkt::Feld(_) | WerkbankPunkt::Schalter(_) | WerkbankPunkt::Knopf(_) => row,
+        };
+    }
+    let off = ui.scroll("klang/scroll", body, hoehe);
+    ui.draw.push_clip(body);
+    let mut y = body.y + pad - off;
+    let x = body.x + pad;
+    let breite = (body.w - pad * 2.0).max(10.0);
+
+    // Berichtfeld: die letzte Meldung, whatever sie sagt.
+    if !st.klang_ber.is_empty() {
+        let text = summarize(&Value::String(st.klang_ber.clone()));
+        for zeile in text.lines() {
+            ui.draw
+                .text(atlas, 0, zeile, x, y, line_h, theme.colors.text_dim);
+            y += line_h;
+        }
+        y += pad * 0.5;
+    }
+
+    let bes_w = (breite * 0.42).max(70.0);
+    for p in &plan {
+        match p {
+            WerkbankPunkt::Titel(text) => {
+                y += pad * 0.5;
+                ui.draw
+                    .text(atlas, 1, text, x, y, line_h, theme.colors.text);
+                y += row;
+            }
+            WerkbankPunkt::Feld(schluessel) => {
+                ui.draw.text(
+                    atlas,
+                    0,
+                    schluessel,
+                    x,
+                    y + ((row - line_h) * 0.5).max(0.0),
+                    line_h,
+                    theme.colors.text_dim,
+                );
+                let fv = x + bes_w;
+                let mut puffer = st
+                    .klang_felder
+                    .get(schluessel.as_str())
+                    .cloned()
+                    .unwrap_or_default();
+                ui.text_field(
+                    &format!("klang.feld/{schluessel}"),
+                    Rect::new(fv, y, (breite - bes_w).max(40.0), row),
+                    &mut puffer,
+                );
+                st.klang_felder.insert(schluessel.clone(), puffer);
+                y += row;
+            }
+            WerkbankPunkt::Schalter(schluessel) => {
+                let an = st
+                    .klang_felder
+                    .get(schluessel.as_str())
+                    .map(|s| !s.is_empty())
+                    .unwrap_or(false);
+                let knopf = format!(
+                    "{}: {}",
+                    theme.label(schluessel),
+                    if an { "an" } else { "aus" }
+                );
+                let kw = atlas.measure(0, &knopf, 0.0)[0] + pad * 2.0;
+                if ui.button(
+                    &format!("klang.schalter/{schluessel}"),
+                    Rect::new(x, y, kw, row),
+                    &knopf,
+                ) {
+                    st.klang_felder.insert(
+                        schluessel.clone(),
+                        if an { String::new() } else { "wahr".into() },
+                    );
+                }
+                y += row;
+            }
+            WerkbankPunkt::Knopf(tuer) => {
+                let bes = theme.label(tuer);
+                let kw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+                if ui.button(&format!("klang.tuer/{tuer}"), Rect::new(x, y, kw, row), bes) {
+                    st.klang_klick = Some((*tuer).to_string());
+                }
+                y += row;
+            }
+        }
+    }
+    ui.draw.pop_clip();
+}
+
 pub fn draw_terrain(
     ui: &mut Ui,
     pl: &PanelPlacement,
@@ -6700,6 +7040,7 @@ pub fn draw_panel(
         "terrain" => draw_terrain(ui, pl, theme, atlas, ctx, st),
         "meer" => draw_meer(ui, pl, theme, atlas, ctx, st),
         "pcg" => draw_pcg(ui, pl, theme, atlas, ctx, st),
+        "klang" => draw_klang(ui, pl, theme, atlas, ctx, st),
         "prof" => draw_prof(ui, pl, theme, atlas, ctx, st),
         "script" => draw_script(ui, pl, theme, atlas, input, ctx, st),
         "material" => draw_material(ui, pl, theme, atlas, ctx, st),
@@ -9753,7 +10094,15 @@ mod tests {
     /// Kontext im vollen Aufbau — die Meertueren leben erst mit den
     /// Plugins, das einfache `new` kennt sie nicht.
     fn meer_welt() -> (EditorContext, std::path::PathBuf) {
-        let ordner = std::env::temp_dir().join(format!("re-meer-panel-{}", std::process::id()));
+        // Der Zaehler haelt jede Einladung in ihrem eigenen Ordner — die
+        // Tests laufen auf Threads desselben Prozesses, und ein Spaht-
+        // Schreibender darf nicht den Ordner eines schon fertigen treffen.
+        static MEER_NUM: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let ordner = std::env::temp_dir().join(format!(
+            "re-meer-panel-{}-{}",
+            std::process::id(),
+            MEER_NUM.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ));
         let _ = std::fs::remove_dir_all(&ordner);
         std::fs::create_dir_all(&ordner).unwrap();
         let ctx = EditorContext::new_gebootet_mit_workspace(
@@ -10592,6 +10941,193 @@ mod tests {
             &mut pst,
         );
         log_je(&pst, "audio.geraet.aus");
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE14: das Klang-Pult deckt jede Mikrofon- und Schall-Tuer —
+    /// und nur diese; jedes Schema-Feld bekommt einen editierbaren
+    /// Schluessel, und der Katalog bindet genau die Pult-Liste.
+    #[test]
+    fn klang_pult_deeckt_alle_klang_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let offen: std::collections::BTreeSet<String> = ctx
+            .capabilities
+            .names()
+            .into_iter()
+            .filter(|n| n.starts_with("mikro.") || n.starts_with("schall."))
+            .collect();
+        let oben: std::collections::BTreeSet<String> =
+            KLANG_ZEILEN.iter().map(|z| z.tuer.to_string()).collect();
+        assert_eq!(
+            oben, offen,
+            "Tabelle und Registry divergieren bei den Klang-Türen"
+        );
+        let plan = klang_plan(&ctx);
+        let knopfe: Vec<&str> = plan
+            .iter()
+            .filter_map(|p| match p {
+                WerkbankPunkt::Knopf(t) => Some(*t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            knopfe.len(),
+            KLANG_ZEILEN.len(),
+            "jede Tür hat genau einen Knopf"
+        );
+        let felder: Vec<String> = plan
+            .iter()
+            .filter_map(|p| match p {
+                WerkbankPunkt::Feld(f) | WerkbankPunkt::Schalter(f) => Some(f.clone()),
+                _ => None,
+            })
+            .collect();
+        for z in KLANG_ZEILEN {
+            let spec = ctx
+                .capabilities
+                .specs()
+                .into_iter()
+                .find(|s| s.name == z.tuer)
+                .expect("Klang-Tür existiert");
+            for feld in spec.params["felder"]
+                .as_object()
+                .expect("Feldobjekt")
+                .keys()
+            {
+                for schluessel in klang_schluessel(feld) {
+                    assert!(
+                        felder.contains(&schluessel),
+                        "Feld {feld} der Tür {} hat keinen Schluessel {schluessel}",
+                        z.tuer
+                    );
+                }
+            }
+        }
+        // Die Anmeldung: genau die Pult-Türen, nichts default-sichtbar.
+        let spec = {
+            let katalog = ctx.panels.lock().unwrap();
+            katalog.iter().find(|p| p.id == "klang").cloned()
+        }
+        .expect("das klang-Panel im Katalog");
+        assert!(!spec.default_visible, "das Klang-Pult startet unsichtbar");
+        let gebunden: std::collections::BTreeSet<String> =
+            spec.capabilities.iter().cloned().collect();
+        assert_eq!(
+            gebunden, oben,
+            "Katalog und Pult-Werk sollen dieselbe Türliste tragen"
+        );
+    }
+
+    /// Kiste UE14: mit vollen Gaben baut das Pult fuer jede Tuer
+    /// formfeste Argumente — keine Tuer weist die Gestalt zurueck;
+    /// Domain-Absagen (Sound-Feature, Provider) sind erlaubt und ehrlich.
+    #[test]
+    fn klang_gaben_sind_formfest() {
+        let (ctx, ordner) = meer_welt();
+        let mut st = PanelState::default();
+        for (key, wert) in [
+            ("geraet", "0"),
+            ("ziel", "mikrofon/aufnahme.wav"),
+            ("quelle_a", "3"),
+            ("quelle_b", "2"),
+            ("hoerer_a", "0"),
+            ("hoerer_b", "0"),
+            ("blick_a", "0"),
+            ("blick_b", "1"),
+            ("rechts_a", "1"),
+            ("rechts_b", "0"),
+            ("bezug", "1"),
+            ("horizont", "100"),
+            ("tiefe", "1.5"),
+            (
+                "zonen_json",
+                r#"[{"pos":[0,0],"radius":5,"preset":"halle","anteil":0.5}]"#,
+            ),
+            ("waende_json", "[]"),
+            ("bett", "stereo"),
+            ("seite", "0.5"),
+            ("vorne", "-0.5"),
+            ("gewinn", "1"),
+            ("rate", "48000"),
+            ("preset", "halle"),
+            ("eax", "wahr"),
+        ] {
+            st.klang_felder.insert(key.into(), wert.into());
+        }
+        for z in KLANG_ZEILEN {
+            let arg = klang_argumente(&ctx, &st, z.tuer)
+                .unwrap_or_else(|e| panic!("{} Gaben: {e}", z.tuer));
+            if let Err(e) = ctx.call(z.tuer, arg) {
+                assert!(!klang_formfehler(&e), "{}: Formfehler {e}", z.tuer);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Die Marken echter Formfehler (Gestalt-Absagen der Türen);
+    /// Domain-Absagen („Feature fehlt", „kein Provider") sind es nicht.
+    fn klang_formfehler(e: &str) -> bool {
+        [
+            "falsche Form",
+            "ist keine Zahl",
+            "(Zahl) fehlt",
+            "unbekanntes Feld",
+        ]
+        .iter()
+        .any(|marke| e.contains(marke))
+    }
+
+    /// Kiste UE14: der Pult-Weg treibt die Tueren — die fuenf reinen
+    /// Akustik-Tueren liefern ihre Zahlen, `mikro.status` antwortet auch
+    /// ohne Ton-Kasten, und jede Tat steht mit ihrem Namen im Bericht.
+    #[test]
+    fn klang_pult_treibt_die_tueren() {
+        let (ctx, ordner) = meer_welt();
+        let mut st = PanelState::default();
+        st.klang_felder.insert("quelle_a".into(), "3".into());
+        st.klang_felder.insert("quelle_b".into(), "-2".into());
+        // Ort: reine Zahlenlektuere, immer zu haben.
+        klang_ausfuehren(&ctx, &mut st, "schall.ort");
+        assert!(st.klang_ber.starts_with("schall.ort →"), "{}", st.klang_ber);
+        assert!(st.klang_ber.contains("pan"), "{}", st.klang_ber);
+        // Die vier andern Lese-Türen: Betten, Lage, Bett, Hall-Weiche.
+        for (key, wert) in [
+            ("bett", "binaural"),
+            ("seite", "1"),
+            ("vorne", "0"),
+            ("preset", "kammer"),
+        ] {
+            st.klang_felder.insert(key.into(), wert.into());
+        }
+        for tuer in ["schall.betten", "schall.lage", "schall.bett", "schall.hall"] {
+            klang_ausfuehren(&ctx, &mut st, tuer);
+            assert!(
+                st.klang_ber.starts_with(&format!("{tuer} →")),
+                "{tuer}: {}",
+                st.klang_ber
+            );
+        }
+        // Status antwortet auch ohne Ton-Kasten — er meldet die Blende.
+        klang_ausfuehren(&ctx, &mut st, "mikro.status");
+        assert!(
+            st.klang_ber.starts_with("mikro.status →"),
+            "{}",
+            st.klang_ber
+        );
+        assert!(st.klang_ber.contains("gebaut"), "{}", st.klang_ber);
+        // Hoeren mit Workspace-Datei: ohne Provider die ehrliche
+        // Domain-Absage — der Name steht trotzdem im Bericht.
+        std::fs::write(ordner.join("horn.wav"), b"RIFF....WAVEfmt ").unwrap();
+        st.klang_felder.insert("datei".into(), "horn.wav".into());
+        klang_ausfuehren(&ctx, &mut st, "mikro.hear");
+        assert!(st.klang_ber.contains("mikro.hear"), "{}", st.klang_ber);
+        // Die Aufnahme-Türen: ohne Ton-Kasten sagen sie ehrlich ab, mit
+        // ihm tun sie ihr Werk — der Bericht traegt in beiden Faellen den
+        // Tuer-Namen, nie ein Bruch.
+        for tuer in ["mikro.geraete", "mikro.start", "mikro.stop"] {
+            klang_ausfuehren(&ctx, &mut st, tuer);
+            assert!(st.klang_ber.contains(tuer), "{tuer}: {}", st.klang_ber);
+        }
         let _ = std::fs::remove_dir_all(&ordner);
     }
 }

@@ -553,6 +553,18 @@
           }
         },
         {
+          "id": "fenster.klang",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "klang"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "klang"
+          }
+        },
+        {
           "id": "fenster.vfx",
           "capability": "editor.panels.sicht",
           "args": {
