@@ -308,6 +308,28 @@ Bildstempel bitgleich; das Register zählt jetzt 398 Tools und 25
 Panels, und die Türen ohne Widget fielen von 216 auf 206 — ein Gesicht,
 keine neue Tür.
 
+Kiste UE15 gab dem Relief-Panel die Terrain-Papiere in die Hand. Neun
+`terrain.*`-Türen — anlegen, sichern, laden, Höhe, Mischfarbe, Prüfen,
+der Meshing-Beweis und die beiden Streu-Pfleger — waren seit der ersten
+Kiste des Panels registriert, hatten aber nie eine Maus getroffen. Sie
+brauchten kein neues Gesicht: Das Terrain-Panel gehört die Familie
+schon, also schob sich ein Dokument-Deck zwischen seine Statuszeile und
+seine Pinsel. Fünf Zeilen: ein Pfadfeld mit anlegen, laden und sichern
+daneben; fünf Zahlenfelder für den Bauplan des Reliefs (Seiten, Masche,
+Seed, Okaven, Höhe); eine Meß-Zeile, die die Höhe am Welt-Punkt und die
+gemischte Farbe am Stützpunkt-Index abliest; eine Prüf-Zeile mit
+Validate, Meshing-Beweis und Streuung leeren; und ein Regelname samt
+ihrer Entfernen-Taste. Wie im Klang-Pult sind die rohen Tür-IDs die
+Knopfbeschriftungen, damit das Audit genau das sieht, was die Maus
+drückt. Leere Zahlenfelder fallen auf ihre Vorgabe zurück, und leere
+Pflichtgaben (ein Pfad, ein Regelname) sagen es schlicht, statt eine
+Tür durch eine hohle Argumentation zu schleifen. Drei Tests halten die
+Kiste: die Tabelle gegen die Registry, volle Gaben formfest gegen jede
+Tür, und ein Treibtest, der alle neun durch eine echte Workspace-Datei
+drückt. Kein Panel kam hinzu, darum zählt das Register weiter 398
+Tools und 25 Panels — die Türen ohne Widget fielen von 206 auf 197,
+ein Gesicht bedient nun neun Türen mehr.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen und die Assistentin — jeder Knopf eine Tür, jede Tür

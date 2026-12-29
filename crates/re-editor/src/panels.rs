@@ -166,6 +166,18 @@ pub struct PanelState {
     /// Kiste UE14: Klick-Wunsch (Tuername); der nächste Durchgang fuellt
     /// die Argumente aus den Feldern und fuehrt aus.
     pub klang_klick: Option<String>,
+    /// Kiste UE15: Pfad-Feld der Datei-Zeile im Terrain-Panel
+    /// (`terrain.save`, `terrain.load`).
+    pub terrain_dok_pfad: String,
+    /// Kiste UE15: Neubau-Felder des Terrain-Decks: Seiten, Masche,
+    /// Seed, Okaven, Höhe.
+    pub terrain_dok_neu: [String; 5],
+    /// Kiste UE15: Lese-Felder des Terrain-Decks: Punkt x und z.
+    pub terrain_dok_punkt: [String; 2],
+    /// Kiste UE15: Stützpunkt-Index der Misch-Zeile (`terrain.blend`).
+    pub terrain_dok_blend: String,
+    /// Kiste UE15: Namensfeld der Streu-Zeile (`terrain.scatter.remove`).
+    pub terrain_dok_regel: String,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -4306,6 +4318,89 @@ pub fn draw_klang(
     ui.draw.pop_clip();
 }
 
+/// Kiste UE15: die Dokument-Türen der Relief-Familie, die das
+/// Terrain-Panel jetzt mit der Maus bedient — anlegen, sichern, laden,
+/// Höhe und Mischfarbe ablesen, prüfen, Meshing-Beweis, Streu-Pflege.
+/// Genau diese Türen kannte das Panel vorher nicht; die übrigen
+/// `terrain.*-Türen bedient der Rest des Panels (Werkzeuge, Layer, Karte).
+pub const TERRAIN_DOK_TUEREN: &[&str] = &[
+    "terrain.new",
+    "terrain.load",
+    "terrain.save",
+    "terrain.height",
+    "terrain.blend",
+    "terrain.validate",
+    "terrain.mesh",
+    "terrain.scatter.remove",
+    "terrain.scatter.clear",
+];
+
+/// Kiste UE15: Argumente für eine Dokument-Tür aus den Deck-Feldern.
+/// Leere Zahlenfelder nehmen die Vorgabe; leere Pflichttexte (Pfad,
+/// Regelname) sagen ehrlich ab, statt eine Tür mit leerer Gabe zu quälen.
+pub fn terrain_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let glatte_zahl = |s: &str, name: &str, vorgabe: u64| -> Result<u64, String> {
+        if s.trim().is_empty() {
+            return Ok(vorgabe);
+        }
+        s.trim()
+            .parse::<u64>()
+            .map_err(|_| format!("{name}: keine ganze Zahl: '{s}'"))
+    };
+    let dezimal = |s: &str, name: &str, vorgabe: f64| -> Result<f64, String> {
+        if s.trim().is_empty() {
+            return Ok(vorgabe);
+        }
+        s.trim()
+            .parse::<f64>()
+            .map_err(|_| format!("{name}: keine Zahl: '{s}'"))
+    };
+    match tuer {
+        "terrain.new" => Ok(json!({
+            "seiten": glatte_zahl(&st.terrain_dok_neu[0], "seiten", 64)?,
+            "masche": dezimal(&st.terrain_dok_neu[1], "masche", 1.0)?,
+            "seed": glatte_zahl(&st.terrain_dok_neu[2], "seed", 1)?,
+            "okaven": glatte_zahl(&st.terrain_dok_neu[3], "okaven", 4)?,
+            "hoehe": dezimal(&st.terrain_dok_neu[4], "hoehe", 8.0)?,
+        })),
+        "terrain.load" | "terrain.save" => {
+            let pfad = st.terrain_dok_pfad.trim();
+            if pfad.is_empty() {
+                return Err("leerer Pfad".into());
+            }
+            Ok(json!({ "path": pfad }))
+        }
+        "terrain.height" => Ok(json!({
+            "punkt": [
+                dezimal(&st.terrain_dok_punkt[0], "x", 0.0)?,
+                dezimal(&st.terrain_dok_punkt[1], "z", 0.0)?,
+            ]
+        })),
+        "terrain.blend" => Ok(json!({ "punkt": glatte_zahl(&st.terrain_dok_blend, "punkt", 0)? })),
+        "terrain.scatter.remove" => {
+            let name = st.terrain_dok_regel.trim();
+            if name.is_empty() {
+                return Err("kein Regelname gewählt".into());
+            }
+            Ok(json!({ "name": name }))
+        }
+        "terrain.validate" | "terrain.mesh" | "terrain.scatter.clear" => Ok(json!({})),
+        _ => Err(format!("unbekannte Dokument-Tür: {tuer}")),
+    }
+}
+
+/// Kiste UE15: eine Dokument-Tür durchlaufen lassen und das Ergebnis in
+/// die Konsole schreiben — der gleiche Weg, den Klick und Test gehen.
+fn terrain_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match terrain_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
 pub fn draw_terrain(
     ui: &mut Ui,
     pl: &PanelPlacement,
@@ -4450,6 +4545,145 @@ pub fn draw_terrain(
                 st.terrain_malen[0] = s.to_string();
             }
         }
+    }
+
+    // ── Kiste UE15: Dokument-Deck ───────────────────────────────────────────
+    // Die Dokument-Türen der Relief-Familie (anlegen, sichern, laden,
+    // messen, mischen, prüfen, Meshing-Beweis, Streu-Pflege). Wie im
+    // Klang-Pult sind die rohen Tür-IDs die Knopfbeschriftungen; jede Tat
+    // geht durch dieselbe `terrain.*`-Tür wie für die Agentin
+    // (ADR-0001, ADR-0007).
+    if st.terrain_dok_neu.iter().all(|s| s.is_empty()) {
+        st.terrain_dok_neu = [
+            "64".into(),
+            "1.0".into(),
+            "1".into(),
+            "4".into(),
+            "8.0".into(),
+        ];
+    }
+    if st.terrain_dok_punkt.iter().all(|s| s.is_empty()) {
+        st.terrain_dok_punkt = ["0".into(), "0".into()];
+    }
+    if st.terrain_dok_blend.is_empty() {
+        st.terrain_dok_blend = "0".into();
+    }
+    if st.terrain_dok_regel.is_empty() {
+        if let Some(n) = data["regeln"]
+            .as_array()
+            .and_then(|a| a.first())
+            .and_then(|r| r["name"].as_str())
+        {
+            st.terrain_dok_regel = n.to_string();
+        }
+    }
+    // Datei-Zeile: Pfadfeld links, die drei Dokument-Knöpfe rechts.
+    if y + row <= body.bottom() - pad {
+        let knopfe = ["terrain.new", "terrain.load", "terrain.save"];
+        let breiten: Vec<f32> = knopfe
+            .iter()
+            .map(|k| atlas.measure(0, k, 0.0)[0] + pad * 2.0)
+            .collect();
+        let feld_w = (body.w - pad * 2.0 - breiten.iter().sum::<f32>() - pad * 2.0)
+            .max(80.0)
+            .min(body.w - pad * 2.0);
+        let feld = Rect::new(body.x + pad, y, feld_w, row);
+        let mut puffer = st.terrain_dok_pfad.clone();
+        ui.text_field("terrain.dok.pfad", feld, &mut puffer);
+        st.terrain_dok_pfad = puffer;
+        let mut bx = body.x + pad + feld_w + pad * 0.5;
+        for (k, bw) in knopfe.iter().zip(&breiten) {
+            if ui.button(k, Rect::new(bx, y, *bw, row), theme.label(k)) {
+                terrain_dok_ausfuehren(ctx, st, k);
+            }
+            bx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    // Neubau-Zeile: die fünf Gaben von `terrain.new`.
+    if y + row <= body.bottom() - pad {
+        let labels = ["S", "M", "Se", "O", "H"];
+        let mut fx = body.x + pad;
+        for (i, label) in labels.iter().enumerate() {
+            let id = format!("terrain.dok.neu/{i}");
+            let used = terrain_feld(ui, atlas, fx, y, &id, label, &mut st.terrain_dok_neu[i]);
+            fx += used + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    // Mess-Zeile: Höhe am Welt-Punkt, Mischfarbe am Stützpunkt-Index.
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        for (i, label) in ["x", "z"].iter().enumerate() {
+            let id = format!("terrain.dok.punkt/{i}");
+            let used = terrain_feld(ui, atlas, fx, y, &id, label, &mut st.terrain_dok_punkt[i]);
+            fx += used + pad * 0.5;
+        }
+        let bl = "terrain.height";
+        let bw = atlas.measure(0, theme.label(bl), 0.0)[0] + pad * 2.0;
+        if ui.button(bl, Rect::new(fx, y, bw, row), theme.label(bl)) {
+            terrain_dok_ausfuehren(ctx, st, bl);
+        }
+        fx += bw + pad;
+        let used = terrain_feld(
+            ui,
+            atlas,
+            fx,
+            y,
+            "terrain.dok.blend",
+            "I",
+            &mut st.terrain_dok_blend,
+        );
+        fx += used + pad * 0.5;
+        let bl = "terrain.blend";
+        let bw = atlas.measure(0, theme.label(bl), 0.0)[0] + pad * 2.0;
+        if ui.button(bl, Rect::new(fx, y, bw, row), theme.label(bl)) {
+            terrain_dok_ausfuehren(ctx, st, bl);
+        }
+        y += row + pad * 0.5;
+    }
+    // Prüf-Zeile: Validate, Meshing-Beweis, gestreute Punkte leeren.
+    if y + row <= body.bottom() - pad {
+        let mut bx = body.x + pad;
+        for k in ["terrain.validate", "terrain.mesh", "terrain.scatter.clear"] {
+            let bes = theme.label(k);
+            let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+            if bx + bw > body.right() - pad {
+                break;
+            }
+            if ui.button(k, Rect::new(bx, y, bw, row), bes) {
+                terrain_dok_ausfuehren(ctx, st, k);
+            }
+            bx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    // Streu-Zeile: Regelname und ihr Entfernen.
+    if y + row <= body.bottom() - pad {
+        let bl = "terrain.scatter.remove";
+        let bes = theme.label(bl);
+        let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+        let feld_w = (body.right() - pad * 3.0 - bw - 46.0).max(60.0);
+        let mut fx = body.x + pad;
+        ui.draw.text(
+            atlas,
+            0,
+            "Regel",
+            fx,
+            y + ((row - line_h) * 0.5).max(0.0),
+            line_h,
+            theme.colors.text_dim,
+        );
+        fx += atlas.measure(0, "Regel", 0.0)[0] + pad * 0.5;
+        let feld = Rect::new(fx, y, feld_w, row);
+        let mut puffer = st.terrain_dok_regel.clone();
+        ui.text_field("terrain.dok.regel", feld, &mut puffer);
+        st.terrain_dok_regel = puffer;
+        let bx = feld.right() + pad * 0.5;
+        if ui.button(bl, Rect::new(bx, y, bw, row), bes) {
+            terrain_dok_ausfuehren(ctx, st, bl);
+        }
+        y += row + pad * 0.5;
     }
 
     // Pinsel: Modus-Reihe + Zug-Knopf, darunter die vier Zahlenfelder.
@@ -11128,6 +11362,102 @@ mod tests {
             klang_ausfuehren(&ctx, &mut st, tuer);
             assert!(st.klang_ber.contains(tuer), "{tuer}: {}", st.klang_ber);
         }
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE15: das Dokument-Deck deckt genau die neun Terrain-Türen,
+    /// die dem Panel fehlten — jede ist registriert, und der Audit meldet
+    /// das Terrain-Panel weiter grün.
+    #[test]
+    fn terrain_deck_deeckt_die_dokument_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(TERRAIN_DOK_TUEREN.len(), 9, "genau neun Dokument-Türen");
+        for tuer in TERRAIN_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+        assert!(report["panels"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("terrain")));
+    }
+
+    /// Marken echter Formfehler (Gestalt-Absagen der Terrain-Türen);
+    /// Domain-Absagen („kein Relief", „Regel nicht gefunden") sind es nicht.
+    fn terrain_formfehler(e: &str) -> bool {
+        ["fehlt", "keine Zahl", "keine ganze Zahl", "zwischen"]
+            .iter()
+            .any(|marke| e.contains(marke))
+    }
+
+    /// Kiste UE15: mit vollen Gaben baut das Deck für jede Tür
+    /// formfeste Argumente — keine Tür weist die Gestalt zurück.
+    #[test]
+    fn terrain_gaben_sind_formfest() {
+        let (ctx, ordner) = meer_welt();
+        ctx.call("terrain.demo", json!({})).unwrap();
+        let mut st = PanelState::default();
+        st.terrain_dok_pfad = "relief.json".into();
+        st.terrain_dok_neu = [
+            "32".into(),
+            "2.0".into(),
+            "7".into(),
+            "3".into(),
+            "6.0".into(),
+        ];
+        st.terrain_dok_punkt = ["4".into(), "-2".into()];
+        st.terrain_dok_blend = "3".into();
+        st.terrain_dok_regel = "Fichte".into();
+        for tuer in TERRAIN_DOK_TUEREN {
+            let arg = terrain_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg) {
+                assert!(!terrain_formfehler(&e), "{tuer}: Formfehler {e}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE15: der Deck-Weg treibt die Türen — Anlegen, Sichern,
+    /// Laden, Messen, Mischen, Prüfen, Beweis und Streu-Pflege melden
+    /// ihren Tür-Namen in die Konsole; die Datei überlebt den Umweg.
+    #[test]
+    fn terrain_deck_treibt_die_tueren() {
+        let (ctx, ordner) = meer_welt();
+        ctx.call("terrain.demo", json!({})).unwrap();
+        let mut st = PanelState::default();
+        st.terrain_dok_pfad = "relief.json".into();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Anlegen, Prüfen, Beweis: reine Dokument-Türen, immer zu haben.
+        for tuer in ["terrain.new", "terrain.validate", "terrain.mesh"] {
+            terrain_dok_ausfuehren(&ctx, &mut st, tuer);
+            meldet(&st, tuer);
+        }
+        // Sichern und Laden über den Workspace — die Datei muß bleiben.
+        terrain_dok_ausfuehren(&ctx, &mut st, "terrain.save");
+        meldet(&st, "terrain.save");
+        assert!(ordner.join("relief.json").exists(), "die Datei fehlt");
+        terrain_dok_ausfuehren(&ctx, &mut st, "terrain.load");
+        meldet(&st, "terrain.load");
+        // Messen und Mischen auf dem frischen 64er-Raster.
+        st.terrain_dok_punkt = ["10".into(), "10".into()];
+        terrain_dok_ausfuehren(&ctx, &mut st, "terrain.height");
+        meldet(&st, "terrain.height");
+        terrain_dok_ausfuehren(&ctx, &mut st, "terrain.blend");
+        meldet(&st, "terrain.blend");
+        // Streu-Pflege: die Demo-Regel heißt „Fichte"; Entfernen und
+        // Leeren melden ihren Namen, egal ob Punkte da waren.
+        st.terrain_dok_regel = "Fichte".into();
+        terrain_dok_ausfuehren(&ctx, &mut st, "terrain.scatter.remove");
+        meldet(&st, "terrain.scatter.remove");
+        terrain_dok_ausfuehren(&ctx, &mut st, "terrain.scatter.clear");
+        meldet(&st, "terrain.scatter.clear");
         let _ = std::fs::remove_dir_all(&ordner);
     }
 }

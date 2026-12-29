@@ -295,6 +295,27 @@ bit-identical; the registry now counts 398 tools and 25 panels, and
 the doors without a widget dropped from 216 to 206 — one face, no new
 door.
 
+Kiste UE15 handed the terrain paperwork to the relief panel. Nine
+`terrain.*` doors — create, save, load, height, blend, validate, the
+meshing proof and the two scatter caretakers — had been registered
+since the panel's first box yet never met a mouse. They did not need a
+new face: the terrain panel already owns the family, so a document
+deck slotted between its status line and its brushes. Five rows: a
+path field with create, load and save beside it; five number fields
+for the relief's blueprint (sides, mesh size, seed, octaves, height);
+a measure row that reads the height at a world point and the blended
+colour at a support-point index; a check row with validate, the
+meshing proof and clear-scatter; and a rule name with its remove
+button. Like the sound desk, the raw door ids are the button labels,
+so the audit sees exactly what the mouse presses. Empty number fields
+fall back to their defaults and empty musters (a path, a rule name)
+say so plainly instead of dragging a door through a hollow argument.
+Three tests hold the box: the table against the registry, full
+arguments well-formed against every door, and a driving test that
+presses all nine through a real workspace file. No panel was added, so
+the registry still counts 398 tools and 25 panels — the doors without
+a widget dropped from 206 to 197, one face serving nine more doors.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice and the assistant — every button a door, every door
