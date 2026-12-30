@@ -203,6 +203,10 @@ pub struct PanelState {
     /// Kiste UE18: Felder des Material-Decks nach Gabennamen (pfad,
     /// knoten, wert, eingang, quelle, out_kanal, out_knoten).
     pub mat_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE19: Felder des Nav-Decks nach Gabennamen (spalten, reihen,
+    /// masche, min_x, min_y, max_x, max_y, name, von_x, von_z, nach_x,
+    /// nach_z, pfad).
+    pub nav_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -5912,6 +5916,144 @@ pub fn draw_terrain(
     }
 }
 
+/// Kiste UE19: die acht Dokument-Türen des Navigations-Rasters, die das
+/// Deck des Nav-Panels bedient — Raster anlegen und prüfen, Rechtecke
+/// blockieren und lösen, Hindernisvolumen und Sprunglink entfernen,
+/// Datei sichern und laden. Die sieben Türen, die das Panel schon seit
+/// seiner ersten Kiste treibt (`get`, `demo`, `build.world`, `path`,
+/// `volume.add`, `link.add`, `clear`), stehen nicht darin.
+pub const NAV_DOK_TUEREN: &[&str] = &[
+    "nav.new",
+    "nav.validate",
+    "nav.block.rect",
+    "nav.unblock.rect",
+    "nav.volume.remove",
+    "nav.link.remove",
+    "nav.save",
+    "nav.load",
+];
+
+/// Kiste UE19: ein gerahmtes Feld des Decks aus der Gaben-Sammlung.
+fn nav_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    art: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) -> f32 {
+    let mut puffer = felder.get(art).cloned().unwrap_or_default();
+    let benutzt = terrain_feld(ui, atlas, x, y, &format!("nav.{art}"), bes, &mut puffer);
+    felder.insert(art.into(), puffer);
+    benutzt
+}
+
+/// Kiste UE19: ein Zahlfeld als Ganzzahl (Zellmaße, Rasterkanten); leere
+/// oder krumme Gaben scheitern offen im Protokoll.
+fn nav_zahl(st: &PanelState, art: &str) -> Result<u64, String> {
+    let text = st
+        .nav_felder
+        .get(art)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or(format!("Feld '{art}' fehlt"))?;
+    text.parse::<u64>()
+        .map_err(|_| format!("Feld '{art}' ist keine Zahl: {text}"))
+}
+
+/// Kiste UE19: ein Zahlenpaar „x,y" — die Eckfelder des Decks, so wie
+/// die Tür sie als Liste erwartet. Ganzzahlig für Zellrechtecke
+/// (`ganzzahl`), sonst gleitend für Weltkoordinaten.
+fn nav_paar(st: &PanelState, art: &str, ganzzahl: bool) -> Result<Value, String> {
+    let text = st
+        .nav_felder
+        .get(art)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or(format!("Feld '{art}' fehlt (erwartet x,y)"))?;
+    let kanten: Vec<&str> = text
+        .split([',', ' '])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if kanten.len() != 2 {
+        return Err(format!("Feld '{art}' ist kein Paar x,y: {text}"));
+    }
+    if ganzzahl {
+        let paar: Result<Vec<u64>, _> = kanten.iter().map(|k| k.parse::<u64>()).collect();
+        return Ok(json!(paar.map_err(|_| format!(
+            "Feld '{art}' ist kein ganzzahliges Paar: {text}"
+        ))?));
+    }
+    let paar: Result<Vec<f64>, _> = kanten.iter().map(|k| k.parse::<f64>()).collect();
+    Ok(json!(paar.map_err(|_| format!(
+        "Feld '{art}' ist kein Zahlenpaar: {text}"
+    ))?))
+}
+
+/// Kiste UE19: das Deck baut für jede Nav-Tür die Gabe aus seinen
+/// Feldern; fehlende Pflichtgaben scheitern offen, statt eine Tür durch
+/// hohle Rede zu schleifen.
+pub fn nav_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let text = |k: &str| {
+        st.nav_felder
+            .get(k)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    match tuer {
+        "nav.new" => {
+            let masche = text("masche").ok_or("Feld 'masche' fehlt (positiv)")?;
+            let masche: f64 = masche
+                .parse()
+                .map_err(|_| format!("Feld 'masche' ist keine Zahl: {masche}"))
+                .and_then(|v: f64| {
+                    if v > 0.0 {
+                        Ok(v)
+                    } else {
+                        Err("Feld 'masche' muss positiv sein".to_string())
+                    }
+                })?;
+            Ok(json!({
+                "columns": nav_zahl(st, "spalten")?,
+                "rows": nav_zahl(st, "reihen")?,
+                "cell": masche,
+            }))
+        }
+        "nav.validate" => Ok(json!({})),
+        "nav.block.rect" | "nav.unblock.rect" => Ok(json!({
+            "min": nav_paar(st, "min", true)?,
+            "max": nav_paar(st, "max", true)?,
+        })),
+        "nav.volume.remove" => {
+            let name = text("name").ok_or("Volumenname (Feld 'name') fehlt")?;
+            Ok(json!({ "name": name }))
+        }
+        "nav.link.remove" => Ok(json!({
+            "von": nav_paar(st, "von", false)?,
+            "nach": nav_paar(st, "nach", false)?,
+        })),
+        "nav.save" | "nav.load" => {
+            let pfad = text("pfad").ok_or("Pfad (Feld 'pfad') fehlt")?;
+            Ok(json!({ "path": pfad }))
+        }
+        other => Err(format!("unbekannte Deck-Tür: {other}")),
+    }
+}
+
+/// Kiste UE16/UE17/UE18/UE19: derselbe Ausführ-Weg für Klick und Test —
+/// die Tat geht durch die Tür und meldet in die Konsole.
+fn nav_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match nav_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
 /// Navigations-Panel (Box S): Demo/Bauen/Pfad/Leeren-Knöpfe, Statuszeile
 /// und Miniaturkarte des Rasters — jede Tat geht durch eine
 /// `nav.*`-Capability, dieselbe Tür wie für die Agentin (ADR-0001,
@@ -6019,9 +6161,103 @@ pub fn draw_nav(
         theme.colors.text_dim,
     );
 
+    // Kiste UE19: das Dokument-Deck unter der Statuszeile — fünf Reihen
+    // für die acht Türen, die dem Panel noch fehlten. Rohe Tür-IDs als
+    // Knopfschlüssel; leer gebliebene Pflichtgaben scheitern offen.
+    let mut y = stats_y + line_h + pad * 0.5;
+    // Raster-Zeile: Spalten, Reihen, Masche — anlegen und prüfen.
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        for (art, bes) in [("spalten", "sp"), ("reihen", "zh"), ("masche", "masche")] {
+            let bw = nav_feld(ui, atlas, fx, y, art, bes, &mut st.nav_felder);
+            fx += bw + pad * 0.5;
+        }
+        for (tuer, bes) in [("nav.new", "Anlegen"), ("nav.validate", "Prüfen")] {
+            let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+            if ui.button(tuer, Rect::new(fx, y, bw, row), bes) {
+                nav_dok_ausfuehren(ctx, st, tuer);
+            }
+            fx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    // Sperren-Zeile: zwei Eckzellen — blockieren und lösen.
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        for art in ["min", "max"] {
+            let bw = nav_feld(ui, atlas, fx, y, art, art, &mut st.nav_felder);
+            fx += bw + pad * 0.5;
+        }
+        for (tuer, bes) in [
+            ("nav.block.rect", "Blockieren"),
+            ("nav.unblock.rect", "Lösen"),
+        ] {
+            let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+            if ui.button(tuer, Rect::new(fx, y, bw, row), bes) {
+                nav_dok_ausfuehren(ctx, st, tuer);
+            }
+            fx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    // Volumen-Zeile: ein Name — die Anlage treibt wie bisher der Knopf.
+    if y + row <= body.bottom() - pad {
+        let nw = nav_feld(
+            ui,
+            atlas,
+            body.x + pad,
+            y,
+            "name",
+            "Volumen",
+            &mut st.nav_felder,
+        );
+        let fx = body.x + pad + nw + pad * 0.5;
+        let bes = "Entfernen";
+        let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+        if ui.button("nav.volume.remove", Rect::new(fx, y, bw, row), bes) {
+            nav_dok_ausfuehren(ctx, st, "nav.volume.remove");
+        }
+        y += row + pad * 0.5;
+    }
+    // Link-Zeile: zwei Weltkoordinatenpaare, Enden in beliebiger Reihenfolge.
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        for art in ["von", "nach"] {
+            let bw = nav_feld(ui, atlas, fx, y, art, art, &mut st.nav_felder);
+            fx += bw + pad * 0.5;
+        }
+        let bes = "Entknüpfen";
+        let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+        if ui.button("nav.link.remove", Rect::new(fx, y, bw, row), bes) {
+            nav_dok_ausfuehren(ctx, st, "nav.link.remove");
+        }
+        y += row + pad * 0.5;
+    }
+    // Datei-Zeile: Pfad im Workspace, Sichern und Laden.
+    if y + row <= body.bottom() - pad {
+        let pw = nav_feld(
+            ui,
+            atlas,
+            body.x + pad,
+            y,
+            "pfad",
+            "pfad",
+            &mut st.nav_felder,
+        );
+        let mut fx = body.x + pad + pw + pad * 0.5;
+        for (tuer, bes) in [("nav.save", "Sichern"), ("nav.load", "Laden")] {
+            let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+            if ui.button(tuer, Rect::new(fx, y, bw, row), bes) {
+                nav_dok_ausfuehren(ctx, st, tuer);
+            }
+            fx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+
     // Miniaturkarte: blockierte Zellen dunkel, der letzte Pfad als
     // Akzentpunkte. Reine Anzeige — die Daten kommen aus `nav.get`.
-    let map_y = stats_y + line_h + pad * 0.5;
+    let map_y = (y + pad * 0.5).min(body.bottom() - pad);
     let map_h = body.bottom() - pad - map_y;
     if columns == 0 || rows == 0 || map_h <= 4.0 {
         return;
@@ -12862,6 +13098,179 @@ mod tests {
             .log
             .iter()
             .any(|l| l.contains("material.node.remove FEHLER") && l.contains("knoten")));
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE19: das Nav-Deck deckt genau die acht Dokument-Türen des
+    /// Rasters — alle stehen in jedem Bau im Register, und das Nav-Panel
+    /// sitzt längst im Katalog. Der Audit meldet grün.
+    #[test]
+    fn nav_deck_deeckt_die_nav_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(NAV_DOK_TUEREN.len(), 8, "genau acht Dokument-Türen");
+        for tuer in NAV_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Marken echter Formfehler (Gestalt-Absagen der Nav-Türen und des
+    /// Decks); Domain-Absagen („Volumen … fehlt", „kein solcher
+    /// Sprunglink") sind keine.
+    fn nav_formfehler(e: &str) -> bool {
+        [
+            "Parameter 'columns'",
+            "Parameter 'rows'",
+            "Parameter 'cell'",
+            "Parameter 'min'",
+            "Parameter 'max'",
+            "Parameter 'name'",
+            "Parameter 'von'",
+            "Parameter 'nach'",
+            "keine endliche Zahl",
+            "'path' fehlt",
+            "(Feld '",
+            "ist keine Zahl",
+            "ist kein",
+            "muss positiv",
+        ]
+        .iter()
+        .any(|marke| e.contains(marke))
+    }
+
+    /// Kiste UE19: mit vollen Gaben baut das Deck für jede Nav-Tür
+    /// formfeste Argumente — keine Tür weist die Gestalt zurück.
+    #[test]
+    fn nav_gaben_sind_formfest() {
+        let (ctx, ordner) = meer_welt();
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("spalten".into(), "12".into());
+        felder.insert("reihen".into(), "10".into());
+        felder.insert("masche".into(), "1.0".into());
+        felder.insert("min".into(), "2,2".into());
+        felder.insert("max".into(), "4,4".into());
+        felder.insert("name".into(), "Turm".into());
+        felder.insert("von".into(), "1,1".into());
+        felder.insert("nach".into(), "8,8".into());
+        felder.insert("pfad".into(), "navi.json".into());
+        let st = PanelState {
+            nav_felder: felder,
+            ..Default::default()
+        };
+        for tuer in NAV_DOK_TUEREN {
+            let arg = nav_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg) {
+                assert!(!nav_formfehler(&e), "{tuer}: Formfehler {e}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE19: der Deck-Weg treibt die acht Türen durch ein echtes
+    /// Raster — anlegen, prüfen, blockieren und lösen, Volumen und Link
+    /// entfernen, sichern und laden; die letzte Tat holt die Sperren aus
+    /// der Workspace-Datei zurück.
+    #[test]
+    fn nav_deck_treibt_die_tueren() {
+        let (ctx, ordner) = meer_welt();
+        let mut st = PanelState::default();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Raster-Zeile: ein frisches 8×8-Raster, dann die Prüfung.
+        st.nav_felder.insert("spalten".into(), "8".into());
+        st.nav_felder.insert("reihen".into(), "8".into());
+        st.nav_felder.insert("masche".into(), "1.0".into());
+        nav_dok_ausfuehren(&ctx, &mut st, "nav.new");
+        meldet(&st, "nav.new");
+        assert_eq!(ctx.call("nav.get", json!({})).unwrap()["columns"], json!(8));
+        nav_dok_ausfuehren(&ctx, &mut st, "nav.validate");
+        meldet(&st, "nav.validate");
+        // Sperren-Zeile: ein Rechteck zu, dann wieder auf.
+        st.nav_felder.insert("min".into(), "1,1".into());
+        st.nav_felder.insert("max".into(), "3,3".into());
+        nav_dok_ausfuehren(&ctx, &mut st, "nav.block.rect");
+        meldet(&st, "nav.block.rect");
+        assert!(
+            ctx.call("nav.get", json!({})).unwrap()["blockierte_zellen"]
+                .as_u64()
+                .unwrap()
+                > 0
+        );
+        nav_dok_ausfuehren(&ctx, &mut st, "nav.unblock.rect");
+        meldet(&st, "nav.unblock.rect");
+        assert_eq!(
+            ctx.call("nav.get", json!({})).unwrap()["blockierte_zellen"],
+            json!(0)
+        );
+        // Volumen-Zeile: der Turm aus der Anlage-Tür geht per Deck wieder raus.
+        ctx.call(
+            "nav.volume.add",
+            json!({ "name": "Turm", "min": [1.0, 0.0, 1.0], "max": [2.0, 3.0, 2.0] }),
+        )
+        .unwrap();
+        st.nav_felder.insert("name".into(), "Turm".into());
+        nav_dok_ausfuehren(&ctx, &mut st, "nav.volume.remove");
+        meldet(&st, "nav.volume.remove");
+        assert_eq!(
+            ctx.call("nav.get", json!({})).unwrap()["volumina"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        // Link-Zeile: Enden in beliebiger Reihenfolge — vertauscht tilgt.
+        ctx.call(
+            "nav.link.add",
+            json!({ "von": [1.0, 1.0], "nach": [6.0, 6.0] }),
+        )
+        .unwrap();
+        st.nav_felder.insert("von".into(), "6,6".into());
+        st.nav_felder.insert("nach".into(), "1,1".into());
+        nav_dok_ausfuehren(&ctx, &mut st, "nav.link.remove");
+        meldet(&st, "nav.link.remove");
+        assert_eq!(
+            ctx.call("nav.get", json!({})).unwrap()["links"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        // Datei-Zeile: blockieren, sichern, von vorn anlegen, zurückholen.
+        nav_dok_ausfuehren(&ctx, &mut st, "nav.block.rect");
+        let vorher = ctx.call("nav.get", json!({})).unwrap()["blockierte_zellen"]
+            .as_u64()
+            .unwrap();
+        st.nav_felder.insert("pfad".into(), "navi.json".into());
+        nav_dok_ausfuehren(&ctx, &mut st, "nav.save");
+        meldet(&st, "nav.save");
+        assert!(ordner.join("navi.json").is_file(), "Datei im Workspace");
+        nav_dok_ausfuehren(&ctx, &mut st, "nav.new");
+        assert_eq!(
+            ctx.call("nav.get", json!({})).unwrap()["blockierte_zellen"],
+            json!(0)
+        );
+        nav_dok_ausfuehren(&ctx, &mut st, "nav.load");
+        meldet(&st, "nav.load");
+        assert_eq!(
+            ctx.call("nav.get", json!({})).unwrap()["blockierte_zellen"]
+                .as_u64()
+                .unwrap(),
+            vorher,
+            "Sperren aus der Datei"
+        );
+        // Leere Pflichtgaben scheitern offen, nicht hohl.
+        st.nav_felder.clear();
+        nav_dok_ausfuehren(&ctx, &mut st, "nav.volume.remove");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("nav.volume.remove FEHLER") && l.contains("name")));
         let _ = std::fs::remove_dir_all(&ordner);
     }
 }

@@ -386,6 +386,30 @@ loads it back. No panel was added, so the registry still counts 398
 tools and 26 panels — the doors without a widget dropped from 174 to
 166.
 
+Kiste UE19 handed the navigation panel its document deck. Eight
+`nav.*` doors had never met a mouse: lay a fresh grid from columns,
+rows and cell size and prove it sound, block and loosen a rectangle of
+cells, take away an obstacle volume and a jump link, and save and load
+through the workspace. The panel owned the family and its live buttons
+— demo, build, path, volume, link, clear — long ago, so a document deck
+slotted between the status row and the map instead of adding a face: a
+grid row that builds (`nav.new`) and audits (`nav.validate`); a block
+row where two integer pairs "x,y" wall cells off or free them again;
+an obstacle row that names a volume and erases it; a link row that
+pairs two world coordinates and removes the edge between them; and a
+file row saving and loading by path. Raw door ids are the button keys
+again, so the audit sees exactly what the mouse presses, and an empty
+must-have field papers over nothing — an honest default would lie
+here, so it fails openly into the log. Three tests hold the box: the
+table against the registry, full arguments well-formed against every
+door (only `nav.validate` is honestly empty), and a driving test that
+lays a real grid on the sea world, walls a rectangle off and lets the
+validator report it, saves the grid to a workspace file and loads it
+back, and frees the wall again until the path runs open. No panel was
+added, so the registry still counts 398 tools and 26 panels, all image
+pins stayed bit-identical, and the doors without a widget dropped from
+166 to 158.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,

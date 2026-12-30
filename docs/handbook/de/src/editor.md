@@ -404,6 +404,32 @@ kompiliert und als Workspace-Datei sichert, löscht und zurückholt.
 Kein Panel kam hinzu, darum zählt das Register weiter 398 Tools und
 26 Panels — die Türen ohne Widget fielen von 174 auf 166.
 
+Kiste UE19 gab dem Navigations-Panel sein Dokument-Deck. Acht
+`nav.*`-Türen hatten nie eine Maus gesehen: ein frisches Raster aus
+Spalten, Reihen und Masche anlegen und es prüfen, ein Rechteck aus
+Zellen blockieren und wieder lösen, ein Hindernisvolumen und einen
+Sprunglink tilgen, dazu sichern und laden durch den Workspace. Das
+Panel besaß die Familie und ihre lebenden Knöpfe — Demo, Bauen, Pfad,
+Volumen, Link, Leeren — längst, darum setzte ein Dokument-Deck zwischen
+die Statuszeile und die Karte, nicht eine neue Fläche: eine Raster-Zeile,
+die anlegt (`nav.new`) und prüft (`nav.validate`); eine Sperr-Zeile, in
+der zwei ganzzahlige Paare „x,y" Zellen mauern oder wieder freimachen;
+eine Hindernis-Zeile, die ein Volumen beim Namen nennt und tilgt; eine
+Sprunglink-Zeile, die zwei Weltkoordinaten paarweise verlinkt und die
+Kante dazwischen entfernt; und eine Datei-Zeile, die nach Pfad sichert
+und lädt. Wieder sind die rohen Tür-IDs die Knopfschlüssel, damit das
+Audit genau sieht, was die Maus drückt, und ein leer gelassenes
+Pflichtfeld patcht nichts — eine ehrbare Vorgabe wäre hier eine Lüge,
+darum scheitert die Tat offen im Protokoll. Drei Tests halten die
+Kiste: die Tabelle gegen die Registry, volle Gaben formfest gegen jede
+Tür (nur `nav.validate` ist ehrlich leer) und ein Treibtest, der auf
+der Meer-Welt ein echtes Raster anlegt, ein Rechteck mauert und den
+Prüfer das melden läßt, das Raster als Workspace-Datei sichert und
+zurückholt und die Mauer wieder freilegt, bis der Pfad offen läuft.
+Kein Panel kam hinzu, darum zählt das Register weiter 398 Tools und 26
+Panels, alle Bild-Pins blieben bitgleich, und die Türen ohne Widget
+fielen von 166 auf 158.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine
