@@ -364,6 +364,28 @@ every image pin stayed bit-identical; the registry now counts 398
 tools and 26 panels in every profile, and the doors without a widget
 dropped from 188 to 174 — one face, no new door.
 
+Kiste UE18 handed the material panel its remaining document doors.
+Eight of the thirteen `material.*` doors had never met a mouse: create
+an empty graph and compile it to WGSL, remove a node and rewrite a
+constant one, chain an input onto a source, bind a channel output and
+loosen it again, and save and load through the workspace. The panel
+already owned the family and its five reading doors, so a document
+deck slotted between the colour flecks and the node list instead of
+adding a face: a path row with save, load and new; a node-id row with
+remove and the WGSL compile; a value row that writes a number into the
+constant node; a chain row where input name and source id become an
+edge (an empty source falls back to the input's default); and an
+output row with channel, node id, bind and loosen. Raw door ids are
+the button keys again, so the audit sees exactly what the mouse
+presses, and a missing must-have (a path, a node, a channel) fails
+openly into the console. Three tests hold the box: the table against
+the registry, full arguments well-formed against every door, and a
+driving test that builds a real graph — chains, writes, removes,
+binds, compiles and saves it to a workspace file, deletes it and
+loads it back. No panel was added, so the registry still counts 398
+tools and 26 panels — the doors without a widget dropped from 174 to
+166.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,

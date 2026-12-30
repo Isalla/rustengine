@@ -381,6 +381,29 @@ bitgleich; das Register zählt nun in jedem Profil 398 Tools und 26
 Panels, und die Türen ohne Widget fielen von 188 auf 174 — ein
 Gesicht, keine neue Tür.
 
+Kiste UE18 gab dem Material-Panel seine restlichen Dokument-Türen.
+Acht der dreizehn `material.*`-Türen hatten nie eine Maus gesehen:
+den leeren Graphen anlegen und zu WGSL kompilieren, einen Knoten
+entfernen und einen konstanten umschreiben, einen Eingang auf eine
+Quelle verketten, einen Kanal-Ausgang setzen und wieder lösen, dazu
+sichern und laden durch den Workspace. Das Panel besaß die Familie und
+seine fünf Lese-Türen längst, darum setzte ein Dokument-Deck zwischen
+die Farbflecken und die Knotenliste, nicht eine neue Fläche: eine
+Pfad-Zeile mit Sichern, Laden und Neu; eine Knoten-IDs-Zeile mit
+Entfernen und dem WGSL-Kompilieren; eine Wert-Zeile, die eine Zahl in
+den konstanten Knoten schreibt; eine Verkett-Zeile, in der
+Eingangsname und Quellen-ID zur Kante werden (eine leere Quelle fällt
+auf den Default des Eingangs zurück); und eine Ausgangs-Zeile mit
+Kanal, Knoten-ID, Setzen und Loesen. Wieder sind die rohen Tür-IDs die
+Knopfschlüssel, damit das Audit genau sieht, was die Maus drückt, und
+eine fehlende Pflichtgabe (ein Pfad, ein Knoten, ein Kanal) scheitert
+offen im Protokoll. Drei Tests halten die Kiste: die Tabelle gegen die
+Registry, volle Gaben formfest gegen jede Tür und ein Treibtest, der
+einen echten Graphen baut — verkettet, umschreibt, entfernt, setzt,
+kompiliert und als Workspace-Datei sichert, löscht und zurückholt.
+Kein Panel kam hinzu, darum zählt das Register weiter 398 Tools und
+26 Panels — die Türen ohne Widget fielen von 174 auf 166.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine

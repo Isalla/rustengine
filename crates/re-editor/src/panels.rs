@@ -200,6 +200,9 @@ pub struct PanelState {
     /// Kiste UE17: Felder des System-Decks nach Gabennamen (panel,
     /// plugin_pfad, wasm_pfad, wasm_modul, wasm_funktion, wasm_argument).
     pub sys_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE18: Felder des Material-Decks nach Gabennamen (pfad,
+    /// knoten, wert, eingang, quelle, out_kanal, out_knoten).
+    pub mat_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -2915,6 +2918,137 @@ pub fn draw_behavior(
     }
 }
 
+/// Kiste UE18: die acht Dokument-Türen des Material-Graphen, die das
+/// Deck des Material-Panels bedient — Graph anlegen und kompilieren,
+/// Knoten entfernen und umschreiben, Eingang verketten, Kanal-Ausgang
+/// setzen und lösen, Datei sichern und laden. Die fünf Türen, die das
+/// Panel schon seit seiner ersten Kiste treibt (`get`, `demo`,
+/// `validate`, `eval`, `node.add`), stehen nicht darin.
+pub const MAT_DOK_TUEREN: &[&str] = &[
+    "material.new",
+    "material.compile",
+    "material.node.remove",
+    "material.node.set",
+    "material.link",
+    "material.out",
+    "material.save",
+    "material.load",
+];
+
+/// Kiste UE18: ein gerahmtes Feld des Decks aus der Gaben-Sammlung —
+/// leer herein, leer hinaus, nur der benutzte Platz wandert zurück.
+fn mat_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    art: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) -> f32 {
+    let mut puffer = felder.get(art).cloned().unwrap_or_default();
+    let benutzt = terrain_feld(ui, atlas, x, y, &format!("mat.{art}"), bes, &mut puffer);
+    felder.insert(art.into(), puffer);
+    benutzt
+}
+
+/// Kiste UE18: die Knoten-ID aus dem gemeinsamen Knoten-Feld; fehlt
+/// sie oder ist sie keine Zahl, scheitert das Deck offen.
+fn mat_knoten(st: &PanelState) -> Result<u64, String> {
+    let text = st
+        .mat_felder
+        .get("knoten")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or("Knoten (Feld 'knoten') fehlt")?;
+    text.parse::<u64>()
+        .map_err(|_| format!("Feld 'knoten' ist keine Zahl: {text}"))
+}
+
+/// Kiste UE18: das Deck baut für jede Material-Tür die Gabe aus seinen
+/// Feldern. Ein leerer Quellen-Knoten bei `material.out` ist kein
+/// Vergessen, sondern der ausdrückliche Wunsch zu lösen — die Tür erhält
+/// dann `null`. Bei `material.link` bleibt eine leere Quelle unverlangt;
+/// die Tür setzt den Eingangs-Default.
+pub fn mat_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let feld = |k: &str| {
+        st.mat_felder
+            .get(k)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    match tuer {
+        "material.new" | "material.compile" => Ok(json!({})),
+        "material.node.remove" => Ok(json!({ "knoten": mat_knoten(st)? })),
+        "material.node.set" => {
+            let text = feld("wert").ok_or("Wert (Feld 'wert') fehlt")?;
+            let wert: f64 = text
+                .parse()
+                .map_err(|_| format!("Feld 'wert' ist keine Zahl: {text}"))?;
+            Ok(json!({ "knoten": mat_knoten(st)?, "wert": wert }))
+        }
+        "material.link" => {
+            let eingang = feld("eingang").ok_or("Eingang (Feld 'eingang') fehlt")?;
+            let mut arg = json!({ "knoten": mat_knoten(st)?, "eingang": eingang });
+            if let Some(q) = feld("quelle") {
+                let quelle: u64 = q
+                    .parse()
+                    .map_err(|_| format!("Feld 'quelle' ist keine Zahl: {q}"))?;
+                arg["quelle"] = json!(quelle);
+            }
+            Ok(arg)
+        }
+        "material.out" => {
+            let kanal = feld("out_kanal").ok_or("Kanal (Feld 'out_kanal') fehlt")?;
+            let knoten = match feld("out_knoten") {
+                Some(t) => json!(t
+                    .parse::<u64>()
+                    .map_err(|_| format!("Feld 'out_knoten' ist keine Zahl: {t}"))?),
+                None => Value::Null,
+            };
+            Ok(json!({ "kanal": kanal, "knoten": knoten }))
+        }
+        "material.save" | "material.load" => {
+            let pfad = feld("pfad").ok_or("Pfad (Feld 'pfad') fehlt")?;
+            Ok(json!({ "path": pfad }))
+        }
+        other => Err(format!("unbekannte Deck-Tür: {other}")),
+    }
+}
+
+/// Kiste UE16/UE17/UE18: derselbe Ausführ-Weg für Klick und Test — die
+/// Tat geht durch die Tür und meldet in die Konsole.
+fn mat_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match mat_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
+/// Kiste UE18: Loesen-Klick — dieselbe `material.out`-Tür, nur mit
+/// ausdrücklichem `null` statt Knoten-ID; fehlt der Kanal, scheitert offen.
+fn mat_out_loesen(ctx: &EditorContext, st: &mut PanelState) {
+    let kanal = match st
+        .mat_felder
+        .get("out_kanal")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        Some(k) => k,
+        None => {
+            st.log("material.out loesen FEHLER: Kanal (Feld 'out_kanal') fehlt".to_string());
+            return;
+        }
+    };
+    match ctx.call("material.out", json!({ "kanal": kanal, "knoten": null })) {
+        Ok(v) => st.log(format!("material.out loesen → {}", summarize(&v))),
+        Err(e) => st.log(format!("material.out loesen FEHLER: {e}")),
+    }
+}
+
 /// Material-Panel (Box W): Demo/Prüfen/Knoten-Knöpfe, Farbflecken der
 /// Kanäle und Knotenliste — jede Tat geht durch eine
 /// `material.*`-Capability, dieselbe Tür wie für die Agentin
@@ -3031,8 +3165,121 @@ pub fn draw_material(
         );
     }
 
+    // Kiste UE18: das Dokument-Deck unter den Flecken — fünf Reihen für
+    // die acht Türen, die dem Panel noch fehlten. Wie im Relief-Deck sind
+    // die rohen Tür-IDs die Knopfschlüssel, damit das Audit genau sieht,
+    // was die Maus drückt; Pflichtgaben, die leer stehen, scheitern
+    // offen im Protokoll statt eine Tür durch hohle Rede zu schleifen.
+    let mut y = fleck_y + fleck_h + line_h + pad;
+    // Datei-Zeile: Pfad im Workspace, Sichern, Laden, Graph von vorn.
+    if y + row <= body.bottom() - pad {
+        let pfad_w = mat_feld(
+            ui,
+            atlas,
+            body.x + pad,
+            y,
+            "pfad",
+            "pfad",
+            &mut st.mat_felder,
+        );
+        let mut fx = body.x + pad + pfad_w + pad * 0.5;
+        for (tuer, bes) in [
+            ("material.save", "Sichern"),
+            ("material.load", "Laden"),
+            ("material.new", "Neu"),
+        ] {
+            let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+            if ui.button(tuer, Rect::new(fx, y, bw, row), bes) {
+                mat_dok_ausfuehren(ctx, st, tuer);
+            }
+            fx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    // Knoten-Zeile: eine ID, entfernen oder den WGSL-Variant holen.
+    if y + row <= body.bottom() - pad {
+        let kw = mat_feld(
+            ui,
+            atlas,
+            body.x + pad,
+            y,
+            "knoten",
+            "#",
+            &mut st.mat_felder,
+        );
+        let mut fx = body.x + pad + kw + pad * 0.5;
+        for (tuer, bes) in [
+            ("material.node.remove", "Entfernen"),
+            ("material.compile", "Kompilieren"),
+        ] {
+            let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+            if ui.button(tuer, Rect::new(fx, y, bw, row), bes) {
+                mat_dok_ausfuehren(ctx, st, tuer);
+            }
+            fx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    // Setz-Zeile: Zahl in den konstanten Knoten derselben ID.
+    if y + row <= body.bottom() - pad {
+        let ww = mat_feld(
+            ui,
+            atlas,
+            body.x + pad,
+            y,
+            "wert",
+            "wert",
+            &mut st.mat_felder,
+        );
+        let fx = body.x + pad + ww + pad * 0.5;
+        let bes = "Setzen";
+        let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+        if ui.button("material.node.set", Rect::new(fx, y, bw, row), bes) {
+            mat_dok_ausfuehren(ctx, st, "material.node.set");
+        }
+        y += row + pad * 0.5;
+    }
+    // Verkett-Zeile: Eingang des Knoten auf eine Quellen-ID (leer =
+    // Default des Eingangs).
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        let ew = mat_feld(ui, atlas, fx, y, "eingang", "eingang", &mut st.mat_felder);
+        fx += ew + pad * 0.5;
+        let qw = mat_feld(ui, atlas, fx, y, "quelle", "quelle", &mut st.mat_felder);
+        fx += qw + pad * 0.5;
+        let bes = "Verketten";
+        let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+        if ui.button("material.link", Rect::new(fx, y, bw, row), bes) {
+            mat_dok_ausfuehren(ctx, st, "material.link");
+        }
+        y += row + pad * 0.5;
+    }
+    // Ausgang-Zeile: Kanal auf eine Knoten-ID, daneben das Loesen.
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        let kw = mat_feld(ui, atlas, fx, y, "out_kanal", "kanal", &mut st.mat_felder);
+        fx += kw + pad * 0.5;
+        let ow = mat_feld(ui, atlas, fx, y, "out_knoten", "#", &mut st.mat_felder);
+        fx += ow + pad * 0.5;
+        for (key, bes, loesen) in [
+            ("material.out", "Ausgang", false),
+            ("mat.out.loesen", "Loesen", true),
+        ] {
+            let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+            if ui.button(key, Rect::new(fx, y, bw, row), bes) {
+                if loesen {
+                    mat_out_loesen(ctx, st);
+                } else {
+                    mat_dok_ausfuehren(ctx, st, "material.out");
+                }
+            }
+            fx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+
     // Knotenliste: die neuesten zuerst, eine Zeile je Knoten.
-    let listen_y = fleck_y + fleck_h + line_h + pad;
+    let listen_y = y + pad;
     let mut y = body.bottom() - pad;
     for e in daten["knoten"]
         .as_array()
@@ -12461,6 +12708,160 @@ mod tests {
             sys_dok_ausfuehren(&ctx, &mut st, "plugin.load");
             gemeldet(&st, "plugin.load");
         }
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE18: das Material-Deck deckt genau die acht Dokument-Türen
+    /// des Graphen — alle stehen in jedem Bau im Register, und das
+    /// Material-Panel sitzt längst im Katalog. Der Audit meldet grün.
+    #[test]
+    fn mat_deck_deeckt_die_mat_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(MAT_DOK_TUEREN.len(), 8, "genau acht Dokument-Türen");
+        for tuer in MAT_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Marken echter Formfehler (Gestalt-Absagen der Materialtüren und
+    /// des Decks); Domain-Absagen („fehlt im Graph", „hat keinen
+    /// Eingang", „wird noch referenziert") sind keine.
+    fn mat_formfehler(e: &str) -> bool {
+        [
+            "Parameter 'knoten' fehlt",
+            "'path' fehlt",
+            "'quelle' muss",
+            "(Feld '",
+            "ist keine Zahl",
+        ]
+        .iter()
+        .any(|marke| e.contains(marke))
+    }
+
+    /// Kiste UE18: mit vollen Gaben baut das Deck für jede Material-Tür
+    /// formfeste Argumente — keine Tür weist die Gestalt zurück.
+    #[test]
+    fn mat_gaben_sind_formfest() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("pfad".into(), "stoff.json".into());
+        felder.insert("knoten".into(), "2".into());
+        felder.insert("wert".into(), "0.25".into());
+        felder.insert("eingang".into(), "a".into());
+        felder.insert("quelle".into(), "1".into());
+        felder.insert("out_kanal".into(), "basis".into());
+        felder.insert("out_knoten".into(), "2".into());
+        let st = PanelState {
+            mat_felder: felder,
+            ..Default::default()
+        };
+        for tuer in MAT_DOK_TUEREN {
+            let arg = mat_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg) {
+                assert!(!mat_formfehler(&e), "{tuer}: Formfehler {e}");
+            }
+        }
+    }
+
+    /// Kiste UE18: der Deck-Weg treibt die acht Türen durch einen echten
+    /// Graphen — anlegen, verketten, umschreiben, entfernen, Ausgang
+    /// setzen und lösen, kompilieren, sichern und laden; die letzte Tat
+    /// holt den gesicherten Stand aus der Workspace-Datei zurück.
+    #[test]
+    fn mat_deck_treibt_die_tueren() {
+        let (ctx, ordner) = meer_welt();
+        let mut st = PanelState::default();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Neu leert den Graphen; drei Knoten aus der bestehenden
+        // Anlege-Tür geben dem Deck etwas zum Anfassen.
+        mat_dok_ausfuehren(&ctx, &mut st, "material.new");
+        meldet(&st, "material.new");
+        assert_eq!(
+            ctx.call("material.get", json!({})).unwrap()["knoten"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0,
+            "Graph ist leer"
+        );
+        let farbe = ctx
+            .call("material.node.add", json!({ "art": "farbe" }))
+            .unwrap()["knoten_id"]
+            .as_u64()
+            .unwrap();
+        let zahl = ctx
+            .call("material.node.add", json!({ "art": "zahl" }))
+            .unwrap()["knoten_id"]
+            .as_u64()
+            .unwrap();
+        let mischung = ctx
+            .call("material.node.add", json!({ "art": "mischung" }))
+            .unwrap()["knoten_id"]
+            .as_u64()
+            .unwrap();
+        // Verkett-Zeile: Eingang „a" der Mischung auf die Farbe.
+        st.mat_felder.insert("knoten".into(), mischung.to_string());
+        st.mat_felder.insert("eingang".into(), "a".into());
+        st.mat_felder.insert("quelle".into(), farbe.to_string());
+        mat_dok_ausfuehren(&ctx, &mut st, "material.link");
+        meldet(&st, "material.link");
+        // Setz-Zeile: der Zahl-Knoten bekommt 0.25.
+        st.mat_felder.insert("knoten".into(), zahl.to_string());
+        st.mat_felder.insert("wert".into(), "0.25".into());
+        mat_dok_ausfuehren(&ctx, &mut st, "material.node.set");
+        meldet(&st, "material.node.set");
+        // Knoten-Zeile: der unverkettete Zahl-Knoten geht wieder raus.
+        mat_dok_ausfuehren(&ctx, &mut st, "material.node.remove");
+        meldet(&st, "material.node.remove");
+        // Ausgang-Zeile: Basis auf die Farbe, dann wieder gelöst.
+        st.mat_felder.insert("out_kanal".into(), "basis".into());
+        st.mat_felder.insert("out_knoten".into(), farbe.to_string());
+        mat_dok_ausfuehren(&ctx, &mut st, "material.out");
+        meldet(&st, "material.out");
+        mat_out_loesen(&ctx, &mut st);
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.starts_with("material.out loesen →")),
+            "Loesen: {:?}",
+            st.log
+        );
+        // Kompilieren: der WGSL-Variant meldet (der Text wird in der
+        // Konsole kürzt, das Kürzen ist des Rätners Art).
+        mat_dok_ausfuehren(&ctx, &mut st, "material.compile");
+        meldet(&st, "material.compile");
+        // Datei-Zeile: sichern, von der Bildfläche löschen, aus der
+        // Workspace-Datei zurückholen — der Stand überlebt.
+        st.mat_felder.insert("pfad".into(), "stoff.json".into());
+        mat_dok_ausfuehren(&ctx, &mut st, "material.save");
+        meldet(&st, "material.save");
+        assert!(ordner.join("stoff.json").is_file(), "Datei im Workspace");
+        ctx.call("material.new", json!({})).unwrap();
+        mat_dok_ausfuehren(&ctx, &mut st, "material.load");
+        meldet(&st, "material.load");
+        assert_eq!(
+            ctx.call("material.get", json!({})).unwrap()["knoten"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2,
+            "Stand aus der Datei"
+        );
+        // Leere Pflichtgaben scheitern offen, nicht hohl.
+        st.mat_felder.clear();
+        mat_dok_ausfuehren(&ctx, &mut st, "material.node.remove");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("material.node.remove FEHLER") && l.contains("knoten")));
         let _ = std::fs::remove_dir_all(&ordner);
     }
 }
