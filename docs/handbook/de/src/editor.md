@@ -330,6 +330,30 @@ drückt. Kein Panel kam hinzu, darum zählt das Register weiter 398
 Tools und 25 Panels — die Türen ohne Widget fielen von 206 auf 197,
 ein Gesicht bedient nun neun Türen mehr.
 
+Kiste UE16 gab die Verhaltens-Papierarbeit dem Verhalten-Panel. Zehn
+Dokument-Türen der Familie — Zustand anlegen und entfernen, Kante
+setzen und tilgen, Eintrittswirkung anhängen, Blackboard-Variable
+deklarieren, Takte laufen lassen, sichern, laden, Demo — standen seit
+der ersten Kiste des Panels im Register, und neun von ihnen hatte nie
+eine Maus gesehen. Das Panel existierte längst; seine Knöpfe „Los" und
+„Takt" treiben die Simulation schon. Das Deck setzte fünf Reihen unter
+die Zustandsliste, nicht eine neue Fläche: ein Namensfeld mit
+`behavior.state.add` und `behavior.state.remove` daneben; eine
+Wächter-Zeile, in der von, nach, Variable, Op und Wert eine Kante
+werden („Kante+") oder getilgt werden („Kante-"); eine Wirkungs-Zeile,
+deren Aktion bestimmt, ob die letzten beiden Felder Variable plus Wert
+bzw. Delta heißen oder Token („Wirkung+"); eine Blackboard-Zeile mit
+Name, Wert, Takten und ihren Türen; und eine Datei-Zeile, die sichert,
+lädt und die Demo holt. Wo eine Tür einen Wächter verlangt und das
+Feld leer steht, setzt das Deck ehrbare Vorgaben ein — alarm über 1,
+emit mit Token „gesehen" —; wo eine Pflichtgabe (ein Name, ein Pfad)
+fehlt, scheitert die Tat offen im Protokoll. Drei Tests halten die
+Kiste: die Tabelle der zehn Türen gegen die Registry, volle Gaben
+formfest gegen jede Tür und ein Treibtest, der das ganze Deck durch
+eine echte Workspace-Datei drückt. Kein Panel kam hinzu, es zählt
+weiter 398 Tools und 25 Panels, und die Türen ohne Widget fielen von
+197 auf 188.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen und die Assistentin — jeder Knopf eine Tür, jede Tür

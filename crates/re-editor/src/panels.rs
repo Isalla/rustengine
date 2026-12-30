@@ -178,6 +178,21 @@ pub struct PanelState {
     pub terrain_dok_blend: String,
     /// Kiste UE15: Namensfeld der Streu-Zeile (`terrain.scatter.remove`).
     pub terrain_dok_regel: String,
+    /// Kiste UE16: Felder des Verhalten-Decks nach Feldnamen der
+    /// Tuer-Schemata (Start, Blackboard, Ziel, Variable). Leere Felder
+    /// sendet das Panel nicht — die Tuer meint dann ihre eigene Vorgabe.
+    pub behavior_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE16: Namensfeld der Zustand-Zeile des Decks
+    /// (`behavior.state.add`, `behavior.state.remove`).
+    pub behavior_dok_name: String,
+    /// Kiste UE16: Uebergangs-Zeile des Decks: von, nach, Variable,
+    /// Op (lt|le|gt|ge|eq), Wert (`behavior.transition.add`,
+    /// `behavior.transition.remove`).
+    pub behavior_uebergang: [String; 5],
+    /// Kiste UE16: Wirkungs-Zeile des Decks: Zielzustand, Aktion
+    /// (set|add|emit), Variable bzw. Token, Wert bzw. Delta
+    /// (`behavior.action.add`).
+    pub behavior_wirkung: [String; 4],
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -2712,35 +2727,183 @@ pub fn draw_behavior(
             line_h,
             theme.colors.text_dim,
         );
-        return;
-    }
-    for (i, z) in data["zustaende"]
-        .as_array()
-        .map(|a| a.as_slice())
-        .unwrap_or_default()
-        .iter()
-        .take(8)
-        .enumerate()
-    {
-        let y = liste_y + i as f32 * (row + 2.0);
-        if y + row > body.bottom() - pad {
-            break;
-        }
-        let name = z["name"].as_str().unwrap_or("?");
-        let ue = z["uebergaenge"].as_array().map(|a| a.len()).unwrap_or(0);
-        let text = format!("{name} · {ue} Übergang");
-        let id = format!("behavior.zeile/{name}");
-        let aktiv = data["aktuell"].as_str() == Some(name);
-        if ui.selectable(
-            &id,
-            Rect::new(body.x + pad, y, body.w - pad * 2.0, row),
-            &text,
-            aktiv,
-        ) {
-            match ctx.call("behavior.step", json!({})) {
-                Ok(v) => st.log(format!("behavior.step → {}", summarize(&v))),
-                Err(e) => st.log(format!("behavior.step FEHLER: {e}")),
+    } else {
+        for (i, z) in data["zustaende"]
+            .as_array()
+            .map(|a| a.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .take(8)
+            .enumerate()
+        {
+            let y = liste_y + i as f32 * (row + 2.0);
+            if y + row > body.bottom() - pad {
+                break;
             }
+            let name = z["name"].as_str().unwrap_or("?");
+            let ue = z["uebergaenge"].as_array().map(|a| a.len()).unwrap_or(0);
+            let text = format!("{name} · {ue} Übergang");
+            let id = format!("behavior.zeile/{name}");
+            let aktiv = data["aktuell"].as_str() == Some(name);
+            if ui.selectable(
+                &id,
+                Rect::new(body.x + pad, y, body.w - pad * 2.0, row),
+                &text,
+                aktiv,
+            ) {
+                match ctx.call("behavior.step", json!({})) {
+                    Ok(v) => st.log(format!("behavior.step → {}", summarize(&v))),
+                    Err(e) => st.log(format!("behavior.step FEHLER: {e}")),
+                }
+            }
+        }
+    }
+
+    // ── Kiste UE16: Dokument-Deck ───────────────────────────────────────────
+    // Die Dokument-Türen der Verhaltens-Familie (Zustand anlegen und
+    // tilgen, Uebergang setzen und entfernen, Eintrittswirkung,
+    // Blackboard, Taktlauf, Sicher-n-Laden, Demo). Wie im Terrain-Deck
+    // sind die rohen Tuer-IDs die Knopfbeschriftungen, wo sie passen;
+    // jede Tat geht durch dieselbe Tuer wie für die Agentin
+    // (ADR-0001, ADR-0007).
+    let mut y = (liste_y + (zustaende.min(8) as f32) * (row + 2.0) + pad * 0.5).max(ay + row + pad);
+    if st.behavior_uebergang[3].is_empty() {
+        st.behavior_uebergang[3] = "gt".into();
+    }
+    if st.behavior_wirkung[1].is_empty() {
+        st.behavior_wirkung[1] = "emit".into();
+    }
+    // Datei-Zeile: Pfadfeld links, Sicher-n/Laden/Demo rechts.
+    if y + row <= body.bottom() - pad {
+        let knopfe = ["behavior.save", "behavior.load", "behavior.demo"];
+        let breiten: Vec<f32> = knopfe
+            .iter()
+            .map(|k| atlas.measure(0, k, 0.0)[0] + pad * 2.0)
+            .collect();
+        let feld_w = (body.w - pad * 2.0 - breiten.iter().sum::<f32>() - pad * 2.0)
+            .max(80.0)
+            .min(body.w - pad * 2.0);
+        let feld = Rect::new(body.x + pad, y, feld_w, row);
+        let mut puffer = st.behavior_felder.get("pfad").cloned().unwrap_or_default();
+        ui.text_field("behavior.dok.pfad", feld, &mut puffer);
+        st.behavior_felder.insert("pfad".into(), puffer);
+        let mut bx = body.x + pad + feld_w + pad * 0.5;
+        for (k, bw) in knopfe.iter().zip(&breiten) {
+            if ui.button(k, Rect::new(bx, y, *bw, row), theme.label(k)) {
+                behavior_dok_ausfuehren(ctx, st, k);
+            }
+            bx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    // Zustand-Zeile: ein Name, anlegen und entfernen.
+    if y + row <= body.bottom() - pad {
+        let knopfe = ["behavior.state.add", "behavior.state.remove"];
+        let breiten: Vec<f32> = knopfe
+            .iter()
+            .map(|k| atlas.measure(0, k, 0.0)[0] + pad * 2.0)
+            .collect();
+        let feld_w = (body.w - pad * 2.0 - breiten.iter().sum::<f32>() - pad * 2.0)
+            .max(80.0)
+            .min(body.w - pad * 2.0);
+        let feld = Rect::new(body.x + pad, y, feld_w, row);
+        let mut puffer = st.behavior_dok_name.clone();
+        ui.text_field("behavior.dok.name", feld, &mut puffer);
+        st.behavior_dok_name = puffer;
+        let mut bx = body.x + pad + feld_w + pad * 0.5;
+        for (k, bw) in knopfe.iter().zip(&breiten) {
+            if ui.button(k, Rect::new(bx, y, *bw, row), theme.label(k)) {
+                behavior_dok_ausfuehren(ctx, st, k);
+            }
+            bx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    // Uebergang-Zeile: die fünf Gaben von `behavior.transition.add`;
+    // „Kante-" tilgt denselben Uebergang (erster Treffer).
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        for (i, label) in ["von", "nach", "waecht", "op", "wert"].iter().enumerate() {
+            let id = format!("behavior.dok.ue/{i}");
+            let used = terrain_feld(ui, atlas, fx, y, &id, label, &mut st.behavior_uebergang[i]);
+            fx += used + pad * 0.5;
+        }
+        let bes = "Kante+";
+        let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+        if ui.button("behavior.transition.add", Rect::new(fx, y, bw, row), bes) {
+            behavior_dok_ausfuehren(ctx, st, "behavior.transition.add");
+        }
+        fx += bw + pad * 0.5;
+        let bes = "Kante-";
+        let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+        if ui.button("behavior.transition.remove", Rect::new(fx, y, bw, row), bes) {
+            behavior_dok_ausfuehren(ctx, st, "behavior.transition.remove");
+        }
+        y += row + pad * 0.5;
+    }
+    // Wirkung-Zeile: Eintrittswirkung an einem Zustand — Aktion bestimmt,
+    // was Feld 3/4 bedeuten (Variable + Wert/Delta oder Token).
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        for (i, label) in ["zustand", "aktion", "variable", "wert"].iter().enumerate() {
+            let id = format!("behavior.dok.wk/{i}");
+            let used = terrain_feld(ui, atlas, fx, y, &id, label, &mut st.behavior_wirkung[i]);
+            fx += used + pad * 0.5;
+        }
+        let bes = "Wirkung+";
+        let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+        if ui.button("behavior.action.add", Rect::new(fx, y, bw, row), bes) {
+            behavior_dok_ausfuehren(ctx, st, "behavior.action.add");
+        }
+        y += row + pad * 0.5;
+    }
+    // Blackboard-Zeile: Variable deklarieren; daneben Takte laufen lassen.
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        for (key, label) in [("bb_name", "bb"), ("bb_wert", "wert")] {
+            let bes = label;
+            let b_breite = atlas.measure(0, bes, 0.0)[0];
+            ui.draw.text(
+                atlas,
+                0,
+                bes,
+                fx,
+                y + ((row - line_h) * 0.5).max(0.0),
+                line_h,
+                theme.colors.text_dim,
+            );
+            let feld = Rect::new(fx + b_breite + pad * 0.5, y, 46.0, row);
+            let mut puffer = st.behavior_felder.get(key).cloned().unwrap_or_default();
+            ui.text_field(&format!("behavior.dok.{key}"), feld, &mut puffer);
+            st.behavior_felder.insert(key.into(), puffer);
+            fx = feld.right() + pad * 0.5;
+        }
+        let bes = "Deklarieren";
+        let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+        if ui.button("behavior.var.set", Rect::new(fx, y, bw, row), bes) {
+            behavior_dok_ausfuehren(ctx, st, "behavior.var.set");
+        }
+        fx += bw + pad;
+        let bes = "Takte";
+        let b_breite = atlas.measure(0, bes, 0.0)[0];
+        ui.draw.text(
+            atlas,
+            0,
+            bes,
+            fx,
+            y + ((row - line_h) * 0.5).max(0.0),
+            line_h,
+            theme.colors.text_dim,
+        );
+        let feld = Rect::new(fx + b_breite + pad * 0.5, y, 40.0, row);
+        let mut puffer = st.behavior_felder.get("ticks").cloned().unwrap_or_default();
+        ui.text_field("behavior.dok.ticks", feld, &mut puffer);
+        st.behavior_felder.insert("ticks".into(), puffer);
+        fx = feld.right() + pad * 0.5;
+        let bes = "Laufen";
+        let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+        if ui.button("behavior.run", Rect::new(fx, y, bw, row), bes) {
+            behavior_dok_ausfuehren(ctx, st, "behavior.run");
         }
     }
 }
@@ -4393,6 +4556,162 @@ pub fn terrain_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, Strin
 /// die Konsole schreiben — der gleiche Weg, den Klick und Test gehen.
 fn terrain_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
     match terrain_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
+/// Kiste UE16: die Dokument-Türen der Verhaltens-Familie, die das
+/// Verhalten-Panel jetzt mit der Maus bedient — Zustand anlegen und
+/// entfernen, Uebergang setzen und tilgen, Eintrittswirkung und
+/// Blackboard, Taktlauf, Speichern, Laden, Demo. Das Panel deckte diese
+/// Türen vorher nicht; die übrigen (`behavior.get`, `validate`, `bind`,
+/// `go`, `tick`, `reset`) bedient der Rest des Panels schon.
+pub const BEHAVIOR_DOK_TUEREN: &[&str] = &[
+    "behavior.state.add",
+    "behavior.state.remove",
+    "behavior.action.add",
+    "behavior.transition.add",
+    "behavior.transition.remove",
+    "behavior.var.set",
+    "behavior.run",
+    "behavior.save",
+    "behavior.load",
+    "behavior.demo",
+];
+
+/// Kiste UE16: eine Zahl aus einem Deck-Feld — ehrliche Meldung statt
+/// Vorgabe, weil die Verhaltenstüren Zahlen verlangen, wo sie fehlen.
+fn behavior_zahl(text: &str, feld: &str) -> Result<f64, String> {
+    text.trim()
+        .parse::<f64>()
+        .map_err(|_| format!("'{feld}' ist keine Zahl: {}", text.trim()))
+}
+
+/// Kiste UE16: Argumente für eine Tür des Verhalten-Decks — aus
+/// denselben Feldern, die das Deck zeigt, damit Klick und Test
+/// ununterscheidbar dieselbe Tür meinen. Wo eine Tür keinen Vorgabe-Wert
+/// kennt (Uebergang, Wirkung), setzt das Deck sinnvolle Vorgaben ein.
+pub fn behavior_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let name = st.behavior_dok_name.trim();
+    let feld = |k: &str| {
+        st.behavior_felder
+            .get(k)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    match tuer {
+        "behavior.state.add" | "behavior.state.remove" => {
+            if name.is_empty() {
+                return Err("Name (Feld 1) fehlt".into());
+            }
+            Ok(json!({ "name": name }))
+        }
+        "behavior.transition.add" => {
+            let (von, nach) = (
+                st.behavior_uebergang[0].trim(),
+                st.behavior_uebergang[1].trim(),
+            );
+            if von.is_empty() || nach.is_empty() {
+                return Err("Uebergang braucht 'von' und 'nach' (Feld 1/2)".into());
+            }
+            let variable = st.behavior_uebergang[2].trim();
+            let op = st.behavior_uebergang[3].trim();
+            let wert = st.behavior_uebergang[4].trim();
+            Ok(json!({
+                "von": von,
+                "nach": nach,
+                "variable": if variable.is_empty() { "alarm" } else { variable },
+                "op": if op.is_empty() { "gt" } else { op },
+                "wert": if wert.is_empty() { 1.0 } else { behavior_zahl(wert, "Wert")? },
+            }))
+        }
+        "behavior.transition.remove" => {
+            let (von, nach) = (
+                st.behavior_uebergang[0].trim(),
+                st.behavior_uebergang[1].trim(),
+            );
+            if von.is_empty() || nach.is_empty() {
+                return Err("Uebergang braucht 'von' und 'nach' (Feld 1/2)".into());
+            }
+            Ok(json!({ "von": von, "nach": nach }))
+        }
+        "behavior.action.add" => {
+            let zustand = st.behavior_wirkung[0].trim();
+            if zustand.is_empty() {
+                return Err("Wirkung braucht einen Zielzustand (Feld 1)".into());
+            }
+            let aktion = {
+                let a = st.behavior_wirkung[1].trim();
+                if a.is_empty() {
+                    "emit"
+                } else {
+                    a
+                }
+            };
+            let einzelheit = st.behavior_wirkung[2].trim();
+            let zahl = st.behavior_wirkung[3].trim();
+            match aktion {
+                "set" | "add" => {
+                    if einzelheit.is_empty() {
+                        return Err(format!("Aktion '{aktion}' braucht eine Variable (Feld 3)"));
+                    }
+                    if zahl.is_empty() {
+                        return Err(format!(
+                            "Aktion '{aktion}' braucht Wert bzw. Delta (Feld 4)"
+                        ));
+                    }
+                    let wert = behavior_zahl(zahl, "Wert")?;
+                    let mut arg = json!({ "zustand": zustand, "aktion": aktion });
+                    arg["variable"] = json!(einzelheit);
+                    if aktion == "set" {
+                        arg["wert"] = json!(wert);
+                    } else {
+                        arg["delta"] = json!(wert);
+                    }
+                    Ok(arg)
+                }
+                "emit" => Ok(json!({
+                    "zustand": zustand,
+                    "aktion": "emit",
+                    "token": if einzelheit.is_empty() { "gesehen" } else { einzelheit },
+                })),
+                other => Err(format!("unbekannte Aktion '{other}' (set|add|emit)")),
+            }
+        }
+        "behavior.var.set" => {
+            let bb_name = feld("bb_name").ok_or("Blackboard braucht einen Namen (Feld 1)")?;
+            let wert = match feld("bb_wert") {
+                Some(v) => behavior_zahl(&v, "wert")?,
+                None => 0.0,
+            };
+            Ok(json!({ "name": bb_name, "wert": wert }))
+        }
+        "behavior.run" => {
+            let ticks = match feld("ticks") {
+                Some(t) => t
+                    .parse::<u64>()
+                    .map_err(|_| format!("'ticks' ist keine ganze Zahl: {t}"))?,
+                None => 1,
+            };
+            Ok(json!({ "ticks": ticks }))
+        }
+        "behavior.save" | "behavior.load" => {
+            let pfad = feld("pfad").ok_or("Pfad (Feld 1) fehlt")?;
+            Ok(json!({ "path": pfad }))
+        }
+        "behavior.demo" => Ok(json!({})),
+        _ => Err(format!("{tuer} ist keine Tür des Verhalten-Decks")),
+    }
+}
+
+/// Kiste UE16: eine Dokument-Tür durchlaufen lassen und das Ergebnis in
+/// die Konsole schreiben — der gleiche Weg, den Klick und Test gehen.
+fn behavior_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match behavior_dok_argumente(st, tuer) {
         Ok(arg) => match ctx.call(tuer, arg) {
             Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
             Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
@@ -11458,6 +11777,131 @@ mod tests {
         meldet(&st, "terrain.scatter.remove");
         terrain_dok_ausfuehren(&ctx, &mut st, "terrain.scatter.clear");
         meldet(&st, "terrain.scatter.clear");
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE16: das Verhalten-Deck deckt genau die zehn Dokument-Türen
+    /// der Familie, die dem Panel fehlten — jede ist registriert, und der
+    /// Audit meldet das Verhalten-Panel weiter grün.
+    #[test]
+    fn behavior_deck_deeckt_die_dokument_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(BEHAVIOR_DOK_TUEREN.len(), 10, "genau zehn Dokument-Türen");
+        for tuer in BEHAVIOR_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+        assert!(report["panels"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("behavior")));
+    }
+
+    /// Marken echter Formfehler (Gestalt-Absagen der Verhaltenstüren);
+    /// Domain-Absagen („existiert nicht", „existiert schon") sind es nicht.
+    fn behavior_formfehler(e: &str) -> bool {
+        [
+            "fehlt",
+            "keine Zahl",
+            "keine ganze Zahl",
+            "unbekannte Aktion",
+        ]
+        .iter()
+        .any(|marke| e.contains(marke))
+    }
+
+    /// Kiste UE16: mit vollen Gaben baut das Deck für jede Tür formfeste
+    /// Argumente — keine Tür weist die Gestalt zurück.
+    #[test]
+    fn behavior_gaben_sind_formfest() {
+        let (ctx, ordner) = meer_welt();
+        ctx.call("behavior.demo", json!({})).unwrap();
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("bb_name".into(), "sicht".into());
+        felder.insert("bb_wert".into(), "12.5".into());
+        felder.insert("ticks".into(), "2".into());
+        felder.insert("pfad".into(), "verhalten.json".into());
+        let st = PanelState {
+            behavior_dok_name: "spaeher".into(),
+            behavior_uebergang: [
+                "ruhig".into(),
+                "alarm".into(),
+                "laerm".into(),
+                "ge".into(),
+                "3".into(),
+            ],
+            behavior_wirkung: ["ruhig".into(), "set".into(), "laerm".into(), "1.5".into()],
+            behavior_felder: felder,
+            ..Default::default()
+        };
+        for tuer in BEHAVIOR_DOK_TUEREN {
+            let arg = behavior_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg) {
+                assert!(!behavior_formfehler(&e), "{tuer}: Formfehler {e}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE16: der Deck-Weg treibt die Türen — Demo, Zustand anlegen
+    /// und tilgen, Uebergang und Wirkung, Blackboard, Taktlauf, Sichern,
+    /// Laden melden ihren Tür-Namen in die Konsole; die Datei überlebt.
+    #[test]
+    fn behavior_deck_treibt_die_tueren() {
+        let (ctx, ordner) = meer_welt();
+        let mut st = PanelState::default();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Demo und Blackboard: das Dokument wird gesetzt, eine Variable
+        // deklariert — beides geht immer.
+        behavior_dok_ausfuehren(&ctx, &mut st, "behavior.demo");
+        meldet(&st, "behavior.demo");
+        st.behavior_felder.insert("bb_name".into(), "sicht".into());
+        st.behavior_felder.insert("bb_wert".into(), "2".into());
+        behavior_dok_ausfuehren(&ctx, &mut st, "behavior.var.set");
+        meldet(&st, "behavior.var.set");
+        // Zustand anlegen, Wirkung anhängen, Uebergang setzen und tilgen.
+        st.behavior_dok_name = "spaeher".into();
+        behavior_dok_ausfuehren(&ctx, &mut st, "behavior.state.add");
+        meldet(&st, "behavior.state.add");
+        st.behavior_wirkung = [
+            "spaeher".into(),
+            "emit".into(),
+            "pfiff".into(),
+            String::new(),
+        ];
+        behavior_dok_ausfuehren(&ctx, &mut st, "behavior.action.add");
+        meldet(&st, "behavior.action.add");
+        st.behavior_uebergang = [
+            "ruhig".into(),
+            "spaeher".into(),
+            "sicht".into(),
+            "gt".into(),
+            "1".into(),
+        ];
+        behavior_dok_ausfuehren(&ctx, &mut st, "behavior.transition.add");
+        meldet(&st, "behavior.transition.add");
+        behavior_dok_ausfuehren(&ctx, &mut st, "behavior.transition.remove");
+        meldet(&st, "behavior.transition.remove");
+        behavior_dok_ausfuehren(&ctx, &mut st, "behavior.state.remove");
+        meldet(&st, "behavior.state.remove");
+        // Taktlauf und die Datei-Zeile über den Workspace.
+        st.behavior_felder.insert("ticks".into(), "3".into());
+        behavior_dok_ausfuehren(&ctx, &mut st, "behavior.run");
+        meldet(&st, "behavior.run");
+        st.behavior_felder
+            .insert("pfad".into(), "verhalten.json".into());
+        behavior_dok_ausfuehren(&ctx, &mut st, "behavior.save");
+        meldet(&st, "behavior.save");
+        assert!(ordner.join("verhalten.json").exists(), "die Datei fehlt");
+        behavior_dok_ausfuehren(&ctx, &mut st, "behavior.load");
+        meldet(&st, "behavior.load");
         let _ = std::fs::remove_dir_all(&ordner);
     }
 }

@@ -316,6 +316,29 @@ presses all nine through a real workspace file. No panel was added, so
 the registry still counts 398 tools and 25 panels — the doors without
 a widget dropped from 206 to 197, one face serving nine more doors.
 
+Kiste UE16 handed the behavior paperwork to the behavior panel. Ten
+`behavior.*` document doors — add and remove a state, add and erase a
+transition, hang an entry effect, declare a blackboard variable, run
+ticks, save, load and the demo — had been registered since the panel's
+first box, and nine of them had never met a mouse. The panel already
+existed; its start and tick buttons have long driven the simulator.
+The deck slotted five rows under the state list instead of adding a
+new face: a name field with `behavior.state.add` and
+`behavior.state.remove` beside it; a guard row where from, to,
+variable, operator and value become an edge ("Kante+") or are erased
+again ("Kante-"); an effect row whose action decides whether the last
+two fields mean variable plus value or delta, or a token ("Wirkung+");
+a blackboard row with name, value, tick count and their doors; and a
+file row that saves, loads and fetches the demo. Where a door wants a
+guard and the field stands empty, the deck steps in with honest
+defaults — alarm greater than 1, emit with token "gesehen" — while a
+missing must-have (a name, a path) fails openly into the console.
+Three tests hold the box: the table of ten doors against the registry,
+full arguments well-formed against every door, and a driving test that
+presses the whole deck through a real workspace file. No panel was
+added, so the registry still counts 398 tools and 25 panels — the
+doors without a widget dropped from 197 to 188.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice and the assistant — every button a door, every door
