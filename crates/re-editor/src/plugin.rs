@@ -149,6 +149,22 @@ pub fn builtin_panels() -> Vec<PanelSpec> {
             "Viewport",
             &["editor.camera.get", "editor.camera.set"],
         ),
+        // Kiste UE17: das System-Panel — die System-Türen des Editors und
+        // die always-existing Sandkisten-Türen bekommen ein Gesicht. Es ist
+        // nie vorgegeben sichtbar (kein Preset, kein Boot-Rahmen) und holt
+        // sich seinen Platz über `editor.panels.sicht`; so bleiben die
+        // Bild-Pins bitgleich. Die zwei Türen des nativen Laders
+        // (`plugin.list`, `plugin.load`) kommen erst mit dem Feature
+        // `dynamic` ins Register — sie stehen darum nicht im Katalog.
+        PanelSpec {
+            id: "sys".into(),
+            title: "System".into(),
+            capabilities: crate::panels::SYS_DOK_TUEREN
+                .iter()
+                .map(|c| (*c).into())
+                .collect(),
+            default_visible: false,
+        },
     ]
 }
 

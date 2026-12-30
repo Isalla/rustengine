@@ -183,6 +183,7 @@
     "fenster.api": "API",
     "panel.weltuhr": "World & Light",
     "fenster.weltuhr": "World & Light",
+    "fenster.sys": "System",
     "weltuhr.f.tag_s": "Day (s)",
     "weltuhr.f.jahres_tage": "Year (days)",
     "weltuhr.f.breite": "Latitude",

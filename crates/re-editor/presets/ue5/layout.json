@@ -658,6 +658,18 @@
             "field": "sichtbar",
             "enthalten": "weltuhr"
           }
+        },
+        {
+          "id": "fenster.sys",
+          "capability": "editor.panels.sicht",
+          "args": {
+            "panel": "sys"
+          },
+          "check": {
+            "capability": "editor.panels",
+            "field": "sichtbar",
+            "enthalten": "sys"
+          }
         }
       ]
     },

@@ -193,6 +193,13 @@ pub struct PanelState {
     /// (set|add|emit), Variable bzw. Token, Wert bzw. Delta
     /// (`behavior.action.add`).
     pub behavior_wirkung: [String; 4],
+    /// Kiste UE17: Kamerazeile des System-Decks: x, y, z, yaw, pitch —
+    /// leere Felder sendet das Panel nicht, die Tür läßt dann unverlangtes
+    /// unverändert (`editor.camera.set`).
+    pub sys_camera: [String; 5],
+    /// Kiste UE17: Felder des System-Decks nach Gabennamen (panel,
+    /// plugin_pfad, wasm_pfad, wasm_modul, wasm_funktion, wasm_argument).
+    pub sys_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -4720,6 +4727,140 @@ fn behavior_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str)
     }
 }
 
+/// Kiste UE17: die System-Türen, die in jedem Bau im Register stehen —
+/// sieben aus der `editor.`-Familie (Kamera, Historie, Dock) und fünf
+/// Wasm-Sandkisten-Türen (`plugin.wasm.*`). Das System-Panel nennt genau
+/// diese zwölf als seine Türen; die zwei Türen des nativen Laders kommen
+/// erst mit dem Feature `dynamic` ins Register.
+pub const SYS_DOK_TUEREN: &[&str] = &[
+    "editor.camera.get",
+    "editor.camera.set",
+    "editor.history",
+    "editor.undo",
+    "editor.redo",
+    "editor.panels",
+    "editor.panels.sicht",
+    "plugin.wasm.status",
+    "plugin.wasm.list",
+    "plugin.wasm.load",
+    "plugin.wasm.call",
+    "plugin.wasm.unload",
+];
+
+/// Kiste UE17: die zwei Türen des nativen Laders (Stufe 2, ADR-0007) —
+/// sie leben nur mit dem Feature `dynamic`; die Native-Zeile des Decks
+/// zeichnet dann, ohne Feature fehlt sie samt ihrer Türen im Register.
+pub const SYS_DYNAMIC_TUEREN: &[&str] = &["plugin.list", "plugin.load"];
+
+/// Kiste UE17: eine Gabe aus dem Argument-Feld — Zahl, wahr/falsch oder
+/// Text, genau so, wie die Agentin sie in die Konsole schreiben würde.
+fn sys_gabe(text: &str) -> Value {
+    let t = text.trim();
+    if let Ok(n) = t.parse::<f64>() {
+        return json!(n);
+    }
+    if t == "true" || t == "false" {
+        return json!(t == "true");
+    }
+    json!(t)
+}
+
+/// Kiste UE17: das Deck baut für jede System-Tür die Gabe aus seinen
+/// Feldern; fehlende Pflichtgaben (ein Flächenname, ein Pfad, ein Modul)
+/// scheitern offen, statt eine Tür durch eine hohle Argumentation zu
+/// schleifen. Leere Kamerafelder bleiben unverlangt — die Tür läßt sie.
+pub fn sys_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let feld = |k: &str| {
+        st.sys_felder
+            .get(k)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    match tuer {
+        "editor.camera.get" | "editor.history" | "editor.undo" | "editor.redo"
+        | "editor.panels" | "plugin.list" | "plugin.wasm.status" | "plugin.wasm.list" => {
+            Ok(json!({}))
+        }
+        "editor.camera.set" => {
+            let mut arg = serde_json::Map::new();
+            for (key, text) in ["x", "y", "z", "yaw", "pitch"].iter().zip(&st.sys_camera) {
+                if !text.trim().is_empty() {
+                    let zahl: f64 = text
+                        .trim()
+                        .parse()
+                        .map_err(|_| format!("Feld '{key}' ist keine Zahl: {text}"))?;
+                    arg.insert((*key).into(), json!(zahl));
+                }
+            }
+            Ok(Value::Object(arg))
+        }
+        "editor.panels.sicht" => {
+            let panel = feld("panel").ok_or("Flaeche (Feld 'panel') fehlt")?;
+            Ok(json!({ "panel": panel }))
+        }
+        "plugin.load" | "plugin.wasm.load" => {
+            let schlussel = if tuer == "plugin.load" {
+                "plugin_pfad"
+            } else {
+                "wasm_pfad"
+            };
+            let pfad = feld(schlussel).ok_or(format!("Pfad ({schlussel}) fehlt"))?;
+            Ok(json!({ "pfad": pfad }))
+        }
+        "plugin.wasm.call" => {
+            let modul = feld("wasm_modul").ok_or("Modul (Feld 'wasm_modul') fehlt")?;
+            let funktion = feld("wasm_funktion").ok_or("Funktion (Feld 'wasm_funktion') fehlt")?;
+            let mut arg = json!({ "modul": modul, "funktion": funktion });
+            if let Some(gabe) = feld("wasm_argument") {
+                arg["argument"] = sys_gabe(&gabe);
+            }
+            Ok(arg)
+        }
+        "plugin.wasm.unload" => {
+            let modul = feld("wasm_modul").ok_or("Modul (Feld 'wasm_modul') fehlt")?;
+            Ok(json!({ "modul": modul }))
+        }
+        other => Err(format!("unbekannte Deck-Tür: {other}")),
+    }
+}
+
+/// Kiste UE16/UE17: derselbe Ausführ-Weg für Klick und Test — die Tat
+/// geht durch die Tür und meldet in die Konsole.
+fn sys_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match sys_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
+/// Kiste UE17: Zeigen/Verbergen-Klick — dieselbe Tür, nur mit ausdrück-
+/// lichem Willen statt Umschalten; fehlt der Flächenname, scheitert offen.
+fn sys_sicht_klick(ctx: &EditorContext, st: &mut PanelState, zeigen: bool) {
+    let panel = match st
+        .sys_felder
+        .get("panel")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        Some(p) => p,
+        None => {
+            st.log("editor.panels.sicht FEHLER: Flaeche (Feld 'panel') fehlt".to_string());
+            return;
+        }
+    };
+    let tat = if zeigen { "zeigen" } else { "verbergen" };
+    match ctx.call(
+        "editor.panels.sicht",
+        json!({ "panel": panel, "sichtbar": zeigen }),
+    ) {
+        Ok(v) => st.log(format!("editor.panels.sicht {tat} → {}", summarize(&v))),
+        Err(e) => st.log(format!("editor.panels.sicht {tat} FEHLER: {e}")),
+    }
+}
+
 pub fn draw_terrain(
     ui: &mut Ui,
     pl: &PanelPlacement,
@@ -6031,6 +6172,229 @@ fn rechts_band(right: f32, gap: f32, breiten: &[f32]) -> Vec<f32> {
             kante
         })
         .collect()
+}
+
+/// System-Panel (Kiste UE17): die System-Türen von Editor und Plugin
+/// bekommen ein Gesicht — Kamera-Zeile, Historie-Zeile und Dock-Zeile,
+/// darunter die Reihen der Wasm-Sandkiste und (mit Feature `dynamic`)
+/// die des nativen Laders. Die Fläche ist nie vorgegeben sichtbar; sie
+/// holt sich ihren Platz über `editor.panels.sicht`. Jede Tat geht durch
+/// dieselbe Tür wie für die Agentin (ADR-0001, ADR-0007).
+pub fn draw_sys(
+    ui: &mut Ui,
+    pl: &PanelPlacement,
+    theme: &Theme,
+    atlas: &FontAtlas,
+    ctx: &EditorContext,
+    st: &mut PanelState,
+) {
+    let body = panel_frame(ui, pl, theme, atlas, st);
+    let pad = theme.metrics.pad;
+    let row = theme.metrics.row_h;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    if st.sys_felder.get("panel").map(|s| s.trim().is_empty()) == Some(true) {
+        st.sys_felder.insert("panel".into(), "outliner".into());
+    }
+    let mut y = body.y + pad;
+    let meldung = format!(
+        "Deck: {} Türen, davon {} nur mit Feature `dynamic`",
+        SYS_DOK_TUEREN.len(),
+        SYS_DYNAMIC_TUEREN.len()
+    );
+    ui.draw.text(
+        atlas,
+        0,
+        &meldung,
+        body.x + pad,
+        y,
+        line_h,
+        theme.colors.text_dim,
+    );
+    y += line_h + pad * 0.5;
+    // Kamera-Zeile: fünf Zahlen, Holen und Setzen.
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        for (i, label) in ["x", "y", "z", "yaw", "pitch"].iter().enumerate() {
+            let used = terrain_feld(
+                ui,
+                atlas,
+                fx,
+                y,
+                &format!("sys.kamera/{i}"),
+                label,
+                &mut st.sys_camera[i],
+            );
+            fx += used + pad * 0.5;
+        }
+        for (tuer, bes) in [("editor.camera.get", "Hol"), ("editor.camera.set", "Setz")] {
+            let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+            if ui.button(tuer, Rect::new(fx, y, bw, row), bes) {
+                sys_dok_ausfuehren(ctx, st, tuer);
+            }
+            fx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    // Historie-Zeile: Verlauf ansehen, zurück, vor.
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        for (tuer, bes) in [
+            ("editor.history", "Verlauf"),
+            ("editor.undo", "Rueck"),
+            ("editor.redo", "Vor"),
+        ] {
+            let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+            if ui.button(tuer, Rect::new(fx, y, bw, row), bes) {
+                sys_dok_ausfuehren(ctx, st, tuer);
+            }
+            fx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    // Dock-Zeile: Kompass lesen, dann Fläche zeigen, verbergen, umschalten.
+    if y + row <= body.bottom() - pad {
+        let bes0 = "Flaechen";
+        let bw0 = atlas.measure(0, bes0, 0.0)[0] + pad * 2.0;
+        if ui.button("editor.panels", Rect::new(body.x + pad, y, bw0, row), bes0) {
+            sys_dok_ausfuehren(ctx, st, "editor.panels");
+        }
+        let knopfe = [
+            ("sys/sicht.z", "Zeigen", Some(true)),
+            ("sys/sicht.v", "Verbergen", Some(false)),
+            ("sys/sicht.u", "Umschalten", None),
+        ];
+        let breiten: Vec<f32> = knopfe
+            .iter()
+            .map(|(_, b, _)| atlas.measure(0, b, 0.0)[0] + pad * 2.0)
+            .collect();
+        let feld_w = (body.w - pad * 4.0 - bw0 - breiten.iter().sum::<f32>() - pad * 3.0)
+            .max(60.0)
+            .min(body.w - pad * 2.0);
+        let fx = body.x + pad + bw0 + pad * 0.5;
+        let mut puffer = st.sys_felder.get("panel").cloned().unwrap_or_default();
+        ui.text_field("sys.panel", Rect::new(fx, y, feld_w, row), &mut puffer);
+        st.sys_felder.insert("panel".into(), puffer);
+        let mut bx = fx + feld_w + pad * 0.5;
+        for ((id, bes, wille), bw) in knopfe.iter().zip(&breiten) {
+            if ui.button(id, Rect::new(bx, y, *bw, row), bes) {
+                match wille {
+                    Some(zeigen) => sys_sicht_klick(ctx, st, *zeigen),
+                    None => sys_dok_ausfuehren(ctx, st, "editor.panels.sicht"),
+                }
+            }
+            bx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    // Sandkisten-Zeile: steht die Kiste, welche Module leben?
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        for (tuer, bes) in [
+            ("plugin.wasm.status", "Kiste"),
+            ("plugin.wasm.list", "Module"),
+        ] {
+            let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+            if ui.button(tuer, Rect::new(fx, y, bw, row), bes) {
+                sys_dok_ausfuehren(ctx, st, tuer);
+            }
+            fx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    // Lade-Zeile: ein Pfad aus dem Workspace in die Sandkiste.
+    if y + row <= body.bottom() - pad {
+        let bes = "Wasm laden";
+        let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+        let feld_w = (body.w - pad * 2.5 - bw).max(60.0).min(body.w - pad * 2.0);
+        let mut puffer = st.sys_felder.get("wasm_pfad").cloned().unwrap_or_default();
+        ui.text_field(
+            "sys.wasm.pfad",
+            Rect::new(body.x + pad, y, feld_w, row),
+            &mut puffer,
+        );
+        st.sys_felder.insert("wasm_pfad".into(), puffer);
+        if ui.button(
+            "plugin.wasm.load",
+            Rect::new(body.x + pad + feld_w + pad * 0.5, y, bw, row),
+            bes,
+        ) {
+            sys_dok_ausfuehren(ctx, st, "plugin.wasm.load");
+        }
+        y += row + pad * 0.5;
+    }
+    // Ruf-Zeile: Modul, Funktion, Gabe — daneben das Entladen.
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        for (key, label) in [
+            ("wasm_modul", "modul"),
+            ("wasm_funktion", "funktion"),
+            ("wasm_argument", "gabe"),
+        ] {
+            let b_breite = atlas.measure(0, label, 0.0)[0];
+            ui.draw.text(
+                atlas,
+                0,
+                label,
+                fx,
+                y + ((row - line_h) * 0.5).max(0.0),
+                line_h,
+                theme.colors.text_dim,
+            );
+            let feld = Rect::new(fx + b_breite + pad * 0.5, y, 46.0, row);
+            let mut puffer = st.sys_felder.get(key).cloned().unwrap_or_default();
+            ui.text_field(&format!("sys.{key}"), feld, &mut puffer);
+            st.sys_felder.insert(key.into(), puffer);
+            fx = feld.right() + pad * 0.5;
+        }
+        for (tuer, bes) in [
+            ("plugin.wasm.call", "Ruf"),
+            ("plugin.wasm.unload", "Entladen"),
+        ] {
+            let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+            if ui.button(tuer, Rect::new(fx, y, bw, row), bes) {
+                sys_dok_ausfuehren(ctx, st, tuer);
+            }
+            fx += bw + pad * 0.5;
+        }
+        y += row + pad * 0.5;
+    }
+    let _ = y;
+    // Native-Zeile (Feature `dynamic`): der Stufe-2-Lader meldet seine
+    // Liste und holt eine .so aus dem Workspace — dieselbe Tür wie für
+    // die Agentin, der Operators-Weg `--plugin` ist der zweite.
+    #[cfg(feature = "dynamic")]
+    if y + row <= body.bottom() - pad {
+        let mut fx = body.x + pad;
+        let bes = "plugin.list";
+        let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+        if ui.button("plugin.list", Rect::new(fx, y, bw, row), bes) {
+            sys_dok_ausfuehren(ctx, st, "plugin.list");
+        }
+        fx += bw + pad * 0.5;
+        let bes = "plugin.load";
+        let bw = atlas.measure(0, bes, 0.0)[0] + pad * 2.0;
+        let feld_w = (body.w - pad * 3.5 - bw * 2.0)
+            .max(60.0)
+            .min(body.w - pad * 2.0);
+        let mut puffer = st
+            .sys_felder
+            .get("plugin_pfad")
+            .cloned()
+            .unwrap_or_default();
+        ui.text_field(
+            "sys.plugin.pfad",
+            Rect::new(fx, y, feld_w, row),
+            &mut puffer,
+        );
+        st.sys_felder.insert("plugin_pfad".into(), puffer);
+        if ui.button(
+            "plugin.load",
+            Rect::new(fx + feld_w + pad * 0.5, y, bw, row),
+            bes,
+        ) {
+            sys_dok_ausfuehren(ctx, st, "plugin.load");
+        }
+    }
 }
 
 /// Audio-Panel (Box Q): Demo, Misch- und Stop-Knopf, KI- und
@@ -7600,6 +7964,7 @@ pub fn draw_panel(
         "rts" => draw_rts(ui, pl, theme, atlas, ctx, st),
         "weltuhr" => draw_weltuhr(ui, pl, theme, atlas, ctx, st),
         "api" => draw_api(ui, pl, theme, atlas, ctx, st),
+        "sys" => draw_sys(ui, pl, theme, atlas, ctx, st),
         _ => draw_unknown(ui, pl, theme, atlas, st),
     }
 }
@@ -11902,6 +12267,200 @@ mod tests {
         assert!(ordner.join("verhalten.json").exists(), "die Datei fehlt");
         behavior_dok_ausfuehren(&ctx, &mut st, "behavior.load");
         meldet(&st, "behavior.load");
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE17: das System-Deck deckt genau die vierzehn System-Türen —
+    /// zwölf davon stehen in jedem Bau im Register und nennt das
+    /// System-Panel als seine eigenen; die zwei des nativen Laders leben
+    /// nur mit dem Feature `dynamic`. Der Audit meldet das Panel grün.
+    #[test]
+    fn sys_deck_deeckt_die_sys_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(SYS_DOK_TUEREN.len(), 12, "genau zwölf System-Türen");
+        assert_eq!(SYS_DYNAMIC_TUEREN.len(), 2, "genau zwei Lader-Türen");
+        for tuer in SYS_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        #[cfg(feature = "dynamic")]
+        for tuer in SYS_DYNAMIC_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+        assert!(report["panels"].as_array().unwrap().contains(&json!("sys")));
+    }
+
+    /// Marken echter Formfehler (Gestalt-Absagen der Systemtüren); die
+    /// Absage der ungebauten Sandkiste und Domain-Absagen („ist nicht
+    /// angemeldet", „ist nicht geladen") sind keine.
+    fn sys_formfehler(e: &str) -> bool {
+        if e.contains("nicht gebaut") {
+            return false;
+        }
+        ["fehlt", "keine Zahl", "Pfade mit '..'"]
+            .iter()
+            .any(|marke| e.contains(marke))
+    }
+
+    /// Kiste UE17: mit vollen Gaben baut das Deck für jede System-Tür
+    /// formfeste Argumente — keine Tür weist die Gestalt zurück.
+    #[test]
+    fn sys_gaben_sind_formfest() {
+        let (ctx, ordner) = meer_welt();
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("panel".into(), "outliner".into());
+        felder.insert("plugin_pfad".into(), "libre_plugin_hello.so".into());
+        felder.insert("wasm_pfad".into(), "gast.wat".into());
+        felder.insert("wasm_modul".into(), "echo-wasm".into());
+        felder.insert("wasm_funktion".into(), "echo".into());
+        felder.insert("wasm_argument".into(), "3.5".into());
+        let st = PanelState {
+            sys_camera: [
+                "1".into(),
+                "2".into(),
+                "3".into(),
+                "90".into(),
+                "-0.5".into(),
+            ],
+            sys_felder: felder,
+            ..Default::default()
+        };
+        for tuer in SYS_DOK_TUEREN.iter().chain(SYS_DYNAMIC_TUEREN) {
+            let arg = sys_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg) {
+                assert!(!sys_formfehler(&e), "{tuer}: Formfehler {e}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE17: der Deck-Weg treibt die Türen — Kamera holen und
+    /// setzen, Verlauf, Rück und Vor, Flächen-Kompass und die Sicht-
+    /// Wünsche melden in die Konsole; eine unbekannte Fläche und eine
+    /// ungebraute Sandkiste sagen ehrlich ab. Mit Feature `wasm` treibt
+    /// der Weg die Sandkiste durch eine echte Gast-Datei.
+    #[test]
+    fn sys_deck_treibt_die_tueren() {
+        let (ctx, ordner) = meer_welt();
+        let mut st = PanelState::default();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        let gemeldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(tuer)),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Kamera: setzen und holen — die Position überlebt den Roundtrip.
+        st.sys_camera = [
+            "4".into(),
+            "5".into(),
+            "6".into(),
+            String::new(),
+            String::new(),
+        ];
+        sys_dok_ausfuehren(&ctx, &mut st, "editor.camera.set");
+        meldet(&st, "editor.camera.set");
+        sys_dok_ausfuehren(&ctx, &mut st, "editor.camera.get");
+        meldet(&st, "editor.camera.get");
+        let kam = ctx.call("editor.camera.get", json!({})).unwrap();
+        assert_eq!(kam["position"]["x"], json!(4.0));
+        // Historie: der Verlauf meldet stets; Rück und Vor antworten
+        // ehrlich — ohne ausgeführten Befehl ist schlicht nichts da.
+        sys_dok_ausfuehren(&ctx, &mut st, "editor.history");
+        meldet(&st, "editor.history");
+        sys_dok_ausfuehren(&ctx, &mut st, "editor.undo");
+        sys_dok_ausfuehren(&ctx, &mut st, "editor.redo");
+        gemeldet(&st, "editor.undo");
+        gemeldet(&st, "editor.redo");
+        // Dock: Kompass lesen, eine bekannte Fläche zeigen, umschalten —
+        // und eine unbekannte ehrlich abgewiesen bekommen.
+        sys_dok_ausfuehren(&ctx, &mut st, "editor.panels");
+        meldet(&st, "editor.panels");
+        st.sys_felder.insert("panel".into(), "outliner".into());
+        sys_sicht_klick(&ctx, &mut st, true);
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.starts_with("editor.panels.sicht zeigen →")),
+            "Sicht-Wunsch: {:?}",
+            st.log
+        );
+        sys_dok_ausfuehren(&ctx, &mut st, "editor.panels.sicht");
+        meldet(&st, "editor.panels.sicht");
+        st.sys_felder.insert("panel".into(), "irgendwas".into());
+        sys_sicht_klick(&ctx, &mut st, true);
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("editor.panels.sicht zeigen FEHLER") && l.contains("irgendwas")),
+            "unbekannte Fläche: {:?}",
+            st.log
+        );
+        // Sandkiste: Status und Meldeliste antworten in jedem Bau.
+        sys_dok_ausfuehren(&ctx, &mut st, "plugin.wasm.status");
+        meldet(&st, "plugin.wasm.status");
+        sys_dok_ausfuehren(&ctx, &mut st, "plugin.wasm.list");
+        meldet(&st, "plugin.wasm.list");
+        // Gast-Zeile: ohne Feature `wasm` sagt die Kiste ehrlich ab,
+        // mit ihm wandert der Gast durch Laden, Rufen und Entladen.
+        st.sys_felder.insert("wasm_pfad".into(), "gast.wat".into());
+        st.sys_felder
+            .insert("wasm_modul".into(), "echo-wasm".into());
+        st.sys_felder.insert("wasm_funktion".into(), "echo".into());
+        st.sys_felder.insert("wasm_argument".into(), "ping".into());
+        #[cfg(feature = "wasm")]
+        {
+            let quelle = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/ci/gast.wat");
+            std::fs::copy(quelle, ordner.join("gast.wat")).expect("gast.wat kopieren");
+        }
+        sys_dok_ausfuehren(&ctx, &mut st, "plugin.wasm.load");
+        sys_dok_ausfuehren(&ctx, &mut st, "plugin.wasm.call");
+        sys_dok_ausfuehren(&ctx, &mut st, "plugin.wasm.unload");
+        if cfg!(feature = "wasm") {
+            meldet(&st, "plugin.wasm.load");
+            meldet(&st, "plugin.wasm.unload");
+            let liste = ctx.call("plugin.wasm.list", json!({})).unwrap();
+            assert_eq!(
+                liste["module"].as_array().unwrap().len(),
+                0,
+                "Gast entladen"
+            );
+        } else {
+            gemeldet(&st, "plugin.wasm.load");
+            gemeldet(&st, "plugin.wasm.call");
+            gemeldet(&st, "plugin.wasm.unload");
+            assert!(st.log.iter().any(|l| l.contains("nicht gebaut")));
+        }
+        // Native-Zeile (Feature `dynamic`): die Meldeliste antwortet
+        // immer; der Lader wird nur treiben, wenn die Beispiel-Bibliothek
+        // gebaut ist — sonst meldet er ehrlich, daß es sie nicht gibt.
+        #[cfg(feature = "dynamic")]
+        {
+            sys_dok_ausfuehren(&ctx, &mut st, "plugin.list");
+            meldet(&st, "plugin.list");
+            let quelle = concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../target/debug/libre_plugin_hello.so"
+            );
+            if std::fs::metadata(quelle).is_ok() {
+                std::fs::copy(quelle, ordner.join("hello.so")).expect("hello.so kopieren");
+                st.sys_felder
+                    .insert("plugin_pfad".into(), "hello.so".into());
+            } else {
+                st.sys_felder
+                    .insert("plugin_pfad".into(), "libre_plugin_hello.so".into());
+            }
+            sys_dok_ausfuehren(&ctx, &mut st, "plugin.load");
+            gemeldet(&st, "plugin.load");
+        }
         let _ = std::fs::remove_dir_all(&ordner);
     }
 }

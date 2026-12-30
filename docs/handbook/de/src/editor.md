@@ -354,11 +354,38 @@ eine echte Workspace-Datei drückt. Kein Panel kam hinzu, es zählt
 weiter 398 Tools und 25 Panels, und die Türen ohne Widget fielen von
 197 auf 188.
 
+Kiste UE17 gab den systemeigenen Türen ein Gesicht. Vierzehn Türen —
+sieben `editor.*` (Kamera holen und setzen, Verlauf, Rück, Vor, der
+Flächen-Kompass und sein Sicht-Schalter) und sieben `plugin.*` (die
+fünf Wasm-Sandkisten-Türen samt Liste und Laden des nativen Laders) —
+hatten nie eine Maus gesehen, und keine von ihnen gehört einer Fläche,
+die ihre Familie besäße. Die Kiste legte darum eine sechsundzwanzigste
+Fläche an, statt eine zu borgen: ein System-Panel, das nie vorgegeben
+sichtbar ist und über das Fenster-Menü oder über `editor.panels.sicht`
+selbst geholt wird. Seine Reihen folgen den Türen: fünf Zahlenfelder
+mit Holen und Setzen für die Kamera — leere Felder werden nie
+gesandt, ein Setzen bewegt also nur das Verlangte —; eine
+Verlauf-Zeile; eine Dock-Zeile, deren Namensfeld Zeigen, Verbergen und
+Umschalten treibt; und die Plugin-Reihen: Kisten-Status und
+Modulliste, ein Workspace-Pfad in die Sandkiste, Modul-, Funktions-
+und Gabenfeld mit Ruf und Entladen — und in Bauten mit dem Feature
+`dynamic` eine Native-Zeile, die die geladenen Plugins meldet und eine
+`.so` aus dem Workspace holt. Die beiden Lader-Türen stehen bewusst
+nicht im Katalogeintrag des Panels, denn das Audit verlangt jede
+angerufene Fähigkeit in jedem Bau lebendig. Drei Tests halten die
+Kiste: die Tabelle gegen die Registry, volle Gaben formfest gegen jede
+Tür und ein Treibtest, der das Deck durchdrückt — mit Feature `wasm`
+wandert er ein echtes Gast-Modul durch Laden, Rufen und Entladen. Die
+Fläche versteckt sich beim Boot, darum blieben alle Bild-Pins
+bitgleich; das Register zählt nun in jedem Profil 398 Tools und 26
+Panels, und die Türen ohne Widget fielen von 188 auf 174 — ein
+Gesicht, keine neue Tür.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
-Profiler, Stimmen und die Assistentin — jeder Knopf eine Tür, jede Tür
-prüfbar (`editor.registry.audit`: 398 Tools / 25 Panels / null
-Probleme, Dezember 2026). Der Editor bootet sogar seine eigene Intro:
+Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine
+Tür, jede Tür prüfbar (`editor.registry.audit`: 398 Tools / 26 Panels
+/ null Probleme, Dezember 2026). Der Editor bootet sogar seine eigene Intro:
 nennt die Sequenz-Bibliothek des Projekts eine Folge, spielt der
 Zwischensequenz-Spieler die ersten Frames — und bleibt sonst stumm.
 

@@ -339,11 +339,36 @@ presses the whole deck through a real workspace file. No panel was
 added, so the registry still counts 398 tools and 25 panels — the
 doors without a widget dropped from 197 to 188.
 
+Kiste UE17 gave the system's own doors a face. Fourteen doors —
+seven `editor.*` (camera get and set, history, undo, redo, the panel
+compass and its visibility switch) and seven `plugin.*` (the five wasm
+sandbox doors plus the native loader's list and load) — had never met
+a mouse, and none of them belongs to a panel that owns its family. So
+the box added a twenty-sixth face rather than borrow one: a System
+panel, never visible by default and reachable through the Window menu
+or through `editor.panels.sicht` itself. Its rows follow the doors:
+five number fields with fetch and set for the camera — empty fields
+are never sent, so a set moves only what was asked — a history row, a
+dock row whose name field drives show, hide and toggle, and the
+plugin rows: sandbox status and module list, a workspace path into
+the sandbox, module, function and argument fields with call and
+unload, and — in builds with the `dynamic` feature — a native row
+that lists the loaded plugins and pulls a `.so` from the workspace.
+The two loader doors stay out of the panel's catalogue entry, since
+the audit wants every advertised capability live in every build.
+Three tests hold the box: the table against the registry, full
+arguments well-formed against every door, and a driving test that
+presses the deck — with the `wasm` feature it walks a real guest
+module through load, call and unload. The panel hides at boot, so
+every image pin stayed bit-identical; the registry now counts 398
+tools and 26 panels in every profile, and the doors without a widget
+dropped from 188 to 174 — one face, no new door.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
-profiler, voice and the assistant — every button a door, every door
-auditable (`editor.registry.audit`: 398 tools / 25 panels / zero
-problems, December 2026). The editor even boots its own intro: when
+profiler, voice, the assistant and the system — every button a door,
+every door auditable (`editor.registry.audit`: 398 tools / 26 panels /
+zero problems, December 2026). The editor even boots its own intro: when
 the project's sequence library names a sequence, the cutscene player
 drives the first frames — and stays silent when none is set.
 

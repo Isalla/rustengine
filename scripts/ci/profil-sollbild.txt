@@ -1,7 +1,14 @@
 # Sollbild der Registry-Audits — je Profil: werkzeuge panels probleme
 #
 # Gemessen auf dem Build-Rechner (x86_64, rust 1.98.1), zuletzt
-# nachgezogen am 2026-12-29 mit dem Klang-Pult (`klang`, Kiste UE14:
+# nachgezogen am 2026-12-30 mit dem System-Panel (`sys`, Kiste UE17:
+# +1 Panel in jedem Profil — die System-Türen (7 Stueck `editor.*`,
+# 7 Stueck `plugin.*`) bekamen ein Gesicht über genau diesen Türen,
+# keine neue Tür; die Fläche ist nie vorgegeben sichtbar, die Bild-Pins
+# bleiben bitgleich. Die zwei Lader-Türen `plugin.list`/`plugin.load`
+# leben nur mit dem Feature `dynamic` — ihr Gesicht zeichnet nur dann,
+# die Werkzeugzahlen bleiben darum in jedem Profil unverändert).
+# Davor am 2026-12-29 mit dem Klang-Pult (`klang`, Kiste UE14:
 # +1 Panel in jedem Profil — die Aufnahme- und Akustik-Tueren (10 Stueck,
 # `mikro.*` und `schall.*`) bekamen ein gemeinsames Gesicht ueber genau
 # diesen Tueren, keine neue Tuer). Davor am 2026-12-28 die PCG-Werkbank
@@ -42,11 +49,11 @@
 # rechnet, spricht nie).
 #
 # profil              werkzeuge panels probleme
-default 398       25     0
-sound 398       25     0
-dynamic 400       25     0
-dynamic+hello 401       25     0
-wasm 398       25     0
-wasm+gast 398       25     0
-dynamic+wasm 400       25     0
-dynamic+wasm+voll 401       25     0
+default 398       26     0
+sound 398       26     0
+dynamic 400       26     0
+dynamic+hello 401       26     0
+wasm 398       26     0
+wasm+gast 398       26     0
+dynamic+wasm 400       26     0
+dynamic+wasm+voll 401       26     0
