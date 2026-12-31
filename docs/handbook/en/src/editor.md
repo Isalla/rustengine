@@ -410,6 +410,29 @@ added, so the registry still counts 398 tools and 26 panels, all image
 pins stayed bit-identical, and the doors without a widget dropped from
 166 to 158.
 
+Kiste UE20 handed the sequencer panel its document deck. Seven `seq.*`
+doors — add and remove a track, set and remove a key, sample a track at
+a time, adopt a whole text recipe, bake frames to images — had never
+met a mouse. The panel already owned the family and its live buttons
+(track, key, sample, bake, transport), so the deck slotted in between
+the title and the track list rather than adding a face: a track row
+that names a track and its kind and both creates and erases it; a key
+row where a time and a value (JSON, or plain text as a value) set,
+measure and remove a key; a recipe row that swaps the whole document
+for one typed in as lines joined by literal `\n`; and a bake row that
+renders the sequence into a folder of the workspace, frames per second
+optional. Raw door ids are the button keys again, so the audit sees
+exactly what the mouse presses, and a missing must-have fails openly
+into the log instead of papering over with a default. Three tests hold
+the box: the table against the registry, full arguments well-formed
+against every door, and a driving test that builds a real sequence on
+the sea world — a camera track, keys, a measurement between them, the
+text recipe adopted whole, frames baked into a workspace folder and the
+track erased again — plus the honest refusals: an empty must-have, a
+crooked time, a crooked frame rate. No panel was added, so the registry
+still counts 398 tools and 26 panels, all image pins stayed
+bit-identical, and the doors without a widget dropped from 158 to 151.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,

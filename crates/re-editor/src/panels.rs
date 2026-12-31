@@ -207,6 +207,9 @@ pub struct PanelState {
     /// masche, min_x, min_y, max_x, max_y, name, von_x, von_z, nach_x,
     /// nach_z, pfad).
     pub nav_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE20: Felder des Seq-Decks nach Gabennamen (spur, art,
+    /// entity, t, wert, rezept, aus, fps).
+    pub seq_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -2320,6 +2323,122 @@ pub fn draw_level(
     );
 }
 
+/// Kiste UE20: die sieben Dokument-Türen der Sequenz, die das Deck des
+/// Seq-Panels bedient — Spur anlegen und tilgen, Key setzen und
+/// entfernen, Wert messen, Rezeptur übernehmen und Bild für Bild
+/// backen. Die Türen, die das Panel schon lange treibt (`get`, `demo`,
+/// `apply`, die Bibliotheks-Türen und `ai.direct`), stehen nicht darin.
+pub const SEQ_DOK_TUEREN: &[&str] = &[
+    "seq.track.add",
+    "seq.track.remove",
+    "seq.key.set",
+    "seq.key.remove",
+    "seq.sample",
+    "seq.from_text",
+    "seq.bake",
+];
+
+/// Kiste UE20: ein gerahmtes Feld des Decks aus der Gaben-Sammlung.
+fn seq_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) -> f32 {
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    let benutzt = terrain_feld(ui, atlas, x, y, &format!("seq.{gabe}"), bes, &mut puffer);
+    felder.insert(gabe.into(), puffer);
+    benutzt
+}
+
+/// Kiste UE20: ein Zeitfeld als gleitende Zahl; leere oder krumme
+/// Gaben scheitern offen im Protokoll.
+fn seq_zeit(st: &PanelState, gabe: &str) -> Result<f64, String> {
+    let text = st
+        .seq_felder
+        .get(gabe)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or(format!("Feld '{gabe}' fehlt"))?;
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .ok_or(format!("Feld '{gabe}' ist keine Zeit >= 0: {text}"))
+}
+
+/// Kiste UE20: das Deck baut für jede Seq-Tür die Gabe aus seinen
+/// Feldern; fehlende Pflichtgaben scheitern offen, statt eine Tür durch
+/// hohle Rede zu schleifen. Der Key-Wert ist freies JSON — was keine
+/// gültige Gestalt hat, geht als Text in die Tür; die Rezeptur-Zeile
+/// schreibt Zeilensprünge literal als `\n`.
+pub fn seq_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let text = |k: &str| {
+        st.seq_felder
+            .get(k)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let spur = || text("spur").ok_or("Spurname (Feld 'spur') fehlt".to_string());
+    match tuer {
+        "seq.track.add" => {
+            let art = text("art").ok_or("Spur-Art (Feld 'art') fehlt")?;
+            let mut arg = json!({ "spur": spur()?, "art": art });
+            if let Some(entity) = text("entity") {
+                arg["entity"] = json!(entity
+                    .parse::<u64>()
+                    .map_err(|_| format!("Feld 'entity' ist keine Zahl: {entity}"))?);
+            }
+            Ok(arg)
+        }
+        "seq.track.remove" => Ok(json!({ "spur": spur()? })),
+        "seq.key.set" => {
+            let wert = text("wert").ok_or("Key-Wert (Feld 'wert') fehlt")?;
+            let wert = serde_json::from_str(&wert).unwrap_or(Value::String(wert));
+            Ok(json!({
+                "spur": spur()?,
+                "t": seq_zeit(st, "t")?,
+                "wert": wert,
+            }))
+        }
+        "seq.key.remove" | "seq.sample" => Ok(json!({
+            "spur": spur()?,
+            "t": seq_zeit(st, "t")?,
+        })),
+        "seq.from_text" => {
+            let rezept = text("rezept").ok_or("Rezeptur (Feld 'rezept') fehlt")?;
+            Ok(json!({ "text": rezept.replace(r"\n", "\n") }))
+        }
+        "seq.bake" => {
+            let aus = text("aus").ok_or("Zielordner (Feld 'aus') fehlt")?;
+            let mut arg = json!({ "aus": aus });
+            if let Some(fps) = text("fps") {
+                arg["fps"] = json!(fps
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| *v >= 1.0)
+                    .ok_or(format!("Feld 'fps' ist keine Zahl >= 1: {fps}"))?);
+            }
+            Ok(arg)
+        }
+        other => Err(format!("unbekannte Deck-Tür: {other}")),
+    }
+}
+
+/// Kiste UE16/UE17/UE18/UE19/UE20: derselbe Ausführ-Weg für Klick und
+/// Test — die Tat geht durch die Tür und meldet in die Konsole.
+fn seq_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match seq_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
 /// Sequenzer-Panel (Box N): Demo-Rezeptur und Wiedergabe-Anker — jede
 /// Tat geht durch eine `seq.*`-Capability, dieselbe Tür wie für die
 /// Agentin (ADR-0001, ADR-0007).
@@ -2544,11 +2663,123 @@ pub fn draw_seq(
         theme.colors.text_dim,
     );
 
+    // Kiste UE20: Dokument-Deck — die sieben türlosen seq.*-Türen des
+    // Plans liegen als vier Zeilen über der Regie-Zeile. Jede Zeile:
+    // Felder für die Gaben, Knöpfe rechts, die die Tür durch die
+    // Registry treiben; leere Pflichtgaben und krumme Zahlen melden
+    // offen in die Konsole. Der Back-Knopf braucht einen Workspace
+    // (Schreibrecht); ohne bleibt er ein blinder Befehl wie im Wald.
+    let regie_y = body.bottom() - pad - row;
+    let deck_grenze = regie_y - pad - (row + pad * 0.5) * 4.0;
+    {
+        let fx = body.x + pad;
+        let d = line_h * 0.8;
+        ui.draw.text(
+            atlas,
+            0,
+            "Dokument-Deck",
+            fx,
+            deck_grenze,
+            d,
+            theme.colors.text_dim,
+        );
+        let f = (body.w - pad * 2.0 - 208.0) / 3.0;
+        let bx = body.right() - pad;
+        // Zeile 1: Spuren anlegen und tilgen (spur, art, [entity]).
+        let y = deck_grenze + line_h;
+        seq_feld(ui, atlas, fx, y, "spur", "Spur", &mut st.seq_felder);
+        seq_feld(ui, atlas, fx + f + pad, y, "art", "Art", &mut st.seq_felder);
+        seq_feld(
+            ui,
+            atlas,
+            fx + (f + pad) * 2.0,
+            y,
+            "entity",
+            "ent",
+            &mut st.seq_felder,
+        );
+        let w1 = atlas.measure(0, theme.label("seq.track.add"), 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "seq.track.add",
+            Rect::new(bx - w1, y, w1, row),
+            theme.label("seq.track.add"),
+        ) {
+            seq_dok_ausfuehren(ctx, st, "seq.track.add");
+        }
+        let w2 = atlas.measure(0, theme.label("seq.track.remove"), 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "seq.track.remove",
+            Rect::new(bx - w1 - pad - w2, y, w2, row),
+            theme.label("seq.track.remove"),
+        ) {
+            seq_dok_ausfuehren(ctx, st, "seq.track.remove");
+        }
+        // Zeile 2: Key setzen, tilgen, Wert messen (spur, t, [wert]).
+        let y = deck_grenze + line_h + (row + pad * 0.5);
+        seq_feld(ui, atlas, fx, y, "t", "t", &mut st.seq_felder);
+        seq_feld(
+            ui,
+            atlas,
+            fx + f + pad,
+            y,
+            "wert",
+            "Wert (JSON oder Text)",
+            &mut st.seq_felder,
+        );
+        for (i, tuer) in ["seq.key.set", "seq.key.remove", "seq.sample"]
+            .iter()
+            .rev()
+            .enumerate()
+        {
+            let k = theme.label(tuer);
+            let w = (atlas.measure(0, k, 0.0)[0] + pad * 2.0).max(76.0);
+            let x = bx - (i as f32) * (w + pad) - w;
+            if ui.button(tuer, Rect::new(x, y, w, row), k) {
+                seq_dok_ausfuehren(ctx, st, tuer);
+            }
+        }
+        // Zeile 3: die ganze Rezeptur durch seq.from_text — Zeilen
+        // schreibt man literal als \n, das Deck setzt die Sprünge.
+        let y = deck_grenze + line_h + (row + pad * 0.5) * 2.0;
+        seq_feld(
+            ui,
+            atlas,
+            fx,
+            y,
+            "rezept",
+            "Rezeptur (Zeilen als \\n)",
+            &mut st.seq_felder,
+        );
+        let k = theme.label("seq.from_text");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button("seq.from_text", Rect::new(bx - w, y, w, row), k) {
+            seq_dok_ausfuehren(ctx, st, "seq.from_text");
+        }
+        // Zeile 4: Bild für Bild backen in einen Ordner (aus, [fps]).
+        // Der Workspace ist immer da; ein unpassender Zielpfad meldet
+        // die Tür selbst in die Konsole.
+        let y = deck_grenze + line_h + (row + pad * 0.5) * 3.0;
+        seq_feld(ui, atlas, fx, y, "aus", "Ordner", &mut st.seq_felder);
+        seq_feld(
+            ui,
+            atlas,
+            fx + f + pad,
+            y,
+            "fps",
+            "Bilder/Sek.",
+            &mut st.seq_felder,
+        );
+        let k = theme.label("seq.bake");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button("seq.bake", Rect::new(bx - w, y, w, row), k) {
+            seq_dok_ausfuehren(ctx, st, "seq.bake");
+        }
+    }
+
     // M15-6: Regie-Zeile ganz unten — ein Satz ins Feld, ein Knopf
     // durch dieselbe Tür wie für die Agentin (seq.ai.direct). Was sie
     // zurückliefert, liegt als Dokument auf den Spuren: übersehbar,
     // nachbearbeitbar, über Sichern speicherbar.
-    let regie_y = body.bottom() - pad - row;
     let regie_k = "seq.regie.knopf";
     let regie_l = theme.label(regie_k);
     let regie_w = atlas.measure(0, regie_l, 0.0)[0] + pad * 2.0;
@@ -2606,7 +2837,7 @@ pub fn draw_seq(
     let tracks = data["spuren"].as_array().cloned().unwrap_or_default();
     for (ti, tr) in tracks.iter().take(4).enumerate() {
         let y = streifen_y + ti as f32 * (h + 2.0);
-        if y + h > regie_y - pad * 0.5 {
+        if y + h > deck_grenze + line_h {
             break;
         }
         let name = tr["name"].as_str().unwrap_or("?");
@@ -13271,6 +13502,159 @@ mod tests {
             .log
             .iter()
             .any(|l| l.contains("nav.volume.remove FEHLER") && l.contains("name")));
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE20: das Seq-Deck deckt genau die sieben Dokument-Türen
+    /// der Sequenz — alle stehen in jedem Bau im Register, und das
+    /// Seq-Panel sitzt längst im Katalog. Der Audit meldet grün.
+    #[test]
+    fn seq_deck_deeckt_die_seq_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(SEQ_DOK_TUEREN.len(), 7, "genau sieben Dokument-Türen");
+        for tuer in SEQ_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Marken echter Formfehler (Gestalt-Absagen der Seq-Türen und des
+    /// Decks); Domain-Absagen („Spur … existiert nicht", „ohne Fahrt
+    /// kein Bild") sind keine.
+    fn seq_formfehler(e: &str) -> bool {
+        [
+            "Parameter '",
+            "'t' (oder",
+            "muss eine Zahl >= 0",
+            "braucht 'position'",
+            "braucht 'translation'",
+            "(Feld '",
+            "ist keine Zahl",
+            "ist keine Zeit",
+            "ueber der Kappe",
+            "Zahl erwartet",
+        ]
+        .iter()
+        .any(|marke| e.contains(marke))
+    }
+
+    /// Kiste UE20: mit vollen Gaben baut das Deck für jede Seq-Tür
+    /// formfeste Argumente — keine Tür weist die Gestalt zurück. Die
+    /// Reihenfolge der Tabelle ist die Spielfolge: erst Spur anlegen
+    /// und tilgen, dann Key-Türen (Domain-Absage: ohne Spur), dann die
+    /// Rezeptur, die alles neu setzt, zuletzt der eine Bild-frame.
+    #[test]
+    fn seq_gaben_sind_formfest() {
+        let (ctx, ordner) = meer_welt();
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("spur".into(), "blick".into());
+        felder.insert("art".into(), "camera".into());
+        felder.insert("t".into(), "0.2".into());
+        felder.insert("wert".into(), r#"{"position": [1, 2, 3]}"#.into());
+        felder.insert(
+            "rezept".into(),
+            r"spur blick camera \n key blick 0 pos 0 2 6 yaw 0 pitch -0.05 \n key blick 0.4 pos 1 2 5 yaw 0.2 pitch -0.05"
+                .into(),
+        );
+        felder.insert("aus".into(), "seqbilder".into());
+        felder.insert("fps".into(), "2".into());
+        let st = PanelState {
+            seq_felder: felder,
+            ..Default::default()
+        };
+        for tuer in SEQ_DOK_TUEREN {
+            let arg = seq_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg.clone()) {
+                assert!(!seq_formfehler(&e), "{tuer} wies die Form zurück: {e}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE20: der Treibtest — leere Pflichtgabe und krumme Zahl
+    /// bleiben im Protokoll hängen, die übrigen Taten gehen durch die
+    /// Türen und schreiben die Folgen in das Dokument.
+    #[test]
+    fn seq_deck_treibt_die_seq_tueren() {
+        let (ctx, ordner) = meer_welt();
+        let mut st = PanelState::default();
+        let meldet = |st: &PanelState, tuer: &str| {
+            assert!(
+                st.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                st.log
+            );
+        };
+        // Leere Pflichtgabe: das Deck schleift keine hohle Rede durch
+        // die Tür — die Feldmarke bleibt im Protokoll.
+        st.seq_felder.insert("spur".into(), "blick".into());
+        seq_dok_ausfuehren(&ctx, &mut st, "seq.track.add");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("seq.track.add FEHLER") && l.contains("(Feld 'art') fehlt")));
+        // Krumme Zeit: Formmarke, die Tür hört nie davon.
+        st.seq_felder.insert("spur".into(), "blick".into());
+        st.seq_felder.insert("t".into(), "krumm".into());
+        seq_dok_ausfuehren(&ctx, &mut st, "seq.sample");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("seq.sample FEHLER") && l.contains("ist keine Zeit >= 0")));
+        // Krumme Bildzahl: dieselbe Marke beim Backen.
+        st.seq_felder.insert("aus".into(), "seqbilder".into());
+        st.seq_felder.insert("fps".into(), "0".into());
+        seq_dok_ausfuehren(&ctx, &mut st, "seq.bake");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("seq.bake FEHLER") && l.contains("ist keine Zahl >= 1")));
+        // Der Weg: die Rezeptur setzt das Dokument (Zeilen als \n).
+        st.seq_felder.insert(
+            "rezept".into(),
+            r"spur blick camera \n key blick 0 pos 0 2 6 yaw 0 pitch -0.05 \n key blick 0.5 pos 1 2 5 yaw 0.2 pitch -0.05"
+                .into(),
+        );
+        seq_dok_ausfuehren(&ctx, &mut st, "seq.from_text");
+        meldet(&st, "seq.from_text");
+        assert_eq!(
+            ctx.call("seq.get", json!({})).unwrap()["spuren"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        // Spuren-Zeile: eine fx-Spur dazu, gleich wieder weg.
+        st.seq_felder.insert("spur".into(), "funkel".into());
+        st.seq_felder.insert("art".into(), "fx".into());
+        seq_dok_ausfuehren(&ctx, &mut st, "seq.track.add");
+        meldet(&st, "seq.track.add");
+        seq_dok_ausfuehren(&ctx, &mut st, "seq.track.remove");
+        meldet(&st, "seq.track.remove");
+        assert_eq!(
+            ctx.call("seq.get", json!({})).unwrap()["spuren"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        // Keys-Zeile: setzen, messen, tilgen.
+        st.seq_felder.insert("spur".into(), "blick".into());
+        st.seq_felder.insert("t".into(), "0.25".into());
+        st.seq_felder
+            .insert("wert".into(), r#"{"position": [0.5, 2, 6]}"#.into());
+        seq_dok_ausfuehren(&ctx, &mut st, "seq.key.set");
+        meldet(&st, "seq.key.set");
+        seq_dok_ausfuehren(&ctx, &mut st, "seq.sample");
+        meldet(&st, "seq.sample");
+        seq_dok_ausfuehren(&ctx, &mut st, "seq.key.remove");
+        meldet(&st, "seq.key.remove");
+        // Backen: ein Bild bei fps 1 über die halbe Sekunde Folge.
+        st.seq_felder.insert("fps".into(), "1".into());
+        seq_dok_ausfuehren(&ctx, &mut st, "seq.bake");
+        meldet(&st, "seq.bake");
+        assert!(ordner.join("seqbilder").join("frame_00000.png").exists());
         let _ = std::fs::remove_dir_all(&ordner);
     }
 }

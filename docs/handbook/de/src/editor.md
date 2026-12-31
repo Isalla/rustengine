@@ -430,6 +430,31 @@ Kein Panel kam hinzu, darum zählt das Register weiter 398 Tools und 26
 Panels, alle Bild-Pins blieben bitgleich, und die Türen ohne Widget
 fielen von 166 auf 158.
 
+Kiste UE20 gab dem Sequenzer-Panel sein Dokument-Deck. Sieben
+`seq.*`-Türen hatten nie eine Maus gesehen: eine Spur anlegen und
+tilgen, einen Key setzen und entfernen, eine Spur zu einer Zeit
+abtasten, eine ganze Text-Rezeptur übernehmen und Bilder backen. Das
+Panel besaß die Familie und ihre lebenden Knöpfe — Spur, Key, Taster,
+Backen, Transport — längst, darum setzte ein Dokument-Deck zwischen
+Titel und Spurliste, nicht eine neue Fläche: eine Spur-Zeile, die eine
+Spur beim Namen nennt und sie anlegt oder tilgt; eine Key-Zeile, in
+der eine Zeit und ein Wert (JSON, oder schlichter Text als Wert) einen
+Key setzen, messen und entfernen; eine Rezeptur-Zeile, die das ganze
+Dokument gegen eine als Zeilen mit literalem `\n` geschriebene Folge
+tauscht; und eine Back-Zeile, die die Folge in einen Ordner des
+Workspaces rendert, Bilder pro Sekunde optional. Wieder sind die rohen
+Tür-IDs die Knopfschlüssel, damit das Audit genau sieht, was die Maus
+drückt, und ein leer gelassenes Pflichtfeld scheitert offen im
+Protokoll statt mit einer Vorgabe zuzupflastern. Drei Tests halten die
+Kiste: die Tabelle gegen die Registry, volle Gaben formfest gegen jede
+Tür und ein Treibtest, der auf der Meer-Welt eine echte Folge baut —
+eine Kamera-Spur, Keys, eine Messung dazwischen, die als Text
+übernommene Rezeptur, gebackene Bilder im Workspace-Ordner und die
+wieder getilgte Spur — samt der ehrlichen Absagen: leere Pflichtgabe,
+krumme Zeit, krumme Bildrate. Kein Panel kam hinzu, darum zählt das
+Register weiter 398 Tools und 26 Panels, alle Bild-Pins blieben
+bitgleich, und die Türen ohne Widget fielen von 158 auf 151.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine
