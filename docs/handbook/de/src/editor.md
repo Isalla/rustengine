@@ -481,6 +481,35 @@ Takt, eine Kennung neben dem Roster. Kein Panel kam hinzu, darum zählt das
 Register weiter 398 Tools und 26 Panels, alle Bild-Pins blieben bitgleich, und
 die Türen ohne Widget fielen von 151 auf 144.
 
+Kiste UE22 gab dem Audio-Panel sein Stimmen-Deck. Sieben `voice.*`-Türen
+der Stimmen-Schiene — den Stimmkern berichten, Endpunkt, Modell und
+Zielstimme stellen, einen Text synthetisieren und sprechen, eine
+Lippenöffnungs-Kurve gewinnen, sie als Kiefer-Drehung in einen
+Animations-Clip backen, über das Sprachmodell der Agentin einen
+NPC-Satz schreiben und gesprochene Wellen in die Zielstimme wandeln —
+hatten nie eine Maus gesehen. Das Panel besaß längst den Live-Mischer,
+durch den jede Stimme horcht, darum setzte das Stimmen-Deck unter den
+Bus-Streifen, nicht eine neue Fläche: eine Kern-Zeile, die den
+laufenden Kern berichtet und Basis, Modell und Stimme stellt — eine
+leere Basis heißt ehrlich lokal; eine Sprech-Zeile, die den Text durch
+den Mischer schickt, optional mit Spiel-Wort und Tempo; eine
+Sync-Zeile, deren Paarliste `zeit,offnung; …` die Lipsync-Tür als JSON
+sichert, während ein Knopf weiter die Back-Tür dieselbe Kurve in den
+aktiven Clip schreiben lässt; und eine Satz-Zeile, die den NPC-Satz
+generiert und die gesprochene Datei wandelt — beide sagen offen ab, wo
+kein Sprachmodell gestellt ist. Wieder sind die rohen Tür-IDs die
+Knopfschlüssel, damit das Audit genau sieht, was die Maus drückt, und
+eine leer gelassene Pflichtgabe oder eine krumme Zahl scheitert offen
+im Protokoll statt mit einer Vorgabe zuzupflastern. Drei Tests halten
+die Kiste: die Tabelle gegen die Registry, volle Gaben formfest gegen
+jede Tür und ein Treibtest auf der echten Schiene — Kern berichtet,
+Zielstimme gesetzt, Text stumm gesprochen, Kurve gewonnen und in einen
+frischen Clip gebacken — samt der ehrlichen Absagen: kein Provider
+hinter dem Satz, eine leere Wellen-Datei, ein krummes Ja/Nein. Kein
+Panel kam hinzu, darum zählt das Register weiter 398 Tools und 26
+Panels, alle Bild-Pins blieben bitgleich, und die Türen ohne Widget
+fielen von 144 auf 137.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine

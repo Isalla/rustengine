@@ -457,6 +457,33 @@ crooked tempo, a unit id off the roster. No panel was added, so the registry
 still counts 398 tools and 26 panels, all image pins stayed bit-identical, and
 the doors without a widget dropped from 151 to 144.
 
+Kiste UE22 handed the audio panel its voice deck. Seven `voice.*` doors
+of the speech track — report the voice core, set base url, model and
+target voice, synthesize a text and speak it, win a lip-opening curve,
+bake it into an animation clip as jaw rotation, let the agent's
+language model write an NPC line, convert recorded waves to the target
+voice — had never seen a mouse. The panel already owned the live mixer
+every voice listens through, so the deck hung under the bus strip
+rather than adding a face: a core row that reports the running kernel
+and sets basis, model and voice — an empty basis honestly means local;
+a speech row that sends the text through the live mixer, optionally
+with a play word and a tempo; a sync row whose `zeit,offnung; …`
+pair-list the lipsync door saves as JSON while one button over the
+bake door writes the same curve into the active clip; and a sentence
+row that generates the NPC line and converts the spoken file — both
+refusing openly when no language model is configured. Raw door ids are
+the button keys again, so the audit sees exactly what the mouse
+presses, and a missing must-have or a crooked number fails openly into
+the log instead of papering over with a default. Three tests hold the
+box: the table against the registry, full arguments well-formed
+against every door, and a driving test on the real track — kernel
+reported, target voice set, text spoken silently, curve won and baked
+into a fresh clip — plus the honest refusals: no provider behind the
+sentence, an empty wave path, a crooked yes/no. No panel was added, so
+the registry still counts 398 tools and 26 panels, all image pins
+stayed bit-identical, and the doors without a widget dropped from 144
+to 137.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,

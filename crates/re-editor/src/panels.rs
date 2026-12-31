@@ -214,6 +214,10 @@ pub struct PanelState {
     /// punkt, radius, rechteck, gruppe, ziel, folge, formation, takt,
     /// einheit).
     pub rts_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE22: Felder des Stimmen-Decks nach Gabenamen (basis,
+    /// modell, stimme, text, spielen, tempo, lautstaerke, pan, kurve,
+    /// datei, pfad, clip, gelenk, winkel, anweisung, max_zeichen).
+    pub voice_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -7436,13 +7440,239 @@ pub fn draw_sys(
     }
 }
 
+// ── Kiste UE22: das Stimmen-Deck ─────────────────────────────────────────
+//
+// Die sieben türlosen `voice.*`-Türen der Stimmen-Schiene (kernel,
+// config, say, lipsync, bake, dialogue, convert) liegen als vier Zeilen
+// unter dem Mischpult des Audio-Panels. Das Deck malt keine neuen Türen:
+// jede Tat geht durch eine vorhandene Registry-Tür, dieselbe Tür wie für
+// die Agentin (ADR-0001).
+
+/// Kiste UE22: die sieben Dokument-Türen der Stimmen-Schiene.
+pub const VOICE_DOK_TUEREN: &[&str] = &[
+    "voice.kernel",
+    "voice.config",
+    "voice.say",
+    "voice.lipsync",
+    "voice.bake",
+    "voice.dialogue",
+    "voice.convert",
+];
+
+/// Kiste UE22: ein gerahmtes Feld des Stimmen-Decks aus der Gaben-Sammlung.
+fn voice_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) {
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    terrain_feld(ui, atlas, x, y, &format!("voice.{gabe}"), bes, &mut puffer);
+    felder.insert(gabe.into(), puffer);
+}
+
+/// Kiste UE22: Ja/Nein-Wort aus dem Feld („ja/nein, 1/0, true/false").
+fn voice_janein(feld: &str, text: &str) -> Result<bool, String> {
+    match text {
+        "ja" | "1" | "true" => Ok(true),
+        "nein" | "0" | "false" => Ok(false),
+        _ => Err(format!("Feld '{feld}' ist kein Ja/Nein: {text}")),
+    }
+}
+
+/// Kiste UE22: Zahl aus dem Feld (endliche Kommazahl).
+fn voice_zahl(feld: &str, text: &str) -> Result<f64, String> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or(format!("Feld '{feld}' ist keine Zahl: {text}"))
+}
+
+/// Kiste UE22: ganze Zahl aus dem Feld.
+fn voice_ganze(feld: &str, text: &str) -> Result<u64, String> {
+    text.parse::<u64>()
+        .ok()
+        .ok_or(format!("Feld '{feld}' ist keine ganze Zahl: {text}"))
+}
+
+/// Kiste UE22: Lipsync-Kurve aus Punktpaaren „zeit,offnung; …" — leer
+/// ist keine Kurve, krumme Zahlen scheitern offen mit der Feldmarke.
+fn voice_kurve(text: &str) -> Result<Vec<Value>, String> {
+    let mut kurve = Vec::new();
+    for paar in text.split(';') {
+        let paar = paar.trim();
+        if paar.is_empty() {
+            continue;
+        }
+        let brocken: Vec<&str> = paar.split(',').map(str::trim).collect();
+        if brocken.len() != 2 {
+            return Err(format!(
+                "Feld 'kurve' braucht Paare 'zeit,offnung; …': {text}"
+            ));
+        }
+        kurve.push(json!({
+            "zeit": voice_zahl("kurve", brocken[0])?,
+            "offnung": voice_zahl("kurve", brocken[1])?,
+        }));
+    }
+    if kurve.is_empty() {
+        return Err(format!(
+            "Feld 'kurve' braucht Punkte 'zeit,offnung; …': {text}"
+        ));
+    }
+    Ok(kurve)
+}
+
+/// Kiste UE22: das Deck baut für jede Stimmen-Tür die Gabe aus seinen
+/// Feldern; fehlende Pflichtgaben scheitern offen, statt eine Tür durch
+/// hohle Rede zu schleifen. Leere Felder zählen als nicht gegeben
+/// (Ausnahme `voice.config`: dort tilgt die leere Basis den Endpunkt).
+pub fn voice_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let text = |k: &str| {
+        st.voice_felder
+            .get(k)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    match tuer {
+        "voice.kernel" => Ok(json!({})),
+        "voice.config" => {
+            let mut arg = serde_json::Map::new();
+            if let Some(basis) = st.voice_felder.get("basis").map(|s| s.trim().to_string()) {
+                arg.insert("basis".into(), json!(basis));
+            }
+            if let Some(modell) = text("modell") {
+                arg.insert("modell".into(), json!(modell));
+            }
+            if let Some(stimme) = text("stimme") {
+                arg.insert("stimme".into(), json!(stimme));
+            }
+            if arg.is_empty() {
+                return Err(
+                    "keine Stimmen-Gabe — ein Feld 'basis', 'modell' oder 'stimme' fehlt"
+                        .to_string(),
+                );
+            }
+            Ok(Value::Object(arg))
+        }
+        "voice.say" => {
+            let mut arg = json!({ "text": text("text").ok_or("Sprechtext (Feld 'text') fehlt")? });
+            if let Some(stimme) = text("stimme") {
+                arg["stimme"] = json!(stimme);
+            }
+            if let Some(spielen) = text("spielen") {
+                arg["spielen"] = json!(voice_janein("spielen", &spielen)?);
+            }
+            // Das Feld 'kurve' gehört den Lipsync-Zeilen (Paarliste);
+            // die Hüllkurven-Meldung der Say-Tür bleibt der Agentin.
+            for gabe in ["tempo", "lautstaerke", "pan"] {
+                if let Some(wert) = text(gabe) {
+                    arg[gabe] = json!(voice_zahl(gabe, &wert)?);
+                }
+            }
+            Ok(arg)
+        }
+        "voice.lipsync" => {
+            let mut arg = serde_json::Map::new();
+            if let Some(kurve) = text("kurve") {
+                arg.insert("kurve".into(), json!(voice_kurve(&kurve)?));
+            }
+            for gabe in ["datei", "text", "stimme", "pfad"] {
+                if let Some(wert) = text(gabe) {
+                    arg.insert(gabe.into(), json!(wert));
+                }
+            }
+            if !arg.contains_key("kurve") && !arg.contains_key("datei") && !arg.contains_key("text")
+            {
+                return Err(
+                    "keine Kurvenquelle — ein Feld 'kurve', 'datei' oder 'text' fehlt".to_string(),
+                );
+            }
+            Ok(Value::Object(arg))
+        }
+        "voice.bake" => {
+            let mut arg = serde_json::Map::new();
+            if let Some(kurve) = text("kurve") {
+                arg.insert("kurve".into(), json!(voice_kurve(&kurve)?));
+            }
+            for gabe in ["datei", "text", "stimme", "gelenk"] {
+                if let Some(wert) = text(gabe) {
+                    arg.insert(gabe.into(), json!(wert));
+                }
+            }
+            if let Some(clip) = text("clip") {
+                arg.insert("clip".into(), json!(voice_ganze("clip", &clip)?));
+            }
+            if let Some(winkel) = text("winkel") {
+                arg.insert("winkel".into(), json!(voice_zahl("winkel", &winkel)?));
+            }
+            if !arg.contains_key("kurve") && !arg.contains_key("datei") && !arg.contains_key("text")
+            {
+                return Err(
+                    "keine Kurvenquelle — ein Feld 'kurve', 'datei' oder 'text' fehlt".to_string(),
+                );
+            }
+            Ok(Value::Object(arg))
+        }
+        "voice.dialogue" => {
+            let mut arg = json!({
+                "anweisung": text("anweisung")
+                    .ok_or("Regie-Anweisung (Feld 'anweisung') fehlt")?
+            });
+            if let Some(budget) = text("max_zeichen") {
+                arg["max_zeichen"] = json!(voice_ganze("max_zeichen", &budget)?);
+            }
+            if let Some(stimme) = text("stimme") {
+                arg["stimme"] = json!(stimme);
+            }
+            if let Some(spielen) = text("spielen") {
+                arg["spielen"] = json!(voice_janein("spielen", &spielen)?);
+            }
+            Ok(arg)
+        }
+        "voice.convert" => {
+            let mut arg = json!({
+                "datei": text("datei")
+                    .ok_or("Wellen-Datei (Feld 'datei') fehlt — z. B. mikrofon/aufnahme.wav")?
+            });
+            if let Some(stimme) = text("stimme") {
+                arg["stimme"] = json!(stimme);
+            }
+            if let Some(spielen) = text("spielen") {
+                arg["spielen"] = json!(voice_janein("spielen", &spielen)?);
+            }
+            if let Some(pfad) = text("pfad") {
+                arg["pfad"] = json!(pfad);
+            }
+            Ok(arg)
+        }
+        other => Err(format!("unbekannte Deck-Tür: {other}")),
+    }
+}
+
+/// Kiste UE16/…/UE21/UE22: derselbe Ausführ-Weg für Klick
+/// und Test — die Tat geht durch die Tür und meldet in die Konsole.
+fn voice_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match voice_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
 /// Audio-Panel (Box Q): Demo, Misch- und Stop-Knopf, KI- und
 /// Sample-Zeile, dazu die Werkbank-Zeile und klickbare Ereignis- und
 /// Rezept-Zeilen (Kiste 4, zweiter Schlag). Kiste UE13 hängt das
 /// Mischpult an: Takt-Zeile, Datei-Zeile (laden, speichern, WAV),
 /// Bus-Zeile mit Vorrat, Geräte-Zeile und der Bus-Streifen mit
-/// Verstärkungs-Schritten und Sidechain-Schalter. Jede Tat geht durch
-/// eine `audio.*`-Capability, dieselbe Tür wie für die Agentin
+/// Verstärkungs-Schritten und Sidechain-Schalter; Kiste UE22 hängt das
+/// Stimmen-Deck an. Jede Tat geht durch eine `audio.*`- oder
+/// `voice.*`-Capability, dieselbe Tür wie für die Agentin
 /// (ADR-0001, ADR-0007).
 pub fn draw_audio(
     ui: &mut Ui,
@@ -7972,6 +8202,198 @@ pub fn draw_audio(
             ruf("audio.bus.duck.set", gabe, st);
         }
         y += row + 2.0;
+    }
+
+    // ── Kiste UE22: das Stimmen-Deck ──────────────────────────────────────
+    // Die sieben türlosen voice.*-Türen der Stimmen-Schiene liegen hier
+    // unter dem Bus-Streifen in vier Zeilen: Kern und Stellung, Sprech-
+    // text, Lipsync-Kurve mit Backen, Satz und Wandlung. Leere Pflicht-
+    // gaben und krumme Zahlen melden offen in die Konsole.
+    let luecke = body.bottom() - pad;
+    if y + row <= luecke {
+        ui.draw.text(
+            atlas,
+            0,
+            "Dokument-Deck",
+            body.x + pad,
+            y,
+            line_h * 0.8,
+            theme.colors.text_dim,
+        );
+        y += line_h + 1.0;
+    }
+    let fx = body.x + pad;
+    let f = (body.w - pad * 2.0 - 208.0) / 3.0;
+    let bx = body.right() - pad;
+    // Zeile 1: Kern berichten und Stellung setzen (basis/modell/stimme).
+    if y + row <= luecke {
+        voice_feld(
+            ui,
+            atlas,
+            fx,
+            y,
+            "basis",
+            "Basis http://",
+            &mut st.voice_felder,
+        );
+        voice_feld(
+            ui,
+            atlas,
+            fx + f + pad,
+            y,
+            "modell",
+            "Modell",
+            &mut st.voice_felder,
+        );
+        voice_feld(
+            ui,
+            atlas,
+            fx + (f + pad) * 2.0,
+            y,
+            "stimme",
+            "Stimme",
+            &mut st.voice_felder,
+        );
+        let w_ks = atlas.measure(0, theme.label("voice.kernel"), 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "voice.kernel",
+            Rect::new(bx - w_ks, y, w_ks, row),
+            theme.label("voice.kernel"),
+        ) {
+            voice_dok_ausfuehren(ctx, st, "voice.kernel");
+        }
+        let k = theme.label("voice.config");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button("voice.config", Rect::new(bx - w_ks - pad - w, y, w, row), k) {
+            voice_dok_ausfuehren(ctx, st, "voice.config");
+        }
+        y += row + pad * 0.5;
+    }
+    // Zeile 2: Sprechtext durch den Live-Mischer (text, [stimme,
+    // spielen, tempo, lautstaerke, pan]).
+    if y + row <= luecke {
+        voice_feld(ui, atlas, fx, y, "text", "Sprechtext", &mut st.voice_felder);
+        voice_feld(
+            ui,
+            atlas,
+            fx + f + pad,
+            y,
+            "spielen",
+            "Spielen ja/nein",
+            &mut st.voice_felder,
+        );
+        voice_feld(
+            ui,
+            atlas,
+            fx + (f + pad) * 2.0,
+            y,
+            "tempo",
+            "Tempo",
+            &mut st.voice_felder,
+        );
+        let k = theme.label("voice.say");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button("voice.say", Rect::new(bx - w, y, w, row), k) {
+            voice_dok_ausfuehren(ctx, st, "voice.say");
+        }
+        y += row + pad * 0.5;
+    }
+    // Zeile 3: Lipsync-Kurve — als Datei sichern oder in den aktiven
+    // Clip backen (kurve/datei/text; clip, gelenk, pfad).
+    if y + row <= luecke {
+        voice_feld(
+            ui,
+            atlas,
+            fx,
+            y,
+            "kurve",
+            "Kurve zeit,oeffnung; …",
+            &mut st.voice_felder,
+        );
+        voice_feld(
+            ui,
+            atlas,
+            fx + f + pad,
+            y,
+            "clip",
+            "Clip",
+            &mut st.voice_felder,
+        );
+        voice_feld(
+            ui,
+            atlas,
+            fx + (f + pad) * 2.0,
+            y,
+            "gelenk",
+            "Gelenk",
+            &mut st.voice_felder,
+        );
+        let w_bake = atlas.measure(0, theme.label("voice.bake"), 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "voice.bake",
+            Rect::new(bx - w_bake, y, w_bake, row),
+            theme.label("voice.bake"),
+        ) {
+            voice_dok_ausfuehren(ctx, st, "voice.bake");
+        }
+        let k = theme.label("voice.lipsync");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "voice.lipsync",
+            Rect::new(bx - w_bake - pad - w, y, w, row),
+            k,
+        ) {
+            voice_dok_ausfuehren(ctx, st, "voice.lipsync");
+        }
+        y += row + pad * 0.5;
+    }
+    // Zeile 4: NPC-Satz aus dem Sprachmodell und Wandlung gesprochener
+    // Wellen (anweisung; datei, pfad).
+    if y + row <= luecke {
+        voice_feld(
+            ui,
+            atlas,
+            fx,
+            y,
+            "anweisung",
+            "Anweisung",
+            &mut st.voice_felder,
+        );
+        voice_feld(
+            ui,
+            atlas,
+            fx + f + pad,
+            y,
+            "datei",
+            "Wellen .wav",
+            &mut st.voice_felder,
+        );
+        voice_feld(
+            ui,
+            atlas,
+            fx + (f + pad) * 2.0,
+            y,
+            "pfad",
+            "Sichern als",
+            &mut st.voice_felder,
+        );
+        let w_dial = atlas.measure(0, theme.label("voice.dialogue"), 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "voice.dialogue",
+            Rect::new(bx - w_dial, y, w_dial, row),
+            theme.label("voice.dialogue"),
+        ) {
+            voice_dok_ausfuehren(ctx, st, "voice.dialogue");
+        }
+        let k = theme.label("voice.convert");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "voice.convert",
+            Rect::new(bx - w_dial - pad - w, y, w, row),
+            k,
+        ) {
+            voice_dok_ausfuehren(ctx, st, "voice.convert");
+        }
     }
 }
 
@@ -14153,5 +14575,141 @@ mod tests {
             .log
             .iter()
             .any(|l| l.contains("rts.tauche FEHLER") && l.contains("ist keine Zahl")));
+    }
+
+    /// Kiste UE22: das Stimmen-Deck deckt genau die sieben türlosen
+    /// `voice.*`-Türen der Schiene — alle stehen in jedem Bau im
+    /// Register, das Audio-Panel sitzt längst im Katalog. Der Audit
+    /// meldet grün.
+    #[test]
+    fn voice_deck_deeckt_die_voice_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(VOICE_DOK_TUEREN.len(), 7, "genau sieben Dokument-Türen");
+        for tuer in VOICE_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Marken echter Formfehler (Gestalt-Absagen der Stimmen-Türen und
+    /// des Decks); Domain-Absagen („kein aktiver Clip", „lesen …",
+    /// „kein Provider konfiguriert") sind keine.
+    fn voice_formfehler(e: &str) -> bool {
+        [
+            "Parameter '",
+            "Feld '",
+            "ist keine",
+            "ist kein Ja/Nein",
+            "keine Stimmen-Gabe",
+            "keine Kurvenquelle",
+            "kurve-Punkt",
+            "leere kurve",
+            "nur http-Endpunkte",
+            "unzulässige Zeichen",
+        ]
+        .iter()
+        .any(|marke| e.contains(marke))
+    }
+
+    /// Kiste UE22: mit vollen Gaben baut das Deck für jede Stimmen-Tür
+    /// formfeste Argumente — keine Tür weist die Gestalt zurück. Die
+    /// Basis bleibt leer (lokaler Kern), die Wellen-Datei darf fehlen:
+    /// „lesen …" ist eine Domain-Absage, kein Formfehler.
+    #[test]
+    fn voice_gaben_sind_formfest() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("basis".into(), "".into());
+        felder.insert("modell".into(), "deck-modell".into());
+        felder.insert("stimme".into(), "alt".into());
+        felder.insert("text".into(), "hallo welt".into());
+        felder.insert("spielen".into(), "nein".into());
+        felder.insert("tempo".into(), "1".into());
+        felder.insert("lautstaerke".into(), "0.5".into());
+        felder.insert("pan".into(), "0".into());
+        felder.insert("kurve".into(), "0,1;0.5,0.25".into());
+        felder.insert("datei".into(), "stimmen/nix.wav".into());
+        felder.insert("gelenk".into(), "kiefer".into());
+        felder.insert("winkel".into(), "0.5".into());
+        felder.insert("anweisung".into(), "Gruesse den Tag".into());
+        felder.insert("max_zeichen".into(), "80".into());
+        let st = PanelState {
+            voice_felder: felder,
+            ..Default::default()
+        };
+        for tuer in VOICE_DOK_TUEREN {
+            let arg = voice_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg.clone()) {
+                assert!(!voice_formfehler(&e), "{tuer}: Formfehler {e}");
+            }
+        }
+    }
+
+    /// Kiste UE22: der Deck-Weg treibt die sieben Türen durch die
+    /// echte Schiene — Kern berichten, Stellung setzen, textsprechen,
+    /// Kurve bachnen, in einen frischen Clip backen; dazu die ehrlichen
+    /// Absagen: kein Provider für den Satz, fehlende Wellen-Datei,
+    /// krummes Ja/Nein.
+    #[test]
+    fn voice_deck_treibt_die_voice_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let mut st = PanelState::default();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Kern und Stellung: leer zurueck auf lokal, dann neue Stimme.
+        voice_dok_ausfuehren(&ctx, &mut st, "voice.kernel");
+        meldet(&st, "voice.kernel");
+        st.voice_felder.insert("basis".into(), "".into());
+        st.voice_felder.insert("stimme".into(), "fern".into());
+        voice_dok_ausfuehren(&ctx, &mut st, "voice.config");
+        meldet(&st, "voice.config");
+        assert_eq!(
+            ctx.call("voice.kernel", json!({})).unwrap()["stimme"].as_str(),
+            Some("fern")
+        );
+        // Sprechtext ohne Wiedergabe — der Mischer bleibt still.
+        st.voice_felder.insert("text".into(), "hallo".into());
+        st.voice_felder.insert("spielen".into(), "nein".into());
+        voice_dok_ausfuehren(&ctx, &mut st, "voice.say");
+        meldet(&st, "voice.say");
+        // Kurve bachnen und in einen frischen Clip backen.
+        st.voice_felder
+            .insert("kurve".into(), "0,1;0.5,0.25".into());
+        voice_dok_ausfuehren(&ctx, &mut st, "voice.lipsync");
+        meldet(&st, "voice.lipsync");
+        ctx.call("anim.clip.add", json!({ "name": "sprech" }))
+            .unwrap();
+        voice_dok_ausfuehren(&ctx, &mut st, "voice.bake");
+        meldet(&st, "voice.bake");
+        // Ehrliche Absagen: kein Provider, keine Wellen, krummes Wort.
+        st.log.clear();
+        st.voice_felder
+            .insert("anweisung".into(), "Gruesse den Tag".into());
+        voice_dok_ausfuehren(&ctx, &mut st, "voice.dialogue");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("voice.dialogue FEHLER") && l.contains("kein Provider")));
+        st.log.clear();
+        st.voice_felder.insert("datei".into(), "".into());
+        voice_dok_ausfuehren(&ctx, &mut st, "voice.convert");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("voice.convert FEHLER") && l.contains("(Feld 'datei') fehlt")));
+        st.log.clear();
+        st.voice_felder
+            .insert("spielen".into(), "vielleicht".into());
+        voice_dok_ausfuehren(&ctx, &mut st, "voice.say");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("voice.say FEHLER") && l.contains("ist kein Ja/Nein")));
     }
 }
