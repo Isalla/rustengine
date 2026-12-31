@@ -510,6 +510,30 @@ Panel kam hinzu, darum zählt das Register weiter 398 Tools und 26
 Panels, alle Bild-Pins blieben bitgleich, und die Türen ohne Widget
 fielen von 144 auf 137.
 
+Kiste UE23 hing das Gischt-Deck unter die Meer-Werkbank. Fünf
+`gischt.*`-Türen der Nässe-Speisung — der Aufschlag gibt sein
+Spritzwasser ab, die Teilchen altern lassen, das Buch lesen, Nässe
+aufs Kleid legen, Schaum zu Körnern streuen — hatten nie eine Maus
+gesehen. Das Panel besaß längst die Werkbank, durch die jeder Tropfen
+läuft, darum setzte das Deck in deren Rollen, nicht eine neue Fläche:
+eine Aufschlag-Zeile mit Masche, Anlauf und Masse neben dem
+Spritzer-Knopf, eine Nässe-Zeile mit Stärke, Länge und Schub, eine
+Schaum-Zeile, die Körner auf eine Weltstelle setzt, und eine
+Takt-Zeile, deren Paar Zeitfelder sowohl die Alterungs-Tür als auch
+das Buch treibt. Jede Gabe ist ein Zahlfeld, und ein leeres Feld heißt
+ehrlich: die Tür behält ihre Vorgabe. Wieder sind die rohen Tür-IDs
+die Knopfschlüssel, damit das Audit genau sieht, was die Maus drückt,
+und eine krumme Zahl scheitert offen im Protokoll, bevor eine Gabe die
+Tür erreicht. Drei Tests halten die Kiste: die Tabelle gegen die
+Registry, volle Gaben formfest gegen jede Tür und ein Treibtest auf
+der echten Speisung — Buch gelesen, ein Default-Stoß mit lebenden
+Teilchen, Altern, das Buch bezeugt den einen Stoß, Nässe und Schaum
+auf Vorgaben — samt der ehrlichen Absage einer krummen Masse. Die
+Pins `meer` und `schaum` rendern die Szene headless, nie dieses Panel,
+darum blieben alle vier Bild-Pins bitgleich, das Register zählt weiter
+398 Tools und 26 Panels, und die Türen ohne Widget fielen von 137 auf
+132.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine

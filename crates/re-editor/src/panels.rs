@@ -218,6 +218,12 @@ pub struct PanelState {
     /// modell, stimme, text, spielen, tempo, lautstaerke, pan, kurve,
     /// datei, pfad, clip, gelenk, winkel, anweisung, max_zeichen).
     pub voice_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE23: Felder des Gischt-Decks nach Gabenamen (kanten,
+    /// masche, tiefe_see, anlauf, masse, radius, hoehe, quell_x,
+    /// quell_z, schritte, spreizung, takte, dt, laenge, wind_x, wind_z,
+    /// staerke, samen, schub, zeit, x, z, y, tragmass, schwelle,
+    /// korne).
+    pub gischt_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -4054,9 +4060,142 @@ fn meer_werkbank(st: &PanelState) -> String {
     format!("{} {}", hole("kanten", "24"), hole("laenge", "128"))
 }
 
+// ── Kiste UE23: das Gischt-Deck ──────────────────────────────────────────
+//
+// Die fünf türlosen `gischt.*`-Türen der Nässe-Speisung (stoss, rollt,
+// stand, wirkung, schaum) liegen als vier Zeilen am Fuß der Meer-
+// Werkbank. Alle Türen sind zustandslos und voll vorgabefertig: das
+// Deck reicht nur durch, was ein Feld wirklich gibt — leere Felder
+// heißen „Tür, nimm deine Vorgabe", krumme Zahlen scheitern offen.
+
+/// Kiste UE23: die fünf Dokument-Türen der Gischt-Speisung.
+pub const GISCHT_DOK_TUEREN: &[&str] = &[
+    "gischt.stoss",
+    "gischt.rollt",
+    "gischt.stand",
+    "gischt.wirkung",
+    "gischt.schaum",
+];
+
+/// Kiste UE23: die Gaben, die das Deck je Tür durchreicht; alles andere
+/// (basis-Dreier, Material-Gaben) bleibt Gabe der Agentin.
+const GISCHT_STOSS_GABEN: &[&str] = &[
+    "kanten",
+    "masche",
+    "tiefe_see",
+    "anlauf",
+    "masse",
+    "radius",
+    "hoehe",
+    "quell_x",
+    "quell_z",
+    "schritte",
+    "spreizung",
+    "takte",
+    "dt",
+];
+const GISCHT_NAESSE_GABEN: &[&str] = &[
+    "kanten",
+    "laenge",
+    "wind_x",
+    "wind_z",
+    "staerke",
+    "samen",
+    "schub",
+    "zeit",
+    "x",
+    "z",
+    "y",
+    "tragmass",
+    "schwelle",
+    "saugkraft",
+    "beimischung",
+    "film_glanz",
+];
+const GISCHT_SCHAUM_GABEN: &[&str] = &[
+    "korne",
+    "spreizung",
+    "takte",
+    "dt",
+    "kanten",
+    "laenge",
+    "wind_x",
+    "wind_z",
+    "staerke",
+    "samen",
+    "schub",
+    "zeit",
+    "x",
+    "z",
+    "y",
+    "tragmass",
+    "schwelle",
+];
+const GISCHT_TAKT_GABEN: &[&str] = &["takte", "dt"];
+
+/// Kiste UE23: ein gerahmtes Feld des Gischt-Decks aus der Gaben-Sammlung.
+fn gischt_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) {
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    terrain_feld(ui, atlas, x, y, &format!("gischt.{gabe}"), bes, &mut puffer);
+    felder.insert(gabe.into(), puffer);
+}
+
+/// Kiste UE23: Zahl aus dem Feld (endliche Kommazahl); die Türen holen
+/// sich ganze Gaben selbst aus dem Wert, Vorgabe bleibt Vorgabe.
+fn gischt_zahl(feld: &str, text: &str) -> Result<f64, String> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or(format!("Feld '{feld}' ist keine Zahl: {text}"))
+}
+
+/// Kiste UE23: das Deck sammelt für jede Gischt-Tür die gegebenen Gaben
+/// aus seinen Feldern; ungegebene bleiben bei der Tür-Vorgabe.
+pub fn gischt_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let gaben: &[&str] = match tuer {
+        "gischt.stoss" => GISCHT_STOSS_GABEN,
+        "gischt.rollt" => GISCHT_TAKT_GABEN,
+        "gischt.stand" => &[],
+        "gischt.wirkung" => GISCHT_NAESSE_GABEN,
+        "gischt.schaum" => GISCHT_SCHAUM_GABEN,
+        other => return Err(format!("unbekannte Deck-Tür: {other}")),
+    };
+    let mut arg = serde_json::Map::new();
+    for gabe in gaben {
+        if let Some(text) = st.gischt_felder.get(*gabe).map(|s| s.trim().to_string()) {
+            if text.is_empty() {
+                continue;
+            }
+            arg.insert((*gabe).into(), json!(gischt_zahl(gabe, &text)?));
+        }
+    }
+    Ok(Value::Object(arg))
+}
+
+/// Kiste UE16/…/UE22/UE23: derselbe Ausführ-Weg für Klick
+/// und Test — die Tat geht durch die Tür und meldet in die Konsole.
+fn gischt_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match gischt_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
 /// Die Meer-Werkbank (Kiste UE11): alle See-Tueren als Felder und
 /// Knopfe, scrollend, Meldungen im Berichtfeld. Nichts hier erfindet
 /// Wirkungen — jede Zeile ruft eine Tuer, die es schon gab.
+/// Kiste UE23 hängt am Fuß das Gischt-Deck an.
 pub fn draw_meer(
     ui: &mut Ui,
     pl: &PanelPlacement,
@@ -4084,7 +4223,9 @@ pub fn draw_meer(
         (text.lines().count().max(1)) as f32 * line_h
     };
     let werk_hoehe = line_h + pad * 0.5;
-    let mut hoehe = bericht_zeilen + werk_hoehe + pad;
+    // Kiste UE23: das Gischt-Deck am Fuß — Titel plus vier Zeilen.
+    let deck_hoehe = line_h + pad * 0.5 + 4.0 * (row + pad * 0.5);
+    let mut hoehe = bericht_zeilen + werk_hoehe + pad + deck_hoehe;
     for p in &plan {
         hoehe += match p {
             WerkbankPunkt::Titel(_) => row + pad * 0.5,
@@ -4189,6 +4330,133 @@ pub fn draw_meer(
                 }
                 y += row;
             }
+        }
+    }
+
+    // ── Kiste UE23: das Gischt-Deck ───────────────────────────────────────
+    // Die fünf türlosen gischt.*-Türen der Nässe-Speisung unter dem
+    // Werkbank-Plan: Spritzer abgeben, altern lassen, das Buch lesen,
+    // Nässe zum Material und Schaum zu Körnern machen. Alle Gaben sind
+    // Zahlfelder — leer lässt der Tür ihre Vorgabe, krumm meldet offen.
+    y += pad * 0.5;
+    ui.draw
+        .text(atlas, 1, "Dokument-Deck", x, y, line_h, theme.colors.text);
+    y += line_h + pad * 0.5;
+    let df = (breite - 208.0) / 3.0;
+    let bx = body.right() - pad;
+    // Zeile 1: der Aufschlag — der Falter gibt sein Spritzwasser ab.
+    {
+        gischt_feld(ui, atlas, x, y, "masche", "Masche m", &mut st.gischt_felder);
+        gischt_feld(
+            ui,
+            atlas,
+            x + df + pad,
+            y,
+            "anlauf",
+            "Anlauf E",
+            &mut st.gischt_felder,
+        );
+        gischt_feld(
+            ui,
+            atlas,
+            x + (df + pad) * 2.0,
+            y,
+            "masse",
+            "Masse kg",
+            &mut st.gischt_felder,
+        );
+        let k = theme.label("gischt.stoss");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button("gischt.stoss", Rect::new(bx - w, y, w, row), k) {
+            gischt_dok_ausfuehren(ctx, st, "gischt.stoss");
+        }
+        y += row + pad * 0.5;
+    }
+    // Zeile 2: die Nässe legt sich als Materialwirkung aufs Kleid.
+    {
+        gischt_feld(ui, atlas, x, y, "staerke", "Staerke", &mut st.gischt_felder);
+        gischt_feld(
+            ui,
+            atlas,
+            x + df + pad,
+            y,
+            "laenge",
+            "Laenge m",
+            &mut st.gischt_felder,
+        );
+        gischt_feld(
+            ui,
+            atlas,
+            x + (df + pad) * 2.0,
+            y,
+            "schub",
+            "Schub",
+            &mut st.gischt_felder,
+        );
+        let k = theme.label("gischt.wirkung");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button("gischt.wirkung", Rect::new(bx - w, y, w, row), k) {
+            gischt_dok_ausfuehren(ctx, st, "gischt.wirkung");
+        }
+        y += row + pad * 0.5;
+    }
+    // Zeile 3: Schaum wird gestreut — so viele Koerner, wie der Wert
+    // an 'korne' hergibt.
+    {
+        gischt_feld(ui, atlas, x, y, "x", "Ort x", &mut st.gischt_felder);
+        gischt_feld(
+            ui,
+            atlas,
+            x + df + pad,
+            y,
+            "z",
+            "Ort z",
+            &mut st.gischt_felder,
+        );
+        gischt_feld(
+            ui,
+            atlas,
+            x + (df + pad) * 2.0,
+            y,
+            "korne",
+            "Koerner",
+            &mut st.gischt_felder,
+        );
+        let k = theme.label("gischt.schaum");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button("gischt.schaum", Rect::new(bx - w, y, w, row), k) {
+            gischt_dok_ausfuehren(ctx, st, "gischt.schaum");
+        }
+        y += row + pad * 0.5;
+    }
+    // Zeile 4: Takt und Buch — dieselbe Zeit, zwei Türen.
+    {
+        gischt_feld(ui, atlas, x, y, "takte", "Takte", &mut st.gischt_felder);
+        gischt_feld(
+            ui,
+            atlas,
+            x + df + pad,
+            y,
+            "dt",
+            "dt s",
+            &mut st.gischt_felder,
+        );
+        let w_stand = atlas.measure(0, theme.label("gischt.stand"), 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "gischt.stand",
+            Rect::new(bx - w_stand, y, w_stand, row),
+            theme.label("gischt.stand"),
+        ) {
+            gischt_dok_ausfuehren(ctx, st, "gischt.stand");
+        }
+        let k = theme.label("gischt.rollt");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "gischt.rollt",
+            Rect::new(bx - w_stand - pad - w, y, w, row),
+            k,
+        ) {
+            gischt_dok_ausfuehren(ctx, st, "gischt.rollt");
         }
     }
     ui.draw.pop_clip();
@@ -14711,5 +14979,125 @@ mod tests {
             .log
             .iter()
             .any(|l| l.contains("voice.say FEHLER") && l.contains("ist kein Ja/Nein")));
+    }
+
+    /// Kiste UE23: das Gischt-Deck deckt genau die fünf türlosen
+    /// `gischt.*`-Türen der Nässe-Speisung — alle stehen in jedem Bau im
+    /// Register, das Meer-Panel sitzt längst im Katalog. Der Audit
+    /// meldet grün.
+    #[test]
+    fn gischt_deck_deeckt_die_gischt_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(GISCHT_DOK_TUEREN.len(), 5, "genau fünf Dokument-Türen");
+        for tuer in GISCHT_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Marken echter Formfehler (Gestalt-Absagen der Gischt-Türen und
+    /// des Decks). Domain-Absagen aus dem Kern („gischt.schaum: …”)
+    /// sind keine.
+    fn gischt_formfehler(e: &str) -> bool {
+        [
+            "Parameter '",
+            "Feld '",
+            "ist keine",
+            "uebersteigen die Kappe",
+            "muss zwischen",
+            "ausserhalb",
+            "unbekannte Deck-Tür",
+        ]
+        .iter()
+        .any(|marke| e.contains(marke))
+    }
+
+    /// Kiste UE23: mit vollen Gaben baut das Deck für jede Gischt-Tür
+    /// formfeste Argumente — keine Tür weist die Gestalt zurück, jede
+    /// meldet ihren Buch-Wert als Objekt.
+    #[test]
+    fn gischt_gaben_sind_formfest() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("kanten".into(), "32".into());
+        felder.insert("masche".into(), "2.0".into());
+        felder.insert("tiefe_see".into(), "8.0".into());
+        felder.insert("anlauf".into(), "400.0".into());
+        felder.insert("masse".into(), "200.0".into());
+        felder.insert("radius".into(), "0.4".into());
+        felder.insert("hoehe".into(), "5.0".into());
+        felder.insert("quell_x".into(), "16".into());
+        felder.insert("quell_z".into(), "24".into());
+        felder.insert("schritte".into(), "300".into());
+        felder.insert("spreizung".into(), "0.9".into());
+        felder.insert("takte".into(), "12".into());
+        felder.insert("dt".into(), "0.016666".into());
+        felder.insert("laenge".into(), "128".into());
+        felder.insert("staerke".into(), "1.0".into());
+        felder.insert("schub".into(), "5".into());
+        felder.insert("zeit".into(), "3".into());
+        felder.insert("x".into(), "4".into());
+        felder.insert("z".into(), "6".into());
+        felder.insert("korne".into(), "100".into());
+        let st = PanelState {
+            gischt_felder: felder,
+            ..Default::default()
+        };
+        for tuer in GISCHT_DOK_TUEREN {
+            let arg = gischt_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg.clone()) {
+                assert!(!gischt_formfehler(&e), "{tuer}: Formfehler {e}");
+            }
+        }
+    }
+
+    /// Kiste UE23: der Deck-Weg treibt die fünf Türen durch die echte
+    /// Speisung — Buch lesen, Spritzer abgeben, altern lassen, Nässe
+    /// und Schaum rufen; dazu die ehrliche Absage einer krummen Zahl.
+    #[test]
+    fn gischt_deck_treibt_die_gischt_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let mut st = PanelState::default();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Frisches Buch: noch kein Stoß.
+        gischt_dok_ausfuehren(&ctx, &mut st, "gischt.stand");
+        meldet(&st, "gischt.stand");
+        assert_eq!(
+            ctx.call("gischt.stand", json!({})).unwrap()["stoesse"],
+            json!(0)
+        );
+        // Der Aufschlag gibt sein Spritzwasser ab — leere Felder lassen
+        // der Tür ihre Vorgaben, der Default-Stoß liegt über dem Cap.
+        gischt_dok_ausfuehren(&ctx, &mut st, "gischt.stoss");
+        meldet(&st, "gischt.stoss");
+        // Takte altern lassen, dann das Buch erneut lesen: ein Stoß drin.
+        st.gischt_felder.insert("takte".into(), "60".into());
+        gischt_dok_ausfuehren(&ctx, &mut st, "gischt.rollt");
+        meldet(&st, "gischt.rollt");
+        gischt_dok_ausfuehren(&ctx, &mut st, "gischt.stand");
+        assert_eq!(
+            ctx.call("gischt.stand", json!({})).unwrap()["stoesse"],
+            json!(1)
+        );
+        // Nässe aufs Kleid und Schaum zu Körnern — volle Vorgabe reicht.
+        gischt_dok_ausfuehren(&ctx, &mut st, "gischt.wirkung");
+        meldet(&st, "gischt.wirkung");
+        gischt_dok_ausfuehren(&ctx, &mut st, "gischt.schaum");
+        meldet(&st, "gischt.schaum");
+        // Ehrliche Absage: eine krumme Zahl im Feld, nie an die Tür.
+        st.log.clear();
+        st.gischt_felder.insert("masse".into(), "krumm".into());
+        gischt_dok_ausfuehren(&ctx, &mut st, "gischt.stoss");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("gischt.stoss FEHLER") && l.contains("Feld 'masse' ist keine")));
     }
 }

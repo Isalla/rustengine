@@ -484,6 +484,28 @@ the registry still counts 398 tools and 26 panels, all image pins
 stayed bit-identical, and the doors without a widget dropped from 144
 to 137.
 
+Kiste UE23 hung the spray deck under the sea workbench. Five `gischt.*`
+doors of the wetness feed — let the impact hand over its spray, age
+the particles, read the book, settle wetness onto the garment, scatter
+foam into grains — had never met a mouse. The sea panel already owned
+the workbench every drop runs through, so the deck joined its scroll
+rather than adding a face: an impact row with mesh, run-up and mass
+beside the splash button, a wetness row of strength, length and push,
+a foam row placing grains at a world spot, and a clock row where one
+pair of beat fields drives both the aging door and the book. Every
+gift is a number field, and an empty field honestly means the door
+keeps its own default. Raw door ids are the button keys again, so the
+audit sees exactly what the mouse presses, and a crooked number fails
+openly in the log before a gift ever reaches a door. Three tests hold
+the box: the table against the registry, full arguments well-formed
+against every door, and a driving test on the real feed — book read,
+default impact feeding live particles, aging, the book testifying the
+one impact, wetness and foam on defaults — plus the honest refusal of
+a crooked mass. The `meer` and `schaum` pins render the scene
+headless, never this panel, so all four image pins stayed
+bit-identical, the registry still counts 398 tools and 26 panels, and
+the doors without a widget dropped from 137 to 132.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,
