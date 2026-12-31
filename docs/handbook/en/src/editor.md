@@ -433,6 +433,30 @@ crooked time, a crooked frame rate. No panel was added, so the registry
 still counts 398 tools and 26 panels, all image pins stayed
 bit-identical, and the doors without a widget dropped from 158 to 151.
 
+Kiste UE21 handed the RTS-schau panel its document deck. Seven `rts.*` doors
+of the strategy board — select, halt, march order, tick the clock, spin the
+handoff thread, dive into a unit, return to the overview — had never met a
+mouse. The panel already owned the family and its live buttons (transport,
+tempo, roster), so the deck slotted in between the status line and the roster
+rather than adding a face: a select row that takes a list of ids, a point or a
+group number beside a halt button — the rectangle and the radius stay gifts
+for the script, as the mouse already drags its selection box in the viewport;
+a march row that sends the current selection to a goal — optionally over a
+semicolon-separated list of waypoints and with a formation flag; a time row
+where one tempo field (0..2 seconds) drives both clock doors, the plain tick
+and the handoff thread; and a camera row that dives into a unit and returns to
+the overview, the blend itself spun out one button away on the time row. Raw
+door ids are the button keys again, so the audit sees exactly what the mouse
+presses, and a missing must-have or a crooked number fails openly into the log
+instead of papering over with a default. Three tests hold the box: the table
+against the registry, full arguments well-formed against every door, and a
+driving test on the muster board — units selected, marching across the field
+and halted mid-path, the camera diving into a unit, settling the handoff and
+returning to the overview — plus the honest refusals: an empty selection, a
+crooked tempo, a unit id off the roster. No panel was added, so the registry
+still counts 398 tools and 26 panels, all image pins stayed bit-identical, and
+the doors without a widget dropped from 151 to 144.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,

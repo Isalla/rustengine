@@ -210,6 +210,10 @@ pub struct PanelState {
     /// Kiste UE20: Felder des Seq-Decks nach Gabennamen (spur, art,
     /// entity, t, wert, rezept, aus, fps).
     pub seq_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE21: Felder des Rts-Decks nach Gabenamen (einheiten,
+    /// punkt, radius, rechteck, gruppe, ziel, folge, formation, takt,
+    /// einheit).
+    pub rts_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -6530,6 +6534,203 @@ pub fn draw_nav(
     }
 }
 
+/// Kiste UE21: die sieben Dokument-Türen der Scheibe, die das Deck des
+/// Rts-Panels bedient — auswählen, Halt, Marschbefehl, Takt und Faden
+/// gehen, in eine Einheit eintauchen und zum Überblick zurück. Die
+/// Türen, die das Panel schon treibt (`stand`, `schau`, `aufbau`) und
+/// die der Maus-Vertikalen (`klick`, `gruppe`), stehen nicht darin.
+pub const RTS_DOK_TUEREN: &[&str] = &[
+    "rts.waehle",
+    "rts.halt",
+    "rts.befehl",
+    "rts.takt",
+    "rts.faden",
+    "rts.tauche",
+    "rts.ueberblick",
+];
+
+/// Kiste UE21: ein gerahmtes Feld des Decks aus der Gaben-Sammlung.
+fn rts_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) -> f32 {
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    let benutzt = terrain_feld(ui, atlas, x, y, &format!("rts.{gabe}"), bes, &mut puffer);
+    felder.insert(gabe.into(), puffer);
+    benutzt
+}
+
+/// Kiste UE21: Kommaliste aus Zahlen ("1,2,3"); krumme Gaben scheitern
+/// offen mit der Feldmarke.
+fn rts_zahlen(feld: &str, text: &str) -> Result<Vec<f64>, String> {
+    let mut out = Vec::new();
+    for brocken in text.split(',') {
+        let brocken = brocken.trim();
+        if brocken.is_empty() {
+            continue;
+        }
+        out.push(
+            brocken
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or(format!("Feld '{feld}' ist keine Zahlenliste: {text}"))?,
+        );
+    }
+    if out.is_empty() {
+        return Err(format!("Feld '{feld}' ist keine Zahlenliste: {text}"));
+    }
+    Ok(out)
+}
+
+/// Kiste UE21: eine Taktzeit (0..=2 Sekunden) aus dem Feld.
+fn rts_taktzeit(st: &PanelState, gabe: &str) -> Result<f64, String> {
+    let text = st
+        .rts_felder
+        .get(gabe)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or(format!("Feld '{gabe}' fehlt"))?;
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0 && *v <= 2.0)
+        .ok_or(format!("Feld '{gabe}' ist keine Zeit in 0..=2: {text}"))
+}
+
+/// Kiste UE21: das Deck baut für jede Rts-Tür die Gabe aus seinen
+/// Feldern; fehlende Pflichtgaben scheitern offen, statt eine Tür durch
+/// hohle Rede zu schleifen. Punkte und Rechtecke schreibt man als
+/// Zahlenlisten ("x,z" bzw. "x0,z0,x1,z1"), die Wegfolge als durch
+/// Semikolon getrennte Paare.
+pub fn rts_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let text = |k: &str| {
+        st.rts_felder
+            .get(k)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    match tuer {
+        "rts.waehle" => {
+            let mut arg = serde_json::Map::new();
+            if let Some(einheiten) = text("einheiten") {
+                let zahlen = rts_zahlen("einheiten", &einheiten)?;
+                let ids: Vec<u64> = zahlen
+                    .into_iter()
+                    .map(|z| {
+                        u64::try_from(z as i64)
+                            .ok()
+                            .filter(|g| *g as f64 == z && z >= 0.0)
+                            .ok_or(format!(
+                                "Feld 'einheiten' verlangt ganze Kennungen: {einheiten}"
+                            ))
+                    })
+                    .collect::<Result<_, _>>()?;
+                arg.insert("ids".into(), json!(ids));
+            }
+            if let Some(punkt) = text("punkt") {
+                let zahlen = rts_zahlen("punkt", &punkt)?;
+                if zahlen.len() != 2 {
+                    return Err(format!("Feld 'punkt' braucht zwei Zahlen 'x,z': {punkt}"));
+                }
+                arg.insert("punkt".into(), json!(zahlen));
+                if let Some(radius) = text("radius") {
+                    let radius = radius
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite())
+                        .ok_or(format!("Feld 'radius' ist keine Zahl: {radius}"))?;
+                    arg.insert("radius".into(), json!(radius));
+                }
+            }
+            if let Some(eckig) = text("rechteck") {
+                let zahlen = rts_zahlen("rechteck", &eckig)?;
+                if zahlen.len() != 4 {
+                    return Err(format!(
+                        "Feld 'rechteck' braucht vier Zahlen 'x0,z0,x1,z1': {eckig}"
+                    ));
+                }
+                arg.insert("rechteck".into(), json!(zahlen));
+            }
+            if let Some(gruppe) = text("gruppe") {
+                let nr = gruppe
+                    .parse::<u64>()
+                    .map_err(|_| format!("Feld 'gruppe' ist keine Zahl: {gruppe}"))?;
+                arg.insert("gruppe".into(), json!(nr));
+            }
+            if arg.is_empty() {
+                return Err(
+                    "keine Wahlgabe — ein Feld 'einheiten', 'punkt', 'rechteck' oder 'gruppe' fehlt"
+                        .to_string(),
+                );
+            }
+            Ok(Value::Object(arg))
+        }
+        "rts.halt" | "rts.ueberblick" => Ok(json!({})),
+        "rts.befehl" => {
+            let ziel = text("ziel").ok_or("Marschziel (Feld 'ziel') fehlt")?;
+            let zahlen = rts_zahlen("ziel", &ziel)?;
+            if zahlen.len() != 2 {
+                return Err(format!("Feld 'ziel' braucht zwei Zahlen 'x,z': {ziel}"));
+            }
+            let mut arg = json!({ "ziel": zahlen });
+            if let Some(folge) = text("folge") {
+                let mut beine = Vec::new();
+                for paar in folge.split(';') {
+                    let paar = paar.trim();
+                    if paar.is_empty() {
+                        continue;
+                    }
+                    let zahlen = rts_zahlen("folge", paar)?;
+                    if zahlen.len() != 2 {
+                        return Err(format!("Feld 'folge' braucht Paare 'x,z; x,z': {folge}"));
+                    }
+                    beine.push(json!(zahlen));
+                }
+                if beine.is_empty() {
+                    return Err(format!("Feld 'folge' braucht Paare 'x,z; x,z': {folge}"));
+                }
+                arg["folge"] = json!(beine);
+            }
+            if let Some(formation) = text("formation") {
+                arg["formation"] = json!(match formation.as_str() {
+                    "ja" | "1" | "true" => true,
+                    "nein" | "0" | "false" => false,
+                    _ => {
+                        return Err(format!("Feld 'formation' ist kein Ja/Nein: {formation}"));
+                    }
+                });
+            }
+            Ok(arg)
+        }
+        "rts.takt" | "rts.faden" => Ok(json!({ "dt": rts_taktzeit(st, "takt")? })),
+        "rts.tauche" => {
+            let einheit = text("einheit").ok_or("Einheit (Feld 'einheit') fehlt")?;
+            let id = einheit
+                .parse::<u64>()
+                .map_err(|_| format!("Feld 'einheit' ist keine Zahl: {einheit}"))?;
+            Ok(json!({ "id": id }))
+        }
+        other => Err(format!("unbekannte Deck-Tür: {other}")),
+    }
+}
+
+/// Kiste UE16/UE17/UE18/UE19/UE20/UE21: derselbe Ausführ-Weg für Klick
+/// und Test — die Tat geht durch die Tür und meldet in die Konsole.
+fn rts_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match rts_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
 /// RTS-Schau-Panel (RTS-Vertikale, letzter Schlag): Start/Stopp/Neu
 /// der Skript-Schau, Takt- und Auswahl-Zeile, Roster und der Ring der
 /// letzten Meldungen — jede Tat geht durch eine `rts.`-Capability,
@@ -6598,6 +6799,130 @@ pub fn draw_rts(
         ui.draw
             .text(atlas, 0, z, body.x + pad, y, line_h, theme.colors.text_dim);
         y += line_h + 1.0;
+    }
+
+    // Kiste UE21: Dokument-Deck — die sieben türlosen rts.*-Türen der
+    // Scheibe liegen als vier Zeilen zwischen dem Stand und dem Roster.
+    // Jede Zeile: Felder für die Gaben, Knöpfe rechts, die die Tür durch
+    // die Registry treiben; leere Pflichtgaben und krumme Zahlen melden
+    // offen in die Konsole.
+    {
+        ui.draw.text(
+            atlas,
+            0,
+            "Dokument-Deck",
+            body.x + pad,
+            y,
+            line_h * 0.8,
+            theme.colors.text_dim,
+        );
+        y += line_h + 1.0;
+        let fx = body.x + pad;
+        let f = (body.w - pad * 2.0 - 208.0) / 3.0;
+        let bx = body.right() - pad;
+        // Zeile 1: auswählen und anhalten (ids/punkt/rechteck/gruppe).
+        if y + row <= body.bottom() - pad {
+            rts_feld(ui, atlas, fx, y, "einheiten", "Ids 1,2", &mut st.rts_felder);
+            rts_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "punkt",
+                "Punkt x,z",
+                &mut st.rts_felder,
+            );
+            rts_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "gruppe",
+                "Gruppe 1..9",
+                &mut st.rts_felder,
+            );
+            let w_halt = atlas.measure(0, theme.label("rts.halt"), 0.0)[0] + pad * 2.0;
+            if ui.button(
+                "rts.halt",
+                Rect::new(bx - w_halt, y, w_halt, row),
+                theme.label("rts.halt"),
+            ) {
+                rts_dok_ausfuehren(ctx, st, "rts.halt");
+            }
+            let k = theme.label("rts.waehle");
+            let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+            if ui.button("rts.waehle", Rect::new(bx - w_halt - pad - w, y, w, row), k) {
+                rts_dok_ausfuehren(ctx, st, "rts.waehle");
+            }
+            y += row + pad * 0.5;
+        }
+        // Zeile 2: Marschbefehl an die Auswahl (ziel, [folge, formation]).
+        if y + row <= body.bottom() - pad {
+            rts_feld(ui, atlas, fx, y, "ziel", "Ziel x,z", &mut st.rts_felder);
+            rts_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "folge",
+                "Folge x,z; …",
+                &mut st.rts_felder,
+            );
+            rts_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "formation",
+                "Formation",
+                &mut st.rts_felder,
+            );
+            let k = theme.label("rts.befehl");
+            let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+            if ui.button("rts.befehl", Rect::new(bx - w, y, w, row), k) {
+                rts_dok_ausfuehren(ctx, st, "rts.befehl");
+            }
+            y += row + pad * 0.5;
+        }
+        // Zeile 3: Takt und Faden — dieselbe Zeit, zwei Türen.
+        if y + row <= body.bottom() - pad {
+            rts_feld(
+                ui,
+                atlas,
+                fx,
+                y,
+                "takt",
+                "Takt dt (0..2)",
+                &mut st.rts_felder,
+            );
+            let k = theme.label("rts.faden");
+            let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+            if ui.button("rts.faden", Rect::new(bx - w, y, w, row), k) {
+                rts_dok_ausfuehren(ctx, st, "rts.faden");
+            }
+            let k2 = theme.label("rts.takt");
+            let w2 = atlas.measure(0, k2, 0.0)[0] + pad * 2.0;
+            if ui.button("rts.takt", Rect::new(bx - w - pad - w2, y, w2, row), k2) {
+                rts_dok_ausfuehren(ctx, st, "rts.takt");
+            }
+            y += row + pad * 0.5;
+        }
+        // Zeile 4: Kamera — in eine Einheit tauchen, zurück zum Überblick.
+        if y + row <= body.bottom() - pad {
+            rts_feld(ui, atlas, fx, y, "einheit", "Einheit #", &mut st.rts_felder);
+            let k = theme.label("rts.ueberblick");
+            let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+            if ui.button("rts.ueberblick", Rect::new(bx - w, y, w, row), k) {
+                rts_dok_ausfuehren(ctx, st, "rts.ueberblick");
+            }
+            let k2 = theme.label("rts.tauche");
+            let w2 = atlas.measure(0, k2, 0.0)[0] + pad * 2.0;
+            if ui.button("rts.tauche", Rect::new(bx - w - pad - w2, y, w2, row), k2) {
+                rts_dok_ausfuehren(ctx, st, "rts.tauche");
+            }
+            y += row + pad * 0.5;
+        }
+        y += pad * 0.5;
     }
 
     // Roster-Zeilen: Name, Platz, Weg — reine Anzeige; ein Stern
@@ -13656,5 +13981,177 @@ mod tests {
         meldet(&st, "seq.bake");
         assert!(ordner.join("seqbilder").join("frame_00000.png").exists());
         let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE21: das Rts-Deck deckt genau die sieben Dokument-Türen
+    /// der Scheibe — alle stehen in jedem Bau im Register, und das
+    /// Rts-Panel sitzt längst im Katalog. Der Audit meldet grün.
+    #[test]
+    fn rts_deck_deeckt_die_rts_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(RTS_DOK_TUEREN.len(), 7, "genau sieben Dokument-Türen");
+        for tuer in RTS_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Marken echter Formfehler (Gestalt-Absagen der Rts-Türen und des
+    /// Decks); Domain-Absagen („Einheit … existiert nicht", „niemand
+    /// gewaehlt", „keine Uebergabe") sind keine.
+    fn rts_formfehler(e: &str) -> bool {
+        [
+            "'ids' verlangt ganze Kennungen",
+            "'rechteck' braucht",
+            "'gruppe' muss 1..=9 sein",
+            "'radius' muss in",
+            "'folge' braucht",
+            "Parameter 'ziel'",
+            "Parameter 'dt'",
+            "Parameter 'id'",
+            "Feld '",
+            "ist keine Zahl",
+            "keine Wahlgabe",
+        ]
+        .iter()
+        .any(|marke| e.contains(marke))
+    }
+
+    /// Kiste UE21: mit vollen Gaben baut das Deck für jede Rts-Tür
+    /// formfeste Argumente — keine Tür weist die Gestalt zurück. Die
+    /// Scheibe wird vorher aufgebaut: die Musterscheibe kennt keine
+    /// Einheiten, bis `rts.aufbau` sie setzt.
+    #[test]
+    fn rts_gaben_sind_formfest() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("einheiten".into(), "0".into());
+        felder.insert("punkt".into(), "1,1".into());
+        felder.insert("radius".into(), "3".into());
+        felder.insert("rechteck".into(), "0,0,8,8".into());
+        felder.insert("gruppe".into(), "1".into());
+        felder.insert("ziel".into(), "4,4".into());
+        felder.insert("folge".into(), "5,5;6,6".into());
+        felder.insert("formation".into(), "ja".into());
+        felder.insert("takt".into(), "0.5".into());
+        felder.insert("einheit".into(), "0".into());
+        let st = PanelState {
+            rts_felder: felder,
+            ..Default::default()
+        };
+        for tuer in RTS_DOK_TUEREN {
+            let arg = rts_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg.clone()) {
+                assert!(!rts_formfehler(&e), "{tuer}: Formfehler {e}");
+            }
+        }
+    }
+
+    /// Kiste UE21: der Deck-Weg treibt die sieben Türen durch eine
+    /// echte Scheibe — auswählen, befehlen, takten, anhalten, in eine
+    /// Einheit tauchen, den Faden spinnen und zum Überblick zurück;
+    /// dazu die ehrlichen Absagen: leere Wahl, krummer Takt, krumme
+    /// Einheit.
+    #[test]
+    fn rts_deck_treibt_die_rts_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        ctx.call("rts.aufbau", json!({})).unwrap();
+        let mut st = PanelState::default();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Wahl: zwei Einheiten der Musterscheibe.
+        st.rts_felder.insert("einheiten".into(), "0,1".into());
+        rts_dok_ausfuehren(&ctx, &mut st, "rts.waehle");
+        meldet(&st, "rts.waehle");
+        assert_eq!(
+            ctx.call("rts.stand", json!({})).unwrap()["gewaehlt"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        // Befehl: ein Ziel weit draußen, zu Fuß in mehreren Takten.
+        st.rts_felder.insert("ziel".into(), "30,30".into());
+        st.rts_felder.insert("takt".into(), "0.5".into());
+        rts_dok_ausfuehren(&ctx, &mut st, "rts.befehl");
+        meldet(&st, "rts.befehl");
+        rts_dok_ausfuehren(&ctx, &mut st, "rts.takt");
+        meldet(&st, "rts.takt");
+        assert!(ctx.call("rts.stand", json!({})).unwrap()["einheiten"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["unterwegs"].as_bool().unwrap_or(false)));
+        rts_dok_ausfuehren(&ctx, &mut st, "rts.halt");
+        meldet(&st, "rts.halt");
+        assert!(ctx.call("rts.stand", json!({})).unwrap()["einheiten"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| !e["unterwegs"].as_bool().unwrap_or(false)));
+        // Kamera-Ring: tauchen, spielen, zurueck — jede Blende sitzt
+        // nach einem Takt durch rts.faden (das muster_skript der Schau
+        // zeigt dasselbe Spiel: tauche, faden, ueberblick, faden).
+        st.rts_felder.insert("einheit".into(), "0".into());
+        rts_dok_ausfuehren(&ctx, &mut st, "rts.tauche");
+        meldet(&st, "rts.tauche");
+        assert_eq!(
+            ctx.call("rts.stand", json!({})).unwrap()["ansicht"]["ansicht"]
+                .as_str()
+                .unwrap_or("?"),
+            "ueberblendung"
+        );
+        st.rts_felder.insert("takt".into(), "1.2".into());
+        rts_dok_ausfuehren(&ctx, &mut st, "rts.faden");
+        meldet(&st, "rts.faden");
+        assert_eq!(
+            ctx.call("rts.stand", json!({})).unwrap()["ansicht"]["ansicht"]
+                .as_str()
+                .unwrap_or("?"),
+            "ego"
+        );
+        rts_dok_ausfuehren(&ctx, &mut st, "rts.ueberblick");
+        meldet(&st, "rts.ueberblick");
+        rts_dok_ausfuehren(&ctx, &mut st, "rts.faden");
+        meldet(&st, "rts.faden");
+        assert_eq!(
+            ctx.call("rts.stand", json!({})).unwrap()["ansicht"]["ansicht"]
+                .as_str()
+                .unwrap_or("?"),
+            "ueberblick"
+        );
+        // Die ehrlichen Absagen: leere Wahl, krummer Takt, krumme
+        // Einheit — das Deck scheitert vor der Tür, offen im Protokoll.
+        st.log.clear();
+        st.rts_felder.insert("einheiten".into(), " ".into());
+        st.rts_felder.insert("punkt".into(), "".into());
+        st.rts_felder.insert("rechteck".into(), "".into());
+        st.rts_felder.insert("gruppe".into(), "".into());
+        rts_dok_ausfuehren(&ctx, &mut st, "rts.waehle");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("rts.waehle FEHLER") && l.contains("keine Wahlgabe")));
+        st.log.clear();
+        st.rts_felder.insert("takt".into(), "3".into());
+        rts_dok_ausfuehren(&ctx, &mut st, "rts.takt");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("rts.takt FEHLER") && l.contains("ist keine Zeit in 0..=2")));
+        st.log.clear();
+        st.rts_felder.insert("einheit".into(), "krumm".into());
+        rts_dok_ausfuehren(&ctx, &mut st, "rts.tauche");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("rts.tauche FEHLER") && l.contains("ist keine Zahl")));
     }
 }

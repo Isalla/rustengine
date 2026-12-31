@@ -455,6 +455,32 @@ krumme Zeit, krumme Bildrate. Kein Panel kam hinzu, darum zählt das
 Register weiter 398 Tools und 26 Panels, alle Bild-Pins blieben
 bitgleich, und die Türen ohne Widget fielen von 158 auf 151.
 
+Kiste UE21 gab dem Rts-Schau-Panel sein Dokument-Deck. Sieben `rts.*`-Türen
+des Strategiebretts — auswählen, anhalten, Marschbefehl, Takt gehen, den
+Übergabe-Faden spinnen, in eine Einheit tauchen, zurück zum Überblick — hatten
+nie eine Maus gesehen. Das Panel besaß die Familie und ihre lebenden Knöpfe —
+Transport, Takt, Roster — längst, darum setzte ein Dokument-Deck zwischen
+Statuszeile und Roster, nicht eine neue Fläche: eine Auswahl-Zeile, die eine
+Liste von Kennungen, einen Punkt oder eine Gruppennummer annimmt, neben einem
+Halt-Knopf — Rechteck und Radius bleiben Gaben des Skripts, da die Maus ihren
+Wahlkasten ohnehin durchs Viewport zieht; eine Marsch-Zeile, die die aktuelle
+Auswahl zu einem Ziel schickt — über eine per Semikolon getrennte Wegfolge und
+mit einem Formations-Schalter, beides optional; eine Zeit-Zeile, in der ein
+Takt-Feld (0..2 Sekunden) beide Zeit-Türen treibt, den nackten Takt wie den
+Übergabe-Faden; und eine Kamera-Zeile, die in eine Einheit taucht und zum
+Überblick zurückkehrt — die Blende spinnt der Faden-Knopf eine Zeile höher
+aus. Wieder sind die rohen Tür-IDs die Knopfschlüssel, damit das Audit genau
+sieht, was die Maus drückt, und eine leer gelassene Pflichtgabe oder eine
+krumme Zahl scheitert offen im Protokoll statt mit einer Vorgabe
+zuzupflastern. Drei Tests halten die Kiste: die Tabelle gegen die Registry,
+volle Gaben formfest gegen jede Tür und ein Treibtest auf der Muster-Scheibe —
+Einheiten ausgewählt, über das Feld marschiert und mitten auf dem Weg
+angehalten, die Kamera in eine Einheit getaucht, die Übergabe ausgesponnen und
+zurück zum Überblick — samt der ehrlichen Absagen: leere Auswahl, krummer
+Takt, eine Kennung neben dem Roster. Kein Panel kam hinzu, darum zählt das
+Register weiter 398 Tools und 26 Panels, alle Bild-Pins blieben bitgleich, und
+die Türen ohne Widget fielen von 151 auf 144.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine
