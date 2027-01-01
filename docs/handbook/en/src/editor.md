@@ -590,6 +590,31 @@ count stays 410 and
 the panel count 26, every image pin stayed bit-identical, and the
 doors without a widget dropped from 115 to 107.
 
+Kiste UE27 hung the belag deck under the material panel. The six
+`belag.*` doors of the decal box (M18 box 7) — ladder, projector,
+imprint, pattern, age, healing — are stateless computing doors and
+none had ever worn a face. They fit the material panel because every
+throw rubs on the wall's albedo, the very ground the panel edits.
+Behind every field stands its door's default: what is left empty
+stays the door's own choice; non-numeric text fails in the deck
+before a door hears anything (unlike the wire contract, the belag
+doors never confuse a crooked number with a missing one and say
+openly what is crooked). The pairing here is the stamp: every door
+answers with a `stempel` over its result numbers and the deck lays
+it into the shared `stempel` field — the same button, pressed
+again, must hand back the same stamp, stateless means bit-identical,
+and the mouse can check it. Three tests hold the box: the
+six-door table against the live registry, empty and full gifts
+well-formed against every door, and a driving test through the real
+registry — the ladder's stamp repeats, the projector's coverage
+never seeps outside its box, strength 0 leaves every texel holy,
+age past lifetime honestly means gone, the healing circle takes
+five throws and spares the four corners — plus the honest refusals:
+a half browser and an out-of-range x are the doors' open words,
+`abc` in a number field is the deck's. The tool count stays 410
+and the panel count 26, every image pin stayed bit-identical, and
+the doors without a widget dropped from 107 to 101.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,

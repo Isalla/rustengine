@@ -622,6 +622,32 @@ scheitern im Deck (seine Pflicht). Die Toolzahl bleibt 410, die
 Panelzahl 26, jeder Bild-Pin blieb bitgleich, und die Türen ohne
 Widget fielen von 115 auf 107.
 
+Kiste UE27 hing das Belag-Deck unter das Material-Panel. Die sechs
+`belag.*`-Türen des Decal-Kästchens (M18, Kiste 7) — Treppe,
+Projektor, Abdruck, Muster, Alter, Heilung — sind zustandslose
+Rechentüren, und keine hatte je ein Gesicht gehabt. Zum
+Material-Panel passen sie, weil jeder Wurf an der Albedo der Wand
+rubert — genau dem Boden, den das Panel editiert. Hinter jedem Feld
+steht die Vorgabe seiner Tür: was leer bleibt, ist der Tür eigene
+Wahl; nicht-numerischer Text scheitert im Deck, bevor eine Tür etwas
+hört (anders als beim Leitungsvertrag verwechseln die Belag-Türen
+krumme Zahlen nie mit fehlenden und melden offen, was krumm ist).
+Die Paarung ist hier der Stempel: Jede Tür antwortet mit einem
+`stempel` über ihren Ergebniszahlen, und das Deck legt ihn ins
+gemeinsame `stempel`-Feld — derselbe Knopf, noch einmal gedrückt,
+muss denselben Stempel zurückgeben, zustandslos heißt bitgleich, und
+die Maus kann es nachprüfen. Drei Tests halten die Kiste: die
+Sechs-Türen-Tabelle gegen die echte Registry, leere und volle Gaben
+formfest gegen jede Tür und ein Treibtest durch die echte Registry —
+der Stempel der Treppe wiederholt sich, die Deckung der Kanne
+sickert nie aus ihrer Box, Stärke 0 lässt jeden Texel heilig, Alter
+über der Lebensdauer heißt ehrlich verschwunden, der Heilkreis nimmt
+fünf Würfe und verschont die vier Ecken — samt der ehrlichen
+Absagen: ein halber Browser und ein x außerhalb des Bereichs sind
+der Türen offene Worte, `abc` im Zahlenfeld Sache des Decks. Die
+Toolzahl bleibt 410, die Panelzahl 26, jeder Bild-Pin blieb
+bitgleich, und die Türen ohne Widget fielen von 107 auf 101.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine

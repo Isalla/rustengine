@@ -240,6 +240,10 @@ pub struct PanelState {
     /// befehle-, stimme-, koerper-, pos-Feld samt Zahlen wie takt,
     /// wert, art, weite, team, schichten, takte, spiel, rate).
     pub draht_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE27: Felder des Belag-Decks nach Gabenamen (art, browser,
+    /// saat, rand, tiefe, teilung, staeke, zeit, lebensdauer, x, y,
+    /// radius; stempel nimmt die Meldung der letzten Tür auf).
+    pub belag_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -3543,6 +3547,174 @@ pub fn draw_material(
         y += row + pad * 0.5;
     }
 
+    // Kiste UE27: Belagsschein — darunter die sechs `belag.*`-Türen des
+    // Decal-Kästchens: Wurf auf die kanonische Ziegelwand, also auf
+    // denselben Boden, den das Panel editiert. Jeder Knopf treibt seine
+    // Tür durch die Registry; der gemeldete Stempel wandert ins
+    // gemeinsame Feld — zweimal gleiche Parameter, derselbe Stempel.
+    {
+        #[allow(clippy::too_many_arguments)]
+        fn belagsknopf(
+            ui: &mut Ui,
+            atlas: &FontAtlas,
+            theme: &Theme,
+            tuer: &str,
+            rand: f32,
+            y: f32,
+            row: f32,
+            pad: f32,
+            ctx: &EditorContext,
+            st: &mut PanelState,
+        ) -> f32 {
+            let k = theme.label(tuer);
+            let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+            if ui.button(tuer, Rect::new(rand - w, y, w, row), k) {
+                belag_dok_ausfuehren(ctx, st, tuer);
+            }
+            w
+        }
+        ui.draw.text(
+            atlas,
+            0,
+            "Dokument-Deck — Belag",
+            body.x + pad,
+            y,
+            line_h * 0.8,
+            theme.colors.text_dim,
+        );
+        y += line_h + 1.0;
+        let fx = body.x + pad;
+        let f = (body.w - pad * 2.0 - 130.0) / 3.0;
+        let bx = body.right() - pad;
+        // Zeile 1: Treppe und Musternachweis — Baustufe und Wurfart.
+        if y + row <= body.bottom() - pad {
+            belag_feld(ui, atlas, fx, y, "art", "Art", &mut st.belag_felder);
+            belag_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "browser",
+                "Browser",
+                &mut st.belag_felder,
+            );
+            belag_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "saat",
+                "Saat",
+                &mut st.belag_felder,
+            );
+            let w_s = belagsknopf(ui, atlas, theme, "belag.stufe", bx, y, row, pad, ctx, st);
+            belagsknopf(
+                ui,
+                atlas,
+                theme,
+                "belag.muster",
+                bx - w_s - pad * 0.5,
+                y,
+                row,
+                pad,
+                ctx,
+                st,
+            );
+            y += row + pad * 0.5;
+        }
+        // Zeile 2: die Kanne — Wurf auf die Wand mit Blende und Tiefe.
+        if y + row <= body.bottom() - pad {
+            belag_feld(ui, atlas, fx, y, "rand", "Rand", &mut st.belag_felder);
+            belag_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "tiefe",
+                "Tiefe",
+                &mut st.belag_felder,
+            );
+            belag_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "teilung",
+                "Teilung",
+                &mut st.belag_felder,
+            );
+            belagsknopf(ui, atlas, theme, "belag.kanne", bx, y, row, pad, ctx, st);
+            y += row + pad * 0.5;
+        }
+        // Zeile 3: Abdruck und Alter — Stärke hier, Zeit dort.
+        if y + row <= body.bottom() - pad {
+            belag_feld(ui, atlas, fx, y, "staeke", "Stärke", &mut st.belag_felder);
+            belag_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "zeit",
+                "Alter",
+                &mut st.belag_felder,
+            );
+            belag_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "lebensdauer",
+                "Leben",
+                &mut st.belag_felder,
+            );
+            let w_a = belagsknopf(ui, atlas, theme, "belag.alter", bx, y, row, pad, ctx, st);
+            belagsknopf(
+                ui,
+                atlas,
+                theme,
+                "belag.abdruck",
+                bx - w_a - pad * 0.5,
+                y,
+                row,
+                pad,
+                ctx,
+                st,
+            );
+            y += row + pad * 0.5;
+        }
+        // Zeile 4: die Heilung — Kreis über dem Neuner-Ring.
+        if y + row <= body.bottom() - pad {
+            belag_feld(ui, atlas, fx, y, "x", "X", &mut st.belag_felder);
+            belag_feld(ui, atlas, fx + f + pad, y, "y", "Y", &mut st.belag_felder);
+            belag_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "radius",
+                "Radius",
+                &mut st.belag_felder,
+            );
+            belagsknopf(ui, atlas, theme, "belag.heilen", bx, y, row, pad, ctx, st);
+            y += row + pad * 0.5;
+        }
+        // Zeile 5: die Meldung — letzter Stempel; derselbe Knopf, noch
+        // einmal gedrückt, muss ihn wortgleich zurückgeben.
+        if y + row <= body.bottom() - pad {
+            belag_feld(
+                ui,
+                atlas,
+                fx,
+                y,
+                "stempel",
+                "Stempel — Meldung",
+                &mut st.belag_felder,
+            );
+            y += row + pad * 0.5;
+        }
+        y += pad * 0.5;
+    }
+
     // Knotenliste: die neuesten zuerst, eine Zeile je Knoten.
     let listen_y = y + pad;
     let mut y = body.bottom() - pad;
@@ -3564,6 +3736,154 @@ pub fn draw_material(
         let zeile = format!("#{id} {art} · {info}");
         ui.draw
             .text(atlas, 0, &zeile, body.x + pad, y, line_h, theme.colors.text);
+    }
+}
+
+// ── Kiste UE27: das Belag-Deck ─────────────────────────────────────────────
+//
+// Die sechs `belag.*`-Türen des Decal-Kästchens (M18, Kiste 7) sind
+// zustandslose Rechentüren — Treppe, Projektor, Abdruck, Muster, Zeit,
+// Heilung —, und keine hatte je ein Gesicht. Sie hängen unter dem
+// Material-Panel, denn jeder Wurf rubert an der Albedo der Wand, genau
+// dem Boden, den das Panel editiert. Hinter jedem Feld steht die Vorgabe
+// seiner Tür: was leer bleibt, ist der Tür eigene Wahl; nicht-numerischer
+// Text scheitert im Deck, bevor eine Tür etwas hört. Was jede Tür an
+// Stempel meldet, legt das Deck ins gemeinsame `stempel`-Feld — zweimal
+// gleiche Parameter müssen denselben Stempel zeigen, die Maus kann es
+// nachprüfen: zustandslos heißt bitgleich.
+
+/// Kiste UE27: die sechs Dokument-Türen des Belags.
+pub const BELAG_DOK_TUEREN: &[&str] = &[
+    "belag.stufe",
+    "belag.kanne",
+    "belag.abdruck",
+    "belag.muster",
+    "belag.alter",
+    "belag.heilen",
+];
+
+/// Kiste UE27: ein gerahmtes Feld des Belag-Decks aus der Gaben-Sammlung.
+fn belag_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) {
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    terrain_feld(ui, atlas, x, y, &format!("belag.{gabe}"), bes, &mut puffer);
+    felder.insert(gabe.into(), puffer);
+}
+
+/// Kiste UE26/27-Zwilling: Zahl aus dem Feld (endliche Kommazahl);
+/// Ganzzahligkeit und Hüterbereiche melden die Belag-Türen selbst
+/// offen — anders als beim Leitungsvertrag verwechseln sie Krummes
+/// nie mit Fehlendem.
+fn belag_zahl(feld: &str, text: &str) -> Result<f64, String> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or(format!("Feld '{feld}' ist keine Zahl: {text}"))
+}
+
+/// Kiste UE27: das Deck sammelt für jede Belag-Tür, was ihre Felder
+/// wirklich geben; ungegebene Gaben bleiben bei der Tür-Vorgabe. Das
+/// Zeitfeld heißt im Deck `zeit`, damit sein Rahmen-Key die Tür
+/// `belag.alter` nicht verkörpert.
+pub fn belag_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let gabe = |name: &str| {
+        st.belag_felder
+            .get(name)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let zahl = |name: &str| {
+        gabe(name)
+            .map(|t| belag_zahl(name, &t).map(|v| json!(v)))
+            .transpose()
+    };
+    let mut arg = serde_json::Map::new();
+    let schiebe = |key: &str, feld: &str, arg: &mut serde_json::Map<String, Value>| {
+        if let Some(v) = gabe(feld) {
+            arg.insert(key.into(), json!(v));
+        }
+    };
+    match tuer {
+        "belag.stufe" => {
+            if let Some(v) = zahl("browser")? {
+                arg.insert("browser".into(), v);
+            }
+        }
+        "belag.kanne" => {
+            schiebe("art", "art", &mut arg);
+            for (key, feld) in [
+                ("rand", "rand"),
+                ("saat", "saat"),
+                ("tiefe", "tiefe"),
+                ("teilung", "teilung"),
+            ] {
+                if let Some(v) = zahl(feld)? {
+                    arg.insert(key.into(), v);
+                }
+            }
+        }
+        "belag.abdruck" => {
+            schiebe("art", "art", &mut arg);
+            for (key, feld) in [
+                ("rand", "rand"),
+                ("staeke", "staeke"),
+                ("teilung", "teilung"),
+            ] {
+                if let Some(v) = zahl(feld)? {
+                    arg.insert(key.into(), v);
+                }
+            }
+        }
+        "belag.muster" => {
+            schiebe("art", "art", &mut arg);
+            if let Some(v) = zahl("saat")? {
+                arg.insert("saat".into(), v);
+            }
+        }
+        "belag.alter" => {
+            if let Some(v) = zahl("zeit")? {
+                arg.insert("alter".into(), v);
+            }
+            if let Some(v) = zahl("lebensdauer")? {
+                arg.insert("lebensdauer".into(), v);
+            }
+            schiebe("art", "art", &mut arg);
+        }
+        "belag.heilen" => {
+            for (key, feld) in [("x", "x"), ("y", "y"), ("radius", "radius")] {
+                if let Some(v) = zahl(feld)? {
+                    arg.insert(key.into(), v);
+                }
+            }
+            schiebe("art", "art", &mut arg);
+        }
+        other => return Err(format!("unbekannte Deck-Tür: {other}")),
+    }
+    Ok(Value::Object(arg))
+}
+
+/// Kiste UE27: derselbe Ausführ-Weg für Klick und Test — die Tat geht
+/// durch die Tür und meldet in die Konsole; was die Tür an Stempel
+/// meldet, wird zur Meldung des gemeinsamen Felds.
+fn belag_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match belag_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => {
+                st.log(format!("{tuer} → {}", summarize(&v)));
+                if let Some(s) = v.get("stempel").and_then(|h| h.as_str()) {
+                    st.belag_felder.insert("stempel".into(), s.to_string());
+                }
+            }
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
     }
 }
 
@@ -16864,6 +17184,197 @@ mod tests {
         // Eine fremde Deck-Tür erfindet das Deck nicht.
         assert!(matches!(
             draht_dok_argumente(&st, "draht.fremd"),
+            Err(e) if e.contains("unbekannte Deck-Tür")
+        ));
+    }
+
+    /// Kiste UE27: das Belag-Deck deckt genau die sechs `belag.*`-Türen
+    /// des Decal-Kästchens (M18, Kiste 7) — zustandslose Rechentüren,
+    /// keine ist neu erfunden. Der Audit meldet grün.
+    #[test]
+    fn belag_deck_deeckt_die_belag_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(BELAG_DOK_TUEREN.len(), 6, "genau sechs Dokument-Türen");
+        for tuer in BELAG_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Kiste UE27: jede Belag-Tür hat eine Vorgabe für jede Gabe — mit
+    /// leeren Feldern antworten darum alle sechs formfest. Mit vollen
+    /// Gaben (eigene Art, Zahlen, Maße) antworten ebenso alle formfest.
+    #[test]
+    fn belag_gaben_sind_formfest() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let leer = PanelState::default();
+        for tuer in BELAG_DOK_TUEREN {
+            ctx.call(*tuer, belag_dok_argumente(&leer, tuer).unwrap())
+                .unwrap_or_else(|e| panic!("{tuer}: {e}"));
+        }
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("browser".into(), "1".into());
+        felder.insert("art".into(), "spray".into());
+        felder.insert("saat".into(), "42".into());
+        felder.insert("rand".into(), "20".into());
+        felder.insert("tiefe".into(), "0.25".into());
+        felder.insert("teilung".into(), "3".into());
+        felder.insert("staeke".into(), "0.5".into());
+        felder.insert("zeit".into(), "15".into());
+        felder.insert("lebensdauer".into(), "30".into());
+        felder.insert("x".into(), "10".into());
+        felder.insert("y".into(), "8".into());
+        felder.insert("radius".into(), "5".into());
+        let st = PanelState {
+            belag_felder: felder,
+            ..Default::default()
+        };
+        for tuer in BELAG_DOK_TUEREN {
+            let arg = belag_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg) {
+                panic!("{tuer}: volle Gabe abgewiesen: {e}");
+            }
+        }
+    }
+
+    /// Kiste UE27: der Deck-Weg treibt die sechs Türen durch die echte
+    /// Registry — zustandslos heißt: zweimal gleiche Parameter, derselbe
+    /// Stempel im gemeinsamen Feld. Die Kernversprechen bleiben heilig:
+    /// keine Deckung außerhalb der Wurf-Box, Stärke 0 rubert kein Wort,
+    /// vergangen heißt verschwunden, der Heilkreis nimmt fünf und lässt
+    /// vier Ecken heilig. Ehrliche Absagen: krumme Ganzzahl, fremde Art
+    /// und Bereichssprung melden die Türen, nicht-numerischer Text das
+    /// Deck, bevor eine Tür etwas hört.
+    #[test]
+    fn belag_deck_treibt_die_wand() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let mut st = PanelState::default();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Treppe: derselbe Knopf, zweimal gedrückt, derselbe Stempel.
+        belag_dok_ausfuehren(&ctx, &mut st, "belag.stufe");
+        meldet(&st, "belag.stufe");
+        let erster = st.belag_felder["stempel"].clone();
+        assert!(!erster.is_empty(), "Stempel gemeldet");
+        belag_dok_ausfuehren(&ctx, &mut st, "belag.stufe");
+        assert_eq!(st.belag_felder["stempel"], erster, "zustandslos");
+        // Kanne: Lokalitätsbeweis — kein Texel außerhalb der Box rubert.
+        let kanne = ctx
+            .call(
+                "belag.kanne",
+                belag_dok_argumente(&st, "belag.kanne").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(kanne["sickert"], json!(0), "{kanne}");
+        assert!(kanne["treffende"].as_u64().unwrap() > 0, "{kanne}");
+        belag_dok_ausfuehren(&ctx, &mut st, "belag.kanne");
+        meldet(&st, "belag.kanne");
+        // Abdruck: bei Stärke 0 rubert kein Wort — alle Texel heilig.
+        st.belag_felder.insert("staeke".into(), "0".into());
+        let still = ctx
+            .call(
+                "belag.abdruck",
+                belag_dok_argumente(&st, "belag.abdruck").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(still["verdunkelt"], json!(0), "{still}");
+        assert_eq!(still["heller"], json!(0), "{still}");
+        assert_eq!(still["heilig"], json!(1536), "{still}");
+        st.belag_felder.insert("staeke".into(), "1".into());
+        belag_dok_ausfuehren(&ctx, &mut st, "belag.abdruck");
+        meldet(&st, "belag.abdruck");
+        // Muster: drei Arten treffen verschieden viel.
+        st.belag_felder.insert("art".into(), "spray".into());
+        let muster = ctx
+            .call(
+                "belag.muster",
+                belag_dok_argumente(&st, "belag.muster").unwrap(),
+            )
+            .unwrap();
+        assert_ne!(
+            muster["blut_treffende"], muster["spray_treffende"],
+            "{muster}"
+        );
+        belag_dok_ausfuehren(&ctx, &mut st, "belag.muster");
+        meldet(&st, "belag.muster");
+        // Alter: vergangen heißt verschwunden — ohne jedes Raten.
+        st.belag_felder.insert("zeit".into(), "60".into());
+        st.belag_felder.insert("lebensdauer".into(), "60".into());
+        let alt = ctx
+            .call(
+                "belag.alter",
+                belag_dok_argumente(&st, "belag.alter").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(alt["verschwunden"], json!(true), "{alt}");
+        belag_dok_ausfuehren(&ctx, &mut st, "belag.alter");
+        meldet(&st, "belag.alter");
+        // Heilen: der Kreis nimmt Mitte und Kanten, die Ecken bleiben.
+        belag_dok_ausfuehren(&ctx, &mut st, "belag.heilen");
+        meldet(&st, "belag.heilen");
+        let heil = ctx
+            .call(
+                "belag.heilen",
+                belag_dok_argumente(&st, "belag.heilen").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(heil["entfernte"], json!(5), "{heil}");
+        assert_eq!(heil["ueberlebende"], json!(4), "{heil}");
+        // Ehrliche Absagen: krumme Ganzzahl und Bereichssprung mahnt
+        // die Tür offen, nicht-numerischen Text fängt das Deck ab.
+        st.log.clear();
+        st.belag_felder.insert("browser".into(), "0.5".into());
+        belag_dok_ausfuehren(&ctx, &mut st, "belag.stufe");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("belag.stufe FEHLER") && l.contains("ganze Zahl")),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.belag_felder.insert("browser".into(), "1".into());
+        st.belag_felder.insert("x".into(), "99".into());
+        belag_dok_ausfuehren(&ctx, &mut st, "belag.heilen");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("belag.heilen FEHLER") && l.contains("ganze Zahl")),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.belag_felder.insert("x".into(), "".into());
+        st.belag_felder.insert("tiefe".into(), "abc".into());
+        belag_dok_ausfuehren(&ctx, &mut st, "belag.kanne");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("belag.kanne FEHLER")
+                    && l.contains("Feld 'tiefe' ist keine Zahl")),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.belag_felder.insert("tiefe".into(), "".into());
+        st.belag_felder.insert("art".into(), "quatsch".into());
+        belag_dok_ausfuehren(&ctx, &mut st, "belag.muster");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("belag.muster FEHLER") && l.contains("'art'")),
+            "{:?}",
+            st.log
+        );
+        // Eine fremde Deck-Tür erfindet das Deck nicht.
+        assert!(matches!(
+            belag_dok_argumente(&st, "belag.fremd"),
             Err(e) if e.contains("unbekannte Deck-Tür")
         ));
     }
