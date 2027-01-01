@@ -1182,6 +1182,13 @@ impl EditorContext {
                 .expect("Stufe-1-Plugins müssen sich an der Naht anmelden");
             tracing::info!(plugins = ?angemeldet, "Naht-Plugins angemeldet");
         }
+        // Kiste UE25: Die Agent-Streaming-Welt (M3) hängt damit an der
+        // Tafel — zwölf `world.*`-Türen, angemeldet über die bestehende
+        // Anmeldung `re_agent::register_world_tools`. Keine neue Tür wird
+        // erfunden: die zwölf existieren längst, sie waren von hier nur
+        // nie aufrufbar. Die Sitzung streamt denselben Grund wie der
+        // Viewport (`re_world::relief`, aktueller Weltgleichklang).
+        crate::welt_strom::anmelden(&mut capabilities);
         // Stufe-2-Türen (ADR-0007, Feature `dynamic`): plugin.load und
         // plugin.list. Ohne das Feature gibt es dieses Modul und diese
         // Türen nicht — der Editor bleibt dann rein statisch.

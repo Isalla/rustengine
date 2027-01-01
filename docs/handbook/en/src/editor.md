@@ -529,11 +529,43 @@ panel was added, so the registry still counts 398 tools and 26 panels,
 all image pins stayed bit-identical, and the doors without a widget
 dropped from 132 to 127.
 
+Kiste UE25 bolted the streaming world onto the PCG workbench. The
+twelve `world.*` doors of the agent streaming world (M3) had existed
+all along — `re_agent` registers them for any host owning a
+`WorldSession` — yet only the agent test rig had ever called them.
+This box mounts them: the editor boots a real world session
+(`crate::welt_strom`) and registers the doors through that existing
+registration, inventing not a single new one. The session streams the
+same ground the viewport terrain draws: every cell's payload carries
+the height from `re_world::relief` at its centre, so a project that
+turns the world-chord seed turns the streamed cells with it. A
+three-level clipmap (64 m cells, radius two) with an 8 MiB budget
+loads cells deterministically and instantly — the streamer's budget,
+priority and LRU rules untouched — and the HLOD list honestly reports
+zero clusters until a bake fills them. The deck hangs under the workbench
+plan in four rows: a camera row (world x/z) that sets the anchor and
+ticks the world, a tempo row (dt) reading relief height and the cell
+under a point, a cell-address row (level, cell x/z) listing resident
+cells and one cell's streaming state, and an instance row spawning,
+moving, listing and removing instances beside the cluster and
+overview reads. Raw door ids are the button keys again; a missing
+must-have gift fails at the door with its own open message, a crooked
+number or whole number fails in the deck before a gift reaches a
+door. Three tests hold the box: the twelve-door table against the
+registry, full gifts well-formed against every door, and a driving
+test on the real world — camera to 400/0, two ticks make a cell
+resident in state `ready`, height and cell read back, an instance
+born, moved, listed and buried, plus the honest refusals: a missing
+x, a crooked x, a negative tick, a crooked level. Twelve doors moved
+into the registry (398 → 410 tools, 26 panels unchanged), every image
+pin stayed bit-identical, and the doors without a widget dropped from
+127 to 115.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,
-every door auditable (`editor.registry.audit`: 398 tools / 26 panels /
-zero problems, December 2026). The editor even boots its own intro: when
+every door auditable (`editor.registry.audit`: 410 tools / 26 panels /
+zero problems, January 2027). The editor even boots its own intro: when
 the project's sequence library names a sequence, the cutscene player
 drives the first frames — and stays silent when none is set.
 

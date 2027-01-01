@@ -228,6 +228,13 @@ pub struct PanelState {
     /// als Paarliste `name=…,ereignis=…,gewinn=…,signal=…,blende=…`
     /// durch `;` getrennt, anfang, schicht, sanft, signal).
     pub partitur_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE25: Felder des Welt-Strom-Decks (x, z, dt, ebene, zx, zz,
+    /// sichtbar, id — gemeinsame Welt-Koordinaten für Höhe, Zelle,
+    /// Kamera-Anker und Instanzen).
+    pub welt_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE25: Klick-Wunsch des Welt-Decks; der nächste Durchgang
+    /// fuellt die Argumente aus den Feldern und fuehrt durch die Tür.
+    pub welt_klick: Option<String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -4759,9 +4766,141 @@ fn pcg_uebernehmen(st: &mut PanelState) {
     }
 }
 
+// ── Kiste UE25: das Welt-Strom-Deck ────────────────────────────────────────
+//
+// Die zwölf `world.*`-Türen der Agent-Streaming-Welt (M3) stehen seit diesem
+// Kasten im Register des Editors (`crate::welt_strom` meldet sie an) — hier
+// bekommen sie ihr Gesicht: unter der PCG-Werkbank, deren Marsch das Zellwerk
+// schon zeigte. Leere Gaben lassen der Tür ihre Pflicht — fehlt sie, sagt die
+// Tür offen `Parameter '…' fehlt`; krumme Gaben scheitern im Deck, bevor sie
+// eine Tür sehen.
+
+/// Kiste UE25: die zwölf Dokument-Türen der Streaming-Welt.
+pub const WELT_DOK_TUEREN: &[&str] = &[
+    "world.camera.set",
+    "world.tick",
+    "world.stats",
+    "world.height",
+    "world.cell.at",
+    "world.cell.state",
+    "world.cells.resident",
+    "world.hlod.list",
+    "world.instance.spawn",
+    "world.instance.move",
+    "world.instance.remove",
+    "world.instances.list",
+];
+
+/// Kiste UE25: ein gerahmtes Feld des Welt-Decks aus der Gaben-Sammlung.
+fn welt_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) {
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    terrain_feld(ui, atlas, x, y, &format!("welt.{gabe}"), bes, &mut puffer);
+    felder.insert(gabe.into(), puffer);
+}
+
+/// Kiste UE25: ganze Zahl aus dem Feld — Zell-Adressen, Ebenen und
+/// Instanz-Nummern sind Ganzzahlen; Krummes meldet offen.
+fn welt_ganze(feld: &str, text: &str) -> Result<i64, String> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && v.fract() == 0.0 && v.abs() < (i64::MAX as f64))
+        .map(|v| v as i64)
+        .ok_or(format!("Feld '{feld}' ist keine ganze Zahl: {text}"))
+}
+
+/// Kiste UE25: das Deck sammelt für jede Welt-Tür, was seine Felder wirklich
+/// geben; ungegebene Gaben bleiben bei der Tür-Pflicht.
+pub fn welt_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let gabe = |name: &str| {
+        st.welt_felder
+            .get(name)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let zahl = |name: &str| gabe(name).map(|t| voice_zahl(name, &t)).transpose();
+    let ganze = |name: &str| gabe(name).map(|t| welt_ganze(name, &t)).transpose();
+    let mut arg = serde_json::Map::new();
+    match tuer {
+        "world.stats" | "world.instances.list" => {}
+        "world.tick" => {
+            if let Some(v) = zahl("dt")? {
+                arg.insert("dt".into(), json!(v));
+            }
+        }
+        "world.height" | "world.cell.at" | "world.camera.set" | "world.instance.spawn" => {
+            if let Some(v) = zahl("x")? {
+                arg.insert("x".into(), json!(v));
+            }
+            if let Some(v) = zahl("z")? {
+                arg.insert("z".into(), json!(v));
+            }
+        }
+        "world.cell.state" => {
+            if let Some(v) = ganze("ebene")? {
+                arg.insert("ebene".into(), json!(v));
+            }
+            if let Some(v) = ganze("zx")? {
+                arg.insert("x".into(), json!(v));
+            }
+            if let Some(v) = ganze("zz")? {
+                arg.insert("z".into(), json!(v));
+            }
+        }
+        "world.cells.resident" => {
+            if let Some(v) = ganze("ebene")? {
+                arg.insert("ebene".into(), json!(v));
+            }
+        }
+        "world.hlod.list" => {
+            if let Some(s) = gabe("sichtbar") {
+                arg.insert("nur_sichtbare".into(), json!(voice_janein("sichtbar", &s)?));
+            }
+        }
+        "world.instance.move" => {
+            if let Some(v) = ganze("id")? {
+                arg.insert("id".into(), json!(v));
+            }
+            if let Some(v) = zahl("x")? {
+                arg.insert("x".into(), json!(v));
+            }
+            if let Some(v) = zahl("z")? {
+                arg.insert("z".into(), json!(v));
+            }
+        }
+        "world.instance.remove" => {
+            if let Some(v) = ganze("id")? {
+                arg.insert("id".into(), json!(v));
+            }
+        }
+        other => return Err(format!("unbekannte Deck-Tür: {other}")),
+    }
+    Ok(Value::Object(arg))
+}
+
+/// Kiste UE16/…/UE24/UE25: derselbe Ausführ-Weg für Klick
+/// und Test — die Tat geht durch die Tür und meldet in die Konsole.
+fn welt_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match welt_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
 /// Die PCG-Werkbank (Kiste UE12): alle prozeduralen Tueren ueber ein
 /// Dokument, scrollend, Meldungen im Berichtfeld. Nichts hier erfindet
 /// Wirkungen — jede Zeile ruft eine Tuer, die es schon gab.
+/// Kiste UE25 hängt am Fuß das Welt-Strom-Deck an.
 pub fn draw_pcg(
     ui: &mut Ui,
     pl: &PanelPlacement,
@@ -4784,6 +4923,10 @@ pub fn draw_pcg(
             pcg_ausfuehren(ctx, st, &tuer);
         }
     }
+    // Kiste UE25: auch das Welt-Deck arbeitet seinen Klick vor.
+    if let Some(tuer) = st.welt_klick.take() {
+        welt_dok_ausfuehren(ctx, st, &tuer);
+    }
 
     let plan = pcg_plan(ctx);
     let bericht_zeilen = if st.pcg_ber.is_empty() {
@@ -4794,6 +4937,8 @@ pub fn draw_pcg(
     };
     let aktion_h = row * 2.0 + pad * 0.5;
     let mut hoehe = bericht_zeilen + aktion_h + pad;
+    // Kiste UE25: das Welt-Strom-Deck am Fuß — Titel plus vier Zeilen.
+    hoehe += line_h + pad * 0.5 + 4.0 * (row + pad * 0.5);
     for p in &plan {
         hoehe += match p {
             WerkbankPunkt::Titel(_) => row + pad * 0.5,
@@ -4914,6 +5059,138 @@ pub fn draw_pcg(
                 }
                 y += row;
             }
+        }
+    }
+
+    // ── Kiste UE25: das Welt-Strom-Deck ───────────────────────────────────
+    // Die zwölf world.*-Türen der Agent-Streaming-Welt (M3) unter dem
+    // Werkbank-Plan: Kamera setzen, Ticks treiben, Höhe und Zelle lesen,
+    // HLOD und Residentes auflisten, Instanzen gebären, wandern, sterben.
+    // Leere Gaben lassen der Tür ihre Pflicht, krumme scheitern offen,
+    // bevor eine Gabe die Tür erreicht.
+    y += pad * 0.5;
+    ui.draw
+        .text(atlas, 1, "Dokument-Deck", x, y, line_h, theme.colors.text);
+    y += line_h + pad * 0.5;
+    let df = (breite - 208.0) / 3.0;
+    let bx = body.right() - pad;
+    // Zeile 1: die Kamera führen und die Welt antreiben (x, z).
+    {
+        welt_feld(ui, atlas, x, y, "x", "X (m)", &mut st.welt_felder);
+        welt_feld(
+            ui,
+            atlas,
+            x + df + pad,
+            y,
+            "z",
+            "Z (m)",
+            &mut st.welt_felder,
+        );
+        let w_tick = atlas.measure(0, theme.label("world.tick"), 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "world.tick",
+            Rect::new(bx - w_tick, y, w_tick, row),
+            theme.label("world.tick"),
+        ) {
+            st.welt_klick = Some("world.tick".into());
+        }
+        let k = theme.label("world.camera.set");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "world.camera.set",
+            Rect::new(bx - w_tick - pad - w, y, w, row),
+            k,
+        ) {
+            st.welt_klick = Some("world.camera.set".into());
+        }
+        y += row + pad * 0.5;
+    }
+    // Zeile 2: den Takt setzen und Boden wie Zelle am Punkt lesen (dt).
+    {
+        welt_feld(ui, atlas, x, y, "dt", "dt (s)", &mut st.welt_felder);
+        let w_h = atlas.measure(0, theme.label("world.height"), 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "world.height",
+            Rect::new(bx - w_h, y, w_h, row),
+            theme.label("world.height"),
+        ) {
+            st.welt_klick = Some("world.height".into());
+        }
+        let k = theme.label("world.cell.at");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button("world.cell.at", Rect::new(bx - w_h - pad - w, y, w, row), k) {
+            st.welt_klick = Some("world.cell.at".into());
+        }
+        y += row + pad * 0.5;
+    }
+    // Zeile 3: Zell-Adressen und Ebenen lesen (ebene, zx, zz).
+    {
+        welt_feld(ui, atlas, x, y, "ebene", "Ebene", &mut st.welt_felder);
+        welt_feld(
+            ui,
+            atlas,
+            x + df + pad,
+            y,
+            "zx",
+            "Zell-X",
+            &mut st.welt_felder,
+        );
+        welt_feld(
+            ui,
+            atlas,
+            x + 2.0 * (df + pad),
+            y,
+            "zz",
+            "Zell-Z",
+            &mut st.welt_felder,
+        );
+        let w_r = atlas.measure(0, theme.label("world.cells.resident"), 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "world.cells.resident",
+            Rect::new(bx - w_r, y, w_r, row),
+            theme.label("world.cells.resident"),
+        ) {
+            st.welt_klick = Some("world.cells.resident".into());
+        }
+        let k = theme.label("world.cell.state");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "world.cell.state",
+            Rect::new(bx - w_r - pad - w, y, w, row),
+            k,
+        ) {
+            st.welt_klick = Some("world.cell.state".into());
+        }
+        y += row + pad * 0.5;
+    }
+    // Zeile 4: Instanzen treiben und die Ferne auflisten (id, sichtbar).
+    {
+        welt_feld(ui, atlas, x, y, "id", "Instanz", &mut st.welt_felder);
+        welt_feld(
+            ui,
+            atlas,
+            x + df + pad,
+            y,
+            "sichtbar",
+            "HLOD nur sichtbar",
+            &mut st.welt_felder,
+        );
+        let mut kante = bx;
+        for tuer in [
+            "world.stats",
+            "world.hlod.list",
+            "world.instance.spawn",
+            "world.instance.move",
+            "world.instances.list",
+            "world.instance.remove",
+        ] {
+            let k = theme.label(tuer);
+            let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+            kante -= w;
+            if ui.button(tuer, Rect::new(kante, y, w, row), k) {
+                st.welt_klick = Some(tuer.into());
+            }
+            kante -= pad;
         }
     }
     ui.draw.pop_clip();
@@ -15499,5 +15776,189 @@ mod tests {
             .iter()
             .any(|l| l.contains("partitur.start FEHLER") && l.contains("ist kein Ja/Nein")));
         let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Kiste UE25: das Welt-Strom-Deck deckt genau die zwölf `world.*`-
+    /// Türen der Agent-Streaming-Welt — sie stehen seit dieser Kiste im
+    /// Register jedes Bootes (crate::welt_strom meldet sie über die
+    /// bestehende Anmeldung an, keine Tür ist neu erfunden). Der Audit
+    /// meldet grün.
+    #[test]
+    fn welt_deck_deeckt_die_world_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(WELT_DOK_TUEREN.len(), 12, "genau zwölf Dokument-Türen");
+        for tuer in WELT_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Marken echter Formfehler (Gestalt-Absagen der Welt-Türen und des
+    /// Decks). Domain-Absagen („keine Instanz mit id …") sind keine.
+    fn welt_formfehler(e: &str) -> bool {
+        [
+            "Parameter '",
+            "Feld '",
+            "ist keine",
+            "ist kein Ja/Nein",
+            "muessen endliche",
+            "muss eine endliche",
+            "unbekannte Deck-Tür",
+        ]
+        .iter()
+        .any(|marke| e.contains(marke))
+    }
+
+    /// Kiste UE25: mit vollen Gaben baut das Deck für jede Welt-Tür
+    /// formfeste Argumente — keine Tür weist die Gestalt zurück. Eine
+    /// adrett gesetzte Zell-Adresse ist als `none` antwortend Domain,
+    /// kein Formfehler; Instanz-Nummern aus fremden Sitzungen likewise.
+    #[test]
+    fn welt_gaben_sind_formfest() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("x".into(), "120.0".into());
+        felder.insert("z".into(), "-80.0".into());
+        felder.insert("dt".into(), "0.016".into());
+        felder.insert("ebene".into(), "0".into());
+        felder.insert("zx".into(), "1".into());
+        felder.insert("zz".into(), "-1".into());
+        felder.insert("sichtbar".into(), "ja".into());
+        felder.insert("id".into(), "0".into());
+        let st = PanelState {
+            welt_felder: felder,
+            ..Default::default()
+        };
+        for tuer in WELT_DOK_TUEREN {
+            let arg = welt_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg.clone()) {
+                assert!(!welt_formfehler(&e), "{tuer}: Formfehler {e}");
+            }
+        }
+    }
+
+    /// Kiste UE25: der Deck-Weg treibt die zwölf Türen durch die echte
+    /// Welt — Kamera setzen, Ticks laden Zellen, Höhe und Zelle lesen,
+    /// Residentes und Zell-Zustand auflisten, die HLOD-Ferne ehrlich
+    /// melden, eine Instanz gebären, wandern und sterben lassen; dazu
+    /// die ehrlichen Absagen: fehlende Gabe vor der Tür, krumme Zahl,
+    /// negativer Takt.
+    #[test]
+    fn welt_deck_treibt_die_world_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let mut st = PanelState::default();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Leere Pflichtgaben scheitern offen, bevor die Tür etwas tut.
+        welt_dok_ausfuehren(&ctx, &mut st, "world.camera.set");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("world.camera.set FEHLER") && l.contains("Parameter 'x' fehlt")));
+        st.log.clear();
+        st.welt_felder.insert("x".into(), "krumm".into());
+        st.welt_felder.insert("z".into(), "0".into());
+        welt_dok_ausfuehren(&ctx, &mut st, "world.camera.set");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("world.camera.set FEHLER") && l.contains("Feld 'x' ist keine")));
+        st.log.clear();
+        // Kamera auf 400/0 führen, dann zwei Takte: starten, landen.
+        st.welt_felder.insert("x".into(), "400".into());
+        welt_dok_ausfuehren(&ctx, &mut st, "world.camera.set");
+        meldet(&st, "world.camera.set");
+        st.welt_felder.insert("dt".into(), "0.25".into());
+        welt_dok_ausfuehren(&ctx, &mut st, "world.tick");
+        meldet(&st, "world.tick");
+        st.log.clear();
+        welt_dok_ausfuehren(&ctx, &mut st, "world.tick");
+        let zweiter = st
+            .log
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("world.tick →"))
+            .unwrap()
+            .clone();
+        assert!(zweiter.contains("geladen"), "{zweiter}");
+        // Boden und Zelle am Punkt.
+        st.welt_felder.insert("x".into(), "120".into());
+        st.welt_felder.insert("z".into(), "-80".into());
+        welt_dok_ausfuehren(&ctx, &mut st, "world.height");
+        meldet(&st, "world.height");
+        welt_dok_ausfuehren(&ctx, &mut st, "world.cell.at");
+        meldet(&st, "world.cell.at");
+        // Was resident ist und in welchem Zustand eine adrette Zelle steht.
+        st.welt_felder.insert("ebene".into(), "0".into());
+        welt_dok_ausfuehren(&ctx, &mut st, "world.cells.resident");
+        meldet(&st, "world.cells.resident");
+        let resident = ctx.call("world.cells.resident", json!({})).unwrap();
+        assert!(resident["anzahl"].as_u64().unwrap() > 0, "{resident}");
+        let zelle = resident["zellen"][0].clone();
+        let mut f = st.welt_felder.clone();
+        f.insert("zx".into(), zelle["x"].to_string());
+        f.insert("zz".into(), zelle["z"].to_string());
+        let zustand = ctx
+            .call(
+                "world.cell.state",
+                json!({ "ebene": 0, "x": zelle["x"], "z": zelle["z"] }),
+            )
+            .unwrap();
+        assert_eq!(zustand["zustand"], json!("ready"), "{zustand}");
+        st.welt_felder.insert("zx".into(), "1".into());
+        st.welt_felder.insert("zz".into(), "1".into());
+        welt_dok_ausfuehren(&ctx, &mut st, "world.cell.state");
+        meldet(&st, "world.cell.state");
+        // Die Ferne: ohne gebackene Cluster meldet die Liste ehrlich null.
+        st.welt_felder.insert("sichtbar".into(), "nein".into());
+        welt_dok_ausfuehren(&ctx, &mut st, "world.hlod.list");
+        meldet(&st, "world.hlod.list");
+        // Instanzen: gebären, Listen, wandern, sterben.
+        welt_dok_ausfuehren(&ctx, &mut st, "world.instance.spawn");
+        let spawn = st
+            .log
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("world.instance.spawn →"))
+            .unwrap()
+            .clone();
+        assert!(spawn.contains("id"), "{spawn}");
+        st.welt_felder.insert("id".into(), "0".into());
+        welt_dok_ausfuehren(&ctx, &mut st, "world.instance.move");
+        meldet(&st, "world.instance.move");
+        welt_dok_ausfuehren(&ctx, &mut st, "world.instances.list");
+        meldet(&st, "world.instances.list");
+        let liste = ctx.call("world.instances.list", json!({})).unwrap();
+        assert_eq!(liste["instanzen"][0]["x"], json!(120.0), "{liste}");
+        welt_dok_ausfuehren(&ctx, &mut st, "world.instance.remove");
+        meldet(&st, "world.instance.remove");
+        assert_eq!(
+            ctx.call("world.instances.list", json!({})).unwrap()["anzahl"],
+            json!(0)
+        );
+        welt_dok_ausfuehren(&ctx, &mut st, "world.stats");
+        meldet(&st, "world.stats");
+        // Krummer Takt: negativ ist keine Weltzeit.
+        st.log.clear();
+        st.welt_felder.insert("dt".into(), "-1".into());
+        welt_dok_ausfuehren(&ctx, &mut st, "world.tick");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("world.tick FEHLER") && l.contains("muss eine endliche")));
+        // Krumme Zell-Adresse: das Deck fängt sie, bevor die Tür sie sähe.
+        st.log.clear();
+        st.welt_felder.insert("ebene".into(), "halbe".into());
+        welt_dok_ausfuehren(&ctx, &mut st, "world.cells.resident");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("world.cells.resident FEHLER") && l.contains("Feld 'ebene' ist")));
     }
 }

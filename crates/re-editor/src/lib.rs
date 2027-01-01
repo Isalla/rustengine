@@ -78,6 +78,7 @@ pub mod vorlage;
 pub mod vsm;
 pub mod wasmplug;
 pub mod wasser;
+pub mod welt_strom;
 pub mod weltuhr;
 pub mod wetter;
 pub mod windfeld;

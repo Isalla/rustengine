@@ -559,11 +559,44 @@ krummes Ja/Nein. Kein Panel kam hinzu, darum zählt das Register
 weiter 398 Tools und 26 Panels, alle Bild-Pins blieben bitgleich, und
 die Türen ohne Widget fielen von 132 auf 127.
 
+Kiste UE25 schraubte die Streaming-Welt unter die PCG-Werkbank. Die
+zwölf `world.*`-Türen der Agent-Streaming-Welt (M3) gab es längst —
+`re_agent` meldet sie für jeden Wirt an, der eine `WorldSession`
+besitzt —, doch nur das Test-Revers des Agenten hatte sie je gerufen.
+Diese Kiste montiert sie: Der Editor bootet eine echte Welt-Sitzung
+(`crate::welt_strom`) und meldet die Türen über genau diese bestehende
+Anmeldung an — keine einzige Tür wird erfunden. Die Sitzung streamt
+denselben Grund wie das Viewport-Relief: Jede Zelle trägt die
+Bodenhöhe aus `re_world::relief` in ihrer Mitte, kehrt ein Projekt den
+Weltgleichklang-Samen um, kehren die gestreamten Zellen mit. Ein
+Clipmap über drei Ebenen (64-m-Zellen, Radius zwei) mit 8 MiB Budget
+lädt Zellen deterministisch und sofort — Budget-, Prioritäts- und
+LRU-Regelwerk des Streamers unberührt — und die HLOD-Liste meldet
+ehrlich null Cluster, bis ein Backofen sie füllt. Das Deck hängt in
+vier Zeilen unter dem Werkbank-Plan: eine Kamera-Zeile (Welt-x/z), die
+den Anker setzt und die Welt antreibt, eine Takt-Zeile (dt), die
+Bodenhöhe und die Zelle unter einem Punkt liest, eine Zell-Adress-
+Zeile (Ebene, Zell-x/z), die residente Zellen und den Zustand einer
+Zelle meldet, und eine Instanz-Zeile, die Instanzen gebären, umsetzen,
+auflisten und begraben lässt, nebens dem Cluster- und Überblicks-Lesen.
+Wieder sind die rohen Tür-IDs die Knopfschlüssel; eine fehlende
+Pflichtgabe scheitert mit der offenen Absage der Tür selbst, eine
+krumme Zahl oder krumme Ganzzahl scheitert im Deck, bevor eine Gabe
+die Tür erreicht. Drei Tests halten die Kiste: die Zwölfertür-Tabelle
+gegen die Registry, volle Gaben formfest gegen jede Tür und ein
+Treibtest auf der echten Welt — Kamera auf 400/0, zwei Takte machen
+eine Zelle resident im Zustand `ready`, Höhe und Zelle gelesen, eine
+Instanz geboren, umgesetzt, aufgelistet und begraben — samt der
+ehrlichen Absagen: fehlendes x, krummes x, negativer Takt, krumme
+Ebene. Zwölf Türen einzogen ins Register (398 → 410 Tools, 26 Panels
+unverändert), jeder Bild-Pin blieb bitgleich, und die Türen ohne
+Widget fielen von 127 auf 115.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine
-Tür, jede Tür prüfbar (`editor.registry.audit`: 398 Tools / 26 Panels
-/ null Probleme, Dezember 2026). Der Editor bootet sogar seine eigene Intro:
+Tür, jede Tür prüfbar (`editor.registry.audit`: 410 Tools / 26 Panels
+/ null Probleme, Januar 2027). Der Editor bootet sogar seine eigene Intro:
 nennt die Sequenz-Bibliothek des Projekts eine Folge, spielt der
 Zwischensequenz-Spieler die ersten Frames — und bleibt sonst stumm.
 

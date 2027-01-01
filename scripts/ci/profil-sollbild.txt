@@ -1,7 +1,14 @@
 # Sollbild der Registry-Audits — je Profil: werkzeuge panels probleme
 #
 # Gemessen auf dem Build-Rechner (x86_64, rust 1.98.1), zuletzt
-# nachgezogen am 2026-12-30 mit dem System-Panel (`sys`, Kiste UE17:
+# nachgezogen am 2027-01-01 mit der Streaming-Welt (Kiste UE25:
+# +12 Türen in jedem Profil — die zwölf `world.*`-Türen der Agent-
+# Streaming-Welt (M3) meldet der Editor jetzt über die bestehende
+# Anmeldung `re_agent::register_world_tools` an eine eigene Sitzung
+# (`crate::welt_strom`, Relief-Grund wie im Viewport); keine Tür ist
+# neu erfunden, ihr Gesicht hängt als Welt-Strom-Deck unter der PCG-
+# Werkbank, die Panelzahl bleibt 26 und die Bild-Pins bitgleich).
+# Davor am 2026-12-30 mit dem System-Panel (`sys`, Kiste UE17:
 # +1 Panel in jedem Profil — die System-Türen (7 Stueck `editor.*`,
 # 7 Stueck `plugin.*`) bekamen ein Gesicht über genau diesen Türen,
 # keine neue Tür; die Fläche ist nie vorgegeben sichtbar, die Bild-Pins
@@ -49,11 +56,11 @@
 # rechnet, spricht nie).
 #
 # profil              werkzeuge panels probleme
-default 398       26     0
-sound 398       26     0
-dynamic 400       26     0
-dynamic+hello 401       26     0
-wasm 398       26     0
-wasm+gast 398       26     0
-dynamic+wasm 400       26     0
-dynamic+wasm+voll 401       26     0
+default 410       26     0
+sound 410       26     0
+dynamic 412       26     0
+dynamic+hello 413       26     0
+wasm 410       26     0
+wasm+gast 410       26     0
+dynamic+wasm 412       26     0
+dynamic+wasm+voll 413       26     0
