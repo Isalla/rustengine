@@ -506,6 +506,29 @@ headless, never this panel, so all four image pins stayed
 bit-identical, the registry still counts 398 tools and 26 panels, and
 the doors without a widget dropped from 137 to 132.
 
+Kiste UE24 hung the score deck under the sound desk. Five `partitur.*`
+doors of the responsive score — lay out the layers, start one voice,
+turn the mood on a gameplay signal, read the honest state, export the
+score into the project sheet — had never met a mouse. The panel already
+owned the live mixer the score lays over, so the deck joined its
+scroll rather than adding a face: a layers row whose `name=…,ereignis=…;…`
+pair-list the deck parses into the layer objects the door wants, a
+start row with the layer name and a soft-start word, a signal row that
+turns the mood and reads the state side by side, and a sheet row that
+exports into the loaded project — refusing openly while no project is
+open. Raw door ids are the button keys again, so the audit sees exactly
+what the mouse presses, and an empty must-have list, a crooked number
+or a crooked yes/no fails openly in the log before a gift ever reaches
+a door. Three tests hold the box: the table against the registry, full
+arguments well-formed against every door, and a driving test on the
+real score — two events into the audio document, layers laid out, the
+hard start run, the mood turned over its bound signal, the state
+read, the sheet exported into a fresh project — plus the honest
+refusals: an empty layer list, a crooked gain, a crooked yes/no. No
+panel was added, so the registry still counts 398 tools and 26 panels,
+all image pins stayed bit-identical, and the doors without a widget
+dropped from 132 to 127.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,

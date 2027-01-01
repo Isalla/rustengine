@@ -534,6 +534,31 @@ darum blieben alle vier Bild-Pins bitgleich, das Register zählt weiter
 398 Tools und 26 Panels, und die Türen ohne Widget fielen von 137 auf
 132.
 
+Kiste UE24 hing das Partitur-Deck unter das Klang-Pult. Fünf
+`partitur.*`-Türen der antwortenden Musik — die Schichten aufstellen,
+eine Stimme anwerfen, die Stimmung über ein Spiel-Signal umschlagen,
+den ehrlichen Stand lesen, die Partitur ins Projekt-Blatt schreiben —
+hatten nie eine Maus gesehen. Das Panel besaß längst den Live-Mischer,
+über den die Partitur gelegt wird, darum setzte das Deck in deren
+Rollen, nicht eine neue Fläche: eine Schichten-Zeile, deren Paarliste
+`name=…,ereignis=…;…` das Deck in die Schicht-Objekte der Tür zerlegt,
+eine Start-Zeile mit Schichtname und Sanft-Wort, eine Signal-Zeile,
+die Stimmung und Stand nebeneinander treibt, und eine Blatt-Zeile, die
+ins geladene Projekt exportiert — und offen abweist, solange kein
+Projekt offen ist. Wieder sind die rohen Tür-IDs die Knopfschlüssel,
+damit das Audit genau sieht, was die Maus drückt, und eine leer
+gelassene Pflichtliste, eine krumme Zahl oder ein krummes Ja/Nein
+scheitert offen im Protokoll, bevor eine Gabe die Tür erreicht. Drei
+Tests halten die Kiste: die Tabelle gegen die Registry, volle Gaben
+formfest gegen jede Tür und ein Treibtest auf der echten Partitur —
+zwei Ereignisse ins Audio-Dokument, Schichten gestellt, der harte
+Start gerufen, die Stimmung über ihr gebundenes Signal geschlagen,
+der Stand gelesen, das Blatt in ein frisches Projekt geschrieben —
+samt der ehrlichen Absagen: leere Schichtliste, krummer Gewinn,
+krummes Ja/Nein. Kein Panel kam hinzu, darum zählt das Register
+weiter 398 Tools und 26 Panels, alle Bild-Pins blieben bitgleich, und
+die Türen ohne Widget fielen von 132 auf 127.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine

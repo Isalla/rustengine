@@ -224,6 +224,10 @@ pub struct PanelState {
     /// staerke, samen, schub, zeit, x, z, y, tragmass, schwelle,
     /// korne).
     pub gischt_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE24: Felder des Partitur-Decks nach Gabenamen (schichten
+    /// als Paarliste `name=…,ereignis=…,gewinn=…,signal=…,blende=…`
+    /// durch `;` getrennt, anfang, schicht, sanft, signal).
+    pub partitur_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -5123,9 +5127,140 @@ fn klang_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
     }
 }
 
+// ── Kiste UE24: das Partitur-Deck ──────────────────────────────────────────
+//
+// Die fünf türlosen `partitur.*`-Türen der M28-Partitur (setze, start,
+// signal, stand, blatt) liegen als vier Zeilen am Fuß der Klang-
+// Werkbank. Das Schichten-Feld ist eine Paarliste — je Schicht
+// `name=…,ereignis=…,gewinn=…,signal=…,blende=…`, Schichten durch `;`
+// getrennt; Ungefähres meldet offen, bevor eine Gabe die Tür sieht.
+
+/// Kiste UE24: die fünf Dokument-Türen der Partitur-Schiene.
+pub const PARTITUR_DOK_TUEREN: &[&str] = &[
+    "partitur.setze",
+    "partitur.start",
+    "partitur.signal",
+    "partitur.stand",
+    "partitur.blatt",
+];
+
+/// Kiste UE24: ein gerahmtes Feld des Partitur-Decks aus der Gaben-Sammlung.
+fn partitur_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) {
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    terrain_feld(
+        ui,
+        atlas,
+        x,
+        y,
+        &format!("partitur.{gabe}"),
+        bes,
+        &mut puffer,
+    );
+    felder.insert(gabe.into(), puffer);
+}
+
+/// Kiste UE24: die Schichtliste aus dem Feld — je Segment `k=v,k=v`,
+/// Segmente durch `;`. Namen und Signale bleiben Text, Gewinn und
+/// Blende müssen Zahlen sein; fehlt beides ganz, ist die Partitur
+/// Stille und das Deck sagt offen ab.
+fn partitur_schichten(text: &str) -> Result<Value, String> {
+    let mut liste = Vec::new();
+    for schicht in text.split(';') {
+        let schicht = schicht.trim();
+        if schicht.is_empty() {
+            continue;
+        }
+        let mut v = serde_json::Map::new();
+        for gabe in schicht.split(',') {
+            let (k, w) = gabe
+                .split_once('=')
+                .ok_or_else(|| format!("Schicht-Gabe '{gabe}' erwartet name=wert"))?;
+            let (k, w) = (k.trim(), w.trim());
+            match k {
+                "name" | "ereignis" | "signal" => {
+                    v.insert(k.into(), json!(w));
+                }
+                "gewinn" | "blende" => {
+                    let z = w
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite())
+                        .ok_or(format!("Feld '{k}' ist keine Zahl: {w}"))?;
+                    v.insert(k.into(), json!(z));
+                }
+                other => return Err(format!("Schicht-Gabe '{other}' ist unbekannt")),
+            }
+        }
+        liste.push(Value::Object(v));
+    }
+    if liste.is_empty() {
+        return Err("Feld 'schichten' ist leer".to_string());
+    }
+    Ok(Value::Array(liste))
+}
+
+/// Kiste UE24: das Deck sammelt für jede Partitur-Tür, was seine Felder
+/// wirklich geben; ungegebene Gaben bleiben bei der Tür-Vorgabe.
+pub fn partitur_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let gabe = |name: &str| {
+        st.partitur_felder
+            .get(name)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let mut arg = serde_json::Map::new();
+    match tuer {
+        "partitur.setze" => {
+            if let Some(text) = gabe("schichten") {
+                arg.insert("schichten".into(), partitur_schichten(&text)?);
+            }
+            if let Some(a) = gabe("anfang") {
+                arg.insert("anfang".into(), json!(a));
+            }
+        }
+        "partitur.start" => {
+            if let Some(s) = gabe("schicht") {
+                arg.insert("schicht".into(), json!(s));
+            }
+            if let Some(s) = gabe("sanft") {
+                arg.insert("sanft".into(), json!(voice_janein("sanft", &s)?));
+            }
+        }
+        "partitur.signal" => {
+            if let Some(s) = gabe("signal") {
+                arg.insert("signal".into(), json!(s));
+            }
+        }
+        "partitur.stand" | "partitur.blatt" => {}
+        other => return Err(format!("unbekannte Deck-Tür: {other}")),
+    }
+    Ok(Value::Object(arg))
+}
+
+/// Kiste UE16/…/UE23/UE24: derselbe Ausführ-Weg für Klick
+/// und Test — die Tat geht durch die Tür und meldet in die Konsole.
+fn partitur_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match partitur_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => st.log(format!("{tuer} → {}", summarize(&v))),
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
 /// Das Klang-Pult (Kiste UE14): alle zehn Aufnahme- und Akustik-Tueren
 /// als Felder und Knopfe, scrollend, Meldungen im Berichtfeld. Nichts
 /// hier erfindet Wirkungen — jede Zeile ruft eine Tuer, die es schon gab.
+/// Kiste UE24 hängt am Fuß das Partitur-Deck an.
 pub fn draw_klang(
     ui: &mut Ui,
     pl: &PanelPlacement,
@@ -5153,6 +5288,9 @@ pub fn draw_klang(
         (text.lines().count().max(1)) as f32 * line_h
     };
     let mut hoehe = bericht_zeilen + pad;
+    // Kiste UE24: das Partitur-Deck am Fuß — Titel plus vier Zeilen.
+    let deck_hoehe = line_h + pad * 0.5 + 4.0 * (row + pad * 0.5);
+    hoehe += deck_hoehe;
     for p in &plan {
         hoehe += match p {
             WerkbankPunkt::Titel(_) => row + pad * 0.5,
@@ -5241,6 +5379,113 @@ pub fn draw_klang(
                 }
                 y += row;
             }
+        }
+    }
+
+    // ── Kiste UE24: das Partitur-Deck ─────────────────────────────────────
+    // Die fünf türlosen partitur.*-Türen der M28-Partitur unter dem
+    // Werkbank-Plan: Schichten aufstellen, eine Stimme anwerfen, die
+    // Stimmung umschlagen, den Stand lesen, das Blatt ins Projekt
+    // schreiben. Leere Gaben lassen der Tür ihre Vorgabe, krumme
+    // Meldungen scheitern offen, bevor eine Gabe die Tür erreicht.
+    y += pad * 0.5;
+    ui.draw
+        .text(atlas, 1, "Dokument-Deck", x, y, line_h, theme.colors.text);
+    y += line_h + pad * 0.5;
+    let df = (breite - 208.0) / 3.0;
+    let bx = body.right() - pad;
+    // Zeile 1: die Partitur aufstellen (schichten, anfang).
+    {
+        partitur_feld(
+            ui,
+            atlas,
+            x,
+            y,
+            "schichten",
+            "Schichten name=…,ereignis=…;…",
+            &mut st.partitur_felder,
+        );
+        partitur_feld(
+            ui,
+            atlas,
+            x + df + pad,
+            y,
+            "anfang",
+            "Anfang",
+            &mut st.partitur_felder,
+        );
+        let k = theme.label("partitur.setze");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button("partitur.setze", Rect::new(bx - w, y, w, row), k) {
+            partitur_dok_ausfuehren(ctx, st, "partitur.setze");
+        }
+        y += row + pad * 0.5;
+    }
+    // Zeile 2: eine Schicht anwerfen (schicht, sanft).
+    {
+        partitur_feld(
+            ui,
+            atlas,
+            x,
+            y,
+            "schicht",
+            "Schicht",
+            &mut st.partitur_felder,
+        );
+        partitur_feld(
+            ui,
+            atlas,
+            x + df + pad,
+            y,
+            "sanft",
+            "Sanft ja/nein",
+            &mut st.partitur_felder,
+        );
+        let k = theme.label("partitur.start");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button("partitur.start", Rect::new(bx - w, y, w, row), k) {
+            partitur_dok_ausfuehren(ctx, st, "partitur.start");
+        }
+        y += row + pad * 0.5;
+    }
+    // Zeile 3: Stimmung umschlagen und den Stand lesen (signal).
+    {
+        partitur_feld(ui, atlas, x, y, "signal", "Signal", &mut st.partitur_felder);
+        let w_stand = atlas.measure(0, theme.label("partitur.stand"), 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "partitur.stand",
+            Rect::new(bx - w_stand, y, w_stand, row),
+            theme.label("partitur.stand"),
+        ) {
+            partitur_dok_ausfuehren(ctx, st, "partitur.stand");
+        }
+        let k = theme.label("partitur.signal");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button(
+            "partitur.signal",
+            Rect::new(bx - w_stand - pad - w, y, w, row),
+            k,
+        ) {
+            partitur_dok_ausfuehren(ctx, st, "partitur.signal");
+        }
+        y += row + pad * 0.5;
+    }
+    // Zeile 4: das Blatt ins Projekt schreiben — ohne geladenes Projekt
+    // sagt die Tür offen ab.
+    {
+        ui.draw.text(
+            atlas,
+            0,
+            "Blatt ins Projekt",
+            x,
+            y + ((row - line_h) * 0.5).max(0.0),
+            line_h,
+            theme.colors.text_dim,
+        );
+        let k = theme.label("partitur.blatt");
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button("partitur.blatt", Rect::new(bx - w, y, w, row), k) {
+            partitur_dok_ausfuehren(ctx, st, "partitur.blatt");
         }
     }
     ui.draw.pop_clip();
@@ -15099,5 +15344,160 @@ mod tests {
             .log
             .iter()
             .any(|l| l.contains("gischt.stoss FEHLER") && l.contains("Feld 'masse' ist keine")));
+    }
+
+    /// Kiste UE24: das Partitur-Deck deckt genau die fünf türlosen
+    /// `partitur.*`-Türen der M28-Partitur — alle stehen in jedem Bau im
+    /// Register, das Klang-Panel sitzt längst im Katalog. Der Audit
+    /// meldet grün.
+    #[test]
+    fn partitur_deck_deeckt_die_partitur_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(PARTITUR_DOK_TUEREN.len(), 5, "genau fünf Dokument-Türen");
+        for tuer in PARTITUR_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Marken echter Formfehler (Gestalt-Absagen der Partitur-Türen und
+    /// des Decks). Domain-Absagen („keine Partitur gesetzt", „kein
+    /// Projekt geladen", „braucht das Ereignis …") sind keine.
+    fn partitur_formfehler(e: &str) -> bool {
+        [
+            "Parameter '",
+            "Feld '",
+            "ist keine",
+            "ist kein Ja/Nein",
+            "erwartet name=wert",
+            "ist unbekannt",
+            "erwartet eine Liste",
+            "ohne 'name'",
+            "ohne 'ereignis'",
+            "unbekannte Deck-Tür",
+        ]
+        .iter()
+        .any(|marke| e.contains(marke))
+    }
+
+    /// Kiste UE24: mit vollen Gaben baut das Deck für jede Partitur-Tür
+    /// formfeste Argumente — keine Tür weist die Gestalt zurück. Ohne
+    /// gesetzte Partitur und ohne Projekt sind die Absagen Domain,
+    /// keine Formfehler.
+    #[test]
+    fn partitur_gaben_sind_formfest() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let mut felder = std::collections::HashMap::new();
+        felder.insert(
+            "schichten".into(),
+            "name=ruhe,ereignis=ruhe,gewinn=0.5,signal=kai,blende=2;name=alarm,ereignis=alarm,gewinn=0.8,signal=sturm"
+                .into(),
+        );
+        felder.insert("anfang".into(), "ruhe".into());
+        felder.insert("schicht".into(), "alarm".into());
+        felder.insert("sanft".into(), "ja".into());
+        felder.insert("signal".into(), "sturm".into());
+        let st = PanelState {
+            partitur_felder: felder,
+            ..Default::default()
+        };
+        for tuer in PARTITUR_DOK_TUEREN {
+            let arg = partitur_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg.clone()) {
+                assert!(!partitur_formfehler(&e), "{tuer}: Formfehler {e}");
+            }
+        }
+    }
+
+    /// Kiste UE24: der Deck-Weg treibt die fünf Türen durch die echte
+    /// Partitur — zwei Ereignisse ins Audio-Dokument, die Schichten
+    /// aufstellen, die sanfte Stimme anwerfen, über das Signal um-
+    /// schlagen, den Stand lesen und das Blatt ins geladene Projekt
+    /// schreiben; dazu die ehrlichen Absagen: leere Pflichtliste,
+    /// krumme Zahl, krummes Ja/Nein.
+    #[test]
+    fn partitur_deck_treibt_die_partitur_tueren() {
+        let ordner = std::env::temp_dir().join(format!("re-ue24-partitur-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        let ctx = EditorContext::new_gebootet_mit_workspace(
+            Vec3::ZERO,
+            crate::settings::EngineBoot::default(),
+            None,
+            std::sync::Arc::new(crate::workspace::Workspace::new(&ordner)),
+        );
+        for (name, art, freq, dauer) in [
+            ("ruhe", "sinus", 110.0, 4.0),
+            ("alarm", "saegezahn", 440.0, 2.0),
+        ] {
+            ctx.call(
+                "audio.event.add",
+                json!({"name": name, "art": art, "freq": freq, "dauer": dauer, "gain": 0.2}),
+            )
+            .unwrap();
+        }
+        let mut st = PanelState::default();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        st.partitur_felder.insert(
+            "schichten".into(),
+            "name=ruhe,ereignis=ruhe,gewinn=0.5,signal=kai,blende=2;name=alarm,ereignis=alarm,gewinn=0.8,signal=sturm"
+                .into(),
+        );
+        st.partitur_felder.insert("anfang".into(), "ruhe".into());
+        partitur_dok_ausfuehren(&ctx, &mut st, "partitur.setze");
+        meldet(&st, "partitur.setze");
+        st.partitur_felder.insert("sanft".into(), "nein".into());
+        partitur_dok_ausfuehren(&ctx, &mut st, "partitur.start");
+        meldet(&st, "partitur.start");
+        st.partitur_felder.insert("signal".into(), "sturm".into());
+        partitur_dok_ausfuehren(&ctx, &mut st, "partitur.signal");
+        meldet(&st, "partitur.signal");
+        partitur_dok_ausfuehren(&ctx, &mut st, "partitur.stand");
+        meldet(&st, "partitur.stand");
+        assert!(st.log.iter().any(|l| l.contains("alarm")));
+        // Das Blatt braucht ein geladenes Projekt — erst project.new.
+        st.log.clear();
+        partitur_dok_ausfuehren(&ctx, &mut st, "partitur.blatt");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("partitur.blatt FEHLER") && l.contains("kein Projekt")));
+        ctx.call("project.new", json!({ "name": "klang" })).unwrap();
+        partitur_dok_ausfuehren(&ctx, &mut st, "partitur.blatt");
+        meldet(&st, "partitur.blatt");
+        // Ehrliche Absagen: leere Pflichtliste, krumme Zahl, krummes Wort.
+        st.log.clear();
+        st.partitur_felder.insert("schichten".into(), "".into());
+        partitur_dok_ausfuehren(&ctx, &mut st, "partitur.setze");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("partitur.setze FEHLER") && l.contains("erwartet eine Liste")));
+        st.log.clear();
+        st.partitur_felder.insert(
+            "schichten".into(),
+            "name=panne,ereignis=x,gewinn=krumm".into(),
+        );
+        partitur_dok_ausfuehren(&ctx, &mut st, "partitur.setze");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("partitur.setze FEHLER") && l.contains("Feld 'gewinn' ist keine")));
+        st.log.clear();
+        st.partitur_felder
+            .insert("sanft".into(), "vielleicht".into());
+        partitur_dok_ausfuehren(&ctx, &mut st, "partitur.start");
+        assert!(st
+            .log
+            .iter()
+            .any(|l| l.contains("partitur.start FEHLER") && l.contains("ist kein Ja/Nein")));
+        let _ = std::fs::remove_dir_all(&ordner);
     }
 }
