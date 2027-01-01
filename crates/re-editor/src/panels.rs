@@ -249,6 +249,10 @@ pub struct PanelState {
     /// stoerung, koernung, saat, aberration; stempel nimmt die Meldung
     /// der letzten Tür auf).
     pub film_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE29: Felder des Cluster-Decks nach Gabenamen (browser,
+    /// breit, hoch, nah, fern, anzahl, x, y, scheibe; stempel nimmt die
+    /// Meldung der letzten Tür auf).
+    pub cluster_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -2360,6 +2364,181 @@ pub fn draw_level(
         line_h,
         theme.colors.text_dim,
     );
+
+    // Kiste UE29: Lichterschein — darunter die fünf `cluster.*`-Türen
+    // des Beleuchtungs-Kästchens: das Panel zählt Szenenobjekte, das
+    // Kästchen zählt, welche von hunderten Lichtern den Schirm treffen.
+    // Jeder Knopf treibt seine Tür durch die Registry; der gemeldete
+    // Stempel wandert ins gemeinsame Feld — zweimal gleiche Parameter,
+    // derselbe Stempel.
+    {
+        #[allow(clippy::too_many_arguments)]
+        fn clusterknopf(
+            ui: &mut Ui,
+            atlas: &FontAtlas,
+            theme: &Theme,
+            tuer: &str,
+            rand: f32,
+            y: f32,
+            row: f32,
+            pad: f32,
+            ctx: &EditorContext,
+            st: &mut PanelState,
+        ) -> f32 {
+            let k = theme.label(tuer);
+            let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+            if ui.button(tuer, Rect::new(rand - w, y, w, row), k) {
+                cluster_dok_ausfuehren(ctx, st, tuer);
+            }
+            w
+        }
+        let mut y = ay + row + pad * 0.5 + line_h + pad;
+        let fx = body.x + pad;
+        let f = (body.w - pad * 2.0 - 130.0) / 3.0;
+        let bx = body.right() - pad;
+        ui.draw.text(
+            atlas,
+            0,
+            "Dokument-Deck — Cluster",
+            fx,
+            y,
+            line_h * 0.8,
+            theme.colors.text_dim,
+        );
+        y += line_h + 1.0;
+        // Zeile 1: Baustufe und Schirm — Treppe und Schwarm.
+        if y + row <= body.bottom() - pad {
+            cluster_feld(
+                ui,
+                atlas,
+                fx,
+                y,
+                "browser",
+                "Browser",
+                &mut st.cluster_felder,
+            );
+            cluster_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "breit",
+                "Breite",
+                &mut st.cluster_felder,
+            );
+            cluster_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "hoch",
+                "Höhe",
+                &mut st.cluster_felder,
+            );
+            let w_s = clusterknopf(
+                ui,
+                atlas,
+                theme,
+                "cluster.schwarm",
+                bx,
+                y,
+                row,
+                pad,
+                ctx,
+                st,
+            );
+            clusterknopf(
+                ui,
+                atlas,
+                theme,
+                "cluster.stufe",
+                bx - w_s - pad * 0.5,
+                y,
+                row,
+                pad,
+                ctx,
+                st,
+            );
+            y += row + pad * 0.5;
+        }
+        // Zeile 2: Tiefenanker und Lichterzahl — die Aufnahme misst die
+        // Belegungsdichte des Culls.
+        if y + row <= body.bottom() - pad {
+            cluster_feld(ui, atlas, fx, y, "nah", "Nah", &mut st.cluster_felder);
+            cluster_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "fern",
+                "Fern",
+                &mut st.cluster_felder,
+            );
+            cluster_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "anzahl",
+                "Anzahl",
+                &mut st.cluster_felder,
+            );
+            clusterknopf(
+                ui,
+                atlas,
+                theme,
+                "cluster.aufnahme",
+                bx,
+                y,
+                row,
+                pad,
+                ctx,
+                st,
+            );
+            y += row + pad * 0.5;
+        }
+        // Zeile 3: das einzelne Pixel — Koordinaten und Scheibe.
+        if y + row <= body.bottom() - pad {
+            cluster_feld(ui, atlas, fx, y, "x", "X", &mut st.cluster_felder);
+            cluster_feld(ui, atlas, fx + f + pad, y, "y", "Y", &mut st.cluster_felder);
+            cluster_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "scheibe",
+                "Scheibe",
+                &mut st.cluster_felder,
+            );
+            clusterknopf(ui, atlas, theme, "cluster.pixel", bx, y, row, pad, ctx, st);
+            y += row + pad * 0.5;
+        }
+        // Zeile 4: die Meldung und der Überlauf — was die Kappe kostet,
+        // offen gelegt statt verschluckt.
+        if y + row <= body.bottom() - pad {
+            cluster_feld(
+                ui,
+                atlas,
+                fx,
+                y,
+                "stempel",
+                "Stempel — Meldung",
+                &mut st.cluster_felder,
+            );
+            clusterknopf(
+                ui,
+                atlas,
+                theme,
+                "cluster.ueberlauf",
+                bx,
+                y,
+                row,
+                pad,
+                ctx,
+                st,
+            );
+        }
+    }
 }
 
 /// Kiste UE20: die sieben Dokument-Türen der Sequenz, die das Deck des
@@ -4018,6 +4197,118 @@ fn film_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
                 st.log(format!("{tuer} → {}", summarize(&v)));
                 if let Some(s) = v.get("stempel").and_then(|h| h.as_str()) {
                     st.film_felder.insert("stempel".into(), s.to_string());
+                }
+            }
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
+// ── Kiste UE29: das Cluster-Deck ─────────────────────────────────────────────
+//
+// Die fünf `cluster.*`-Türen des Beleuchtungs-Kästchens (M18, Kiste 4)
+// sind zustandslose Rechentüren — Treppe, Schwarm, Aufnahme, Überlauf,
+// Pixel —, und keine hatte je ein Gesicht. Sie hängen unter das
+// Level-Panel, denn das zählt Szenenobjekte und stellt das Raster, und
+// das Cluster-Kästchen zählt, welche von hunderten Lichtern den Schirm
+// wirklich treffen. Hinter jedem Feld steht die Vorgabe seiner Tür: was
+// leer bleibt, ist der Tür eigene Wahl; nicht-numerischer Text und
+// Nicht-Ja/Nein scheitern im Deck, bevor eine Tür etwas hört —
+// Ganzzahligkeit und Hüterbereiche melden die Türen selbst offen. Was
+// jede Tür an Stempel meldet, legt das Deck ins gemeinsame
+// `stempel`-Feld — zweimal gleiche Parameter müssen denselben Stempel
+// zeigen, die Maus kann es nachprüfen: zustandslos heißt bitgleich.
+
+/// Kiste UE29: die fünf Dokument-Türen des Clusters.
+pub const CLUSTER_DOK_TUEREN: &[&str] = &[
+    "cluster.stufe",
+    "cluster.schwarm",
+    "cluster.aufnahme",
+    "cluster.ueberlauf",
+    "cluster.pixel",
+];
+
+/// Kiste UE29: ein gerahmtes Feld des Cluster-Decks aus der Gaben-Sammlung.
+fn cluster_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) {
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    terrain_feld(
+        ui,
+        atlas,
+        x,
+        y,
+        &format!("cluster.{gabe}"),
+        bes,
+        &mut puffer,
+    );
+    felder.insert(gabe.into(), puffer);
+}
+
+/// Kiste UE29: Zahl aus dem Feld (endliche Kommazahl); Ganzzahligkeit
+/// und Hüterbereiche melden die Cluster-Türen selbst offen.
+fn cluster_zahl(feld: &str, text: &str) -> Result<f64, String> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or(format!("Feld '{feld}' ist keine Zahl: {text}"))
+}
+
+/// Kiste UE29: das Deck sammelt für jede Cluster-Tür die Kammer-Gaben
+/// (browser, breit, hoch, nah, fern, anzahl) und bei `cluster.pixel`
+/// zusätzlich x, y, scheibe; ungegebene Gaben bleiben bei der
+/// Tür-Vorgabe.
+pub fn cluster_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    if !CLUSTER_DOK_TUEREN.contains(&tuer) {
+        return Err(format!("unbekannte Deck-Tür: {tuer}"));
+    }
+    let gabe = |name: &str| {
+        st.cluster_felder
+            .get(name)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let zahl = |name: &str| {
+        gabe(name)
+            .map(|t| cluster_zahl(name, &t).map(|v| json!(v)))
+            .transpose()
+    };
+    let mut arg = serde_json::Map::new();
+    if let Some(s) = gabe("browser") {
+        arg.insert("browser".into(), json!(voice_janein("browser", &s)?));
+    }
+    for key in ["breit", "hoch", "nah", "fern", "anzahl"] {
+        if let Some(v) = zahl(key)? {
+            arg.insert(key.into(), v);
+        }
+    }
+    if tuer == "cluster.pixel" {
+        for key in ["x", "y", "scheibe"] {
+            if let Some(v) = zahl(key)? {
+                arg.insert(key.into(), v);
+            }
+        }
+    }
+    Ok(Value::Object(arg))
+}
+
+/// Kiste UE29: derselbe Ausführ-Weg für Klick und Test — die Tat geht
+/// durch die Tür und meldet in die Konsole; was die Tür an Stempel
+/// meldet, wird zur Meldung des gemeinsamen Felds.
+fn cluster_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match cluster_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => {
+                st.log(format!("{tuer} → {}", summarize(&v)));
+                if let Some(s) = v.get("stempel").and_then(|h| h.as_str()) {
+                    st.cluster_felder.insert("stempel".into(), s.to_string());
                 }
             }
             Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
@@ -17928,6 +18219,208 @@ mod tests {
         // Eine fremde Deck-Tür erfindet das Deck nicht.
         assert!(matches!(
             film_dok_argumente(&st, "film.fremd"),
+            Err(e) if e.contains("unbekannte Deck-Tür")
+        ));
+    }
+
+    /// Kiste UE29: das Cluster-Deck deckt genau die fünf `cluster.*`-
+    /// Türen des Beleuchtungs-Kästchens (M18, Kiste 4) — zustandslose
+    /// Rechentüren, keine ist neu erfunden. Der Audit meldet grün.
+    #[test]
+    fn cluster_deck_deeckt_die_cluster_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(CLUSTER_DOK_TUEREN.len(), 5, "genau fünf Dokument-Türen");
+        for tuer in CLUSTER_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Kiste UE29: jede Cluster-Tür hat eine Vorgabe für jede Gabe —
+    /// mit leeren Feldern antworten darum alle fünf formfest. Mit vollen
+    /// Gaben (Browser-Schalter, Schirm, Anker, Lichterzahl, Pixelmaß)
+    /// antworten ebenso alle.
+    #[test]
+    fn cluster_gaben_sind_formfest() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let leer = PanelState::default();
+        for tuer in CLUSTER_DOK_TUEREN {
+            ctx.call(*tuer, cluster_dok_argumente(&leer, tuer).unwrap())
+                .unwrap_or_else(|e| panic!("{tuer}: {e}"));
+        }
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("browser".into(), "ja".into());
+        felder.insert("breit".into(), "640".into());
+        felder.insert("hoch".into(), "360".into());
+        felder.insert("nah".into(), "0.5".into());
+        felder.insert("fern".into(), "1000".into());
+        felder.insert("anzahl".into(), "300".into());
+        felder.insert("x".into(), "100".into());
+        felder.insert("y".into(), "50".into());
+        felder.insert("scheibe".into(), "1".into());
+        let st = PanelState {
+            cluster_felder: felder,
+            ..Default::default()
+        };
+        for tuer in CLUSTER_DOK_TUEREN {
+            let arg = cluster_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg) {
+                panic!("{tuer}: volle Gabe abgewiesen: {e}");
+            }
+        }
+    }
+
+    /// Kiste UE29: der Deck-Weg treibt die fünf Türen durch die echte
+    /// Registry — zustandslos heißt: zweimal gleiche Parameter,
+    /// derselbe Stempel. Die Kernversprechen bleiben heilig: die Treppe
+    /// teilt denselben Kernel (beide Stufen melden gleichen Stempel,
+    /// nur der Name wechselt), die Druse in der Mitte drückt über die
+    /// Kappe, die Kappe behält höchstens sieben je Cluster, der
+    /// Überlauf legt offen, was er verwirft, und am Mittel-Pixel stutzt
+    /// die Kappe sichtbar. Ehrliche Absagen: krumme und sprungige
+    /// Zahlen melden die Türen, Nicht-Ja/Nein und nicht-numerischer
+    /// Text fängt das Deck ab.
+    #[test]
+    fn cluster_deck_treibt_den_schwarm() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let mut st = PanelState::default();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Treppe: ein Kernel, geteilt statt verschwiegen — beide Baustufen
+        // melden denselben Stempel, nur der Name wechselt.
+        let voll = ctx.call("cluster.stufe", json!({})).unwrap();
+        assert_eq!(voll["stufe"], json!("voll"), "{voll}");
+        assert_eq!(voll["geteilt"], json!(true), "{voll}");
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("browser".into(), "ja".into());
+        let halb_st = PanelState {
+            cluster_felder: felder,
+            ..Default::default()
+        };
+        let halb = ctx
+            .call(
+                "cluster.stufe",
+                cluster_dok_argumente(&halb_st, "cluster.stufe").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(halb["stufe"], json!("halb"), "{halb}");
+        assert_eq!(
+            halb["stempel"], voll["stempel"],
+            "geteilter Kernel: derselbe Stempel"
+        );
+        cluster_dok_ausfuehren(&ctx, &mut st, "cluster.stufe");
+        meldet(&st, "cluster.stufe");
+        let erster = st.cluster_felder["stempel"].clone();
+        assert!(!erster.is_empty(), "Stempel gemeldet");
+        cluster_dok_ausfuehren(&ctx, &mut st, "cluster.stufe");
+        assert_eq!(st.cluster_felder["stempel"], erster, "zustandslos");
+        // Schwarm: die Druse in der Mitte drückt über die Kappe — hier
+        // greift sie, das ist der Ort des Übels wie des Beweises.
+        let schwarm = ctx.call("cluster.schwarm", json!({})).unwrap();
+        assert_eq!(schwarm["anzahl"], json!(200), "{schwarm}");
+        assert!(schwarm["mitte"].as_u64().unwrap() > 7, "{schwarm}");
+        let zweiter = ctx.call("cluster.schwarm", json!({})).unwrap();
+        assert_eq!(schwarm["stempel"], zweiter["stempel"], "zustandslos");
+        cluster_dok_ausfuehren(&ctx, &mut st, "cluster.schwarm");
+        meldet(&st, "cluster.schwarm");
+        // Aufnahme: die Belegungsdichte — höchstens listet nie mehr als
+        // die Kappe, und Belegtes liegt im Raster.
+        let aufnahme = ctx.call("cluster.aufnahme", json!({})).unwrap();
+        assert!(aufnahme["belegte"].as_u64().unwrap() > 0, "{aufnahme}");
+        assert!(
+            aufnahme["belegte"].as_u64().unwrap() <= aufnahme["cluster"].as_u64().unwrap(),
+            "{aufnahme}"
+        );
+        assert!(aufnahme["hoechste"].as_u64().unwrap() <= 7, "{aufnahme}");
+        cluster_dok_ausfuehren(&ctx, &mut st, "cluster.aufnahme");
+        meldet(&st, "cluster.aufnahme");
+        // Überlauf: offen gelegt statt verschluckt — die Kappe kostet
+        // gekappte Cluster und verworfene Lichter, und die größte
+        // Rohliste war nie kleiner als die Kappe.
+        let ueber = ctx.call("cluster.ueberlauf", json!({})).unwrap();
+        assert_eq!(ueber["kappe"], json!(7), "{ueber}");
+        assert!(ueber["gekappte"].as_u64().unwrap() > 0, "{ueber}");
+        assert!(ueber["verworfene"].as_u64().unwrap() > 0, "{ueber}");
+        assert!(ueber["groesste_rohliste"].as_u64().unwrap() > 7, "{ueber}");
+        cluster_dok_ausfuehren(&ctx, &mut st, "cluster.ueberlauf");
+        meldet(&st, "cluster.ueberlauf");
+        // Pixel: die Kappe behält höchstens sieben, und am Mittel-Pixel
+        // stutzt sie sichtbar — Bedeckung liegt über dem Behaltenen.
+        let pixel = ctx.call("cluster.pixel", json!({})).unwrap();
+        assert!(pixel["anzahl"].as_u64().unwrap() <= 7, "{pixel}");
+        assert!(
+            pixel["bedeckung"].as_u64().unwrap() > pixel["anzahl"].as_u64().unwrap(),
+            "{pixel}"
+        );
+        assert!(pixel["gestutzt"].as_u64().unwrap() > 0, "{pixel}");
+        cluster_dok_ausfuehren(&ctx, &mut st, "cluster.pixel");
+        meldet(&st, "cluster.pixel");
+        // Ehrliche Absagen: Nicht-Ja/Nein und Text fängt das Deck ab,
+        // Bereich und Ganzzahl melden die Türen offen.
+        st.log.clear();
+        st.cluster_felder
+            .insert("browser".into(), "vielleicht".into());
+        cluster_dok_ausfuehren(&ctx, &mut st, "cluster.stufe");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("cluster.stufe FEHLER") && l.contains("kein Ja/Nein")),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.cluster_felder.insert("browser".into(), "".into());
+        st.cluster_felder.insert("breit".into(), "16".into());
+        cluster_dok_ausfuehren(&ctx, &mut st, "cluster.aufnahme");
+        assert!(
+            st.log.iter().any(
+                |l| l.contains("cluster.aufnahme FEHLER") && l.contains("zwischen 32 und 4096")
+            ),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.cluster_felder.insert("breit".into(), "".into());
+        st.cluster_felder.insert("anzahl".into(), "1.5".into());
+        cluster_dok_ausfuehren(&ctx, &mut st, "cluster.schwarm");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("cluster.schwarm FEHLER") && l.contains("ganze Zahl")),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.cluster_felder.insert("anzahl".into(), "".into());
+        st.cluster_felder.insert("scheibe".into(), "9".into());
+        cluster_dok_ausfuehren(&ctx, &mut st, "cluster.pixel");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("cluster.pixel FEHLER") && l.contains("ganze Zahl")),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.cluster_felder.insert("scheibe".into(), "".into());
+        st.cluster_felder.insert("x".into(), "abc".into());
+        cluster_dok_ausfuehren(&ctx, &mut st, "cluster.pixel");
+        assert!(
+            st.log.iter().any(
+                |l| l.contains("cluster.pixel FEHLER") && l.contains("Feld 'x' ist keine Zahl")
+            ),
+            "{:?}",
+            st.log
+        );
+        // Eine fremde Deck-Tür erfindet das Deck nicht.
+        assert!(matches!(
+            cluster_dok_argumente(&st, "cluster.fremd"),
             Err(e) if e.contains("unbekannte Deck-Tür")
         ));
     }

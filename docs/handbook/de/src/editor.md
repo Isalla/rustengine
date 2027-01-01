@@ -673,6 +673,30 @@ bitgleich durch den FXAA-Boden. Die Toolzahl bleibt 410, die
 Panelzahl 26, jeder Bild-Pin blieb bitgleich, und die Türen ohne
 Widget fielen von 101 auf 95.
 
+Kiste UE29 hing das Cluster-Deck unter das Level-Panel. Die fünf
+`cluster.*`-Türen des Beleuchtungs-Kästchens (M18, Kiste 4) — Treppe,
+Schwarm, Aufnahme, Überlauf, Pixel — sind zustandslose Rechentüren,
+und keine hatte je ein Gesicht gehabt. Zum Level-Panel passen sie, weil
+das Panel Szenenobjekte zählt und das Raster stellt, während das
+Kästchen zählt, welche von hunderten Lichtern den Schirm wirklich
+treffen. Dieses Deck trägt die erste logische Gabe der Serie: `browser`
+ist ein Ja/Nein-Feld (die geteilten `voice_janein`-Worte), und alles
+andere weist das Deck ab, bevor eine Tür etwas hört — Bereiche und
+Ganzzahligkeit bleiben der Türen offene Worte. Die ehrlichen
+Kernfakten stehen im Treibtest: Beide Baustufen melden denselben
+Treppen-Stempel, nur der Name wechselt zwischen `voll` und `halb` —
+ein Kernel, geteilt statt verschwiegen; die Druse in der Mitte drückt
+über die Kappe; die Aufnahme listet je Cluster nie mehr als die Kappe;
+der Überlauf legt offen, was die Kappe verwirft, statt es zu
+verschlucken; und am Mittel-Pixel stutzt die Kappe sichtbar (Bedeckung
+weit über dem, was bleibt). Die Paarung ist wieder das gemeinsame
+Stempel-Feld. Drei Tests halten die Kiste: die Fünf-Türen-Tabelle gegen
+die echte Registry, leere und volle Gaben formfest und der Treibtest
+mit den ehrlichen Absagen (`vielleicht` im Ja/Nein-Feld ist Sache des
+Decks, `16` für die Schirmbreite und `1.5` für die Lichterzahl sind
+der Türen). Die Toolzahl bleibt 410, die Panelzahl 26, jeder Bild-Pin
+blieb bitgleich, und die Türen ohne Widget fielen von 95 auf 90.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine

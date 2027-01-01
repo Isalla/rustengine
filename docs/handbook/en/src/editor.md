@@ -639,6 +639,30 @@ smooth regions pass through the FXAA floor untouched. The tool count
 stays 410 and the panel count 26, every image pin stayed
 bit-identical, and the doors without a widget dropped from 101 to 95.
 
+Kiste UE29 hung the cluster deck under the level panel. The five
+`cluster.*` doors of the lighting kit (M18 box 4) — ladder, swarm,
+intake, overflow, pixel — are stateless computing doors and none had
+ever worn a face. They fit the level panel because that panel counts
+scene objects and lays out the grid while the kit counts which of
+hundreds of lights actually hit the screen. This deck carries the
+series' first logical gift: `browser` is a ja/nein field (the shared
+`voice_janein` words), and anything else is refused by the deck before
+a door hears it — ranges and integrality remain the doors' own open
+words. The honest core facts made it into the driving test: both build
+stages report the very same ladder stamp, only the name flips between
+`voll` and `halb` — one kernel, shared rather than hidden; the swarm's
+middle pressure sits above the cap; the intake never lists more than
+the cap per cluster; the overflow openly reports what the cap threw
+away instead of swallowing it; and at the centre pixel the cap
+visibly trims (coverage far above what survives). The pairing is again
+the shared stamp field. Three tests hold the box: the five-door table
+against the live registry, empty and full gifts well-formed, and the
+driving test with its honest refusals (`vielleicht` in the ja/nein
+field is the deck's, `16` for the screen width and `1.5` for the light
+count are the doors'). The tool count stays 410 and the panel count
+26, every image pin stayed bit-identical, and the doors without a
+widget dropped from 95 to 90.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,
