@@ -592,6 +592,36 @@ Ebene. Zwölf Türen einzogen ins Register (398 → 410 Tools, 26 Panels
 unverändert), jeder Bild-Pin blieb bitgleich, und die Türen ohne
 Widget fielen von 127 auf 115.
 
+Kiste UE26 hing das Leitungs-Deck unter die RTS-Scheibe. Die acht
+`draht.*`-Türen des Netcode-Leitungsvertrags (Kiste G) — Kodex,
+Varint, Rahmen, Interest, Rückspulung, Nachspiel, Wartezimmer,
+Stimme — sind reine Rechentüren, und keine hatte je ein Gesicht
+gehabt. Das Deck hängt unmittelbar unter der Mehrspieler-Roster, deren
+Leitung es prüft. Jeder Knopf baut aus den Feldern seiner Zeile die
+Argumente und schiebt sie durch die bestehende Tür: Ein leeres Feld
+lässt der Tür ihre eigene Pflicht (was keine Pflicht haben darf,
+meldet die Tür offen), krumme Zahlen und krummes JSON scheitern im
+Deck, bevor eine Tür etwas hört. Die Paarung ist der Kern der Kiste:
+Was eine Tür als `hex` meldet, legt das Deck ins gemeinsame
+`bytes`-Feld, sodass der nächste Lese-Knopf denselben Block in
+dieselbe Tür zurückreicht (`knoten_lesen`, `lies`, `schnitt`) — die
+Leitung antwortet aus einer Wahrheit. Vorlagen machen jede Zeile auf
+einen Blick nützlich: eine Zwei-Einheiten-Saat für Schnappschuss und
+Interest-Liste, ein lückenloser Drei-Rahmen-Strom für den Assembler,
+ein Vorhersage/Gabe/Siegel-Drehbuch für den Rückspul-Lauf, ein
+voller Umlauf Create/Beitritt/Abweisung/Liste fürs Wartezimmer. Drei
+Tests halten die Kiste: die Acht-Türen-Tabelle gegen die Registry,
+volle Gaben formfest gegen jede Tür und ein Treibtest durch die
+echte Registry — Schreib-Opern melden ihren Hex ins bytes-Feld und
+Lese-Knöpfe geben ihn zurück (der WBN1-Block kommt als 2 Einheiten
+wieder, 300 kodiert zu `AC02` und liest sich als „300" zurück, der
+Zwilling beweist die Doktrin, der Nachspiel-Strom beginnt mit seiner
+RPL1-Marke) — samt der ehrlichen Absagen: den fehlenden Wert mahnt
+die Tür offen an (ihre Pflicht), krumme ganze Zahl und krummes JSON
+scheitern im Deck (seine Pflicht). Die Toolzahl bleibt 410, die
+Panelzahl 26, jeder Bild-Pin blieb bitgleich, und die Türen ohne
+Widget fielen von 115 auf 107.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine

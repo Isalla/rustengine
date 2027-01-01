@@ -561,6 +561,35 @@ into the registry (398 → 410 tools, 26 panels unchanged), every image
 pin stayed bit-identical, and the doors without a widget dropped from
 127 to 115.
 
+Kiste UE26 hung the wire deck under the RTS panel. The eight `draht.*`
+doors of the netcode wire contract (box G) — codex, varint, frames,
+interest, rollback, replay, lobby, voice — are pure computing doors
+and none had ever worn a face. The deck hangs right under the
+multiplayer roster whose wire it probes. Every button builds its
+arguments from its row's fields and pushes them through the existing
+door: an empty field leaves the door its own duty (what may not be a
+must-have, the door reports openly), a crooked number or JSON fails
+in the deck before a door hears anything. The pairing is the core of
+this box: whatever a door reports as `hex` the deck lays into the
+shared `bytes` field, so the next read button (`knoten_lesen`, `lies`,
+`schnitt`) hands that very block back into the same door — the wire
+answers from one truth. Templates make every row useful at a glance:
+a two-unit seed for the codex snapshot and the interest list, a
+gapless three-frame stream for the assembler, a predict/gift/seal
+script for the rollback run, a full create/join/reject/list lap for
+the waiting room. Three tests hold the box: the eight-door table
+against the registry, full gifts forming well-formed arguments for
+every door, and a driving test through the real registry — write
+ops echo their hex into the bytes field and read ops return it (the
+WBN1 block comes back as 2 units, 300 encodes to `AC02` and reads
+back as "300", the twin proves the doctrine, the replay stream
+starts with its RPL1 marker), plus the honest refusals: a door that
+misses its must-have value says so openly (its duty), a crooked
+whole number and crooked JSON fail in the deck (its duty). The tool
+count stays 410 and
+the panel count 26, every image pin stayed bit-identical, and the
+doors without a widget dropped from 115 to 107.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,

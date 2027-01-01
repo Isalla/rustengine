@@ -235,6 +235,11 @@ pub struct PanelState {
     /// Kiste UE25: Klick-Wunsch des Welt-Decks; der nächste Durchgang
     /// fuellt die Argumente aus den Feldern und fuehrt durch die Tür.
     pub welt_klick: Option<String>,
+    /// Kiste UE26: Felder des Draht-Decks nach Gabenamen (bytes als
+    /// gemeinsames Hex-Feld; je Tür ihr op-, einheiten-, eingaben-,
+    /// befehle-, stimme-, koerper-, pos-Feld samt Zahlen wie takt,
+    /// wert, art, weite, team, schichten, takte, spiel, rate).
+    pub draht_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -7525,6 +7530,394 @@ fn rts_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
     }
 }
 
+// ── Kiste UE26: das Draht-Deck ─────────────────────────────────────────────
+//
+// Die acht `draht.*`-Türen des Netcode-Leitungsvertrags (Kiste G) sind
+// reine Rechenlektüren — Kodex, Varint, Rahmen, Interest, Rückspulung,
+// Nachspiel, Wartezimmer, Stimme —, aber keine hatte je ein Gesicht. Sie
+// hängen unter der RTS-Scheibe, deren Mehrspieler-Protokoll sie prüfen.
+// Leere Gaben lassen der Tür ihre Pflicht (was keine Pflicht haben darf,
+// meldet die Tür offen); krumme Gaben — Zahlen, JSON — scheitern im Deck,
+// bevor sie eine Tür sehen. Was eine Tür an Hex meldet, legt das Deck in
+// sein gemeinsames `bytes`-Feld: der nächste Lese-Knopf liest denselben
+// Block zurück — die Leitung antwortet aus einer Wahrheit.
+
+/// Kiste UE26: die acht Dokument-Türen der Leitung.
+pub const DRAHT_DOK_TUEREN: &[&str] = &[
+    "draht.kodex",
+    "draht.varint",
+    "draht.rahmen",
+    "draht.sicht",
+    "draht.rolle",
+    "draht.nachspiel",
+    "draht.wartezimmer",
+    "draht.stimme",
+];
+
+/// Kiste UE26: ein gerahmtes Feld des Draht-Decks aus der Gaben-Sammlung.
+fn draht_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) {
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    terrain_feld(ui, atlas, x, y, &format!("draht.{gabe}"), bes, &mut puffer);
+    felder.insert(gabe.into(), puffer);
+}
+
+/// Kiste UE26: Zahl aus dem Feld (endliche Kommazahl, wie im Stimm-Deck).
+fn draht_zahl(feld: &str, text: &str) -> Result<f64, String> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or(format!("Feld '{feld}' ist keine Zahl: {text}"))
+}
+
+/// Kiste UE26: ganze Zahl aus dem Feld — Takte, Werte und Rahmenarten
+/// stehen bei den Türen als vorzeichenlose Ganze; Krummes meldet offen.
+fn draht_ganze(feld: &str, text: &str) -> Result<u64, String> {
+    match draht_zahl(feld, text) {
+        Ok(v) if v.fract() == 0.0 && v >= 0.0 => Ok(v as u64),
+        Ok(_) => Err(format!("Feld '{feld}' ist keine ganze Zahl: {text}")),
+        Err(e) => Err(e.replace("ist keine Zahl", "ist keine ganze Zahl")),
+    }
+}
+
+/// Kiste UE26: JSON-Gabe aus dem Feld — Leitungslisten (Einheiten,
+/// Eingaben, Befehle, Rahmen) stehen als JSON; Krummes meldet offen.
+fn draht_json(feld: &str, text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|e| format!("Feld '{feld}' ist krummes JSON: {e}"))
+}
+
+/// Kiste UE26: die Zwei-Einheiten-Vorlage — wo ein Feld leer bleibt und
+/// die Tür für ihren Schreib-Kopf Einheiten braucht (Knoten, Interest),
+/// nimmt das Deck diese geordnete Saat. Die Schicht 1 macht sie sichtbar
+/// (Schicht 0 wäre die leere Maske), die Teams 0 und 1 üben die Sicht.
+fn draht_einheiten() -> Value {
+    json!([
+        { "id": 2, "kind": 1, "team": 0, "layer": 1, "pos": [1.0, 0.0, 0.0] },
+        { "id": 5, "kind": 1, "team": 1, "layer": 1, "pos": [2.0, 0.0, 0.0] }
+    ])
+}
+
+/// Kiste UE26: das Deck sammelt für jede Leitungs-Tür, was ihre Felder
+/// wirklich geben; ungegebene Gaben bleiben bei der Tür-Pflicht. Jeder
+/// Lese-Kopf (`knoten_lesen`, `delta_lesen`, `lies`, `schnitt`) nimmt
+/// das gemeinsame `bytes`-Feld — dort liegt der Hex des letzten Knopfs.
+pub fn draht_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let gabe = |name: &str| {
+        st.draht_felder
+            .get(name)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let ganze = |name: &str| {
+        gabe(name)
+            .map(|t| draht_ganze(name, &t).map(|v| json!(v)))
+            .transpose()
+    };
+    let zahl = |name: &str| {
+        gabe(name)
+            .map(|t| draht_zahl(name, &t).map(|v| json!(v)))
+            .transpose()
+    };
+    let liste = |name: &str| gabe(name).map(|t| draht_json(name, &t)).transpose();
+    let mut arg = serde_json::Map::new();
+    let schiebe = |key: &str, feld: &str, arg: &mut serde_json::Map<String, Value>| {
+        if let Some(v) = gabe(feld) {
+            arg.insert(key.into(), json!(v));
+        }
+    };
+    match tuer {
+        "draht.kodex" => {
+            schiebe("op", "op_kodex", &mut arg);
+            if let Some(v) = ganze("takt")? {
+                arg.insert("takt".into(), v);
+            }
+            let einheiten = liste("einheiten")?;
+            let mut op = arg
+                .get("op")
+                .and_then(|o| o.as_str())
+                .unwrap_or("knoten")
+                .to_string();
+            // „lies" ist der Deck-Lesebetrieb: die Tür kennt ihn als
+            // `knoten_lesen` — sie liest das gemeinsame bytes-Feld.
+            if op == "lies" {
+                op = "knoten_lesen".into();
+                arg.insert("op".into(), json!(op));
+            }
+            match op.as_str() {
+                "knoten" => {
+                    arg.insert(
+                        "einheiten".into(),
+                        einheiten.unwrap_or_else(draht_einheiten),
+                    );
+                }
+                "delta" => {
+                    if let Some(v) = einheiten {
+                        arg.insert("hinzugefuegt".into(), v);
+                    }
+                    if let Some(v) = liste("entfernt")? {
+                        arg.insert("entfernt".into(), v);
+                    }
+                }
+                "schnitt" => {
+                    // Die Gleichlauf-Maschine beginnt am gemeldeten
+                    // Schnappschuss; ohne Fund mahnt die Tür ihn selbst.
+                    if let Some(hex) = gabe("bytes") {
+                        arg.insert("schnappschuss".into(), json!(hex));
+                    }
+                    if let Some(v) = gabe("deltas") {
+                        arg.insert("deltas".into(), draht_json("deltas", &v)?);
+                    }
+                }
+                // knoten_lesen, delta_lesen — und fremde op-Werte, die
+                // die Tür selbst zurückweist — lesen das gemeinsame Feld.
+                _ => {
+                    if let Some(hex) = gabe("bytes") {
+                        arg.insert("bytes".into(), json!(hex));
+                    }
+                }
+            }
+        }
+        "draht.varint" => {
+            schiebe("op", "op_varint", &mut arg);
+            if let Some(v) = ganze("wert")? {
+                arg.insert("wert".into(), v);
+            }
+            if let Some(hex) = gabe("bytes") {
+                arg.insert("bytes".into(), json!(hex));
+            }
+        }
+        "draht.rahmen" => {
+            schiebe("op", "op_rahmen", &mut arg);
+            if let Some(v) = ganze("art")? {
+                arg.insert("art".into(), v);
+            }
+            schiebe("koerper", "koerper", &mut arg);
+            if let Some(hex) = gabe("bytes") {
+                arg.insert("bytes".into(), json!(hex));
+            }
+            // Der Assembler-Betrieb braucht einen Strom; ohne eigene
+            // Gabe legt das Deck drei lückenlose Rahmen mit Letztzeichen
+            // vor — genau den Fall, den der Kunde am Stückwerk übt.
+            if arg.get("op").and_then(|o| o.as_str()) == Some("setze")
+                && !arg.contains_key("rahmen")
+            {
+                if let Some(v) = gabe("rahmen") {
+                    arg.insert("rahmen".into(), draht_json("rahmen", &v)?);
+                } else {
+                    arg.insert(
+                        "rahmen".into(),
+                        json!([
+                            { "art": 3, "folge": 7, "koerper": "0102" },
+                            { "art": 3, "folge": 8, "koerper": "0304" },
+                            { "art": 3, "folge": 9, "zeichen": 1, "koerper": "05" }
+                        ]),
+                    );
+                }
+            } else if let Some(v) = gabe("rahmen") {
+                arg.insert("rahmen".into(), draht_json("rahmen", &v)?);
+            }
+        }
+        "draht.sicht" => {
+            let pos = match gabe("pos") {
+                Some(t) => draht_json("pos", &t)?,
+                None => json!([0.0, 0.0, 0.0]),
+            };
+            arg.insert("pos".into(), pos);
+            arg.insert("weite".into(), zahl("weite")?.unwrap_or(json!(3.0)));
+            for (key, feld) in [("team", "team"), ("schichten", "schichten"), ("max", "max")] {
+                if let Some(v) = ganze(feld)? {
+                    arg.insert(key.into(), v);
+                }
+            }
+            if let Some(s) = gabe("team_sicht") {
+                arg.insert("team_sicht".into(), json!(voice_janein("team_sicht", &s)?));
+            }
+            arg.insert(
+                "einheiten".into(),
+                liste("einheiten")?.unwrap_or_else(draht_einheiten),
+            );
+        }
+        "draht.rolle" => {
+            schiebe("op", "op_rolle", &mut arg);
+            if let Some(v) = ganze("takte")? {
+                arg.insert("takte".into(), v);
+            }
+            if let Some(v) = ganze("fenster")? {
+                arg.insert("fenster".into(), v);
+            }
+            let op = arg
+                .get("op")
+                .and_then(|o| o.as_str())
+                .unwrap_or("lauf")
+                .to_string();
+            let eingaben = liste("eingaben")?;
+            match op.as_str() {
+                "eingaben" | "zwilling" => {
+                    arg.insert(
+                        "eingaben".into(),
+                        eingaben.unwrap_or_else(|| {
+                            json!([
+                                { "spieler": 1, "takt": 1, "bits": "01" },
+                                { "spieler": 1, "takt": 2, "bits": "02" }
+                            ])
+                        }),
+                    );
+                    // Der Zwilling ohne Taktangabe läuft sechs Takte —
+                    // lang genug für die zwei Eingaben der Vorlage.
+                    if op == "zwilling" && !arg.contains_key("takte") {
+                        arg.insert("takte".into(), json!(6));
+                    }
+                }
+                _ => {
+                    if let Some(v) = eingaben {
+                        arg.insert("eingaben".into(), v);
+                    }
+                    // Der Vorhersage-Lauf ohne eigene Schrift: ein Takt
+                    // voraus, eine späte Gabe, ein Siegel — der Kern.
+                    if let Some(v) = liste("ereignisse")? {
+                        arg.insert("ereignisse".into(), v);
+                    } else {
+                        arg.insert(
+                            "ereignisse".into(),
+                            json!([
+                                { "akt": "vor" },
+                                { "akt": "gabe", "gabe": { "spieler": 1, "takt": 2, "bits": "05" } },
+                                { "akt": "siegel", "siegel": { "takt": 2, "stand": 5 } }
+                            ]),
+                        );
+                    }
+                }
+            }
+        }
+        "draht.nachspiel" => {
+            schiebe("op", "op_nach", &mut arg);
+            let op = arg
+                .get("op")
+                .and_then(|o| o.as_str())
+                .unwrap_or("backen")
+                .to_string();
+            if op == "backen" {
+                arg.insert(
+                    "spiel".into(),
+                    json!(gabe("spiel").unwrap_or_else(|| "inseln".into())),
+                );
+                if let Some(v) = ganze("rate")? {
+                    arg.insert("rate".into(), v);
+                }
+                arg.insert(
+                    "eingaben".into(),
+                    liste("eingaben")?.unwrap_or_else(|| {
+                        json!([
+                            { "spieler": 1, "takt": 1, "bits": "01" },
+                            { "spieler": 2, "takt": 1, "bits": "02" }
+                        ])
+                    }),
+                );
+            } else {
+                // Das Lesen nimmt den Strom, den der Back-Knopf meldete.
+                if let Some(hex) = gabe("bytes") {
+                    arg.insert("bytes".into(), json!(hex));
+                }
+            }
+        }
+        "draht.wartezimmer" => {
+            // Ein vollständiger Zimmer-Umlauf: Sitzung auf, zwei bei,
+            // einer ohne Schlüssel abgewiesen, eine Liste ans Ende.
+            arg.insert(
+                "befehle".into(),
+                liste("befehle")?.unwrap_or_else(|| {
+                    json!([
+                        { "op": "lobby_create", "name": "Inseln", "region": "nord",
+                          "max": 3, "owner": "ana", "secret": "k" },
+                        { "op": "lobby_join", "session": 1, "player": "ben", "secret": "k" },
+                        { "op": "lobby_join", "session": 1, "player": "ca" },
+                        { "op": "lobby_list" }
+                    ])
+                }),
+            );
+        }
+        "draht.stimme" => {
+            schiebe("op", "op_stimme", &mut arg);
+            let op = arg
+                .get("op")
+                .and_then(|o| o.as_str())
+                .unwrap_or("rahmen")
+                .to_string();
+            // Die Gabe `stimme` ist je Betrieb ein Rahmen (Objekt) oder
+            // die Paketliste des Ruckelpuffers.
+            let gabe_liste = liste("stimme")?;
+            match op.as_str() {
+                "empfang" => {
+                    arg.insert(
+                        "pakete".into(),
+                        gabe_liste.unwrap_or_else(|| {
+                            json!([
+                                { "folge": 1, "tone": [0, 64, 128] },
+                                { "folge": 3, "tone": [128, 64, 0] }
+                            ])
+                        }),
+                    );
+                }
+                // „rahmen" baut (Gabe oder Vorlage) — gelesen wird nur
+                // auf ausdrückliches „lies": der Strom des letzten Knopfs.
+                "lies" => {
+                    arg.insert("op".into(), json!("rahmen"));
+                    if let Some(v) = gabe_liste {
+                        arg.insert("rahmen".into(), v);
+                    } else if let Some(hex) = gabe("bytes") {
+                        arg.insert("bytes".into(), json!(hex));
+                    } else {
+                        return Err("Feld 'bytes' ist leer — zum Lesen fehlt der Strom".into());
+                    }
+                }
+                _ => {
+                    arg.insert(
+                        "rahmen".into(),
+                        gabe_liste
+                            .unwrap_or_else(|| json!({ "folge": 1, "tone": [0, 64, 128, 64] })),
+                    );
+                }
+            }
+            for (key, feld) in [
+                ("fenster", "fenster"),
+                ("geduld", "geduld"),
+                ("ziehen", "ziehen"),
+            ] {
+                if let Some(v) = ganze(feld)? {
+                    arg.insert(key.into(), v);
+                }
+            }
+        }
+        other => return Err(format!("unbekannte Deck-Tür: {other}")),
+    }
+    Ok(Value::Object(arg))
+}
+
+/// Kiste UE26: derselbe Ausführ-Weg für Klick und Test — die Tat geht
+/// durch die Tür und meldet in die Konsole; was die Tür an Hex meldet,
+/// wird zur Gabe des nächsten Lese-Knopfs.
+fn draht_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match draht_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => {
+                st.log(format!("{tuer} → {}", summarize(&v)));
+                if let Some(hex) = v.get("hex").and_then(|h| h.as_str()) {
+                    st.draht_felder.insert("bytes".into(), hex.to_string());
+                }
+            }
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
 /// RTS-Schau-Panel (RTS-Vertikale, letzter Schlag): Start/Stopp/Neu
 /// der Skript-Schau, Takt- und Auswahl-Zeile, Roster und der Ring der
 /// letzten Meldungen — jede Tat geht durch eine `rts.`-Capability,
@@ -7714,6 +8107,288 @@ pub fn draw_rts(
             if ui.button("rts.tauche", Rect::new(bx - w - pad - w2, y, w2, row), k2) {
                 rts_dok_ausfuehren(ctx, st, "rts.tauche");
             }
+            y += row + pad * 0.5;
+        }
+        y += pad * 0.5;
+    }
+
+    // Kiste UE26: Leitungsschein — darunter die acht `draht.*`-Türen des
+    // Netcode-Vertrags (Kiste G): reine Rechenlektüren, dieselbe Leitung,
+    // deren Stand oben wohnt. Jeder Knopf treibt seine Tür durch die
+    // Registry; was eine Tür an Hex meldet, legt sie ins bytes-Feld — der
+    // nächste Lese-Knopf liest denselben Block zurück.
+    {
+        #[allow(clippy::too_many_arguments)]
+        fn leitungsknopf(
+            ui: &mut Ui,
+            atlas: &FontAtlas,
+            theme: &Theme,
+            tuer: &str,
+            rand: f32,
+            y: f32,
+            row: f32,
+            pad: f32,
+            ctx: &EditorContext,
+            st: &mut PanelState,
+        ) -> f32 {
+            let k = theme.label(tuer);
+            let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+            if ui.button(tuer, Rect::new(rand - w, y, w, row), k) {
+                draht_dok_ausfuehren(ctx, st, tuer);
+            }
+            w
+        }
+        ui.draw.text(
+            atlas,
+            0,
+            "Dokument-Deck — Leitung",
+            body.x + pad,
+            y,
+            line_h * 0.8,
+            theme.colors.text_dim,
+        );
+        y += line_h + 1.0;
+        let fx = body.x + pad;
+        let f = (body.w - pad * 2.0 - 120.0) / 3.0;
+        let bx = body.right() - pad;
+        // Zeile 1: Kodex — Takt und Einheiten-Saat; Leseopern nehmen das
+        // bytes-Feld der Zeile 2.
+        if y + row <= body.bottom() - pad {
+            draht_feld(
+                ui,
+                atlas,
+                fx,
+                y,
+                "op_kodex",
+                "op: knoten …",
+                &mut st.draht_felder,
+            );
+            draht_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "takt",
+                "Takt",
+                &mut st.draht_felder,
+            );
+            draht_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "einheiten",
+                "Einheiten json",
+                &mut st.draht_felder,
+            );
+            leitungsknopf(ui, atlas, theme, "draht.kodex", bx, y, row, pad, ctx, st);
+            y += row + pad * 0.5;
+        }
+        // Zeile 2: Varint — Wert hinschreiben, gemeldeten Strom lesen.
+        if y + row <= body.bottom() - pad {
+            draht_feld(
+                ui,
+                atlas,
+                fx,
+                y,
+                "op_varint",
+                "op: schreib …",
+                &mut st.draht_felder,
+            );
+            draht_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "wert",
+                "Wert",
+                &mut st.draht_felder,
+            );
+            draht_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "bytes",
+                "hex — Meldung",
+                &mut st.draht_felder,
+            );
+            leitungsknopf(ui, atlas, theme, "draht.varint", bx, y, row, pad, ctx, st);
+            y += row + pad * 0.5;
+        }
+        // Zeile 3: Rahmen — Art und Körper; „setze" fährt den Strom.
+        if y + row <= body.bottom() - pad {
+            draht_feld(
+                ui,
+                atlas,
+                fx,
+                y,
+                "op_rahmen",
+                "op: schreib …",
+                &mut st.draht_felder,
+            );
+            draht_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "art",
+                "Art 0..=255",
+                &mut st.draht_felder,
+            );
+            draht_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "koerper",
+                "Körper hex",
+                &mut st.draht_felder,
+            );
+            leitungsknopf(ui, atlas, theme, "draht.rahmen", bx, y, row, pad, ctx, st);
+            y += row + pad * 0.5;
+        }
+        // Zeile 4: Interest — Beobachter an Ort und Weite.
+        if y + row <= body.bottom() - pad {
+            draht_feld(ui, atlas, fx, y, "pos", "Pos x,y,z", &mut st.draht_felder);
+            draht_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "weite",
+                "Weite",
+                &mut st.draht_felder,
+            );
+            draht_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "team_sicht",
+                "Team ja/nein",
+                &mut st.draht_felder,
+            );
+            leitungsknopf(ui, atlas, theme, "draht.sicht", bx, y, row, pad, ctx, st);
+            y += row + pad * 0.5;
+        }
+        // Zeile 5: Rückspulung — Lauf, Eingabe-Strom, Zwillingstakte.
+        if y + row <= body.bottom() - pad {
+            draht_feld(
+                ui,
+                atlas,
+                fx,
+                y,
+                "op_rolle",
+                "op: lauf …",
+                &mut st.draht_felder,
+            );
+            draht_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "takte",
+                "Takte",
+                &mut st.draht_felder,
+            );
+            draht_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "eingaben",
+                "Eingaben json",
+                &mut st.draht_felder,
+            );
+            leitungsknopf(ui, atlas, theme, "draht.rolle", bx, y, row, pad, ctx, st);
+            y += row + pad * 0.5;
+        }
+        // Zeile 6: Nachspiel — Kopf und Rate; „lies" nimmt das bytes-Feld.
+        if y + row <= body.bottom() - pad {
+            draht_feld(
+                ui,
+                atlas,
+                fx,
+                y,
+                "op_nach",
+                "op: backen …",
+                &mut st.draht_felder,
+            );
+            draht_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "spiel",
+                "Spiel",
+                &mut st.draht_felder,
+            );
+            draht_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "rate",
+                "Rate",
+                &mut st.draht_felder,
+            );
+            leitungsknopf(
+                ui,
+                atlas,
+                theme,
+                "draht.nachspiel",
+                bx,
+                y,
+                row,
+                pad,
+                ctx,
+                st,
+            );
+            y += row + pad * 0.5;
+        }
+        // Zeile 7: Stimme und Wartezimmer — Rahmen bzw. Befehlsliste.
+        if y + row <= body.bottom() - pad {
+            draht_feld(
+                ui,
+                atlas,
+                fx,
+                y,
+                "op_stimme",
+                "op: rahmen …",
+                &mut st.draht_felder,
+            );
+            draht_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "stimme",
+                "Rahmen/Pakete",
+                &mut st.draht_felder,
+            );
+            draht_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "befehle",
+                "Zimmer json",
+                &mut st.draht_felder,
+            );
+            let w_s = leitungsknopf(ui, atlas, theme, "draht.stimme", bx, y, row, pad, ctx, st);
+            leitungsknopf(
+                ui,
+                atlas,
+                theme,
+                "draht.wartezimmer",
+                bx - w_s - pad * 0.5,
+                y,
+                row,
+                pad,
+                ctx,
+                st,
+            );
             y += row + pad * 0.5;
         }
         y += pad * 0.5;
@@ -15960,5 +16635,236 @@ mod tests {
             .log
             .iter()
             .any(|l| l.contains("world.cells.resident FEHLER") && l.contains("Feld 'ebene' ist")));
+    }
+
+    /// Kiste UE26: das Draht-Deck deckt genau die acht `draht.*`-Türen des
+    /// Netcode-Leitungsvertrags — allesamt Rechentüren der Kiste G, keine
+    /// ist neu erfunden. Der Audit meldet grün.
+    #[test]
+    fn draht_deck_deeckt_die_leitungstueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(DRAHT_DOK_TUEREN.len(), 8, "genau acht Dokument-Türen");
+        for tuer in DRAHT_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Kiste UE26: mit leeren Feldern schickt das Deck jeder Tür ein
+    /// formfestes Argument — nur das Varint mahnt sein `wert` ehrlich als
+    /// Tür-Pflicht an. Mit vollen Gaben (eigene Listen, Zahlen, Opern)
+    /// antworten ebenso alle Türen formfest.
+    #[test]
+    fn draht_gaben_sind_formfest() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let leer = PanelState::default();
+        for tuer in DRAHT_DOK_TUEREN {
+            match ctx.call(*tuer, draht_dok_argumente(&leer, tuer).unwrap()) {
+                Ok(_) => {}
+                Err(e) => {
+                    assert_eq!(*tuer, "draht.varint", "{tuer}: {e}");
+                    assert!(e.contains("wert"), "{e}");
+                }
+            }
+        }
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("wert".into(), "300".into());
+        felder.insert("takt".into(), "9".into());
+        felder.insert(
+            "einheiten".into(),
+            "[{\"id\":3,\"kind\":1,\"team\":0,\"layer\":1,\"pos\":[0.0,0.0,0.0]}]".into(),
+        );
+        felder.insert("op_rahmen".into(), "teile".into());
+        felder.insert("art".into(), "4".into());
+        felder.insert("koerper".into(), "FF00".into());
+        felder.insert("pos".into(), "[1.0, 0.0, 2.0]".into());
+        felder.insert("weite".into(), "10".into());
+        felder.insert("team_sicht".into(), "ja".into());
+        felder.insert("op_rolle".into(), "zwilling".into());
+        felder.insert(
+            "eingaben".into(),
+            "[{\"spieler\":1,\"takt\":1,\"bits\":\"07\"}]".into(),
+        );
+        felder.insert("spiel".into(), "hallig".into());
+        felder.insert("rate".into(), "30".into());
+        felder.insert("op_stimme".into(), "empfang".into());
+        felder.insert(
+            "stimme".into(),
+            "[{\"folge\":1,\"tone\":[0,64]},{\"folge\":2}]".into(),
+        );
+        felder.insert("befehle".into(), "[{\"op\":\"lobby_list\"}]".into());
+        let st = PanelState {
+            draht_felder: felder,
+            ..Default::default()
+        };
+        for tuer in DRAHT_DOK_TUEREN {
+            let arg = draht_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg) {
+                panic!("{tuer}: volle Gabe abgewiesen: {e}");
+            }
+        }
+    }
+
+    /// Kiste UE26: der Deck-Weg treibt die acht Türen durch die echte
+    /// Registry — Schreib-Opern melden ihren Hex ins bytes-Feld, die
+    /// Lese-Knöpfe geben ihn derselben Tür zurück; ehrliche Absagen sind
+    /// die fehlende Gabe (Tür-Pflicht) sowie krumme Zahl und krummes
+    /// JSON (Deck-Sache).
+    #[test]
+    fn draht_deck_treibt_die_leitung() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let mut st = PanelState::default();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Kodex: Saat ohne Gabe, dann den gemeldeten Block zurücklesen.
+        draht_dok_ausfuehren(&ctx, &mut st, "draht.kodex");
+        meldet(&st, "draht.kodex");
+        assert_eq!(
+            &st.draht_felder["bytes"][..8],
+            "57424E31",
+            "WBN1 ins bytes-Feld"
+        );
+        st.draht_felder
+            .insert("op_kodex".into(), "knoten_lesen".into());
+        let zurueck = ctx
+            .call(
+                "draht.kodex",
+                draht_dok_argumente(&st, "draht.kodex").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(zurueck["anzahl"], json!(2), "{zurueck}");
+        // Varint: fehlender Wert mahnt offen die Tür, Krummes das Deck.
+        st.log.clear();
+        draht_dok_ausfuehren(&ctx, &mut st, "draht.varint");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("draht.varint FEHLER") && l.contains("fehlt")),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.draht_felder.insert("wert".into(), "1.5".into());
+        draht_dok_ausfuehren(&ctx, &mut st, "draht.varint");
+        assert!(
+            st.log.iter().any(|l| l.contains("draht.varint FEHLER")
+                && l.contains("Feld 'wert' ist keine ganze Zahl")),
+            "{:?}",
+            st.log
+        );
+        st.draht_felder.insert("wert".into(), "300".into());
+        draht_dok_ausfuehren(&ctx, &mut st, "draht.varint");
+        meldet(&st, "draht.varint");
+        assert_eq!(st.draht_felder["bytes"], "AC02", "300 kodiert AC02");
+        st.draht_felder.insert("op_varint".into(), "lies".into());
+        let wert = ctx
+            .call(
+                "draht.varint",
+                draht_dok_argumente(&st, "draht.varint").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(wert["wert"], json!("300"), "{wert}");
+        // Rahmen: schreiben, zurücklesen, der Assembler fährt den Strom.
+        st.draht_felder.insert("op_rahmen".into(), "schreib".into());
+        st.draht_felder.insert("koerper".into(), "FF00".into());
+        draht_dok_ausfuehren(&ctx, &mut st, "draht.rahmen");
+        meldet(&st, "draht.rahmen");
+        st.draht_felder.insert("op_rahmen".into(), "lies".into());
+        let rahmen = ctx
+            .call(
+                "draht.rahmen",
+                draht_dok_argumente(&st, "draht.rahmen").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(rahmen["koerper"], json!("FF00"), "{rahmen}");
+        st.draht_felder.insert("op_rahmen".into(), "setze".into());
+        draht_dok_ausfuehren(&ctx, &mut st, "draht.rahmen");
+        meldet(&st, "draht.rahmen");
+        // Interest: die Vorlage-Saat liegt in der Weite des Beobachters.
+        let sicht = ctx
+            .call(
+                "draht.sicht",
+                draht_dok_argumente(&st, "draht.sicht").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(sicht["anzahl"], json!(2), "{sicht}");
+        // Rolle: Vorhersage-Lauf und der Doktrin-Beweis des Zwillings.
+        draht_dok_ausfuehren(&ctx, &mut st, "draht.rolle");
+        meldet(&st, "draht.rolle");
+        st.draht_felder.insert("op_rolle".into(), "zwilling".into());
+        let zwilling = ctx
+            .call(
+                "draht.rolle",
+                draht_dok_argumente(&st, "draht.rolle").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(zwilling["gleich"], json!(true), "{zwilling}");
+        // Nachspiel: backen, dann den RPL1-Strom der Tür zurückgeben.
+        st.draht_felder.insert("op_nach".into(), "backen".into());
+        draht_dok_ausfuehren(&ctx, &mut st, "draht.nachspiel");
+        meldet(&st, "draht.nachspiel");
+        assert!(
+            st.draht_felder["bytes"].starts_with("52504C31"),
+            "RPL1-Marke: {}",
+            st.draht_felder["bytes"]
+        );
+        st.draht_felder.insert("op_nach".into(), "lies".into());
+        let protokoll = ctx
+            .call(
+                "draht.nachspiel",
+                draht_dok_argumente(&st, "draht.nachspiel").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(protokoll["spiel"], json!("inseln"), "{protokoll}");
+        // Wartezimmer: vier Befehle, eine ehrliche Abweisung im Antwortstrom.
+        let zimmer = ctx
+            .call(
+                "draht.wartezimmer",
+                draht_dok_argumente(&st, "draht.wartezimmer").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(zimmer["antworten"].as_array().unwrap().len(), 4, "{zimmer}");
+        assert_eq!(
+            zimmer["antworten"][0]["antwort"]["ereignis"],
+            json!("lobby_created"),
+            "{zimmer}"
+        );
+        assert_eq!(
+            zimmer["antworten"][2]["antwort"]["ereignis"],
+            json!("error"),
+            "ohne Schlüssel muss der Beitritt abweisen: {zimmer}"
+        );
+        // Stimme: Rahmen bauen, dann den gemeldeten Strom zurücklesen.
+        draht_dok_ausfuehren(&ctx, &mut st, "draht.stimme");
+        meldet(&st, "draht.stimme");
+        st.draht_felder.insert("op_stimme".into(), "lies".into());
+        let stimme = ctx
+            .call(
+                "draht.stimme",
+                draht_dok_argumente(&st, "draht.stimme").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(stimme["anzahl"], json!(4), "{stimme}");
+        // Krummes JSON scheitert offen im Deck, bevor die Tür etwas hört.
+        st.log.clear();
+        st.draht_felder.insert("einheiten".into(), "quatsch".into());
+        draht_dok_ausfuehren(&ctx, &mut st, "draht.kodex");
+        assert!(
+            st.log.iter().any(|l| l.contains("draht.kodex FEHLER")
+                && l.contains("Feld 'einheiten' ist krummes JSON")),
+            "{:?}",
+            st.log
+        );
+        // Eine fremde Deck-Tür erfindet das Deck nicht.
+        assert!(matches!(
+            draht_dok_argumente(&st, "draht.fremd"),
+            Err(e) if e.contains("unbekannte Deck-Tür")
+        ));
     }
 }
