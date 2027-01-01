@@ -615,6 +615,30 @@ a half browser and an out-of-range x are the doors' open words,
 and the panel count 26, every image pin stayed bit-identical, and
 the doors without a widget dropped from 107 to 101.
 
+Kiste UE28 hung the film deck under the world clock. The six
+`film.*` doors of the post kit (M18 box 6) — the ladder's rungs,
+bloom, depth of field, motion blur, grain and the FXAA floor — are
+stateless computing doors and none had ever worn a face. They fit the
+clock because every pass rubs on the night ground, the very night sky
+whose colour the clock shows in its swatch. As with the belag deck,
+behind every field stands the door's own default and non-numeric text
+fails in the deck before a door hears anything, while crooked or
+out-of-range integers are the doors' own open words. One naming
+honesty: the grain-strength field is called `koernung`, so its frame
+key never impersonates the door `film.korn`. The pairing is again the
+stamp — every door answers with a `stempel` and the deck lays it into
+the shared field, same button twice, same stamp. Three tests hold the
+box: the six-door table against the live registry, empty and full
+gifts well-formed, and a driving test through the real registry — the
+desktop ladder runs the full kit without FXAA and the browser rung
+honestly shifts the stamp, bloom only grows (grown plus holy texels
+make the picture whole), strength 0 and a closed disc rub nothing,
+without disturbance no tone brightens and the same seed writes the
+same grain word, the blur measurably softens its shear axis, and
+smooth regions pass through the FXAA floor untouched. The tool count
+stays 410 and the panel count 26, every image pin stayed
+bit-identical, and the doors without a widget dropped from 101 to 95.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,

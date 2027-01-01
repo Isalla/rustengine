@@ -648,6 +648,31 @@ der Türen offene Worte, `abc` im Zahlenfeld Sache des Decks. Die
 Toolzahl bleibt 410, die Panelzahl 26, jeder Bild-Pin blieb
 bitgleich, und die Türen ohne Widget fielen von 107 auf 101.
 
+Kiste UE28 hing das Film-Deck unter die Weltuhr. Die sechs
+`film.*`-Türen des Nach-Kästchens (M18, Kiste 6) — die Treppe, Blüte,
+Tiefenunschärfe, Bewegungsunschärfe, Korn und der FXAA-Boden — sind
+zustandslose Rechentüren, und keine hatte je ein Gesicht gehabt. Zur
+Uhr passen sie, weil jeder Paß über dem Nachtgrund rubert — genau
+dem Nachthimmel, dessen Farbe die Uhr im Farbfeld zeigt. Wie beim
+Belag-Deck steht hinter jedem Feld die Vorgabe seiner Tür, und
+nicht-numerischer Text scheitert im Deck, bevor eine Tür etwas hört;
+krumme oder sprungige Ganzzahlen melden die Türen selbst offen. Eine
+Namensehrlichkeit: Das Körnungsfeld heißt `koernung`, damit sein
+Rahmen-Key nie die Tür `film.korn` verkörpert. Die Paarung ist wieder
+der Stempel — jede Tür antwortet mit einem `stempel`, und das Deck
+legt ihn ins gemeinsame Feld: derselbe Knopf zweimal, derselbe
+Stempel. Drei Tests halten die Kiste: die Sechs-Türen-Tabelle gegen
+die echte Registry, leere und volle Gaben formfest, und ein Treibtest
+durch die echte Registry — die Desktop-Stufe fährt das volle Kästchen
+ohne FXAA und die Browser-Stufe verschiebt den Stempel ehrlich, die
+Blüte wächst nur (gewachsene plus heilige Texel machen das Bild
+voll), Stärke 0 und eine zu Scheibe rundet nichts, ohne Störung
+bleibt jeder Ton, dieselbe Saat schreibt dasselbe Kornwort, der Zug
+mindert die Scherungsachse messbar, und glatte Flächen gehen
+bitgleich durch den FXAA-Boden. Die Toolzahl bleibt 410, die
+Panelzahl 26, jeder Bild-Pin blieb bitgleich, und die Türen ohne
+Widget fielen von 101 auf 95.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine

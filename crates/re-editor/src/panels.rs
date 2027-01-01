@@ -244,6 +244,11 @@ pub struct PanelState {
     /// saat, rand, tiefe, teilung, staeke, zeit, lebensdauer, x, y,
     /// radius; stempel nimmt die Meldung der letzten Tür auf).
     pub belag_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE28: Felder des Film-Decks nach Gabenamen (browser,
+    /// schwelle, rand, staeke, fokus, skala, max, schritte, staerke,
+    /// stoerung, koernung, saat, aberration; stempel nimmt die Meldung
+    /// der letzten Tür auf).
+    pub film_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -3879,6 +3884,140 @@ fn belag_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
                 st.log(format!("{tuer} → {}", summarize(&v)));
                 if let Some(s) = v.get("stempel").and_then(|h| h.as_str()) {
                     st.belag_felder.insert("stempel".into(), s.to_string());
+                }
+            }
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
+// ── Kiste UE28: das Film-Deck ─────────────────────────────────────────────
+//
+// Die sechs `film.*`-Türen des Nach-Kästchens (M18, Kiste 6) sind
+// zustandslose Rechentüren — Treppe, Blüte, Schärfe, Zug, Korn, Boden —,
+// und keine hatte je ein Gesicht. Sie hängen unter die Weltuhr, denn
+// jede Tür rubert über dem Nachtgrund, denselben Nachthimmel, dessen
+// Farbe die Uhr zeigt. Hinter jedem Feld steht die Vorgabe seiner Tür:
+// was leer bleibt, ist der Tür eigene Wahl; nicht-numerischer Text
+// scheitert im Deck, bevor eine Tür etwas hört. Was jede Tür an Stempel
+// meldet, legt das Deck ins gemeinsame `stempel`-Feld — zweimal gleiche
+// Parameter müssen denselben Stempel zeigen, die Maus kann es
+// nachprüfen: zustandslos heißt bitgleich.
+
+/// Kiste UE28: die sechs Dokument-Türen des Films.
+pub const FILM_DOK_TUEREN: &[&str] = &[
+    "film.stufe",
+    "film.bloom",
+    "film.schaerfe",
+    "film.zug",
+    "film.korn",
+    "film.fxaa",
+];
+
+/// Kiste UE28: ein gerahmtes Feld des Film-Decks aus der Gaben-Sammlung.
+fn film_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) {
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    terrain_feld(ui, atlas, x, y, &format!("film.{gabe}"), bes, &mut puffer);
+    felder.insert(gabe.into(), puffer);
+}
+
+/// Kiste UE28: Zahl aus dem Feld (endliche Kommazahl); Ganzzahligkeit
+/// und Hüterbereiche melden die Film-Türen selbst offen — wie beim
+/// Belag verwechseln sie Krummes nie mit Fehlendem.
+fn film_zahl(feld: &str, text: &str) -> Result<f64, String> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or(format!("Feld '{feld}' ist keine Zahl: {text}"))
+}
+
+/// Kiste UE28: das Deck sammelt für jede Film-Tür, was ihre Felder
+/// wirklich geben; ungegebene Gaben bleiben bei der Tür-Vorgabe. Das
+/// Körnungsfeld heißt im Deck `koernung`, damit sein Rahmen-Key die Tür
+/// `film.korn` nicht verkörpert; der Boden (`film.fxaa`) hat keine Gabe.
+pub fn film_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    let gabe = |name: &str| {
+        st.film_felder
+            .get(name)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let zahl = |name: &str| {
+        gabe(name)
+            .map(|t| film_zahl(name, &t).map(|v| json!(v)))
+            .transpose()
+    };
+    let mut arg = serde_json::Map::new();
+    match tuer {
+        "film.stufe" => {
+            if let Some(v) = zahl("browser")? {
+                arg.insert("browser".into(), v);
+            }
+        }
+        "film.bloom" => {
+            for (key, feld) in [
+                ("schwelle", "schwelle"),
+                ("rand", "rand"),
+                ("staeke", "staeke"),
+            ] {
+                if let Some(v) = zahl(feld)? {
+                    arg.insert(key.into(), v);
+                }
+            }
+        }
+        "film.schaerfe" => {
+            for (key, feld) in [("fokus", "fokus"), ("skala", "skala"), ("max", "max")] {
+                if let Some(v) = zahl(feld)? {
+                    arg.insert(key.into(), v);
+                }
+            }
+        }
+        "film.zug" => {
+            for (key, feld) in [("schritte", "schritte"), ("staerke", "staerke")] {
+                if let Some(v) = zahl(feld)? {
+                    arg.insert(key.into(), v);
+                }
+            }
+        }
+        "film.korn" => {
+            if let Some(v) = zahl("stoerung")? {
+                arg.insert("stoerung".into(), v);
+            }
+            if let Some(v) = zahl("koernung")? {
+                arg.insert("korn".into(), v);
+            }
+            if let Some(v) = zahl("saat")? {
+                arg.insert("saat".into(), v);
+            }
+            if let Some(v) = zahl("aberration")? {
+                arg.insert("aberration".into(), v);
+            }
+        }
+        "film.fxaa" => {}
+        other => return Err(format!("unbekannte Deck-Tür: {other}")),
+    }
+    Ok(Value::Object(arg))
+}
+
+/// Kiste UE28: derselbe Ausführ-Weg für Klick und Test — die Tat geht
+/// durch die Tür und meldet in die Konsole; was die Tür an Stempel
+/// meldet, wird zur Meldung des gemeinsamen Felds.
+fn film_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match film_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => {
+                st.log(format!("{tuer} → {}", summarize(&v)));
+                if let Some(s) = v.get("stempel").and_then(|h| h.as_str()) {
+                    st.film_felder.insert("stempel".into(), s.to_string());
                 }
             }
             Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
@@ -11078,6 +11217,187 @@ pub fn draw_weltuhr(
         }
     }
 
+    // Kiste UE28: Nachthimmel-Schein — darunter die sechs `film.*`-Türen
+    // des Nach-Kästchens: alle Pässe rubern über dem Nachtgrund, genau
+    // dem Himmel, dessen Farbe die Uhr zeigt. Jeder Knopf treibt seine
+    // Tür durch die Registry; der gemeldete Stempel wandert ins
+    // gemeinsame Feld — zweimal gleiche Parameter, derselbe Stempel.
+    {
+        #[allow(clippy::too_many_arguments)]
+        fn filmknopf(
+            ui: &mut Ui,
+            atlas: &FontAtlas,
+            theme: &Theme,
+            tuer: &str,
+            rand: f32,
+            y: f32,
+            row: f32,
+            pad: f32,
+            ctx: &EditorContext,
+            st: &mut PanelState,
+        ) -> f32 {
+            let k = theme.label(tuer);
+            let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+            if ui.button(tuer, Rect::new(rand - w, y, w, row), k) {
+                film_dok_ausfuehren(ctx, st, tuer);
+            }
+            w
+        }
+        let deck_y = zeile + line_h + pad;
+        let fx = body.x + pad;
+        let f = (body.w - pad * 2.0 - 130.0) / 3.0;
+        let bx = body.right() - pad;
+        // Die untere Grenze: über den fest stehenden Knopfzeilen der Uhr
+        // (deren eigene y-Zeile ist body.bottom() − pad − row).
+        let deck_boden = body.bottom() - pad - row - pad * 0.5;
+        ui.draw.text(
+            atlas,
+            0,
+            "Dokument-Deck — Film",
+            fx,
+            deck_y,
+            line_h * 0.8,
+            theme.colors.text_dim,
+        );
+        let mut y = deck_y + line_h + 1.0;
+        // Zeile 1: die Treppe — Baustufe und Blendenwert der Blüte.
+        if y + row <= deck_boden {
+            film_feld(ui, atlas, fx, y, "browser", "Browser", &mut st.film_felder);
+            film_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "schwelle",
+                "Schwelle",
+                &mut st.film_felder,
+            );
+            film_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "rand",
+                "Rand",
+                &mut st.film_felder,
+            );
+            let w_b = filmknopf(ui, atlas, theme, "film.bloom", bx, y, row, pad, ctx, st);
+            filmknopf(
+                ui,
+                atlas,
+                theme,
+                "film.stufe",
+                bx - w_b - pad * 0.5,
+                y,
+                row,
+                pad,
+                ctx,
+                st,
+            );
+            y += row + pad * 0.5;
+        }
+        // Zeile 2: Stärke und Schärfe — wie hart geleuchtet, wie tief
+        // die Scheibe der Unschärfe greift.
+        if y + row <= deck_boden {
+            film_feld(ui, atlas, fx, y, "staeke", "Stärke", &mut st.film_felder);
+            film_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "fokus",
+                "Fokus",
+                &mut st.film_felder,
+            );
+            film_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "skala",
+                "Skala",
+                &mut st.film_felder,
+            );
+            filmknopf(ui, atlas, theme, "film.schaerfe", bx, y, row, pad, ctx, st);
+            y += row + pad * 0.5;
+        }
+        // Zeile 3: der Zug — Schritte und Stärke der Bewegung.
+        if y + row <= deck_boden {
+            film_feld(ui, atlas, fx, y, "max", "Max", &mut st.film_felder);
+            film_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "schritte",
+                "Schritte",
+                &mut st.film_felder,
+            );
+            film_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "staerke",
+                "Stärke",
+                &mut st.film_felder,
+            );
+            filmknopf(ui, atlas, theme, "film.zug", bx, y, row, pad, ctx, st);
+            y += row + pad * 0.5;
+        }
+        // Zeile 4: das Korn — Störung, Körnung, Saat.
+        if y + row <= deck_boden {
+            film_feld(ui, atlas, fx, y, "stoerung", "Störung", &mut st.film_felder);
+            film_feld(
+                ui,
+                atlas,
+                fx + f + pad,
+                y,
+                "koernung",
+                "Körnung",
+                &mut st.film_felder,
+            );
+            film_feld(
+                ui,
+                atlas,
+                fx + (f + pad) * 2.0,
+                y,
+                "saat",
+                "Saat",
+                &mut st.film_felder,
+            );
+            filmknopf(ui, atlas, theme, "film.korn", bx, y, row, pad, ctx, st);
+            y += row + pad * 0.5;
+        }
+        // Zeile 5: Aberration und der Boden — ohne jede Gabe.
+        if y + row <= deck_boden {
+            film_feld(
+                ui,
+                atlas,
+                fx,
+                y,
+                "aberration",
+                "Aberration",
+                &mut st.film_felder,
+            );
+            filmknopf(ui, atlas, theme, "film.fxaa", bx, y, row, pad, ctx, st);
+            y += row + pad * 0.5;
+        }
+        // Zeile 6: die Meldung — letzter Stempel; derselbe Knopf, noch
+        // einmal gedrückt, muss ihn wortgleich zurückgeben.
+        if y + row <= deck_boden {
+            film_feld(
+                ui,
+                atlas,
+                fx,
+                y,
+                "stempel",
+                "Stempel — Meldung",
+                &mut st.film_felder,
+            );
+        }
+    }
+
     // ── Knöpfe: Anwenden / Vorgabe / Uhr aus ───────────────────────────
     let knopf_y = body.bottom() - pad - row;
     let aktionen = [
@@ -17375,6 +17695,239 @@ mod tests {
         // Eine fremde Deck-Tür erfindet das Deck nicht.
         assert!(matches!(
             belag_dok_argumente(&st, "belag.fremd"),
+            Err(e) if e.contains("unbekannte Deck-Tür")
+        ));
+    }
+
+    /// Kiste UE28: das Film-Deck deckt genau die sechs `film.*`-Türen
+    /// des Nach-Kästchens (M18, Kiste 6) — zustandslose Rechentüren,
+    /// keine ist neu erfunden. Der Audit meldet grün.
+    #[test]
+    fn film_deck_deckt_die_film_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(FILM_DOK_TUEREN.len(), 6, "genau sechs Dokument-Türen");
+        for tuer in FILM_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Kiste UE28: jede Film-Tür hat eine Vorgabe für jede Gabe — mit
+    /// leeren Feldern antworten darum alle sechs formfest. Mit vollen
+    /// Gaben (Stufen, Blendwerte, Maße, Saat) antworten ebenso alle.
+    #[test]
+    fn film_gaben_sind_formfest() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let leer = PanelState::default();
+        for tuer in FILM_DOK_TUEREN {
+            ctx.call(*tuer, film_dok_argumente(&leer, tuer).unwrap())
+                .unwrap_or_else(|e| panic!("{tuer}: {e}"));
+        }
+        let mut felder = std::collections::HashMap::new();
+        felder.insert("browser".into(), "1".into());
+        felder.insert("schwelle".into(), "2".into());
+        felder.insert("rand".into(), "3".into());
+        felder.insert("staeke".into(), "1".into());
+        felder.insert("fokus".into(), "0.5".into());
+        felder.insert("skala".into(), "8".into());
+        felder.insert("max".into(), "2".into());
+        felder.insert("schritte".into(), "6".into());
+        felder.insert("staerke".into(), "2".into());
+        felder.insert("stoerung".into(), "0.5".into());
+        felder.insert("koernung".into(), "0.1".into());
+        felder.insert("saat".into(), "42".into());
+        felder.insert("aberration".into(), "0.3".into());
+        let st = PanelState {
+            film_felder: felder,
+            ..Default::default()
+        };
+        for tuer in FILM_DOK_TUEREN {
+            let arg = film_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            if let Err(e) = ctx.call(tuer, arg) {
+                panic!("{tuer}: volle Gabe abgewiesen: {e}");
+            }
+        }
+    }
+
+    /// Kiste UE28: der Deck-Weg treibt die sechs Türen durch die echte
+    /// Registry über dem Nachtgrund — zustandslos heißt: zweimal gleiche
+    /// Parameter, derselbe Stempel. Die Kernversprechen bleiben heilig:
+    /// die Treppe teilt denselben Kernel, Stärke 0 rubert kein Wort,
+    /// max 0 rundet keins, ohne Störung bleibt jeder Ton, und der Zug
+    /// muss an der Scherungsachse messbar mindern. Ehrliche Absagen:
+    /// krumme Ganzzahl und Bereichssprung melden die Türen, nicht-
+    /// numerischer Text das Deck, bevor eine Tür etwas hört.
+    #[test]
+    fn film_deck_treibt_den_nachtgrund() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let mut st = PanelState::default();
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Treppe: Desktop fährt das volle Kästchen ohne FXAA — und der
+        // gleiche Knopf, zweimal gedrückt, denselben Stempel.
+        let desktop = ctx.call("film.stufe", json!({})).unwrap();
+        assert_eq!(desktop["geteilt"], json!(true), "{desktop}");
+        assert_eq!(desktop["fxaa_an"], json!(false), "{desktop}");
+        assert_eq!(desktop["schaerfe_an"], json!(true), "{desktop}");
+        film_dok_ausfuehren(&ctx, &mut st, "film.stufe");
+        meldet(&st, "film.stufe");
+        let erster = st.film_felder["stempel"].clone();
+        assert!(!erster.is_empty(), "Stempel gemeldet");
+        film_dok_ausfuehren(&ctx, &mut st, "film.stufe");
+        assert_eq!(st.film_felder["stempel"], erster, "zustandslos");
+        // Browser-Stufe: derselbe Kernel, redlich gestuft — anderer
+        // Wert, eigener Stempel.
+        st.film_felder.insert("browser".into(), "1".into());
+        let web = ctx
+            .call("film.stufe", film_dok_argumente(&st, "film.stufe").unwrap())
+            .unwrap();
+        assert_eq!(web["fxaa_an"], json!(true), "{web}");
+        assert_eq!(web["schaerfe_an"], json!(false), "{web}");
+        assert_eq!(web["bloom_rand"], json!(3), "{web}");
+        assert_ne!(web["stempel"], erster, "andere Stufe, anderer Stempel");
+        st.film_felder.insert("browser".into(), "".into());
+        // Blüte: der Leuchtpaß wächst nur — gewachsene und heilige
+        // Texel machen die Wand voll. Bei Stärke 0 rubert kein Wort.
+        let leucht = ctx.call("film.bloom", json!({})).unwrap();
+        assert!(
+            leucht["energie_nach"].as_f64().unwrap() > leucht["energie_vor"].as_f64().unwrap(),
+            "{leucht}"
+        );
+        let (gew, heil, tex) = (
+            leucht["gewachsene"].as_u64().unwrap(),
+            leucht["heilig"].as_u64().unwrap(),
+            leucht["texel"].as_u64().unwrap(),
+        );
+        assert!(gew > 0, "{leucht}");
+        assert_eq!(gew + heil, tex, "additiv: gewachsen oder heilig");
+        film_dok_ausfuehren(&ctx, &mut st, "film.bloom");
+        meldet(&st, "film.bloom");
+        st.film_felder.insert("staeke".into(), "0".into());
+        let still = ctx
+            .call("film.bloom", film_dok_argumente(&st, "film.bloom").unwrap())
+            .unwrap();
+        assert_eq!(still["gewachsene"], json!(0), "{still}");
+        assert_eq!(still["heilig"], still["texel"], "{still}");
+        st.film_felder.insert("staeke".into(), "".into());
+        // Schärfe: max 0 heißt Scheibe zu — kein Texel wird gerundet.
+        st.film_felder.insert("max".into(), "0".into());
+        let scharf = ctx
+            .call(
+                "film.schaerfe",
+                film_dok_argumente(&st, "film.schaerfe").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(scharf["gerundet"], json!(0), "{scharf}");
+        assert_eq!(scharf["heilig"], scharf["texel"], "{scharf}");
+        st.film_felder.insert("max".into(), "".into());
+        film_dok_ausfuehren(&ctx, &mut st, "film.schaerfe");
+        meldet(&st, "film.schaerfe");
+        // Zug: an der Scherungsachse muss der Pass messbar mindern;
+        // bei Stärke 0 steht die Ruhelage-Zeile still — alles heilig.
+        let der_zug = ctx.call("film.zug", json!({})).unwrap();
+        assert!(
+            der_zug["kante_x_nach"].as_u64().unwrap() < der_zug["kante_x_vor"].as_u64().unwrap(),
+            "{der_zug}"
+        );
+        film_dok_ausfuehren(&ctx, &mut st, "film.zug");
+        meldet(&st, "film.zug");
+        st.film_felder.insert("staerke".into(), "0".into());
+        let ruh = ctx
+            .call("film.zug", film_dok_argumente(&st, "film.zug").unwrap())
+            .unwrap();
+        assert_eq!(ruh["kantig_nach"], ruh["kantig_vor"], "{ruh}");
+        assert_eq!(ruh["kante_x_nach"], ruh["kante_x_vor"], "{ruh}");
+        st.film_felder.insert("staerke".into(), "".into());
+        // Korn: ohne Störung, Körnung und Aberration bleibt jeder Ton
+        // — kein Texel wird heller. Dieselbe Saat, zweimal gemeldet,
+        // dasselbe Kornwort.
+        st.film_felder.insert("stoerung".into(), "0".into());
+        st.film_felder.insert("koernung".into(), "0".into());
+        st.film_felder.insert("aberration".into(), "0".into());
+        let glatt = ctx
+            .call("film.korn", film_dok_argumente(&st, "film.korn").unwrap())
+            .unwrap();
+        assert_eq!(glatt["heller"], json!(0), "{glatt}");
+        assert!(glatt["dunkler"].as_u64().unwrap() > 0, "{glatt}");
+        assert_eq!(glatt["eckenfaktor"].as_f64().unwrap(), 1.0, "{glatt}");
+        let saat = ctx
+            .call("film.korn", film_dok_argumente(&st, "film.korn").unwrap())
+            .unwrap();
+        assert_eq!(
+            saat["korn_0_0"], glatt["korn_0_0"],
+            "zustandslos: gleiche Saat, gleiches Kornwort"
+        );
+        st.film_felder.insert("stoerung".into(), "".into());
+        st.film_felder.insert("koernung".into(), "".into());
+        st.film_felder.insert("aberration".into(), "".into());
+        film_dok_ausfuehren(&ctx, &mut st, "film.korn");
+        meldet(&st, "film.korn");
+        // Boden: in glatten Flächen bitgleicher Durchgriff — der
+        // Treppe-Bild hat weiße Blöcke, die bleiben, wie sie sind.
+        let boden = ctx.call("film.fxaa", json!({})).unwrap();
+        assert!(boden["heilig"].as_u64().unwrap() > 0, "{boden}");
+        let zweiter = ctx.call("film.fxaa", json!({})).unwrap();
+        assert_eq!(boden["stempel"], zweiter["stempel"], "zustandslos");
+        film_dok_ausfuehren(&ctx, &mut st, "film.fxaa");
+        meldet(&st, "film.fxaa");
+        assert_eq!(
+            st.film_felder["stempel"],
+            zweiter["stempel"].as_str().unwrap()
+        );
+        // Ehrliche Absagen: krumme und sprungige Ganzzahl mahnen die
+        // Türen offen; nicht-numerischen Text fängt das Deck ab.
+        st.log.clear();
+        st.film_felder.insert("browser".into(), "0.5".into());
+        film_dok_ausfuehren(&ctx, &mut st, "film.stufe");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("film.stufe FEHLER") && l.contains("ganze Zahl")),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.film_felder.insert("browser".into(), "".into());
+        st.film_felder.insert("max".into(), "9".into());
+        film_dok_ausfuehren(&ctx, &mut st, "film.schaerfe");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("film.schaerfe FEHLER") && l.contains("ganze Zahl")),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.film_felder.insert("max".into(), "".into());
+        st.film_felder.insert("schwelle".into(), "0.01".into());
+        film_dok_ausfuehren(&ctx, &mut st, "film.bloom");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("film.bloom FEHLER") && l.contains("muss zwischen")),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.film_felder.insert("schwelle".into(), "".into());
+        st.film_felder.insert("rand".into(), "abc".into());
+        film_dok_ausfuehren(&ctx, &mut st, "film.bloom");
+        assert!(
+            st.log.iter().any(
+                |l| l.contains("film.bloom FEHLER") && l.contains("Feld 'rand' ist keine Zahl")
+            ),
+            "{:?}",
+            st.log
+        );
+        // Eine fremde Deck-Tür erfindet das Deck nicht.
+        assert!(matches!(
+            film_dok_argumente(&st, "film.fremd"),
             Err(e) if e.contains("unbekannte Deck-Tür")
         ));
     }
