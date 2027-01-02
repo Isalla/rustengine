@@ -258,6 +258,11 @@ pub struct PanelState {
     /// samen, schritte, wirbel_liste, schuebe, punkte, kamera,
     /// hindernisse; stempel nimmt die Meldung der letzten Tür auf).
     pub feld_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE31: Felder des Gewaesser-Decks nach Gabenamen (name,
+    /// schritt, punkte, breite, tiefe, fliessen, spannung, richtung,
+    /// position, kante, mit_punkte, mit_scheitel, entfernen; stempel
+    /// nimmt die Meldung der letzten Tür auf).
+    pub wasser_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -7981,6 +7986,246 @@ pub fn draw_terrain(
         y += line_h + pad * 0.5;
     }
 
+    // ── Kiste UE31: das Gewässer-Deck ───────────────────────────────────
+    // Die fünf `wasser.*`-Türen des Gewässer-Kästchens (M14) unter dem
+    // Relief-Pult: eine Kurve authorn oder melden, die Rinne unter einem
+    // Punkt lesen, die nassen Clipmap-Zellen indexieren, das Band als
+    // Geometrie und den Stich ins live Relief. Das Deck baut der Tür das
+    // Dokument aus seinen Feldern — Stützpunkte als `x,z;`-Zeilen, Breite,
+    // Tiefe, optional Fliessen, Spannung und Richtung; leer heißt Vorgabe,
+    // krumme Zeilen scheitern offen, bevor eine Tür etwas hört. Darunter
+    // schrumpft die Miniaturkarte ehrlich mit.
+    y += pad * 0.5;
+    ui.draw.text(
+        atlas,
+        1,
+        "Dokument-Deck — Gewässer",
+        body.x + pad,
+        y,
+        line_h,
+        theme.colors.text,
+    );
+    y += line_h + pad * 0.5;
+    #[allow(clippy::too_many_arguments)]
+    fn wasserknopf(
+        ui: &mut Ui,
+        atlas: &FontAtlas,
+        theme: &Theme,
+        tuer: &str,
+        rand: f32,
+        y: f32,
+        row: f32,
+        pad: f32,
+        ctx: &EditorContext,
+        st: &mut PanelState,
+    ) -> f32 {
+        let k = theme.label(tuer);
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button(tuer, Rect::new(rand - w, y, w, row), k) {
+            wasser_dok_ausfuehren(ctx, st, tuer);
+        }
+        w
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn wasserschalter(
+        ui: &mut Ui,
+        atlas: &FontAtlas,
+        bes: &str,
+        gabe: &str,
+        x: f32,
+        y: f32,
+        row: f32,
+        pad: f32,
+        st: &mut PanelState,
+    ) -> f32 {
+        let an = st
+            .wasser_felder
+            .get(gabe)
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+        let k = format!("{bes} {}", if an { "an" } else { "aus" });
+        let w = atlas.measure(0, &k, 0.0)[0] + pad * 2.0;
+        if ui.button(
+            &format!("wasser/schalter.{gabe}"),
+            Rect::new(x, y, w, row),
+            &k,
+        ) {
+            let wert = if an { "" } else { "an" };
+            st.wasser_felder.insert(gabe.into(), wert.into());
+        }
+        w
+    }
+    let bx = body.right() - pad;
+    let fx = body.x + pad;
+    // Zeile 1: Name und Schritt — die Kurve wird gemeldet oder authored;
+    // der Entfern-Schalter macht aus demselben Knopf die Lösch-Tat.
+    if y + row <= body.bottom() - pad {
+        let bw = atlas.measure(0, theme.label("wasser.kurve"), 0.0)[0] + pad * 2.0;
+        let w_name = (body.w - pad * 2.0 - bw - pad - 90.0) * 0.55;
+        wasser_breitfeld(
+            ui,
+            atlas,
+            fx,
+            y,
+            w_name,
+            "name",
+            "Name",
+            &mut st.wasser_felder,
+        );
+        wasser_feld(
+            ui,
+            atlas,
+            fx + w_name + pad,
+            y,
+            "schritt",
+            "Schritt m",
+            &mut st.wasser_felder,
+        );
+        wasserknopf(ui, atlas, theme, "wasser.kurve", bx, y, row, pad, ctx, st);
+        y += row + pad * 0.5;
+    }
+    // Zeile 2: die Stützpunkte — `x,z;…`, zwei Zahlen je Zeile.
+    if y + row <= body.bottom() - pad {
+        wasser_breitfeld(
+            ui,
+            atlas,
+            fx,
+            y,
+            body.w - pad * 2.0,
+            "punkte",
+            "Stützpunkte x,z;…",
+            &mut st.wasser_felder,
+        );
+        y += row + pad * 0.5;
+    }
+    // Zeile 3: Uferquerschnitt — Breite, Tiefe, Fliessen; das Band legt
+    // die Schienen in Uferbreite.
+    if y + row <= body.bottom() - pad {
+        let bw = atlas.measure(0, theme.label("wasser.band"), 0.0)[0] + pad * 2.0;
+        let f = (body.w - pad * 2.0 - bw - pad * 2.0) / 3.0;
+        wasser_breitfeld(
+            ui,
+            atlas,
+            fx,
+            y,
+            f,
+            "breite",
+            "Breite m",
+            &mut st.wasser_felder,
+        );
+        wasser_breitfeld(
+            ui,
+            atlas,
+            fx + f + pad,
+            y,
+            f,
+            "tiefe",
+            "Tiefe m",
+            &mut st.wasser_felder,
+        );
+        wasser_breitfeld(
+            ui,
+            atlas,
+            fx + (f + pad) * 2.0,
+            y,
+            f,
+            "fliessen",
+            "Fliessen",
+            &mut st.wasser_felder,
+        );
+        wasserknopf(ui, atlas, theme, "wasser.band", bx, y, row, pad, ctx, st);
+        y += row + pad * 0.5;
+    }
+    // Zeile 4: Spannung, Richtung und der fragliche Punkt — die Tief-Tür
+    // misst die exakte Distanz zur Polyline.
+    if y + row <= body.bottom() - pad {
+        let bw = atlas.measure(0, theme.label("wasser.tief"), 0.0)[0] + pad * 2.0;
+        let f = (body.w - pad * 2.0 - bw - pad * 2.0) / 3.0;
+        wasser_breitfeld(
+            ui,
+            atlas,
+            fx,
+            y,
+            f,
+            "spannung",
+            "Spannung",
+            &mut st.wasser_felder,
+        );
+        wasser_breitfeld(
+            ui,
+            atlas,
+            fx + f + pad,
+            y,
+            f,
+            "richtung",
+            "Richtung",
+            &mut st.wasser_felder,
+        );
+        wasser_breitfeld(
+            ui,
+            atlas,
+            fx + (f + pad) * 2.0,
+            y,
+            f,
+            "position",
+            "Pos x,z",
+            &mut st.wasser_felder,
+        );
+        wasserknopf(ui, atlas, theme, "wasser.tief", bx, y, row, pad, ctx, st);
+        y += row + pad * 0.5;
+    }
+    // Zeile 5: die Clipmap-Kante — der Index der nassen Zellen.
+    if y + row <= body.bottom() - pad {
+        let bw = atlas.measure(0, theme.label("wasser.zellen"), 0.0)[0] + pad * 2.0;
+        wasser_breitfeld(
+            ui,
+            atlas,
+            fx,
+            y,
+            (body.w - pad * 2.0 - bw - pad) * 0.4,
+            "kante",
+            "Kante m",
+            &mut st.wasser_felder,
+        );
+        wasserknopf(ui, atlas, theme, "wasser.zellen", bx, y, row, pad, ctx, st);
+        y += row + pad * 0.5;
+    }
+    // Zeile 6: die Schalter und der Stich — Carve senkt das live Relief
+    // durch die Historie, selben Weg wie der Pinsel.
+    if y + row <= body.bottom() - pad {
+        let mut sx = fx;
+        sx += wasserschalter(
+            ui,
+            atlas,
+            "Punkte melden",
+            "mit_punkte",
+            sx,
+            y,
+            row,
+            pad,
+            st,
+        ) + pad * 0.5;
+        sx +=
+            wasserschalter(ui, atlas, "Scheitel", "mit_scheitel", sx, y, row, pad, st) + pad * 0.5;
+        let _ = wasserschalter(ui, atlas, "Entfernen", "entfernen", sx, y, row, pad, st);
+        wasserknopf(ui, atlas, theme, "wasser.carve", bx, y, row, pad, ctx, st);
+        y += row + pad * 0.5;
+    }
+    // Zeile 7: der Stempel — die Meldung der letzten Tür, fürs Nachprüfen.
+    if y + row <= body.bottom() - pad {
+        wasser_breitfeld(
+            ui,
+            atlas,
+            fx,
+            y,
+            body.w - pad * 2.0,
+            "stempel",
+            "Stempel — Meldung",
+            &mut st.wasser_felder,
+        );
+        y += row + pad * 0.5;
+    }
+
     // Miniaturprofil: unter Null blau, darüber grün zu felsgrau — plus
     // Overlay des aktiven Bereichs und Klick-Fang zum Setzen von Punkten.
     let zeilen = data["raster"]
@@ -8126,6 +8371,250 @@ pub fn draw_terrain(
                     .rect(Rect::new(p[0] - 2.0, p[1] - 2.0, 4.0, 4.0), rand);
             }
         }
+    }
+}
+
+// ── Kiste UE31: das Gewässer-Deck ────────────────────────────────────────
+//
+// Die fünf `wasser.*`-Türen des Gewässer-Kästchens (M14) — Kurve, Tief,
+// Zellen, Band, Carve — rechnen und schnitzen am Relief, das das
+// Terrain-Panel zeigt: `wasser.carve` senkt dasselbe live Relief über
+// dasselbe Aetzprofil, durch dieselbe Historie — selben Weg wie der
+// Pinsel des Panels. Die Türen sind Adressaten des Dokuments: das Deck baut
+// ihm die Gewässer-Wurzel aus seinen Feldern (Stützpunkte `x,z;…`,
+// Breite, Tiefe, Fliessen, Spannung, Richtung), und wer nur lesen will,
+// lässt die Felder einfach stehen. Hinter jedem Feld steht die Vorgabe
+// seiner Tür: was leer bleibt, ist der Tür eigene Wahl; nicht-numerischer
+// Text und unpaarige Zeilen scheitern im Deck, bevor eine Tür etwas
+// hört — Hüterbereiche, Kappe und Name meldet die Tür selbst offen.
+// Was jede Tür an Stempel meldet, legt das Deck ins gemeinsame
+// `stempel`-Feld — zweimal gleiche Parameter, derselbe Stempel.
+
+/// Kiste UE31: die fünf Dokument-Türen der Gewässer.
+pub const WASSER_DOK_TUEREN: &[&str] = &[
+    "wasser.kurve",
+    "wasser.tief",
+    "wasser.zellen",
+    "wasser.band",
+    "wasser.carve",
+];
+
+/// Kiste UE31: ein gerahmtes Feld des Gewässer-Decks aus der Gaben-Sammlung.
+fn wasser_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) {
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    terrain_feld(ui, atlas, x, y, &format!("wasser.{gabe}"), bes, &mut puffer);
+    felder.insert(gabe.into(), puffer);
+}
+
+/// Kiste UE31: ein breites Feld — für den Namen und die Stützpunktliste
+/// (`x,z;…`), in der 46-Pixel-Rinne läge keine Polyline.
+#[allow(clippy::too_many_arguments)]
+fn wasser_breitfeld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    breite: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) {
+    let theme = ui.theme;
+    let row = theme.metrics.row_h;
+    let pad = theme.metrics.pad;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let bes_breite = atlas.measure(0, bes, 0.0)[0];
+    ui.draw.text(
+        atlas,
+        0,
+        bes,
+        x,
+        y + ((row - line_h) * 0.5).max(0.0),
+        line_h,
+        theme.colors.text_dim,
+    );
+    let fx = x + bes_breite + pad * 0.5;
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    ui.text_field(
+        &format!("wasser.{gabe}"),
+        Rect::new(fx, y, (breite - bes_breite - pad * 0.5).max(40.0), row),
+        &mut puffer,
+    );
+    felder.insert(gabe.into(), puffer);
+}
+
+/// Kiste UE31: Zahl aus dem Feld (endliche Kommazahl); Hüterbereiche und
+/// Kappe melden die Gewässer-Türen selbst offen.
+fn wasser_zahl(feld: &str, text: &str) -> Result<f64, String> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or(format!("Feld '{feld}' ist keine Zahl: {text}"))
+}
+
+/// Kiste UE31: ein Zahlenpaar „x,z" — so erwartet die Tief-Tür die
+/// Position des Punkts.
+fn wasser_paar(feld: &str, text: &str) -> Result<Value, String> {
+    let teile: Vec<&str> = text.split(',').map(str::trim).collect();
+    if teile.len() != 2 {
+        return Err(format!("Feld '{feld}' ist kein Zahlenpaar x,z: {text}"));
+    }
+    let a = wasser_zahl(feld, teile[0])?;
+    let b = wasser_zahl(feld, teile[1])?;
+    Ok(json!([a, b]))
+}
+
+/// Kiste UE31: die Stützpunktliste „x,z;x,z;…" — zwei Zahlen je Zeile,
+/// jede krumme Zeile scheitert offen mit Zeile und Zahl.
+fn wasser_stuetzpunkte(feld: &str, text: &str) -> Result<Value, String> {
+    let mut liste = Vec::new();
+    for zeile in text.split(';') {
+        let zeile = zeile.trim();
+        if zeile.is_empty() {
+            continue;
+        }
+        let teile: Vec<&str> = zeile.split(',').map(str::trim).collect();
+        if teile.len() != 2 {
+            return Err(format!(
+                "Feld '{feld}': '{zeile}' hat {} Zahlen statt 2",
+                teile.len()
+            ));
+        }
+        let x = wasser_zahl(feld, teile[0])?;
+        let z = wasser_zahl(feld, teile[1])?;
+        liste.push(json!([x, z]));
+    }
+    if liste.is_empty() {
+        return Err(format!("Feld '{feld}' ist leer"));
+    }
+    Ok(Value::Array(liste))
+}
+
+/// Kiste UE31: der Deck-Weg sammelt für jede Gewässer-Tür die Gabe aus
+/// seinen Feldern. Das `dokument` baut das Deck aus Name und Eintrag —
+/// wer den Kern (Stützpunkte, Breite, Tiefe) ganz angibt, authored; wer
+/// ihn leer lässt, fragt das leere Dokument, und die Tür meldet offen,
+/// dass sie das Gewässer nicht kennt. Halbe Autorschaft (Kern ohne
+/// Ganze oder Zierrat ohne Kern) scheitert im Deck, bevor eine Tür hört.
+pub fn wasser_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    if !WASSER_DOK_TUEREN.contains(&tuer) {
+        return Err(format!("unbekannte Deck-Tür: {tuer}"));
+    }
+    let gabe = |name: &str| {
+        st.wasser_felder
+            .get(name)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let schalter = |name: &str| gabe(name).is_some();
+    let name = gabe("name").ok_or("Feld 'name' fehlt (Name des Gewässers)")?;
+    let mut arg = serde_json::Map::new();
+    arg.insert("kurve".into(), json!(name));
+    // Der Eintrag: Kern (Stützpunkte, Breite, Tiefe) ganz oder gar nicht;
+    // Fliessen, Spannung und Richtung gehören nur zu einer Autorschaft.
+    let punkte = gabe("punkte")
+        .map(|t| wasser_stuetzpunkte("punkte", &t))
+        .transpose()?;
+    let breite = gabe("breite")
+        .map(|t| wasser_zahl("breite", &t))
+        .transpose()?;
+    let tiefe = gabe("tiefe")
+        .map(|t| wasser_zahl("tiefe", &t))
+        .transpose()?;
+    let zierrat = ["fliessen", "spannung", "richtung"]
+        .iter()
+        .any(|k| gabe(k).is_some());
+    let kerne = [punkte.is_some(), breite.is_some(), tiefe.is_some()];
+    if kerne.iter().any(|k| *k) && !kerne.iter().all(|k| *k) {
+        return Err("zum Authorn fehlen 'punkte', 'breite', 'tiefe' — sie gehören zusammen".into());
+    }
+    if zierrat && punkte.is_none() {
+        return Err("Zierrat (Fliessen, Spannung, Richtung) braucht die ganze Beschreibung".into());
+    }
+    let eintrag = match (punkte, breite, tiefe) {
+        (Some(punkte), Some(breite), Some(tiefe)) => {
+            let mut e = serde_json::Map::new();
+            e.insert("punkte".into(), punkte);
+            e.insert("breite".into(), json!(breite));
+            e.insert("tiefe".into(), json!(tiefe));
+            if let Some(text) = gabe("fliessen") {
+                e.insert("fliessen".into(), json!(wasser_zahl("fliessen", &text)?));
+            }
+            if let Some(text) = gabe("spannung") {
+                e.insert("spannung".into(), json!(wasser_zahl("spannung", &text)?));
+            }
+            if let Some(text) = gabe("richtung") {
+                e.insert("richtung".into(), json!(text));
+            }
+            Some(Value::Object(e))
+        }
+        _ => None,
+    };
+    let gewaesser = match &eintrag {
+        Some(e) => json!({ &name: e }),
+        None => json!({}),
+    };
+    arg.insert("dokument".into(), json!({ "gewaesser": gewaesser }));
+    if let Some(text) = gabe("schritt") {
+        arg.insert("schritt".into(), json!(wasser_zahl("schritt", &text)?));
+    }
+    match tuer {
+        "wasser.kurve" => {
+            if let Some(e) = &eintrag {
+                arg.insert("eintrag".into(), e.clone());
+            }
+            if schalter("mit_punkte") {
+                arg.insert("mit_punkte".into(), json!(true));
+            }
+            if schalter("entfernen") {
+                arg.insert("wirkung".into(), json!("entfernen"));
+            }
+        }
+        "wasser.tief" => {
+            let text = gabe("position").ok_or("Feld 'position' fehlt (erwartet x,z)")?;
+            arg.insert("position".into(), wasser_paar("position", &text)?);
+        }
+        "wasser.zellen" => {
+            if let Some(text) = gabe("kante") {
+                arg.insert("kante".into(), json!(wasser_zahl("kante", &text)?));
+            }
+        }
+        "wasser.band" => {
+            if schalter("mit_scheitel") {
+                arg.insert("mit_scheitel".into(), json!(true));
+            }
+        }
+        "wasser.carve" => {}
+        _ => unreachable!(),
+    }
+    Ok(Value::Object(arg))
+}
+
+/// Kiste UE31: derselbe Ausführ-Weg für Klick und Test — die Tat geht
+/// durch die Tür und meldet in die Konsole; was die Tür an Stempel
+/// meldet, wird zur Meldung des gemeinsamen Felds. Beim Carven ist der
+/// Relief-Stempel die ehrliche Nachprüfung: zweimal derselbe Tritt auf
+/// unversehrtem Relief, derselbe Stempel.
+fn wasser_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match wasser_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => {
+                st.log(format!("{tuer} → {}", summarize(&v)));
+                if let Some(s) = v.get("stempel").and_then(|h| h.as_str()) {
+                    st.wasser_felder.insert("stempel".into(), s.to_string());
+                }
+            }
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
     }
 }
 
@@ -15252,7 +15741,9 @@ mod tests {
         // Zweiter Rechtsklick weiter rechts, wieder über das Menü:
         // dieselbe Zählweise wie beim Links-Klick — zweite Ecke.
         let karte = karten_rechteck(&mut pst, &mut state);
-        let zweiter = [karte.x + karte.w * 0.75, karte.y + karte.h * 0.75];
+        // Nicht auf 0.75 greifen — das traf nach dem Gewässer-Deck genau
+        // eine Zellgrenze; 0.80 liegt mittig in der Zelle 12.
+        let zweiter = [karte.x + karte.w * 0.80, karte.y + karte.h * 0.80];
         rahmen(
             &mut pst,
             &mut state,
@@ -19122,5 +19613,258 @@ mod tests {
             feld_dok_argumente(&st, "feld.fremd"),
             Err(e) if e.contains("unbekannte Deck-Tür")
         ));
+    }
+
+    /// Kiste UE31: das Gewässer-Deck deckt genau die fünf `wasser.*`-Türen
+    /// des Gewässer-Kästchens (M14) — Kurve, Tief, Zellen, Band und Carve.
+    /// Keine ist erfunden, der Audit meldet grün.
+    #[test]
+    fn wasser_deck_deeckt_die_wasser_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(WASSER_DOK_TUEREN.len(), 5, "genau fünf Dokument-Türen");
+        for tuer in WASSER_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Kiste UE31: ohne Name baut das Deck nichts — keine Tür hört etwas
+    /// Schiefes. Halbe Autorschaft (Kern ohne Ganzes, Zierrat ohne Kern)
+    /// und krumme Zeilen (Text in Zahlenfeldern, unpaarige Punkte)
+    /// scheitern offen, bevor eine Tür etwas hört; die Relief-Tür wehrt
+    /// ohne Relief, eine erfundene Deck-Tür kennt das Deck nicht.
+    #[test]
+    fn wasser_gaben_sind_formfest() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let felder = |liste: &[(&str, &str)]| {
+            let mut f = std::collections::HashMap::new();
+            for (k, v) in liste {
+                f.insert((*k).to_string(), (*v).to_string());
+            }
+            PanelState {
+                wasser_felder: f,
+                ..Default::default()
+            }
+        };
+        let leer = PanelState::default();
+        for tuer in WASSER_DOK_TUEREN {
+            let e = wasser_dok_argumente(&leer, tuer).unwrap_err();
+            assert!(e.contains("Feld 'name' fehlt"), "{tuer}: {e}");
+        }
+        // Der Name allein ist noch kein Gewässer: die Tür meldet offen,
+        // dass ihr das Dokument den Eintrag schuldig bleibt.
+        let st = felder(&[("name", "bach")]);
+        let arg = wasser_dok_argumente(&st, "wasser.kurve").unwrap();
+        let e = ctx.call("wasser.kurve", arg).unwrap_err();
+        assert!(e.contains("fehlt im Dokument"), "{e}");
+        // Und die Carve-Tur wehrt ohne Relief, ehe sie nach Kurven sucht.
+        let e = ctx
+            .call(
+                "wasser.carve",
+                wasser_dok_argumente(&st, "wasser.carve").unwrap(),
+            )
+            .unwrap_err();
+        assert!(e.contains("kein Relief"), "{e}");
+        // Halbe Autorschaft ist keine: Kern ohne Breite und Tiefe bleibt
+        // unvollständig, Zierrat ohne Kern ist leerer Prunk.
+        let st = felder(&[("name", "bach"), ("punkte", "0,0;0,400")]);
+        let e = wasser_dok_argumente(&st, "wasser.kurve").unwrap_err();
+        assert!(e.contains("zum Authorn fehlen"), "{e}");
+        let st = felder(&[("name", "bach"), ("fliessen", "1.5")]);
+        let e = wasser_dok_argumente(&st, "wasser.band").unwrap_err();
+        assert!(e.contains("ganze Beschreibung"), "{e}");
+        // Die Tief-Tür will ihren Punkt — genau zwei Zahlen, x und z.
+        let st = felder(&[("name", "bach")]);
+        let e = wasser_dok_argumente(&st, "wasser.tief").unwrap_err();
+        assert!(e.contains("Feld 'position' fehlt"), "{e}");
+        for (text, erwartet) in [
+            ("1", "ist kein Zahlenpaar"),
+            ("1,2,3", "ist kein Zahlenpaar"),
+            ("x,1", "ist keine Zahl"),
+        ] {
+            let st = felder(&[("name", "bach"), ("position", text)]);
+            let e = wasser_dok_argumente(&st, "wasser.tief").unwrap_err();
+            assert!(e.contains(erwartet), "{text}: {e}");
+        }
+        // Dasselbe Maß liegt an den Stützpunkten — zwei Zahlen je Zeile.
+        for (text, erwartet) in [
+            ("1,2;3", "hat 1 Zahlen statt 2"),
+            ("1,2,3;4,5", "hat 3 Zahlen statt 2"),
+            ("1,2;a,4", "ist keine Zahl"),
+        ] {
+            let st = felder(&[
+                ("name", "bach"),
+                ("punkte", text),
+                ("breite", "8"),
+                ("tiefe", "2"),
+            ]);
+            let e = wasser_dok_argumente(&st, "wasser.kurve").unwrap_err();
+            assert!(e.contains(erwartet), "{text}: {e}");
+        }
+        // Text in Zahlenfeldern ist dem Deck zu krumm — es prüft selbst,
+        // ehe eine Tür Verdächtiges hört.
+        let st = felder(&[
+            ("name", "bach"),
+            ("punkte", "0,0;0,400"),
+            ("breite", "nass"),
+            ("tiefe", "2"),
+        ]);
+        let e = wasser_dok_argumente(&st, "wasser.kurve").unwrap_err();
+        assert!(e.contains("ist keine Zahl"), "breite: {e}");
+        let st = felder(&[
+            ("name", "bach"),
+            ("punkte", "0,0;0,400"),
+            ("breite", "8"),
+            ("tiefe", "nass"),
+        ]);
+        let e = wasser_dok_argumente(&st, "wasser.kurve").unwrap_err();
+        assert!(e.contains("ist keine Zahl"), "tiefe: {e}");
+        let st = felder(&[("name", "bach"), ("schritt", "nass")]);
+        let e = wasser_dok_argumente(&st, "wasser.kurve").unwrap_err();
+        assert!(e.contains("ist keine Zahl"), "schritt: {e}");
+        let st = felder(&[
+            ("name", "bach"),
+            ("punkte", "0,0;0,400"),
+            ("breite", "8"),
+            ("tiefe", "2"),
+            ("fliessen", "nass"),
+        ]);
+        let e = wasser_dok_argumente(&st, "wasser.band").unwrap_err();
+        assert!(e.contains("ist keine Zahl"), "fliessen: {e}");
+        // Die Schalter bauen Gaben, wo die Tür sie erwartet.
+        let st = felder(&[("name", "bach"), ("mit_punkte", "an")]);
+        let arg = wasser_dok_argumente(&st, "wasser.kurve").unwrap();
+        assert_eq!(arg["mit_punkte"], json!(true), "{arg}");
+        let st = felder(&[("name", "bach"), ("entfernen", "an")]);
+        let arg = wasser_dok_argumente(&st, "wasser.kurve").unwrap();
+        assert_eq!(arg["wirkung"], json!("entfernen"), "{arg}");
+        // Eine erfundene Deck-Tür erfindet das Deck nicht.
+        let e = wasser_dok_argumente(&leer, "wasser.fremd").unwrap_err();
+        assert!(e.contains("unbekannte Deck-Tür"), "{e}");
+    }
+
+    /// Kiste UE31: der Antriebslauf durchs Terrain-Panel — die Kurve
+    /// authored aus den Deck-Feldern und meldet Länge und Proben, die
+    /// Tief-Tür misst die exakte Distanz zur Polyline (Mitte naß, Rand
+    /// trocken), die Zellen indexieren die nasse Clipmap, das Band legt
+    /// die Schienen mit dem Goldstempel, und der Carve senkt dasselbe
+    /// live Relief durch dieselbe Historie wie der Pinsel des Panels:
+    /// zweimal gestochen gräbt tiefer, zwei Rück gleichen wieder aus.
+    /// Was die Tür an Stempel meldet, steht im gemeinsamen Feld.
+    #[test]
+    fn wasser_deck_treibt_durchs_pult() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        ctx.call("terrain.demo", json!({})).unwrap();
+        let mut st = PanelState::default();
+        for (k, v) in [
+            ("name", "bach"),
+            ("punkte", "0,0;0,400"),
+            ("breite", "8"),
+            ("tiefe", "2"),
+            ("schritt", "10"),
+            ("position", "0,200"),
+            ("kante", "64"),
+        ] {
+            st.wasser_felder.insert(k.into(), v.into());
+        }
+        // Die Kurve authored: 41 Proben, 400 m Viertel-Millimeter-Quants,
+        // und die Wiederholung meldet denselben Stempel.
+        wasser_dok_ausfuehren(&ctx, &mut st, "wasser.kurve");
+        assert!(
+            st.log.iter().any(|l| l.starts_with("wasser.kurve →")),
+            "{:?}",
+            st.log
+        );
+        assert_eq!(
+            st.wasser_felder.get("stempel").map(|s| s.as_str()),
+            Some("bae9a945655dc46a")
+        );
+        let kurve = ctx
+            .call(
+                "wasser.kurve",
+                wasser_dok_argumente(&st, "wasser.kurve").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(kurve["proben"], json!(41));
+        assert_eq!(kurve["laenge_quant"], json!(1_638_400), "400 m zu 4096/m");
+        assert_eq!(kurve["wiederholung_gleich"], json!(true));
+        // Die Rinne unter dem Punkt: mittig naß auf voller Sohle…
+        let tief = ctx
+            .call(
+                "wasser.tief",
+                wasser_dok_argumente(&st, "wasser.tief").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(tief["nass"], json!(true));
+        assert_eq!(tief["aetzend_quant"], json!(8192));
+        // …und am Rand, 5 m vom Mittellauf, bleibt sie trocken.
+        st.wasser_felder.insert("position".into(), "5,200".into());
+        let rand = ctx
+            .call(
+                "wasser.tief",
+                wasser_dok_argumente(&st, "wasser.tief").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(rand["nass"], json!(false));
+        assert_eq!(rand["abstand_quant"], json!(20480));
+        assert_eq!(rand["aetzend_quant"], json!(0));
+        // Die Clipmap-Kante indexiert die nassen Zellen der Kurve.
+        let zellen = ctx
+            .call(
+                "wasser.zellen",
+                wasser_dok_argumente(&st, "wasser.zellen").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(zellen["anzahl"], json!(27));
+        assert_eq!(zellen["wiederholung_gleich"], json!(true));
+        // Das Band als Geometrie — Schienen in Uferbreite, Goldstempel.
+        let band = ctx
+            .call(
+                "wasser.band",
+                wasser_dok_argumente(&st, "wasser.band").unwrap(),
+            )
+            .unwrap();
+        assert_eq!(band["stempel"], json!("55696a713ea5e377"));
+        assert_eq!(band["scheitel"], json!(82));
+        assert_eq!(band["dreiecke"], json!(80));
+        wasser_dok_ausfuehren(&ctx, &mut st, "wasser.band");
+        assert_eq!(
+            st.wasser_felder.get("stempel").map(|s| s.as_str()),
+            Some("55696a713ea5e377"),
+            "das gemeinsame Feld folgt der letzten Tür"
+        );
+        // Der Stich ins live Relief: derselbe Weg wie der Pinsel. Der
+        // Deck-Stich gräbt die erste Rinne, ein zweiter Stich tiefer —
+        // und zwei Rück durch dieselbe Historie gleichen wieder aus.
+        wasser_dok_ausfuehren(&ctx, &mut st, "wasser.carve");
+        assert!(
+            st.log.iter().any(|l| l.starts_with("wasser.carve →")),
+            "{:?}",
+            st.log
+        );
+        assert_eq!(
+            st.wasser_felder.get("stempel").map(|s| s.as_str()),
+            Some("bae9a945655dc46a")
+        );
+        let carve_arg = wasser_dok_argumente(&st, "wasser.carve").unwrap();
+        let zweiter = ctx.call("wasser.carve", carve_arg.clone()).unwrap();
+        assert_eq!(zweiter["geaendert"], json!(true));
+        assert_eq!(zweiter["beruehrte_punkte"], json!(128));
+        let einst = -6.994740962982178_f64;
+        assert!(
+            zweiter["min"].as_f64().unwrap() < einst,
+            "zweiter Stich hebt? {}",
+            zweiter["min"]
+        );
+        for _ in 0..2 {
+            let ruck = ctx.call("editor.undo", json!({})).unwrap();
+            assert_eq!(ruck["ok"], json!(true), "{ruck}");
+        }
+        let dritter = ctx.call("wasser.carve", carve_arg).unwrap();
+        assert_eq!(
+            dritter["min"], einst,
+            "nach zwei Rück sticht die Kurve wieder ins unversehrte Relief"
+        );
     }
 }

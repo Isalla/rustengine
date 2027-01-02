@@ -729,6 +729,35 @@ in der Liste fängt das Deck oder die Tür ab. Die Toolzahl bleibt 410,
 die Panelzahl 26, jeder Bild-Pin blieb bitgleich, und die Türen ohne
 Widget fielen von 90 auf 85.
 
+Kiste UE31 hing das Gewässer-Deck unter das Terrain-Panel. Die fünf
+`wasser.*`-Türen des Gewässer-Kästchens (M14) — Kurve, Tief, Zellen,
+Band, Carve — rechnen und schnitzen am Relief, das das Panel zeigt:
+`wasser.carve` senkt dasselbe live Relief über dasselbe Aetzprofil,
+durch dieselbe Historie wie der Pinsel des Panels. Die Türen nehmen
+ihr Gewässer inline als Dokument, und das Deck baut ihm dies aus
+seinen Feldern — Stützpunkte als `x,z;…`-Zeilen, Breite, Tiefe, und
+nur zur Autorschaft das Zierrat Fliessen, Spannung, Richtung; der
+Kern wird ganz oder gar nicht genommen, halbe Autorschaft wie Zierrat
+ohne Leib scheitern im Deck, bevor eine Tür etwas hört, und leere
+Felder bleiben Vorgabe der Tür. Eine Namensehrlichkeit: Die Schalter
+schreiben in dieselbe Feldkarte, ihre Rahmen-Keys heißen
+`wasser/schalter.{gabe}` — kein Deck-Feld verkörpert je eine Tür. Die
+Paarung ist wieder das gemeinsame Stempel-Feld. Drei Tests halten die
+Kiste: die Fünf-Türen-Tabelle gegen die echte Registry, leere und
+volle Gaben formfest (ohne Name wird gar nichts gebaut, die Carve-Tür
+wehrt offen, wo kein Relief lebt, und Text in den Zahlenfeldern wie
+ungerade Paare und krumme Stützpunktzeilen scheitern im Deck) und ein
+Treibtest durch die echte Registry — die Kurve authored und meldet 41
+Proben und Viertel-Millimeter-Quant-Länge für den 400-m-Bach, die
+Tief-Tür mißt die exakte Distanz zur Polyline (mittig naß auf voller
+Sohle, 5 m Abstand trocken), die Zellen indexieren die nassen
+Clipmap-Zellen an der 64-m-Kante, das Band bringt seinen Goldstempel
+mit 82 Scheiteln und 80 Dreiecken, und zwei Stiche senken das Relief
+tiefer, nur damit zwei Rück es auf den unversehrten Grund zurückheben
+— derselbe Weg wie der Pinsel des Panels. Die Toolzahl bleibt 410,
+die Panelzahl 26, jeder Bild-Pin blieb bitgleich, und die Türen ohne
+Widget fielen von 85 auf 80.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine

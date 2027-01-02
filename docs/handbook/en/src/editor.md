@@ -694,6 +694,35 @@ doors. The tool count stays 410 and the panel count 26, every image
 pin stayed bit-identical, and the doors without a widget dropped from
 90 to 85.
 
+Kiste UE31 hung the water deck under the terrain panel. The five
+`wasser.*` doors of the water box (M14) — curve, depth, cells, band
+and carve — compute and carve at the relief the panel shows:
+`wasser.carve` lowers the very same live relief over the very same
+etch profile through the very same history as the panel's own brush.
+The doors take their water inline as a document, and the deck builds
+that document from its fields — support points as `x,z;…` rows, width,
+depth, and only for an authorship the finery flow, tension and
+direction; the kernel is taken whole or not at all, so a half
+authorship and finery without a body fail in the deck before a door
+hears anything, while empty fields stay the door's own defaults. One
+naming honesty: the toggles write into the same field map, so their
+frame keys read `wasser/schalter.<gift>` — no deck field ever
+impersonates a door. The pairing is again the shared stamp field.
+Three tests hold the box: the five-door table against the live
+registry, empty and full gifts well-formed (without a name nothing is
+built at all, the carve door refuses openly where no relief lives,
+and text in the numeric fields, odd pairs and crooked support-point
+rows fail in the deck), and a driving test through the real registry —
+the curve authors and reports 41 samples and a quarter-millimeter
+quant length for a 400 m creek, the depth door measures the exact
+distance to the polyline (wet on the full sole mid-channel, bone dry
+5 m out), the cells index the wet clipmap cells along the 64 m edge,
+the band returns its gold stamp with 82 crests and 80 triangles, and
+two carves dig the relief deeper only for two undos to lift it back
+to the untouched ground — the very way of the panel's brush. The tool
+count stays 410 and the panel count 26, every image pin stayed
+bit-identical, and the doors without a widget dropped from 85 to 80.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,
