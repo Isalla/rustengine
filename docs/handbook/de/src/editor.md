@@ -697,6 +697,38 @@ Decks, `16` für die Schirmbreite und `1.5` für die Lichterzahl sind
 der Türen). Die Toolzahl bleibt 410, die Panelzahl 26, jeder Bild-Pin
 blieb bitgleich, und die Türen ohne Widget fielen von 95 auf 90.
 
+Kiste UE30 hing das Feld-Deck unter die Meer-Werkbank. Die fünf
+`feld.*`-Türen des Strömungsfeld-Kerns (M17, Kiste A) — der
+Clipmap-Stapel, Wirbel, Schub, Abfrage und die Parität seriell gegen
+den Pool — sind zustandslose Rechentüren, und keine hatte je ein
+Gesicht gehabt. Zur Meer-Werkbank passen sie, weil Meer, Wasser und
+Schwimmen dasselbe Windfeld anzapfen, dessen Seele diese Türen
+rechnen. Das Deck bringt neben den schlichten Zahlen die ersten
+gegliederten Gaben der Serie: Paare (`wind`, `kamera`) als `x,z`
+gelesen und Tupellisten als `a,b,c`-Zeilen durch `;` getrennt —
+Wirbel (`x,z,gamma`), Schübe (`x,z,sx,sz`), Punkte (`x,z`) und
+Hindernisse (`x0,z0,x1,z1`); eine Zeile mit zu wenigen oder zu vielen
+Zahlen und jeder nicht-numerische Text scheitern im Deck, bevor eine
+Tür etwas hört, während Ganzzahligkeit und Hüterbereiche der Türen
+offene Worte bleiben. Eine Namensehrlichkeit: Das Wirbelfeld heißt
+`wirbel_liste`, damit sein Rahmen-Key nie die Tür `feld.wirbel`
+verkörpert. Die Paarung ist wieder das gemeinsame Stempel-Feld. Drei
+Tests halten die Kiste: die Fünf-Türen-Tabelle gegen die echte
+Registry, leere und volle Gaben formfest (mit leeren Feldern antworten
+Stapel und Parität mit ihren Vorgaben, während Wirbel, Schub und
+Abfrage offen nach ihrer Pflichtliste fragen) und ein Treibtest durch
+die echte Registry — die Parität läuft seriell und über den Pool
+bitgleich und trägt für dieselben Gaben dieselbe Spur und denselben
+Stempel wie der Stapel (ein Kernel, geteilt statt verschwiegen), ein
+Wirbel dreht die Spur, ohne aufzublähen (seine Divergenz fällt), ein
+Schub bläht auf (die Divergenz steigt messbar), die Abfrage liest den
+Grundwind, und ein Hindernis macht den Punkt fest; samt der ehrlichen
+Absagen — krumme `1.5` für die Ebenenzahl, `0` für die Zellenweite,
+ein ungerades Paar, eine kurze Tupelzeile und nicht-numerischer Text
+in der Liste fängt das Deck oder die Tür ab. Die Toolzahl bleibt 410,
+die Panelzahl 26, jeder Bild-Pin blieb bitgleich, und die Türen ohne
+Widget fielen von 90 auf 85.
+
 Seit M4 ist das Regal um dieselbe Wurzel gewachsen: Panels für Level,
 Terrain, Sequenzer, Audio, Verhalten, Navigation, Material, VFX,
 Profiler, Stimmen, die Assistentin und das System — jeder Knopf eine

@@ -663,6 +663,37 @@ count are the doors'). The tool count stays 410 and the panel count
 26, every image pin stayed bit-identical, and the doors without a
 widget dropped from 95 to 90.
 
+Kiste UE30 hung the field deck under the sea workbench. The five
+`feld.*` doors of the flow-field core (M17 box A) — the clipmap stack,
+vortex, impulse, query and the serial-against-pool parity — are
+stateless computing doors and none had ever worn a face. They fit the
+sea workbench because the sea, water and swimming all tap the very same
+wind field whose soul these doors compute. The deck brings the series'
+first structured gifts besides the plain numbers: pairs (`wind`,
+`kamera`) read as `x,z`, and tuple lists read as `a,b,c` rows split by
+`;` — vortexes (`x,z,gamma`), impulses (`x,z,sx,sz`), points (`x,z`)
+and obstacles (`x0,z0,x1,z1`); a row with too few or too many numbers
+and any non-numeric text fail in the deck before a door hears anything,
+while integrality and out-of-range values remain the doors' own open
+words. One naming honesty: the vortex-list field is called
+`wirbel_liste` so its frame key never impersonates the door
+`feld.wirbel`. The pairing is again the shared stamp field. Three
+tests hold the box: the five-door table against the live registry,
+empty and full gifts well-formed (with empty fields the stack and
+parity answer with their defaults while vortex, impulse and query
+openly ask for their mandatory list), and a driving test through the
+real registry — the parity runs serial and pooled bit-identically and
+carries the stack's very spur and stamp for the same gifts (one
+kernel, shared rather than hidden), a vortex turns the spur without
+inflating (its divergence falls), an impulse inflates (the divergence
+rises measurably), the query reads the ground wind and an obstacle
+makes the point solid, and the honest refusals — crooked `1.5` for the
+level count, `0` for the cell width, an odd pair, a short tuple row
+and non-numeric text in the list are caught in the deck or by the
+doors. The tool count stays 410 and the panel count 26, every image
+pin stayed bit-identical, and the doors without a widget dropped from
+90 to 85.
+
 Since M4 the shelf grew around the same root: panels for level,
 terrain, sequencer, audio, behavior, navigation, material, VFX,
 profiler, voice, the assistant and the system — every button a door,

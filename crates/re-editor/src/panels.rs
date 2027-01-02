@@ -253,6 +253,11 @@ pub struct PanelState {
     /// breit, hoch, nah, fern, anzahl, x, y, scheibe; stempel nimmt die
     /// Meldung der letzten Tür auf).
     pub cluster_felder: std::collections::HashMap<String, String>,
+    /// Kiste UE30: Felder des Feld-Decks nach Gabenamen (ebenen, kante,
+    /// zellenweite, taktdauer, wind, turbulenz, wirbelkraft, laeufe,
+    /// samen, schritte, wirbel_liste, schuebe, punkte, kamera,
+    /// hindernisse; stempel nimmt die Meldung der letzten Tür auf).
+    pub feld_felder: std::collections::HashMap<String, String>,
 }
 
 /// Ein Eintrag des Rechtsklick-Menüs (Kiste UE10). Die Tat liegt als
@@ -4317,6 +4322,222 @@ fn cluster_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) 
     }
 }
 
+// ── Kiste UE30: das Feld-Deck ─────────────────────────────────────────────
+//
+// Die fünf `feld.*`-Türen des Strömungsfeld-Kerns (M17, Kiste A) — Stapel,
+// Wirbel, Schub, Abfrage, Parität — sind zustandslose Rechentüren, und
+// keine hatte je ein Gesicht. Sie hängen unter die Meer-Werkbank, weil
+// Meer, Wasser und Schwimmen dasselbe Windfeld anzapfen, dessen Seele
+// diese Türen rechnen. Hinter jedem Feld steht die Vorgabe seiner Tür:
+// was leer bleibt, ist der Tür eigene Wahl; nicht-numerischer Text und
+// krumme Listen scheitern im Deck, bevor eine Tür etwas hört —
+// Ganzzahligkeit und Hüterbereiche melden die Türen selbst offen. Ein
+// Name ist ehrlich umbenannt: das Wirbelfeld heißt `wirbel_liste`, damit
+// sein Rahmen-Key nie die Tür `feld.wirbel` verkörpert. Was jede Tür an
+// Stempel meldet, legt das Deck ins gemeinsame `stempel`-Feld — zweimal
+// gleiche Parameter, derselbe Stempel.
+
+/// Kiste UE30: die fünf Dokument-Türen des Strömungsfelds.
+pub const FELD_DOK_TUEREN: &[&str] = &[
+    "feld.stapel",
+    "feld.wirbel",
+    "feld.schub",
+    "feld.abfrage",
+    "feld.paritaet",
+];
+
+/// Kiste UE30: ein gerahmtes Feld des Feld-Decks aus der Gaben-Sammlung.
+fn feld_feld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) {
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    terrain_feld(ui, atlas, x, y, &format!("feld.{gabe}"), bes, &mut puffer);
+    felder.insert(gabe.into(), puffer);
+}
+
+/// Kiste UE30: ein breites Feld für die Listen-Gaben (Tupel durch `;`,
+/// Zahlen durch `,`) — vierzig Pixel reichen für `0,0,2;4,4,1` nicht.
+#[allow(clippy::too_many_arguments)]
+fn feld_listenfeld(
+    ui: &mut Ui,
+    atlas: &FontAtlas,
+    x: f32,
+    y: f32,
+    breite: f32,
+    gabe: &str,
+    bes: &str,
+    felder: &mut std::collections::HashMap<String, String>,
+) {
+    let theme = ui.theme;
+    let row = theme.metrics.row_h;
+    let pad = theme.metrics.pad;
+    let line_h = atlas.measure(0, "Ag", 0.0)[1];
+    let bes_breite = atlas.measure(0, bes, 0.0)[0];
+    ui.draw.text(
+        atlas,
+        0,
+        bes,
+        x,
+        y + ((row - line_h) * 0.5).max(0.0),
+        line_h,
+        theme.colors.text_dim,
+    );
+    let fx = x + bes_breite + pad * 0.5;
+    let mut puffer = felder.get(gabe).cloned().unwrap_or_default();
+    ui.text_field(
+        &format!("feld.{gabe}"),
+        Rect::new(fx, y, (breite - bes_breite - pad * 0.5).max(40.0), row),
+        &mut puffer,
+    );
+    felder.insert(gabe.into(), puffer);
+}
+
+/// Kiste UE30: Zahl aus dem Feld (endliche Kommazahl); Ganzzahligkeit
+/// und Hüterbereiche melden die Feld-Türen selbst offen.
+fn feld_zahl(feld: &str, text: &str) -> Result<f64, String> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or(format!("Feld '{feld}' ist keine Zahl: {text}"))
+}
+
+/// Kiste UE30: ein Zahlenpaar „x,z" — so erwarten die Türen Wind und
+/// Kamera.
+fn feld_paar(feld: &str, text: &str) -> Result<Value, String> {
+    let teile: Vec<&str> = text.split(',').map(str::trim).collect();
+    if teile.len() != 2 {
+        return Err(format!("Feld '{feld}' ist kein Zahlenpaar x,z: {text}"));
+    }
+    let a = feld_zahl(feld, teile[0])?;
+    let b = feld_zahl(feld, teile[1])?;
+    Ok(json!([a, b]))
+}
+
+/// Kiste UE30: eine Tupelliste „a,b,c;a,b,c" — Wirbel (x,z,gamma),
+/// Schübe (x,z,sx,sz), Punkte (x,z) oder Hindernisse (x0,z0,x1,z1);
+/// eine Zeile mit zu vielen oder zu wenigen Zahlen scheitert offen.
+fn feld_tupel(feld: &str, text: &str, kante: usize) -> Result<Value, String> {
+    let mut liste = Vec::new();
+    for zeile in text.split(';') {
+        let zeile = zeile.trim();
+        if zeile.is_empty() {
+            continue;
+        }
+        let teile: Vec<&str> = zeile.split(',').map(str::trim).collect();
+        if teile.len() != kante {
+            return Err(format!(
+                "Feld '{feld}': '{zeile}' hat {} Zahlen statt {kante}",
+                teile.len()
+            ));
+        }
+        let mut zahlen = Vec::with_capacity(kante);
+        for t in teile {
+            zahlen.push(feld_zahl(feld, t)?);
+        }
+        liste.push(json!(zahlen));
+    }
+    if liste.is_empty() {
+        return Err(format!("Feld '{feld}' ist leer"));
+    }
+    Ok(Value::Array(liste))
+}
+
+/// Kiste UE30: das Deck sammelt für jede Feld-Tür die Bau-Gaben und die
+/// tür-eigenen Gaben; ungegebene bleiben bei der Tür-Vorgabe. Listen
+/// zerlegt das Deck aus dem Feldtext, Ganzzahligkeit und Hüterbereiche
+/// prüft die Tür.
+pub fn feld_dok_argumente(st: &PanelState, tuer: &str) -> Result<Value, String> {
+    if !FELD_DOK_TUEREN.contains(&tuer) {
+        return Err(format!("unbekannte Deck-Tür: {tuer}"));
+    }
+    let gabe = |name: &str| {
+        st.feld_felder
+            .get(name)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let mut arg = serde_json::Map::new();
+    // Gemeinsame Bau-Parameter aller Feld-Türen.
+    for key in [
+        "ebenen",
+        "kante",
+        "zellenweite",
+        "taktdauer",
+        "turbulenz",
+        "wirbelkraft",
+        "laeufe",
+        "samen",
+        "schritte",
+    ] {
+        if let Some(text) = gabe(key) {
+            arg.insert(key.into(), json!(feld_zahl(key, &text)?));
+        }
+    }
+    if let Some(text) = gabe("wind") {
+        arg.insert("wind".into(), feld_paar("wind", &text)?);
+    }
+    if let Some(text) = gabe("kamera") {
+        arg.insert("kamera".into(), feld_paar("kamera", &text)?);
+    }
+    if let Some(text) = gabe("hindernisse") {
+        arg.insert("hindernisse".into(), feld_tupel("hindernisse", &text, 4)?);
+    }
+    // Tür-eigene Gaben: der Stapel und die Parität nehmen Wirbel wie
+    // Schub, der Wirbel braucht seinen Wirbel, der Schub seinen Schub,
+    // die Abfrage ihre Punkte.
+    match tuer {
+        "feld.stapel" | "feld.paritaet" => {
+            if let Some(text) = gabe("wirbel_liste") {
+                arg.insert("wirbel".into(), feld_tupel("wirbel_liste", &text, 3)?);
+            }
+            if let Some(text) = gabe("schuebe") {
+                arg.insert("schuebe".into(), feld_tupel("schuebe", &text, 4)?);
+            }
+        }
+        "feld.wirbel" => {
+            if let Some(text) = gabe("wirbel_liste") {
+                arg.insert("wirbel".into(), feld_tupel("wirbel_liste", &text, 3)?);
+            }
+        }
+        "feld.schub" => {
+            if let Some(text) = gabe("schuebe") {
+                arg.insert("schuebe".into(), feld_tupel("schuebe", &text, 4)?);
+            }
+        }
+        "feld.abfrage" => {
+            if let Some(text) = gabe("punkte") {
+                arg.insert("punkte".into(), feld_tupel("punkte", &text, 2)?);
+            }
+        }
+        _ => unreachable!(),
+    }
+    Ok(Value::Object(arg))
+}
+
+/// Kiste UE30: derselbe Ausführ-Weg für Klick und Test — die Tat geht
+/// durch die Tür und meldet in die Konsole; was die Tür an Stempel
+/// meldet, wird zur Meldung des gemeinsamen Felds.
+fn feld_dok_ausfuehren(ctx: &EditorContext, st: &mut PanelState, tuer: &str) {
+    match feld_dok_argumente(st, tuer) {
+        Ok(arg) => match ctx.call(tuer, arg) {
+            Ok(v) => {
+                st.log(format!("{tuer} → {}", summarize(&v)));
+                if let Some(s) = v.get("stempel").and_then(|h| h.as_str()) {
+                    st.feld_felder.insert("stempel".into(), s.to_string());
+                }
+            }
+            Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+        },
+        Err(e) => st.log(format!("{tuer} FEHLER: {e}")),
+    }
+}
+
 /// Profiler-Panel (Box V): Demo/Vergessen-Knöpfe, Kennzahlenzeile,
 /// Frame-Sparkline und Abschnittstabelle — jede Tat geht durch eine
 /// `prof.*`-Capability, dieselbe Tür wie für die Agentin (ADR-0001,
@@ -4989,8 +5210,16 @@ pub fn draw_meer(
         (text.lines().count().max(1)) as f32 * line_h
     };
     let werk_hoehe = line_h + pad * 0.5;
-    // Kiste UE23: das Gischt-Deck am Fuß — Titel plus vier Zeilen.
-    let deck_hoehe = line_h + pad * 0.5 + 4.0 * (row + pad * 0.5);
+    // Kiste UE23: das Gischt-Deck am Fuß — Titel plus vier Zeilen;
+    // Kiste UE30: darunter das Feld-Deck — Zwischenraum, Titel und acht
+    // Zeilen, damit der Rollbalken beide Decks fasst.
+    let deck_hoehe = line_h
+        + pad * 0.5
+        + 4.0 * (row + pad * 0.5)
+        + pad * 0.5
+        + line_h
+        + pad * 0.5
+        + 8.0 * (row + pad * 0.5);
     let mut hoehe = bericht_zeilen + werk_hoehe + pad + deck_hoehe;
     for p in &plan {
         hoehe += match p {
@@ -5225,6 +5454,206 @@ pub fn draw_meer(
             gischt_dok_ausfuehren(ctx, st, "gischt.rollt");
         }
     }
+    // ── Kiste UE30: das Feld-Deck ─────────────────────────────────────────
+    // Die fünf `feld.*`-Türen des Strömungsfeld-Kerns unter dem Gischt-
+    // Deck: Meer, Wasser und Schwimmen zapfen dasselbe Windfeld an, dessen
+    // Seele diese Türen rechnen. Zahlfelder, Paare (x,z) und Tupellisten
+    // (a,b,c;…) gehen durch die Tür wie geschrieben; leer heißt Vorgabe.
+    y += pad * 0.5;
+    ui.draw.text(
+        atlas,
+        1,
+        "Dokument-Deck — Feld",
+        x,
+        y,
+        line_h,
+        theme.colors.text,
+    );
+    y += line_h + pad * 0.5;
+    #[allow(clippy::too_many_arguments)]
+    fn feldsknopf(
+        ui: &mut Ui,
+        atlas: &FontAtlas,
+        theme: &Theme,
+        tuer: &str,
+        rand: f32,
+        y: f32,
+        row: f32,
+        pad: f32,
+        ctx: &EditorContext,
+        st: &mut PanelState,
+    ) -> f32 {
+        let k = theme.label(tuer);
+        let w = atlas.measure(0, k, 0.0)[0] + pad * 2.0;
+        if ui.button(tuer, Rect::new(rand - w, y, w, row), k) {
+            feld_dok_ausfuehren(ctx, st, tuer);
+        }
+        w
+    }
+    let ff = (breite - 130.0) / 3.0;
+    // Zeile 1: das Bauwerk — Ebenen, Kante, Zellenweite; der Stapel tritt an.
+    {
+        feld_feld(ui, atlas, x, y, "ebenen", "Ebenen", &mut st.feld_felder);
+        feld_feld(
+            ui,
+            atlas,
+            x + ff + pad,
+            y,
+            "kante",
+            "Kante",
+            &mut st.feld_felder,
+        );
+        feld_feld(
+            ui,
+            atlas,
+            x + (ff + pad) * 2.0,
+            y,
+            "zellenweite",
+            "Zelle m",
+            &mut st.feld_felder,
+        );
+        feldsknopf(ui, atlas, theme, "feld.stapel", bx, y, row, pad, ctx, st);
+        y += row + pad * 0.5;
+    }
+    // Zeile 2: Wind und Zähigkeit — die Parität misst denselben Stapel
+    // seriell und über den Aufgaben-Pool.
+    {
+        feld_feld(ui, atlas, x, y, "wind", "Wind x,z", &mut st.feld_felder);
+        feld_feld(
+            ui,
+            atlas,
+            x + ff + pad,
+            y,
+            "turbulenz",
+            "Turbulenz",
+            &mut st.feld_felder,
+        );
+        feld_feld(
+            ui,
+            atlas,
+            x + (ff + pad) * 2.0,
+            y,
+            "wirbelkraft",
+            "Wirbelkraft",
+            &mut st.feld_felder,
+        );
+        feldsknopf(ui, atlas, theme, "feld.paritaet", bx, y, row, pad, ctx, st);
+        y += row + pad * 0.5;
+    }
+    // Zeile 3: Takt, Läufe, Same und Schritte — vier Felder ohne Knopf.
+    {
+        let f4 = (breite - 3.0 * pad) / 4.0;
+        feld_feld(ui, atlas, x, y, "taktdauer", "Takt s", &mut st.feld_felder);
+        feld_feld(
+            ui,
+            atlas,
+            x + f4 + pad,
+            y,
+            "laeufe",
+            "Läufe",
+            &mut st.feld_felder,
+        );
+        feld_feld(
+            ui,
+            atlas,
+            x + (f4 + pad) * 2.0,
+            y,
+            "samen",
+            "Same",
+            &mut st.feld_felder,
+        );
+        feld_feld(
+            ui,
+            atlas,
+            x + (f4 + pad) * 3.0,
+            y,
+            "schritte",
+            "Schritte",
+            &mut st.feld_felder,
+        );
+        y += row + pad * 0.5;
+    }
+    // Zeile 4: der Wirbel — Liste [x,z,gamma]; ein Wirbel dreht, er bläst
+    // nicht auf.
+    {
+        let bw = atlas.measure(0, theme.label("feld.wirbel"), 0.0)[0] + pad * 2.0;
+        feld_listenfeld(
+            ui,
+            atlas,
+            x,
+            y,
+            breite - bw - pad,
+            "wirbel_liste",
+            "Wirbel x,z,gamma",
+            &mut st.feld_felder,
+        );
+        feldsknopf(ui, atlas, theme, "feld.wirbel", bx, y, row, pad, ctx, st);
+        y += row + pad * 0.5;
+    }
+    // Zeile 5: der Schub — Liste [x,z,sx,sz]; ein Schub bläst auf.
+    {
+        let bw = atlas.measure(0, theme.label("feld.schub"), 0.0)[0] + pad * 2.0;
+        feld_listenfeld(
+            ui,
+            atlas,
+            x,
+            y,
+            breite - bw - pad,
+            "schuebe",
+            "Schub x,z,sx,sz",
+            &mut st.feld_felder,
+        );
+        feldsknopf(ui, atlas, theme, "feld.schub", bx, y, row, pad, ctx, st);
+        y += row + pad * 0.5;
+    }
+    // Zeile 6: die Abfrage — Punkte [x,z] und die Kamera [x,z].
+    {
+        let bw = atlas.measure(0, theme.label("feld.abfrage"), 0.0)[0] + pad * 2.0;
+        let kw = (breite - bw - pad) * 0.4;
+        feld_feld(ui, atlas, x, y, "kamera", "Kamera x,z", &mut st.feld_felder);
+        feld_listenfeld(
+            ui,
+            atlas,
+            x + kw + pad,
+            y,
+            breite - bw - pad - kw - pad,
+            "punkte",
+            "Punkte x,z;x,z",
+            &mut st.feld_felder,
+        );
+        feldsknopf(ui, atlas, theme, "feld.abfrage", bx, y, row, pad, ctx, st);
+        y += row + pad * 0.5;
+    }
+    // Zeile 7: Hindernisse — Rechtecke [x0,z0,x1,z1]; sie machen die
+    // Abfrage fest und stehen jedem Stapel im Weg.
+    {
+        feld_listenfeld(
+            ui,
+            atlas,
+            x,
+            y,
+            breite,
+            "hindernisse",
+            "Hindernisse x0,z0,x1,z1;…",
+            &mut st.feld_felder,
+        );
+        y += row + pad * 0.5;
+    }
+    // Zeile 8: der Stempel — die Meldung der letzten Tür, fürs Nachprüfen:
+    // zustandslos heißt zweimal gleiche Parameter, derselbe Stempel.
+    {
+        feld_listenfeld(
+            ui,
+            atlas,
+            x,
+            y,
+            breite,
+            "stempel",
+            "Stempel — Meldung",
+            &mut st.feld_felder,
+        );
+    }
+
     ui.draw.pop_clip();
 }
 
@@ -18421,6 +18850,276 @@ mod tests {
         // Eine fremde Deck-Tür erfindet das Deck nicht.
         assert!(matches!(
             cluster_dok_argumente(&st, "cluster.fremd"),
+            Err(e) if e.contains("unbekannte Deck-Tür")
+        ));
+    }
+
+    /// Kiste UE30: das Feld-Deck deckt genau die fünf `feld.*`-Türen des
+    /// Strömungsfeld-Kerns (M17, Kiste A) — zustandslose Rechentüren,
+    /// keine ist neu erfunden. Der Audit meldet grün.
+    #[test]
+    fn feld_deck_deeckt_die_feld_tueren() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        assert_eq!(FELD_DOK_TUEREN.len(), 5, "genau fünf Dokument-Türen");
+        for tuer in FELD_DOK_TUEREN {
+            assert!(ctx.has(tuer), "fehlt: {tuer}");
+        }
+        let report = ctx.call("editor.registry.audit", json!({})).unwrap();
+        assert_eq!(report["ok"], json!(true), "{report}");
+    }
+
+    /// Kiste UE30: mit leeren Feldern bleiben die Gaben bei der Tür — der
+    /// Stapel und die Parität antworten formfest, Wirbel, Schub und
+    /// Abfrage sagen offen ab, dass ihnen die Pflichtliste fehlt. Mit
+    /// vollen Gaben (Zahlen, Paare, Tupellisten) antworten alle fünf.
+    #[test]
+    fn feld_gaben_sind_formfest() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let leer = PanelState::default();
+        for tuer in ["feld.stapel", "feld.paritaet"] {
+            let arg = feld_dok_argumente(&leer, tuer).unwrap();
+            ctx.call(tuer, arg)
+                .unwrap_or_else(|e| panic!("{tuer}: {e}"));
+        }
+        for (tuer, erwartet) in [
+            ("feld.wirbel", "keine Wirbel gegeben"),
+            ("feld.schub", "keine Schuebe gegeben"),
+            ("feld.abfrage", "keine Punkte gegeben"),
+        ] {
+            let arg = feld_dok_argumente(&leer, tuer).unwrap();
+            let e = ctx.call(tuer, arg).unwrap_err();
+            assert!(e.contains(erwartet), "{tuer}: {e}");
+        }
+        let mut felder = std::collections::HashMap::new();
+        for (name, wert) in [
+            ("ebenen", "2"),
+            ("kante", "16"),
+            ("zellenweite", "0.5"),
+            ("taktdauer", "0.0333333"),
+            ("wind", "2,0"),
+            ("turbulenz", "0.1"),
+            ("wirbelkraft", "1.5"),
+            ("laeufe", "16"),
+            ("samen", "7"),
+            ("schritte", "2"),
+            ("wirbel_liste", "0,0,3"),
+            ("schuebe", "4,4,1,0"),
+            ("punkte", "0,0;12,4"),
+            ("kamera", "0,0"),
+            ("hindernisse", "-1,-1,1,1"),
+        ] {
+            felder.insert(name.into(), wert.into());
+        }
+        let st = PanelState {
+            feld_felder: felder,
+            ..Default::default()
+        };
+        for tuer in FELD_DOK_TUEREN {
+            let arg = feld_dok_argumente(&st, tuer).unwrap_or_else(|e| panic!("{tuer}: {e}"));
+            ctx.call(tuer, arg)
+                .unwrap_or_else(|e| panic!("{tuer}: volle Gabe abgewiesen: {e}"));
+        }
+    }
+
+    /// Kiste UE30: der Deck-Weg treibt die fünf Türen durch die echte
+    /// Registry — zustandslos heißt: zweimal gleiche Parameter, derselbe
+    /// Stempel. Die Kernversprechen bleiben heilig: die Parität hält
+    /// seriell wie über den Pool und liefert Spur und Stempel wie der
+    /// Stapel (ein Kernel, geteilt statt verschwiegen), ein Wirbel dreht
+    /// die Spur und bläst nicht auf, ein Schub bläst auf (die Divergenz
+    /// steigt messbar), die Abfrage liest den Grundwind und ein
+    /// Hindernis macht fest. Ehrliche Absagen: krumme und sprungige
+    /// Zahlen melden die Türen offen, unpaarige Listen und
+    /// nicht-numerischer Text fängt das Deck ab, bevor eine Tür hört.
+    #[test]
+    fn feld_deck_treibt_die_stroemung() {
+        let ctx = EditorContext::new(Vec3::ZERO);
+        let meldet = |pst: &PanelState, tuer: &str| {
+            assert!(
+                pst.log.iter().any(|l| l.starts_with(&format!("{tuer} →"))),
+                "{tuer}: {:?}",
+                pst.log
+            );
+        };
+        // Leere Gaben: der Stapel tritt mit seinen Vorgaben an, und die
+        // Parität nimmt dieselben Vorgaben — Spur und Stempel gleich.
+        let leer = ctx.call("feld.stapel", json!({})).unwrap();
+        assert_eq!(leer["kennzahlen"]["ebenen"], json!(3), "{leer}");
+        assert_eq!(leer["kennzahlen"]["kante"], json!(48), "{leer}");
+        let pare = ctx.call("feld.paritaet", json!({})).unwrap();
+        assert_eq!(pare["gleich_serien"], json!(true), "{pare}");
+        assert_eq!(pare["gleich_parallell"], json!(true), "{pare}");
+        assert_eq!(pare["spur"], leer["spur"], "leer = dieselben Vorgaben");
+        assert_eq!(pare["stempel"], leer["stempel"], "derselbe Stempel");
+        // Volle Gaben auf kleinem Raster (2 Ebenen, Kante 16): Wirbel,
+        // Schub, Hindernis und zwei Takte.
+        let mut felder = std::collections::HashMap::new();
+        for (name, wert) in [
+            ("ebenen", "2"),
+            ("kante", "16"),
+            ("wirbel_liste", "0,0,3"),
+            ("schuebe", "4,4,1,0"),
+            ("punkte", "0,0"),
+            ("hindernisse", "-1,-1,1,1"),
+            ("schritte", "2"),
+        ] {
+            felder.insert(name.into(), wert.into());
+        }
+        let st_alle = PanelState {
+            feld_felder: felder,
+            ..Default::default()
+        };
+        let arg = |tuer: &str| feld_dok_argumente(&st_alle, tuer).unwrap();
+        // Stapel: ein Wirbel, ein Schub, ein Hindernis — die Zahl der
+        // Gaben wird redlich gezählt.
+        let stapel = ctx.call("feld.stapel", arg("feld.stapel")).unwrap();
+        assert_eq!(stapel["wirbel"], json!(1), "{stapel}");
+        assert_eq!(stapel["schuebe"], json!(1), "{stapel}");
+        assert_eq!(stapel["hindernisse"], json!(1), "{stapel}");
+        assert_eq!(stapel["schritte"], json!(2), "{stapel}");
+        assert_eq!(stapel["kennzahlen"]["getaktet"], json!(2), "{stapel}");
+        // Die Parität nimmt dieselben Gaben und liefert Spur und Stempel
+        // wie der Stapel — ein Kernel, geteilt statt verschwiegen.
+        let pare = ctx.call("feld.paritaet", arg("feld.paritaet")).unwrap();
+        assert_eq!(pare["gleich_serien"], json!(true), "{pare}");
+        assert_eq!(pare["gleich_parallell"], json!(true), "{pare}");
+        assert_eq!(pare["spur"], stapel["spur"], "derselbe Kernel");
+        // Wirbel: die Spur dreht sich (vor und gesetzt verschieden), und
+        // die Divergenz bläst nicht auf — sie fällt statt zu steigen.
+        let wirbel = ctx.call("feld.wirbel", arg("feld.wirbel")).unwrap();
+        assert_eq!(wirbel["art"], json!("wirbel"), "{wirbel}");
+        assert_eq!(wirbel["wirkung"], json!(1), "{wirbel}");
+        assert_eq!(wirbel["geaendert"], json!(true), "{wirbel}");
+        assert_ne!(wirbel["spur_vor"], wirbel["spur_gesetzt"], "{wirbel}");
+        assert!(
+            wirbel["divergenzen_gesetzt"].as_f64().unwrap()
+                <= wirbel["divergenzen"].as_f64().unwrap(),
+            "der Wirbel bläst nicht auf: {wirbel}"
+        );
+        // Schub: die Spur ändert sich, und die Divergenz steigt messbar —
+        // ein Schub bläst auf.
+        let schub = ctx.call("feld.schub", arg("feld.schub")).unwrap();
+        assert_eq!(schub["art"], json!("schub"), "{schub}");
+        assert_eq!(schub["wirkung"], json!(1), "{schub}");
+        assert_eq!(schub["geaendert"], json!(true), "{schub}");
+        assert!(
+            schub["divergenzen_gesetzt"].as_f64().unwrap() > schub["divergenzen"].as_f64().unwrap(),
+            "der Schub bläst auf: {schub}"
+        );
+        // Abfrage: im Hindernis steht das Feld still — der Punkt ist fest.
+        let abfrage = ctx.call("feld.abfrage", arg("feld.abfrage")).unwrap();
+        assert_eq!(abfrage["punkte"][0]["fest"], json!(true), "{abfrage}");
+        assert_eq!(
+            abfrage["punkte"][0]["geschwindigkeit"],
+            json!([0.0, 0.0]),
+            "{abfrage}"
+        );
+        // Wind weht: die Abfrage liest den Grundwind an der Kamerastelle.
+        let mut felder = std::collections::HashMap::new();
+        for (name, wert) in [
+            ("ebenen", "2"),
+            ("kante", "16"),
+            ("wind", "2,0"),
+            ("punkte", "0,0"),
+            ("schritte", "4"),
+        ] {
+            felder.insert(name.into(), wert.into());
+        }
+        let st_wind = PanelState {
+            feld_felder: felder,
+            ..Default::default()
+        };
+        let abfrage = ctx
+            .call(
+                "feld.abfrage",
+                feld_dok_argumente(&st_wind, "feld.abfrage").unwrap(),
+            )
+            .unwrap();
+        assert!(
+            abfrage["punkte"][0]["geschwindigkeit"][0].as_f64().unwrap() > 0.0,
+            "{abfrage}"
+        );
+        assert_eq!(abfrage["punkte"][0]["fest"], json!(false), "{abfrage}");
+        // Deck-Weg: ein Klick auf den Wirbel meldet in die Konsole und
+        // legt den Stempel ins gemeinsame Feld — zweimal derselbe.
+        let mut st = PanelState {
+            feld_felder: st_alle.feld_felder.clone(),
+            ..Default::default()
+        };
+        feld_dok_ausfuehren(&ctx, &mut st, "feld.wirbel");
+        meldet(&st, "feld.wirbel");
+        let erster = st.feld_felder["stempel"].clone();
+        assert_eq!(erster.len(), 16, "Stempel hex16: {erster}");
+        assert_eq!(
+            erster,
+            wirbel["stempel"].as_str().unwrap(),
+            "Deck und direkter Weg tragen denselben Stempel"
+        );
+        feld_dok_ausfuehren(&ctx, &mut st, "feld.wirbel");
+        assert_eq!(st.feld_felder["stempel"], erster, "zustandslos");
+        for tuer in ["feld.stapel", "feld.schub", "feld.abfrage", "feld.paritaet"] {
+            feld_dok_ausfuehren(&ctx, &mut st, tuer);
+            meldet(&st, tuer);
+        }
+        // Ehrliche Absagen: krumme und sprungige Zahlen melden die Türen
+        // offen, unpaarige Listen und Text fängt das Deck ab.
+        st.log.clear();
+        st.feld_felder.insert("ebenen".into(), "1.5".into());
+        feld_dok_ausfuehren(&ctx, &mut st, "feld.stapel");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("feld.stapel FEHLER")
+                    && l.contains("ganze Zahl zwischen 1 und 8")),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.feld_felder.insert("ebenen".into(), "".into());
+        st.feld_felder.insert("zellenweite".into(), "0".into());
+        feld_dok_ausfuehren(&ctx, &mut st, "feld.stapel");
+        assert!(
+            st.log.iter().any(
+                |l| l.contains("feld.stapel FEHLER") && l.contains("Zahl zwischen 0.01 und 64")
+            ),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.feld_felder.insert("zellenweite".into(), "".into());
+        st.feld_felder.insert("wind".into(), "1".into());
+        feld_dok_ausfuehren(&ctx, &mut st, "feld.stapel");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("Feld 'wind' ist kein Zahlenpaar x,z: 1")),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.feld_felder.insert("wind".into(), "".into());
+        st.feld_felder.insert("wirbel_liste".into(), "1,2".into());
+        feld_dok_ausfuehren(&ctx, &mut st, "feld.wirbel");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("Feld 'wirbel_liste': '1,2' hat 2 Zahlen statt 3")),
+            "{:?}",
+            st.log
+        );
+        st.log.clear();
+        st.feld_felder.insert("wirbel_liste".into(), "1,x,3".into());
+        feld_dok_ausfuehren(&ctx, &mut st, "feld.wirbel");
+        assert!(
+            st.log
+                .iter()
+                .any(|l| l.contains("Feld 'wirbel_liste' ist keine Zahl: x")),
+            "{:?}",
+            st.log
+        );
+        // Eine fremde Deck-Tür erfindet das Deck nicht.
+        assert!(matches!(
+            feld_dok_argumente(&st, "feld.fremd"),
             Err(e) if e.contains("unbekannte Deck-Tür")
         ));
     }
